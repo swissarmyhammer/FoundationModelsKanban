@@ -18,7 +18,10 @@ General rules: no caller breaks; `search(intent:limit:)` and an item with no met
 - Each task item gives its metadata to the registry: `name` (the title), `description`, `tags`, `created`, `updated`, and the facts `column`, `assignee` and `project`.
 - Each search of the tasks, in the tool and in the endpoint, gives the text of the query to `search(query:…)` of the registry with `SearchQuery`. It does nothing more with the text.
 - An old call with plain words gives the same items as before.
-- The filter expression of `list tasks` (`#tag`, `@assignee`, `$project`) is an older second syntax. Send the coordinator a proposal for how it becomes the one syntax with no broken caller, before code.
+- The task filter becomes the one syntax of the registry (decisions of the user, 2026-12-06: one search syntax; tags and the id are general metadata; `@` is a cross reference to any other noun by its moniker or its id; the booleans are general; the `%column` of the task filter goes away, because a column is `@<column>`). Delete `Filter/FilterParser.swift` and `FilterExpr.swift` and use the parser and the expression of the registry for `tasks(filter:)`, `nextTask(filter:)`, `history(filter:)`, `searchTasks` and the change filter (`Observe/ChangeFilter.swift`). `#tag`, `@actor`, `^id` and the booleans keep their meaning. `%column` goes away: a column is `@<column>`. `~type` is `type:<value>`. The old forms stay accepted as aliases.
+- A task gives its cross references: its column, its assignees, its project, the tasks that it depends on, each with the id and the moniker.
+- `translateFilter` (English to a filter, by a model) gives the one syntax.
+- `searchTasks(query, filter)` : the two texts are one expression, so the filter applies inside the search, and the read of the whole board with a cut afterward (`Search/TaskSearch.swift:82-92`) goes away. `Search/EmbeddedTaskCatalog.swift` goes away when the registry has the one reload mechanism.
 
 ## Tests
 
