@@ -32,3 +32,6 @@ General rules: no caller breaks; `search(intent:limit:)` and an item with no met
 
 - This package writes no query parser, no key list and no filter after the search. If a case looks special, do not write code for it: send it to the coordinator (session `swissarmyhammer-92`), who gives it to the registry session as a general rule.
 - Do this after FoundationModelsMetadataRegistry has pushed its tasks Search 1 to Search 3; the coordinator sends the commit id.
+## No scores (decision of the user, 2026-12-06)
+
+'we should NOT return scores from metadata registry - it's just a temptation to put meaning into a value that is only useful for ranking'. `TaskHit` of `searchTasks` loses its score and its signals (the cosine signal too). The result is the tasks in their order.
