@@ -21,12 +21,13 @@ struct ChangeFilterTests {
         /// tombstone.
         case laterTitleLine
 
-        /// Makes a step that runs one mutation field that does not read the fixture task.
+        /// Makes a step that runs one mutation field that does not read the fixture task
+        /// (``ChangeBuilderTests/fixedField(_:)``).
         ///
         /// - Parameter field: The mutation field.
         /// - Returns: The step.
         static func fixedMutation(_ field: String) -> Step {
-            .mutation { _ in field }
+            .mutation(ChangeBuilderTests.fixedField(field))
         }
     }
 

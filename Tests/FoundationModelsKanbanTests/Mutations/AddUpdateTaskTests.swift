@@ -1243,6 +1243,27 @@ struct AddUpdateTaskTests {
         )
     }
 
+    @Test(
+        "updateTask with the URI of a removed tag in addTags and in removeTags gives NOT_FOUND, not INVALID_TASK, and writes nothing"
+    )
+    func updateTaskRemovedTagURIInBothListsIsNotFound() async throws {
+        // addTags reads a tag URI with no tombstone, as tagTask does. removeTags reads it with tombstones, as
+        // untagTask does. Thus the add names no live tag, and the call stops before the conflict check.
+        let uri = ColumnActorTests.id(of: TagMutationTests.bugTag)
+        let setup = Self.mutation(
+            of: TagMutationTests.addTag(named: TagMutationTests.bug),
+            TagMutationTests.removeTag()
+        )
+        let change = Self.tagChangeInput(adding: [uri], removing: [uri])
+        let error = try await ColumnActorTests.failure(
+            of: Self.mutation(of: Self.updateTask(try Self.fixtureTask(), with: change)),
+            after: setup,
+            in: try TemporaryDirectory()
+        )
+        #expect(error.code == "NOT_FOUND", "\(error)")
+        #expect(error == .notFound(type: .tag, reference: uri), "\(error)")
+    }
+
     @Test("updateTask with the tag name area/backend in addTags and backend in removeTags adds area-backend")
     func updateTaskTagNameWithSlashIsNotConflict() async throws {
         let directory = try TemporaryDirectory()

@@ -38,11 +38,12 @@ public struct KanbanToolContext: Sendable {
         guard let object = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any] else {
             throw KanbanToolError(code: KanbanToolError.unknownCode, message: "The endpoint gave no JSON object: \(text)")
         }
+        let warnings = (object["extensions"] as? [String: Any])?[Self.warningsKey] as? [Any] ?? []
         if let error = (object["errors"] as? [[String: Any]])?.first {
             let code = (error["extensions"] as? [String: Any])?["code"] as? String ?? KanbanToolError.unknownCode
-            throw KanbanToolError(code: code, message: error["message"] as? String ?? "")
+            // A warning of the same call often tells the cause of the error, for example BOARD_UNREADABLE.
+            throw KanbanToolError(code: code, message: error["message"] as? String ?? "", warnings: warnings)
         }
-        let warnings = (object["extensions"] as? [String: Any])?[Self.warningsKey] as? [Any] ?? []
         return (object["data"] as? [String: Any] ?? [:], warnings)
     }
 
@@ -89,9 +90,11 @@ public struct KanbanToolContext: Sendable {
     /// cut"). The fit counts the text that the model reads: the JSON of ``KanbanToolJSON/text(_:)``, the form of the
     /// encoder of the operation tool.
     ///
-    /// When one item has no room, the answer keeps `nextCursor` and `unknownKeys`, has no `items`, and has the text of
-    /// the item in `cut`, cut with the mark of ``ModelText/fitted(_:from:beside:in:readingRest:)``. The mark tells the
-    /// model to read the whole item with `show task`.
+    /// When one item has no room, the answer keeps `nextCursor` and `unknownKeys`, has empty `items`, and has the text
+    /// of the item in `cut`, cut with the mark of ``ModelText/fitted(_:from:beside:in:readingRest:)``. The mark tells
+    /// the model to read the whole item with `show task`. When the room is smaller than this answer with no part of the
+    /// item, the answer has the mark alone in `cut`, and it is larger than the room: as ``ModelText`` does, a cut is
+    /// never silent.
     ///
     /// - Parameters:
     ///   - size: The size that the caller asked for, or `nil` for ``ListPaging/defaultSize``. A size below 1 goes to
@@ -132,12 +135,11 @@ public struct KanbanToolContext: Sendable {
         return try await cut(best, in: budget, room: room, id: id)
     }
 
-    /// Gives the answer of a page of one item that has no room: the page with no `items`, and the text of the item in
-    /// `cut`, cut with the mark of the toolkit. The page keeps `nextCursor`, so the model can read the next items.
+    /// Gives the answer of a page of one item that has no room: the page with empty `items`, and the text of the item
+    /// in `cut`, cut with the mark of the toolkit. The page keeps `nextCursor`, so the model can read the next items.
     ///
-    /// The text of the item is a JSON string in the answer, so each `"` and `\\` of it is written two characters
-    /// long. The cut counts the item text in that form, and gives the rest of the answer as the fixed part, so the
-    /// whole answer fits the room. The two counts are added, as `ModelText` adds a fixed text and a part.
+    /// The cut counts the whole answer for each candidate part of the item: the encoded answer with that part in
+    /// `cut`, with the escapes of a JSON string. Thus the answer that fits is the text that the model reads.
     ///
     /// - Parameters:
     ///   - page: The page object of one item.
@@ -155,16 +157,19 @@ public struct KanbanToolContext: Sendable {
         let item = (page[KanbanToolJSON.itemsKey] as? [[String: Any]])?.first ?? [:]
         var rest = page
         rest[KanbanToolJSON.itemsKey] = [Any]()
-        rest[Self.cutKey] = ""
-        let fixed = try await budget.countTokens(try KanbanToolJSON.text(rest))
-        // The budget of the item: the room that the rest leaves, and a count of the item as the JSON string of it.
-        let itemBudget = ModelTextBudget(
-            tokensLeft: { max(room - fixed, .zero) },
-            countTokens: { text in try await budget.countTokens(try KanbanToolJSON.text(text)) }
+        // The count of the whole answer with a part of the item in `cut`.
+        let fields: [String: KanbanToolAnswer] = rest.mapValues(KanbanToolAnswer.init)
+        let answerBudget = ModelTextBudget(
+            tokensLeft: { room },
+            countTokens: { part in
+                var answer = fields
+                answer[Self.cutKey] = .string(part)
+                return try await budget.countTokens(try KanbanToolJSON.text(encoding: .object(answer)))
+            }
         )
         let reading = id(item).map { itemID in "Call show task with the id \(itemID) for the whole task." }
             ?? "Call show task with the id of the task for the whole task."
-        let fitted = try await ModelText.fitted(try KanbanToolJSON.text(item), in: itemBudget) { _ in reading }
+        let fitted = try await ModelText.fitted(try KanbanToolJSON.text(item), in: answerBudget) { _ in reading }
         rest[Self.cutKey] = fitted.text
         return KanbanToolAnswer(rest)
     }
@@ -181,8 +186,32 @@ public struct KanbanToolError: CodedError, CustomStringConvertible, Equatable {
     /// What is wrong, and how to correct the call.
     public let message: String
 
-    /// The text of the error for the model: the code, then the message, as each tool of the family gives it.
-    public var description: String { "\(code): \(message)" }
+    /// The texts of the warnings of the same call, each as `CODE: message`. A warning often tells the cause of the
+    /// error, for example `BOARD_UNREADABLE`.
+    public let warnings: [String]
+
+    /// Makes an error.
+    ///
+    /// - Parameters:
+    ///   - code: The code.
+    ///   - message: The message.
+    ///   - warnings: The `extensions.warnings` of the response, as JSON objects with `code` and `message`.
+    init(code: String, message: String, warnings: [Any] = []) {
+        self.code = code
+        self.message = message
+        self.warnings = warnings.compactMap { warning in
+            guard let warning = warning as? [String: Any], let code = warning["code"] as? String else {
+                return nil
+            }
+            return "\(code): \(warning["message"] as? String ?? "")"
+        }
+    }
+
+    /// The text of the error for the model: the code, then the message, as each tool of the family gives it, then the
+    /// warnings of the call.
+    public var description: String {
+        (["\(code): \(message)"] + warnings.map { warning in "Warning \(warning)" }).joined(separator: "\n")
+    }
 
     /// The error of a read of one item whose field is null: no item has the id.
     ///
@@ -217,9 +246,18 @@ enum KanbanToolJSON {
     /// - Returns: The text.
     /// - Throws: The error of the encoder.
     static func text(_ value: Any) throws -> String {
+        try text(encoding: KanbanToolAnswer(value))
+    }
+
+    /// Gives the JSON text of an answer, exactly as the tool gives it to the model.
+    ///
+    /// - Parameter answer: The answer.
+    /// - Returns: The text.
+    /// - Throws: The error of the encoder.
+    static func text(encoding answer: KanbanToolAnswer) throws -> String {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
-        return String(decoding: try encoder.encode(KanbanToolAnswer(value)), as: UTF8.self)
+        return String(decoding: try encoder.encode(answer), as: UTF8.self)
     }
 }
 

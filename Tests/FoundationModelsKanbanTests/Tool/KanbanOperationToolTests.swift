@@ -37,12 +37,13 @@ struct KanbanOperationToolTests {
         _ json: String,
         of tool: KanbanOperationTool,
         room: Int? = nil,
+        counting count: @escaping @Sendable (String) -> Int = { text in text.count },
         sink: (any OperationEventSink)? = nil
     ) async throws -> String {
         guard room != nil || sink != nil else {
             return try await tool.call(arguments: GeneratedContent(json: json))
         }
-        let budget = room.map { room in ModelTextBudget(tokensLeft: { room }, countTokens: { text in text.count }) }
+        let budget = room.map { room in ModelTextBudget(tokensLeft: { room }, countTokens: { text in count(text) }) }
         let context = ToolContext(
             sessionID: .init(), runPlane: RunPlane(), sink: sink ?? NoSink(), tool: "kanban", op: "kanban",
             completionToken: "token", isCancelled: { false }, modelTextBudget: budget)
@@ -262,6 +263,39 @@ struct KanbanOperationToolTests {
         #expect(nextIDs == [ids[1]])
     }
 
+    @Test("A cut page fits the room also with a token counter whose counts do not add up")
+    func cutFitsNonAdditiveCounter() async throws {
+        let directory = try TemporaryDirectory()
+        let tool = try await Self.makeTool(in: directory)
+        // About 4 characters a token, as a model counts: the count of two texts is not the sum of their counts.
+        let count: @Sendable (String) -> Int = { text in text.utf8.count / 4 }
+        let room = 105
+        let page = try await Self.answer(#"{"op": "list tasks", "limit": 3}"#, of: tool, room: room, counting: count)
+        await tool.graph.close()
+        #expect(try Self.value(KanbanToolContext.cutKey, in: page) is String, "\(page)")
+        #expect(count(page) <= room, "\(count(page)): \(page)")
+    }
+
+    @Test("The warnings of a read reach the answer of the tool")
+    func readWarningsReachAnswer() async throws {
+        let directory = try TemporaryDirectory()
+        let tool = try await Self.makeTool(in: directory)
+        _ = try await Self.answer(#"{"op": "add task", "title": "Twin task"}"#, of: tool)
+        _ = try await Self.answer(#"{"op": "add task", "title": "Twin task"}"#, of: tool)
+        let shown = try await Self.answer(#"{"op": "show task", "id": "twin-task"}"#, of: tool)
+        await tool.graph.close()
+        let warnings = try #require(try Self.value(KanbanToolContext.warningsKey, in: shown) as? [[String: Any]], "\(shown)")
+        #expect(warnings.compactMap { $0["code"] as? String }.contains(RefResolver.sharedTitleSlugWarningCode))
+    }
+
+    @Test("The text of an error of the tool names the warnings of the same call")
+    func errorNamesWarnings() {
+        let error = KanbanToolError(
+            code: "BOARD_UNREADABLE", message: "The board cannot be read now.",
+            warnings: [["code": "BOARD_UNREADABLE", "message": "The log of the board is broken."]])
+        #expect(error.description == "BOARD_UNREADABLE: The board cannot be read now.\nWarning BOARD_UNREADABLE: The log of the board is broken.")
+    }
+
     @Test("The warnings of a call reach the answer of the tool")
     func warningsReachAnswer() async throws {
         let directory = try TemporaryDirectory()
@@ -330,7 +364,7 @@ struct KanbanOperationToolTests {
 
     // MARK: - run kanban
 
-    @Test("run kanban gives the answer of KanbanTool, with the variables as an object or as a text")
+    @Test("run kanban gives the answer of KanbanTool, with the variables as an object or a text, in each form of the key")
     func runKanban() async throws {
         let directory = try TemporaryDirectory()
         let tool = try await Self.makeTool(in: directory)
@@ -342,9 +376,15 @@ struct KanbanOperationToolTests {
         let plain = try await KanbanTool(graph: tool.graph).call(
             arguments: KanbanArguments(
                 GeneratedContent(json: ##"{"query": "\##(document)", "variables": {"filter": "#paged"}}"##)))
+        let wrapped = try await Self.answer(
+            ##"{"arguments": {"op": "run kanban", "query": "\##(document)", "variables": {"filter": "#paged"}}}"##, of: tool)
+        let otherCase = try await Self.answer(
+            ##"{"op": "run kanban", "query": "\##(document)", "Variables": {"filter": "#paged"}}"##, of: tool)
         await tool.graph.close()
         #expect(try Self.sameJSON(object, plain), "\(object)")
         #expect(try Self.sameJSON(text, plain), "\(text)")
+        #expect(try Self.sameJSON(wrapped, plain), "\(wrapped)")
+        #expect(try Self.sameJSON(otherCase, plain), "\(otherCase)")
         #expect(plain.contains("Parser"), "\(plain)")
     }
 }

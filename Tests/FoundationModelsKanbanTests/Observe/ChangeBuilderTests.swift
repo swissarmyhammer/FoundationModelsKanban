@@ -360,25 +360,32 @@ struct ChangeBuilderTests {
         TaskOperationTests.taskField("removeTask", of: refs.task)
     }
 
-    /// Makes a field of a case that does not read the refs of the case.
+    /// Makes a field of a case that does not read the refs of the case. ``ChangeFilterTests`` uses it too, with the
+    /// ULID of its fixture task as the refs.
     ///
     /// - Parameter field: The field.
     /// - Returns: A function that gives the field for each refs.
-    static func fixedField(_ field: String) -> @Sendable (CaseRefs) -> String {
+    static func fixedField<Refs>(_ field: String) -> @Sendable (Refs) -> String {
         { _ in field }
     }
 
     /// The `removeColumn` field of the empty column `done`.
-    static let deleteDoneField = fixedField(CommentTests.nodeField("removeColumn", naming: TaskOperationTests.doneSlug))
+    static let deleteDoneField: @Sendable (CaseRefs) -> String = fixedField(
+        CommentTests.nodeField("removeColumn", naming: TaskOperationTests.doneSlug)
+    )
 
     /// The `removeActor` field of `alice`.
-    static let deleteAliceField = fixedField(CommentTests.nodeField("removeActor", naming: AddUpdateTaskTests.alice))
+    static let deleteAliceField: @Sendable (CaseRefs) -> String = fixedField(
+        CommentTests.nodeField("removeActor", naming: AddUpdateTaskTests.alice)
+    )
 
     /// The `removeTag` field of `bug`.
-    static let deleteBugField = fixedField(TagMutationTests.removeTag())
+    static let deleteBugField: @Sendable (CaseRefs) -> String = fixedField(TagMutationTests.removeTag())
 
     /// The `updateTag` field that renames `bug` to `defect`.
-    static let renameBugField = fixedField(TagMutationTests.updateTag(to: TagMutationTests.defect))
+    static let renameBugField: @Sendable (CaseRefs) -> String = fixedField(
+        TagMutationTests.updateTag(to: TagMutationTests.defect)
+    )
 
     /// Makes the `addComment` field on the fixture task.
     ///

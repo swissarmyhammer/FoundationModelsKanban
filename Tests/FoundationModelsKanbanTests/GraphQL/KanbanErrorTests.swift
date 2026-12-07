@@ -72,6 +72,7 @@ struct KanbanErrorTests {
         (.noPreviousColumn(task: "^aaaaaaa", column: firstColumn), "NO_PREVIOUS_COLUMN"),
         (.boardBusy(attempts: commitAttempts), "BOARD_BUSY"),
         (.incompatibleBoard(directory: rustBoardPath), "INCOMPATIBLE_BOARD"),
+        (.unreadableBoard(reference: "x"), "BOARD_UNREADABLE"),
         (.ambiguousChecklistItem(task: "^aaaaaaa", item: "add", matches: checklistMatches), "AMBIGUOUS_ITEM"),
         (.emptyChecklistItemText, "INVALID_ITEM_TEXT"),
         (.conflictingChecklistItemState(text: "- [x] a", checked: false), "CONFLICTING_ITEM_STATE"),
@@ -568,6 +569,17 @@ struct KanbanErrorTests {
                 == "This client reaches only the board of the folder of its session, so the call cannot name the board "
                 + "\"\(CrossRepoReadTests.missingKey)\". Leave out the board ref, or name the board of that folder, and "
                 + "then send the call again."
+        )
+    }
+
+    @Test("BOARD_UNREADABLE names the board ref and tells the caller to read the warning of the call")
+    func unreadableBoardMessage() {
+        let error = KanbanError.unreadableBoard(reference: CrossRepoReadTests.missingKey)
+        #expect(error.code == UnreadableRelatedBoardTests.warningCode)
+        #expect(
+            error.message
+                == "The board \"\(CrossRepoReadTests.missingKey)\" cannot be read now. The warning BOARD_UNREADABLE of "
+                + "this call tells why. Correct the board, or read the current board."
         )
     }
 

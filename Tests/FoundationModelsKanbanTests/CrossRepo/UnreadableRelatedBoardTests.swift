@@ -191,10 +191,10 @@ struct UnreadableRelatedBoardTests {
     }
 
     @Test(
-        "The root field tasks or searchTasks of a related board that cannot be read gives NOT_FOUND, not an empty page",
+        "The root field tasks or searchTasks of a related board that cannot be read gives BOARD_UNREADABLE, not an empty page",
         arguments: Breakage.allCases, rootTaskFields
     )
-    func rootTaskFieldOfUnreadableBoardGivesNotFound(
+    func rootTaskFieldOfUnreadableBoardGivesUnreadable(
         breakage: Breakage,
         field: (name: String, arguments: String, selection: String)
     ) async throws {
@@ -204,12 +204,12 @@ struct UnreadableRelatedBoardTests {
         let document = #"{ \#(field.name)(board: "\#(key)"\#(field.arguments)) \#(field.selection) }"#
         let response = try await KanbanGraphTests.execute(document, on: app)
         await app.close()
-        let expected = KanbanError.notFound(type: .board, reference: key)
+        let expected = KanbanError.unreadableBoard(reference: key)
         try ErrorCoverageTests.expectFailure(
             of: field.name,
             in: response,
             giving: expected,
-            coded: "NOT_FOUND",
+            coded: Self.warningCode,
             isNullable: false
         )
         try Self.expectUnreadableWarning(in: response, for: dependency.repos)

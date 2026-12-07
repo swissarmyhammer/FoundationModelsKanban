@@ -349,6 +349,35 @@ struct CrossRepoWriteTests {
         #expect(!Self.hasBoardDirectory(inRepoAt: repos.app))
     }
 
+    @Test(
+        "updateTag with the full URI of a tag of the related board and the board field of another board renames the tag of the board of the URI"
+    )
+    func updateTagURIBoardWinsOverBoardField() async throws {
+        let repos = try await CrossRepoFixture.SideBySide.make()
+        let app = try GitGraphFixture.makeGraph(at: repos.app)
+        let reference = try Self.libKey()
+        let bug = TagMutationTests.bug
+        let defect = TagMutationTests.defect
+        // The two boards each have the tag bug, so the board field names a tag that the call could rename.
+        let addToLib = #"addTag(input: { \#(Self.boardField(reference)), name: "\#(bug)" }) { id }"#
+        _ = try await CommentTests.run(addToLib, on: app)
+        _ = try await CommentTests.run(TagMutationTests.addTag(named: bug), on: app)
+        let uri = "kanban://\(reference)/tag/\(bug)"
+        let update =
+            #"updateTag(input: { id: "\#(uri)", name: "\#(defect)", \#(Self.boardField(try Self.appKey())) }) { id }"#
+        let response = try await CommentTests.run(update, on: app)
+        #expect(try Self.hasNoErrors(response), "\(response)")
+        // The URI names its own board, so the call ignores the board field and renames the tag of lib.
+        #expect(try !BoardMutationTests.events(of: .tag(slug: defect), inRepoAt: repos.lib).isEmpty)
+        let redirect = try BoardMutationTests.events(of: .tag(slug: bug), inRepoAt: repos.lib).last?.patch
+        #expect(redirect?.set[PropertyName.renamedTo] == .ref(.local(.tag(slug: defect))))
+        // The tag bug of the current board keeps its name.
+        #expect(try BoardMutationTests.events(of: .tag(slug: defect), inRepoAt: repos.app).isEmpty)
+        let appBug = try BoardMutationTests.events(of: .tag(slug: bug), inRepoAt: repos.app)
+        #expect(!appBug.isEmpty)
+        #expect(appBug.allSatisfy { $0.patch.set[PropertyName.renamedTo] == nil })
+    }
+
     @Test("The session actor is the assignee of a new task in a related board that knew the actor before the call")
     func knownActorOfRelatedBoardIsAssignee() async throws {
         let repos = try await CrossRepoFixture.SideBySide.make()

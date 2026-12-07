@@ -331,15 +331,34 @@ extension RunKanban {
     /// object, as ``KanbanTool`` takes them. The parameter of the operation is a text, because a `@Generable` value
     /// cannot be a free JSON object.
     ///
+    /// The payload is read as the resolver reads it: a payload in one `arguments` key is unwrapped
+    /// (`OperationResolver.unwrappingArguments(_:)`), and a key matches `variables` in each letter case and with each
+    /// `_`, `-`, or white space, as the resolver compares a key (``compacted(_:)``).
+    ///
     /// - Parameter arguments: The payload of a call.
     /// - Returns: The same payload, with `variables` as text when it was an object.
     static func normalized(_ arguments: GeneratedContent) -> GeneratedContent {
-        guard case .structure(var properties, let keys) = arguments.kind,
-            let variables = properties[Key.variables], case .structure = variables.kind
-        else {
+        let payload = OperationResolver.unwrappingArguments(arguments)
+        guard case .structure(var properties, let keys) = payload.kind else {
             return arguments
         }
-        properties[Key.variables] = GeneratedContent(variables.jsonString)
-        return GeneratedContent(kind: .structure(properties: properties, orderedKeys: keys))
+        let target = compacted(Key.variables)
+        var changed = false
+        for (key, value) in properties where compacted(key) == target {
+            if case .structure = value.kind {
+                properties[key] = GeneratedContent(value.jsonString)
+                changed = true
+            }
+        }
+        return changed ? GeneratedContent(kind: .structure(properties: properties, orderedKeys: keys)) : arguments
+    }
+
+    /// Gives a key in the form in which the resolver of the operation tool compares keys: in lowercase, with no `_`,
+    /// `-`, or white space. The resolver has this rule in `OperationResolver.compacted(_:)`, which is not public.
+    ///
+    /// - Parameter key: The key.
+    /// - Returns: The compared form.
+    private static func compacted(_ key: String) -> String {
+        String(key.lowercased().filter { character in character != "_" && character != "-" && !character.isWhitespace })
     }
 }

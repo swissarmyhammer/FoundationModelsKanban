@@ -49,8 +49,8 @@ return { board: r.data.board, errors: r.errors ?? [], warnings: r.extensions?.wa
 {"board":{"name":"my-project","summary":{"done":0,"ready":0,"total":0}},"errors":[],"warnings":[]}
 ```
 
-- Each error has `extensions.code`, for example `NOT_FOUND`. The `message` tells you how to correct the call.
-- Read `extensions.warnings` after each call. A warning tells you that the call did the work in a different way than you asked. Each warning has a `message` and a `code`. The call is done, and its changes are written.
+- Each error of `runKanban` has `extensions.code`, for example `NOT_FOUND`. The error of each other function starts with the code. The `message` tells you how to correct the call.
+- Read the warnings after each call: `extensions.warnings` of a `runKanban` answer, and `warnings` of the answer of each other function. A warning tells you that the call did the work in a different way than you asked. Each warning has a `message` and a `code`. The call is done, and its changes are written. When a function gives an error, its text also names the warnings of the call.
 - Each mutation takes one `input` argument, and `input` is required. A mutation with no field to give takes `input: {}`, for example `mutation { undoChange(input: {}) { ops } }`.
 - All mutation fields of one document are one transaction. `undoChange` reverses all of the transaction.
 - To learn the schema, query `__schema` or `__type`.

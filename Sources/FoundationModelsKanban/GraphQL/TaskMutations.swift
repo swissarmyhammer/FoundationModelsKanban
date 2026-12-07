@@ -114,9 +114,10 @@ private struct UpdateTaskInput: TaskReferenceInput, TaskPriorityInput, ChangedBo
 
 /// The rule of the tags of one `updateTask` field: a tag can be in `addTags` or in `removeTags`, not in the two.
 enum TagChange {
-    /// Checks that no tag is in the two lists. Each name is read as `addTags` and `removeTags` read it
+    /// Checks that no tag is in the two lists. Each name is read as the write reads it
     /// (``RefResolver/tag(named:includingTombstones:)``): a name, a slug, the stored form `tag/<slug>`, or a tag URI,
-    /// after the rename redirect. Thus `Bug`, `bug`, `tag/bug`, and the URI of the tag are one tag, and the name
+    /// after the rename redirect. A tag URI of `addTags` names no tombstone, as for `tagTask`; one of `removeTags` can,
+    /// as for `untagTask`. Thus `Bug`, `bug`, `tag/bug`, and the URI of the tag are one tag, and the name
     /// `area/backend` stays a name.
     ///
     /// - Parameters:
@@ -135,10 +136,12 @@ enum TagChange {
         }
         var removedTags: Set<LocalRef> = []
         for name in removed {
-            removedTags.insert(try tag(named: name, resolvingWith: resolver))
+            // As `untagTask` reads the tags that it removes: a tombstone too.
+            removedTags.insert(try tag(named: name, includingTombstones: true, resolvingWith: resolver))
         }
         var both: [String] = []
-        for name in added where removedTags.contains(try tag(named: name, resolvingWith: resolver)) {
+        // As `tagRefs` reads the tags that it adds: no tombstone.
+        for name in added where removedTags.contains(try tag(named: name, includingTombstones: false, resolvingWith: resolver)) {
             both.append(name)
         }
         guard both.isEmpty else {
@@ -146,25 +149,23 @@ enum TagChange {
         }
     }
 
-    /// Gives the tag that a name names, with no write, after the rename redirect: the tag node, or the ref that a new
-    /// tag of the name gets.
+    /// Gives the tag that a name names, with no write, after the rename redirect: the read of `untagTask`
+    /// (``TagReference/ref``, ``Graph/tagRef(redirectedFrom:)``).
     ///
     /// - Parameters:
     ///   - name: The name.
+    ///   - includesTombstones: `true` when a tag URI can name a tombstone.
     ///   - resolver: The resolver of the forgiving refs of the board.
     /// - Returns: The local ref of the tag.
     /// - Throws: An error of a name that is not valid, from the resolver.
-    private static func tag(named name: String, resolvingWith resolver: RefResolver) throws(KanbanError) -> LocalRef {
-        let ref: LocalRef
-        switch try resolver.tag(named: name, includingTombstones: true) {
-        case .node(let node): ref = node
-        case .name(let tagName): ref = .tag(slug: tagName.slug.value)
-        }
-        // A name follows the rename redirect too, as `removeTags` and `addTags` do when they write.
-        return resolver.graph.tagRef(redirectedFrom: ref)
+    private static func tag(
+        named name: String,
+        includingTombstones includesTombstones: Bool,
+        resolvingWith resolver: RefResolver
+    ) throws(KanbanError) -> LocalRef {
+        resolver.graph.tagRef(redirectedFrom: try resolver.tag(named: name, includingTombstones: includesTombstones).ref)
     }
 }
-
 
 /// The changes of one `addTask`, `updateTask`, `moveTask`, or `copyTask` field to one task, with each ref in the stored
 /// form (plan.md §4.3).
