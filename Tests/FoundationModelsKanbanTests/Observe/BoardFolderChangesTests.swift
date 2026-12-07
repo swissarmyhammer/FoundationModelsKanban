@@ -208,9 +208,17 @@ struct BoardFolderChangesTests {
         let host = HostFixture.makeHost()
         let changes = try await host.boardChanges(inFolder: directory.url)
         try BoardWatcherTests.writeLaterTitle(to: task, mintingFrom: &ids, in: log)
+        // The stamp of the board when the write is complete, read before any change comes. Nothing writes the board
+        // after this. One write can give more than one file event, so an earlier change of the same task can hold the
+        // stamp of a state during the write; the change after the last event must hold this stamp. The test thus does
+        // not depend on the time between the change and a second read of the board.
+        let expected = try #require(host.boardStamp(ofFolder: directory.url))
         let file = log.fileURL(for: .task(task))
-        let change = try #require(try await Self.firstChange(ofKind: .tasksChanged([taskID]), in: changes, at: file))
-        #expect(change.stamp == host.boardStamp(ofFolder: directory.url))
+        let kind = BoardFolderChange.Kind.tasksChanged([taskID])
+        let change = try await Self.firstChange(of: changes, waitingFor: "\(kind) with the stamp after the write", at: file) {
+            change in change.kind == kind && change.stamp == expected
+        }
+        #expect(change != nil)
         await host.close()
     }
 
@@ -351,17 +359,17 @@ struct BoardFolderChangesTests {
         _ = try await CommentTests.run(add, on: graph)
         let files = try FileManager.default.contentsOfDirectory(atPath: log.directory.appending(path: "comments").path)
         let comment = try #require(files.first { file in file.hasSuffix(".jsonl") }).dropLast(".jsonl".count)
-        let delete = CommentTests.nodeField("deleteComment", naming: String(comment))
+        let delete = CommentTests.nodeField("removeComment", naming: String(comment))
         #expect(!(try await CommentTests.run(delete, on: graph)).contains("errors"))
         await graph.close()
         #expect(await reader.changes(after: [log.directory]).map(\.kind).contains(.tasksChanged([taskID])))
     }
 
     @Test("A column and a tag that are made and deleted before the first batch give boardChanged", arguments: [
-        (ColumnActorTests.addQA, CommentTests.nodeField(MutationName.deleteColumn, naming: ColumnActorTests.qaSlug)),
+        (ColumnActorTests.addQA, CommentTests.nodeField(MutationName.removeColumn, naming: ColumnActorTests.qaSlug)),
         (
             TagMutationTests.addTag(named: TagMutationTests.bug),
-            CommentTests.nodeField(MutationName.deleteTag, naming: TagMutationTests.bug)
+            CommentTests.nodeField(MutationName.removeTag, naming: TagMutationTests.bug)
         ),
     ])
     func boardNodeDeletedBeforeFirstBatchGivesBoardChanged(add: String, delete: String) async throws {
