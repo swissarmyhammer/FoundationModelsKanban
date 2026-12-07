@@ -22,6 +22,9 @@ struct TaskSearchTests {
     /// A word of the title of the done third task only.
     static let doneWord = "ship"
 
+    /// A word of ``QueryFixture/commentBody``, the comment of the first task. No task has the word.
+    static let commentWord = "looks"
+
     /// A word of ``AddUpdateTaskTests/title``, the title of the task that the `addTask` test adds. No task of the
     /// engine fixture has the word.
     static let addedWord = "guide"
@@ -212,6 +215,12 @@ struct TaskSearchTests {
     func failingEmbedderStillReturnsResults() async throws {
         let hits = try await Self.hits(searchingWith: Self.query(Self.titleWord), embeddingWith: FailingEmbedder())
         #expect(hits.first?.task.id == Self.id(ofTask: ReadinessFixture.second))
+    }
+
+    @Test("A word of a comment finds the task of the comment")
+    func commentWordFindsTask() async throws {
+        let hits = try await Self.hits(searchingWith: Self.query(Self.commentWord))
+        #expect(hits.map(\.task.id) == [Self.id(ofTask: ReadinessFixture.first)])
     }
 
     // MARK: - Selection
@@ -420,7 +429,7 @@ struct TaskSearchTests {
     }
 
     /// Writes the fixture logs of the engine tests, plus a terminal column after the `todo` column, so that the task
-    /// of the fixture is not done.
+    /// of the fixture is not done, and a body of the task, so that the search has a text to embed.
     ///
     /// - Parameter root: The root directory of the repo.
     /// - Returns: The ULID of the task of the fixture.
@@ -430,7 +439,13 @@ struct TaskSearchTests {
             node: doneColumn,
             set: ["name": .json(.string(ReadinessFixture.done)), "order": .json(.number(Number(doneColumnOrder)))]
         )
-        try KanbanGraphTests.append(column, mintingFrom: &ids, to: EventLog(repositoryAt: root))
+        let body = try PatchInput(
+            node: .task(task),
+            edit: PatchEdit(body: UnifiedDiff(from: "", to: QueryFixture.firstBody).text)
+        )
+        for patch in [column, body] {
+            try KanbanGraphTests.append(patch, mintingFrom: &ids, to: EventLog(repositoryAt: root))
+        }
         return task
     }
 }

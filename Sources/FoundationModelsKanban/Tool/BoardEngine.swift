@@ -394,14 +394,12 @@ actor BoardEngine {
         return taken
     }
 
-    /// Stops the file watcher, ends each subscription of the board, and cancels the embeddings of the search in the
-    /// background. After the call returns, a change of a file applies nothing. The board stays in memory, and a
-    /// search uses the keyword index. A second call does nothing. A retired engine closes too: its subscriptions end.
+    /// Stops the file watcher, and ends each subscription of the board. After the call returns, a change of a file
+    /// applies nothing. The board and its search stay in memory. A second call does nothing. A retired engine closes too: its subscriptions end.
     func close() async {
         feed.finish()
         let watch = activeWatch
         watchState = .closed
-        await session.source.search.stopEmbedding()
         await watch?.end()
     }
 

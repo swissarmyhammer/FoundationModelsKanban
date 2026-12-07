@@ -48,17 +48,20 @@ struct NodeSearchItem: SearchableMetadata, Hashable {
     /// The text between two parts of the rendered block.
     private static let partSeparator = "\n"
 
-    /// The text between two tag names in the rendered block.
-    private static let tagSeparator = " "
+    /// The text between two paragraphs of the long text.
+    private static let paragraphSeparator = "\n\n"
 
     /// The full URI of the node: the join key of the catalog.
     let id: String
 
+    /// The display name of the node.
+    private let name: String
+
     /// The metadata and the cross references of the node.
     let searchMetadata: SearchMetadata
 
-    /// The text that the search ranks.
-    private let block: String
+    /// The long text of the node: its body, and the body of each live comment of a task. `nil` for no text.
+    private let longText: String?
 
     /// Makes the item of a node.
     ///
@@ -79,20 +82,24 @@ struct NodeSearchItem: SearchableMetadata, Hashable {
             Key.type: .text(node.ref.nodeType.pathSegment),
         ]
         var references: [MetadataReference] = []
-        var blockParts = [names.name]
+        var paragraphs = [fields.body]
         switch node {
         case .task(let state):
             let task = TaskObject(view: view, slot: slot, state: state)
             values.merge(Self.values(of: task)) { _, new in new }
             references = Self.references(of: task)
-            blockParts.append(task.tags.map(\.name).joined(separator: Self.tagSeparator))
+            paragraphs += view.graph.comments(ofTaskAt: slot).compactMap { comment in
+                view.graph.node(at: comment)?.state.fields.body
+            }
         case .comment(let state):
             references = Self.references(of: CommentObject(view: view, slot: slot, state: state))
         case .board, .column, .actor, .tag:
             break
         }
         searchMetadata = SearchMetadata(values, references: references)
-        block = (blockParts + [fields.body]).joined(separator: Self.partSeparator)
+        let text = paragraphs.filter { paragraph in !paragraph.isEmpty }.joined(separator: Self.paragraphSeparator)
+        longText = text.isEmpty ? nil : text
+        name = names.name
     }
 
     /// Makes the catalog item of a task.
@@ -102,11 +109,20 @@ struct NodeSearchItem: SearchableMetadata, Hashable {
         self.init(of: .task(task.state), at: task.slot, in: task.view)
     }
 
-    /// Renders the node to the text of its search surface: the name, the tag names of a task, and the body.
+    /// Renders the node to one text: the name and the long text.
     ///
     /// - Returns: The rendered block.
     func renderBlock() -> String {
-        block
+        [name, longText ?? ""].joined(separator: Self.partSeparator)
+    }
+
+    /// Gives the long text of the node, which BM25 and the embedding read: its body, and the body of each live comment
+    /// of a task. The short texts of ``searchMetadata`` hold the name and the tags.
+    ///
+    /// - Parameter block: The rendered block. The long text does not come from it.
+    /// - Returns: The long text, or `nil` for a node with no body and no comment.
+    func renderBody(from block: String) -> String? {
+        longText
     }
 }
 
