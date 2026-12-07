@@ -311,7 +311,7 @@ struct ChangeBuilderTests {
     static let edgeAndMarkerTags = MutationCase(
         "updateTask with an edge tag and a body marker",
         running: { refs in
-            let input = ##"body: "#\##(AddUpdateTaskTests.alphaSlug)", tags: ["\##(AddUpdateTaskTests.zetaSlug)"]"##
+            let input = ##"body: "#\##(AddUpdateTaskTests.alphaSlug)", addTags: ["\##(AddUpdateTaskTests.zetaSlug)"]"##
             return AddUpdateTaskTests.updateTask(refs.task, with: input)
         },
         changing: [(.task, .updated), (.tag, .created), (.tag, .created)]

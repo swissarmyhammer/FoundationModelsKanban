@@ -57,7 +57,7 @@ struct TaskOperationTests {
     private static let ghost = "ghost"
 
     /// The body of a task with a marker of ``AddUpdateTaskTests/markerSlug`` between two words.
-    private static let markedBody = taskBody(withMarker: AddUpdateTaskTests.markerSlug)
+    static let markedBody = taskBody(withMarker: AddUpdateTaskTests.markerSlug)
 
     /// Each marker text of the marker remove test, with the slug of its tag: a marker with no `_`, and a marker with
     /// `_` from the tag name rule.
@@ -67,10 +67,10 @@ struct TaskOperationTests {
     ]
 
     /// ``markedBody`` after the remove of the marker and its adjacent space.
-    private static let unmarkedBody = "Fix now\n"
+    static let unmarkedBody = "Fix now\n"
 
     /// The variables that give ``markedBody`` to the variable `$body`.
-    private static let markedBodyVariables: [String: Map] = ["body": .string(markedBody)]
+    static let markedBodyVariables: [String: Map] = ["body": .string(markedBody)]
 
     /// The selection of a task field that gives the name of each tag.
     private static let tagsSelection = "{ tags { name } }"
@@ -791,7 +791,8 @@ struct TaskOperationTests {
         let directory = try TemporaryDirectory()
         let fixture = try ColumnActorTests.makeFixtureGraph(in: directory)
         let marker = AddUpdateTaskTests.markerSlug
-        let both = AddUpdateTaskTests.updateTask(fixture.task, with: "body: $body, \(Self.tagsInput(marker))")
+        let tag = AddUpdateTaskTests.addTagsInput(marker)
+        let both = AddUpdateTaskTests.updateTask(fixture.task, with: "body: $body, \(tag)")
         _ = try await KanbanGraphTests.execute(
             AddUpdateTaskTests.bodyMutation(of: both),
             variables: Self.markedBodyVariables,
@@ -817,8 +818,9 @@ struct TaskOperationTests {
         let directory = try TemporaryDirectory()
         let task = try AddUpdateTaskTests.fixtureTask()
         let input = Self.tagsInput(AddUpdateTaskTests.markerSlug)
+        let tag = AddUpdateTaskTests.addTagsInput(AddUpdateTaskTests.markerSlug)
         let response = try await Self.respond(
-            toFields: AddUpdateTaskTests.updateTask(task, with: "body: $body, \(input)"),
+            toFields: AddUpdateTaskTests.updateTask(task, with: "body: $body, \(tag)"),
             Self.taskField("untagTask", of: task, with: input, selecting: Self.tagsSelection),
             with: Self.markedBodyVariables,
             in: directory

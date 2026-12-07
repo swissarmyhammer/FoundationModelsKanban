@@ -85,8 +85,13 @@ private struct UpdateTaskInput: TaskReferenceInput, TaskPriorityInput, ChangedBo
     /// The new actors of the task.
     let assignees: FieldUpdate<[NodeID]>
 
-    /// The new tags of the task: tag names, slugs, stored local forms `tag/<slug>`, or tag URIs.
-    let tags: FieldUpdate<[String]>
+    /// The tags to add to the task, the same as `tagTask`: tag names, slugs, stored local forms `tag/<slug>`, or tag
+    /// URIs. The edit changes only the tags that it names, so two callers do not lose a change (decision of the
+    /// coordinator, 2026-12-07: no `tags` that replaces the set).
+    let addTags: [String]?
+
+    /// The tags to remove from the task, the same as `untagTask`: also their `#markers` in the body.
+    let removeTags: [String]?
 
     /// The new dependencies of the task.
     let dependsOn: FieldUpdate<[NodeID]>
@@ -106,6 +111,33 @@ private struct UpdateTaskInput: TaskReferenceInput, TaskPriorityInput, ChangedBo
 }
 
 // MARK: - Change
+
+/// The rule of the tags of one `updateTask` field: a tag can be in `addTags` or in `removeTags`, not in the two.
+enum TagChange {
+    /// Checks that no tag is in the two lists. Two names compare by the slug of the last segment of the name, so
+    /// `Bug`, `bug`, `tag/bug`, and a tag URI that ends in `bug` are one tag.
+    ///
+    /// - Parameters:
+    ///   - added: The `addTags` of the input, or `nil`.
+    ///   - removed: The `removeTags` of the input, or `nil`.
+    /// - Throws: ``KanbanError/conflictingTagChange(tags:)`` with each name of `addTags` that is also in
+    ///   `removeTags`.
+    static func check(adding added: [String]?, removing removed: [String]?) throws(KanbanError) {
+        let removedSlugs = Set((removed ?? []).map(slug))
+        let both = (added ?? []).filter { name in removedSlugs.contains(slug(of: name)) }
+        guard both.isEmpty else {
+            throw .conflictingTagChange(tags: both)
+        }
+    }
+
+    /// Gives the slug of the last segment of a tag name.
+    ///
+    /// - Parameter name: The name: a name, a slug, `tag/<slug>`, or a tag URI.
+    /// - Returns: The slug text.
+    private static func slug(of name: String) -> String {
+        Slug.normalizedText(of: String(name.split(separator: "/").last ?? Substring(name)))
+    }
+}
 
 /// The changes of one `addTask`, `updateTask`, `moveTask`, or `copyTask` field to one task, with each ref in the stored
 /// form (plan.md §4.3).
@@ -203,9 +235,10 @@ extension KanbanResolver {
         let task = try await context.changeTask(named: MutationName.updateTask, on: board) { work, resolver, time in
             let ref = try resolver.nodeRef(for: input.id, ofType: .task)
             try work.graph.checkVersion(of: ref, against: input.ifVersion, namedBy: input.id)
+            try TagChange.check(adding: input.addTags, removing: input.removeTags)
             let edges = try work.edges(
                 assignees: input.assignees.value(clearingTo: []),
-                tags: input.tags.value(clearingTo: []),
+                tags: nil,
                 dependsOn: input.dependsOn.value(clearingTo: []),
                 resolvingWith: resolver,
                 at: time
@@ -221,6 +254,13 @@ extension KanbanResolver {
             let values = place.merging([PropertyName.title: title]) { _, title in title }
             let change = TaskChange(values: values, body: input.body, edges: edges)
             let warnings = try work.write(change, toTask: ref, inBoard: resolver.boardKey, at: time)
+            if let addTags = input.addTags, !addTags.isEmpty {
+                let tags = try work.tagRefs(named: addTags, resolvingWith: resolver, at: time)
+                try work.apply(PatchInput(node: ref, add: [PropertyName.tags: tags]), at: time)
+            }
+            if let removeTags = input.removeTags, !removeTags.isEmpty {
+                try work.untag(ref, removing: removeTags, resolvingWith: resolver, at: time)
+            }
             return TaskWrite(ref: ref, warnings: warnings + PriorityValue.warnings(of: input.priority))
         }
         await context.warnIfNull(input.title, forField: PropertyName.title, of: MutationName.updateTask)
@@ -777,7 +817,8 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
                 InputField("title", at: \.title.value).description(SchemaDescription.changedTaskTitle)
                 Self.makeChangedBodyField()
                 InputField("assignees", at: \.assignees.value).description(SchemaDescription.changedTaskAssignees)
-                InputField("tags", at: \.tags.value).description(SchemaDescription.changedTaskTags)
+                InputField("addTags", at: \.addTags).description(SchemaDescription.updateTaskAddTags)
+                InputField("removeTags", at: \.removeTags).description(SchemaDescription.updateTaskRemoveTags)
                 InputField("dependsOn", at: \.dependsOn.value).description(SchemaDescription.updateTaskDependsOn)
                 InputField("column", at: \.column).description(SchemaDescription.updateTaskColumn)
                 Self.makeTaskPriorityField()

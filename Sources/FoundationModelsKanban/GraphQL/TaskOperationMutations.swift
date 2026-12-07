@@ -527,7 +527,7 @@ extension WorkingCopy {
     /// - Throws: ``KanbanError/notFound(type:reference:)`` when a tag URI names no tag, or the graph does not have the
     ///   task. ``KanbanError/invalidTagName(name:)`` when a name gives an empty slug. An ``EventError`` when the patch
     ///   breaks a rule of the log.
-    fileprivate mutating func untag(
+    mutating func untag(
         _ ref: LocalRef,
         removing names: [String],
         resolvingWith resolver: RefResolver,

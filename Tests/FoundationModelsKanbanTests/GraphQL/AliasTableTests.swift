@@ -120,7 +120,7 @@ struct AliasTableTests {
             mapping: ["dependencies", "dependency", "depends", "deps", "blockers", "prerequisites", "blockedBy"],
             to: "dependsOn"
         ),
-        AliasRow.rows(on: ["addTask", "updateTask", "tagTask", "untagTask"], mapping: ["labels", "label"], to: "tags"),
+        AliasRow.rows(on: ["addTask", "tagTask", "untagTask"], mapping: ["labels", "label"], to: "tags"),
         AliasRow.rows(on: ["renameTag"], mapping: ["tag", "old", "oldName"], to: "from"),
         AliasRow.rows(on: ["renameTag"], mapping: ["name", "new", "newName"], to: "to"),
         AliasRow.rows(on: [MutationName.undoChange, MutationName.redoChange],

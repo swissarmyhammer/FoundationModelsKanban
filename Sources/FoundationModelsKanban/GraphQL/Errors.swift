@@ -95,6 +95,10 @@ enum KanbanError: CodedError, Hashable {
     /// `INVALID_ORDINAL`: the ordinal is not a valid fractional index.
     case invalidOrdinal(ordinal: String)
 
+    /// `INVALID_TASK`: the input of `updateTask` names a tag in `addTags` and in `removeTags`. The tags are the names
+    /// of `addTags` that are also in `removeTags`.
+    case conflictingTagChange(tags: [String])
+
     /// `CONFLICTING_PLACEMENT`: the input of a move gives more than one place field. The fields are the names of
     /// these place fields, in the order of the input type.
     case conflictingPlacement(fields: [String])
@@ -211,6 +215,7 @@ extension KanbanError {
         case .invalidTagName, .reservedTagName, .virtualTagName: "INVALID_TAG_NAME"
         case .invalidSlug, .reservedSlug: "INVALID_SLUG"
         case .invalidOrdinal: "INVALID_ORDINAL"
+        case .conflictingTagChange: "INVALID_TASK"
         case .conflictingPlacement, .conflictingColumnPlacement: "CONFLICTING_PLACEMENT"
         case .missingColumnPlacement: "MISSING_PLACEMENT"
         case .staleWrite: "STALE_WRITE"
@@ -296,6 +301,9 @@ extension KanbanError {
         case .invalidOrdinal(let ordinal):
             "The ordinal \"\(ordinal)\" is not a valid fractional index. Use before or after with a neighbor task, "
                 + "or leave out the ordinal to put the task at the end of the column."
+        case .conflictingTagChange(let tags):
+            "The tags \(tags.joined(separator: Self.listSeparator)) are in addTags and in removeTags. Give each tag in "
+                + "one of the two lists only."
         case .conflictingPlacement(let fields):
             "The input gives more than one place field: \(fields.joined(separator: Self.listSeparator)). "
                 + "Give only one of ordinal, before, and after, or give none of them to put the task at the end of "
@@ -426,7 +434,7 @@ extension KanbanError {
         case .notFound, .nodesNotFound, .boardNotFound, .transactionBoardNotLoaded, .incompatibleBoard, .ambiguousID,
             .actorNotFound, .duplicateID, .columnNotEmpty, .dependencyCycle, .tagRenameCycle, .nothingToUndo,
             .undoConflict, .page, .invalidTagName,
-            .reservedTagName, .virtualTagName, .invalidSlug, .reservedSlug, .invalidOrdinal, .conflictingPlacement, .conflictingColumnPlacement, .missingColumnPlacement,
+            .reservedTagName, .virtualTagName, .invalidSlug, .reservedSlug, .invalidOrdinal, .conflictingTagChange, .conflictingPlacement, .conflictingColumnPlacement, .missingColumnPlacement,
             .staleWrite, .emptyComment, .noPreviousColumn, .boardBusy, .unreachableBoard, .unreachableBoards,
             .checklistItemNotFound, .ambiguousChecklistItem, .emptyChecklistItemText, .multilineChecklistItemText,
             .conflictingChecklistItemState, .conflictingChecklistPlacement:

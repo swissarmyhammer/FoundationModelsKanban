@@ -77,7 +77,7 @@ struct ReservedSlugTests {
         /// `addTask` with a body marker that gives the reserved slug.
         case addTaskMarker
 
-        /// `updateTask` with a tag name that gives the reserved slug.
+        /// `updateTask` with a tag name in `addTags` that gives the reserved slug.
         case updateTaskTag
 
         /// `updateTask` with a body marker that gives the reserved slug.
@@ -113,7 +113,7 @@ struct ReservedSlugTests {
             case .updateTagName: TagMutationTests.updateTag(naming: name)
             case .addTaskTag: AddUpdateTaskTests.addTask(with: TaskOperationTests.tagsInput(name))
             case .addTaskMarker: AddUpdateTaskTests.addTask(with: Self.markerBody(naming: name))
-            case .updateTaskTag: AddUpdateTaskTests.updateTask(task, with: TaskOperationTests.tagsInput(name))
+            case .updateTaskTag: AddUpdateTaskTests.updateTask(task, with: AddUpdateTaskTests.addTagsInput(name))
             case .updateTaskMarker: AddUpdateTaskTests.updateTask(task, with: Self.markerBody(naming: name))
             case .tagTask: TaskOperationTests.taskField("tagTask", of: task, with: TaskOperationTests.tagsInput(name))
             }

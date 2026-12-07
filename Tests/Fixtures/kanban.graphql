@@ -1209,7 +1209,7 @@ input AddTaskInput {
 }
 
 """
-The fields of updateTask. A field that is not set does not change. Null clears the body, the assignees, the tags, or dependsOn; null for the title gives no change and a warning; null for the column or the priority is the same as no value. A list replaces the old list.
+The fields of updateTask. A field that is not set does not change. Null clears the body, the assignees, or dependsOn; null for the title gives no change and a warning; null for the column or the priority is the same as no value. The assignees and dependsOn lists replace the old lists. addTags and removeTags change only the tags that they name.
 """
 input UpdateTaskInput {
   """The task: a full URI or a short form."""
@@ -1229,9 +1229,14 @@ input UpdateTaskInput {
   assignees: [ID!]
 
   """
-  The new tags of the task. Each tag is a tag name, a slug, the stored form tag/<slug>, or a tag URI.
+  The tags to add to the task, the same as tagTask. The other tags of the task do not change. A tag cannot also be in removeTags. Each tag is a tag name, a slug, the stored form tag/<slug>, or a tag URI.
   """
-  tags: [String!]
+  addTags: [String!]
+
+  """
+  The tags to remove from the task, the same as untagTask: also their #markers in the body. The other tags of the task do not change. Each tag is a tag name, a slug, the stored form tag/<slug>, or a tag URI.
+  """
+  removeTags: [String!]
 
   """
   The new list of the tasks that this task depends on. It replaces the old list, and removes from the body the task URLs that the list drops. A short ref names a task of the board of this task. A task ref can also be the title slug of a task, for example fix-login-bug for the title Fix login bug. A ULID or a short id wins over a title slug. When two tasks have the title slug, the call uses the first (a live task, then the lowest id) and gives a SHARED_TITLE_SLUG warning. For a task on a different board, give its full kanban://<board-key>/task/<id> URI.

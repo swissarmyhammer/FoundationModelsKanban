@@ -22,7 +22,7 @@ struct StoredTagRefTests {
     /// The slug of ``slashedName``.
     static let slashedSlug = "area-backend"
 
-    /// Each task mutation field that takes a tag list: `addTask`, `updateTask`, and `tagTask`.
+    /// Each task mutation field that takes a tag list: `addTask`, `updateTask` with `addTags`, and `tagTask`.
     static let tagListFields: [ReservedSlugTests.Refusal] = [.addTaskTag, .updateTaskTag, .tagTask]
 
     /// Each tag text in the stored local form, with the tag name that the text gives. The type segment ignores case,

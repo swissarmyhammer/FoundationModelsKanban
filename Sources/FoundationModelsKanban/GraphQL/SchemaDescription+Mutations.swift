@@ -489,9 +489,10 @@ extension SchemaDescription {
 
     /// The `UpdateTaskInput` type.
     static let updateTaskInput = """
-        The fields of updateTask. A field that is not set does not change. Null clears the body, the assignees, the \
-        tags, or dependsOn; null for the title gives no change and a warning; null for the column or the priority is \
-        the same as no value. A list replaces the old list.
+        The fields of updateTask. A field that is not set does not change. Null clears the body, the assignees, or \
+        dependsOn; null for the title gives no change and a warning; null for the column or the priority is the same \
+        as no value. The assignees and dependsOn lists replace the old lists. addTags and removeTags change only the \
+        tags that they name.
         """
 
     /// The `title` field of `UpdateTaskInput`.
@@ -500,8 +501,18 @@ extension SchemaDescription {
     /// The `assignees` field of `UpdateTaskInput`.
     static let changedTaskAssignees = "The new actors of the task: \(actorForms)."
 
-    /// The `tags` field of `UpdateTaskInput`.
-    static let changedTaskTags = "The new tags of the task. \(tagForms)"
+
+    /// The `addTags` field of `UpdateTaskInput`.
+    static let updateTaskAddTags = """
+        The tags to add to the task, the same as tagTask. The other tags of the task do not change. A tag cannot also \
+        be in removeTags. \(tagForms)
+        """
+
+    /// The `removeTags` field of `UpdateTaskInput`.
+    static let updateTaskRemoveTags = """
+        The tags to remove from the task, the same as untagTask: also their #markers in the body. The other tags of \
+        the task do not change. \(tagForms)
+        """
 
     /// The `MoveTaskInput` type.
     static let moveTaskInput = "The fields of moveTask. \(placementRule)"
