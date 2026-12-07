@@ -92,6 +92,12 @@ struct CrossRepoWriteTests {
             input: #"name: "\#(TagMutationTests.bug)""#,
             ref: .tag(slug: TagMutationTests.bug)
         ),
+        BoardFieldCase(
+            name: MutationName.updateTag,
+            setup: #"addTag(input: { board: "\#(boardMarker)", name: "\#(TagMutationTests.bug)" }) { id }"#,
+            input: #"id: "\#(TagMutationTests.bug)", name: "\#(TagMutationTests.defect)""#,
+            ref: .tag(slug: TagMutationTests.defect)
+        ),
     ]
 
     // MARK: - Helpers

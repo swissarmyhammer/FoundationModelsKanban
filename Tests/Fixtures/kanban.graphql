@@ -1644,6 +1644,11 @@ input UpdateTagInput {
   The new Markdown body: the full text. The call writes the diff from the current body.
   """
   body: String
+
+  """
+  The board to change. A board key, a repo directory name, a repo path, or a kanban://<board-key> URI. No value changes the current board. The short refs of the input name nodes of this board.
+  """
+  board: String
 }
 
 """The node of removeTag."""

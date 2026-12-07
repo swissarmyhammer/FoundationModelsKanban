@@ -141,30 +141,33 @@ struct TagMutationTests {
         CommentTests.nodeField(name, naming: bug, with: input, selecting: selection)
     }
 
-    /// Makes an `updateTag` field that renames a tag: the field gives the tag a new name (divergence.md C4).
+    /// Makes a `removeTag` field.
     ///
     /// - Parameters:
-    ///   - source: The tag to rename, as the `id` of the field writes it: a slug or a full URI.
+    ///   - tag: The tag, as the `id` of the field writes it. The default is ``bug``.
+    ///   - selection: The selection of the field.
+    /// - Returns: The field.
+    static func removeTag(
+        _ tag: String = bug,
+        selecting selection: String = AddUpdateTaskTests.idSelection
+    ) -> String {
+        CommentTests.nodeField(MutationName.removeTag, naming: tag, selecting: selection)
+    }
+
+    /// Makes an `updateTag` field that gives a tag a new name. A name of a new slug renames the tag (divergence.md C4).
+    ///
+    /// - Parameters:
+    ///   - source: The tag to rename, as the `id` of the field writes it: a slug or a full URI. The default is ``bug``.
     ///   - target: The new tag name.
     ///   - selection: The selection of the field.
     /// - Returns: The field.
     static func updateTag(
-        renaming source: String,
+        renaming source: String = bug,
         to target: String,
         selecting selection: String = tagSelection
     ) -> String {
         let name = #"name: "\#(target)""#
         return CommentTests.nodeField(MutationName.updateTag, naming: source, with: name, selecting: selection)
-    }
-
-    /// Makes an `updateTag` field that gives a new name to ``bug``.
-    ///
-    /// - Parameters:
-    ///   - name: The new tag name.
-    ///   - selection: The selection of the field.
-    /// - Returns: The field.
-    static func updateTag(naming name: String, selecting selection: String = tagSelection) -> String {
-        bugField(MutationName.updateTag, with: #"name: "\#(name)""#, selecting: selection)
     }
 
     /// Makes the `tags` part of an `addTask` input with one tag.
@@ -392,7 +395,7 @@ struct TagMutationTests {
         let directory = try TemporaryDirectory()
         let mutation = AddUpdateTaskTests.mutation(
             of: "first: " + Self.addTag(named: Self.bug),
-            Self.bugField("removeTag"),
+            Self.removeTag(),
             "second: " + Self.addTag(named: Self.bug)
         )
         let response = try await ColumnActorTests.respond(to: mutation, onFixtureIn: directory)
@@ -457,7 +460,7 @@ struct TagMutationTests {
     func updateTagWithSameSlugChangesOnlyName() async throws {
         let directory = try TemporaryDirectory()
         let graph = try await Self.graph(after: Self.addBug, in: directory)
-        let response = try await CommentTests.run(Self.updateTag(naming: Self.capitalizedName), on: graph)
+        let response = try await CommentTests.run(Self.updateTag(to: Self.capitalizedName), on: graph)
         #expect(
             KanbanGraphTests.withoutTransaction(response)
                 == #"{"data":{"updateTag":\#(Self.tagJSON(Self.bug, named: Self.capitalizedName))}}"#
@@ -574,7 +577,7 @@ struct TagMutationTests {
     func removeTagKeepsTaskBody() async throws {
         let directory = try TemporaryDirectory()
         let added = try await Self.addedTask(with: #"body: "\#(Self.markedBody)""#, in: directory)
-        let response = try await CommentTests.run(Self.bugField("removeTag", selecting: "{ deleted }"), on: added.graph)
+        let response = try await CommentTests.run(Self.removeTag(selecting: "{ deleted }"), on: added.graph)
         #expect(
             KanbanGraphTests.withoutTransaction(response)
                 == #"{"data":{"removeTag":{"deleted":"\#(KanbanGraphTests.time.rfc3339)"}}}"#
@@ -589,7 +592,7 @@ struct TagMutationTests {
     func removeTagFollowsRedirect() async throws {
         let directory = try TemporaryDirectory()
         let graph = try await Self.graph(after: Self.renameBugToDefect, in: directory)
-        let response = try await CommentTests.run(Self.bugField("removeTag"), on: graph)
+        let response = try await CommentTests.run(Self.removeTag(), on: graph)
         #expect(
             KanbanGraphTests.withoutTransaction(response)
                 == Self.idResponse(of: "removeTag", naming: Self.defectTag)
@@ -602,7 +605,7 @@ struct TagMutationTests {
         let directory = try TemporaryDirectory()
         let mutation = AddUpdateTaskTests.mutation(
             of: Self.addTag(named: Self.bug),
-            Self.bugField("removeTag"),
+            Self.removeTag(),
             Self.bugField("undeleteTag", selecting: "{ name deleted }")
         )
         let response = try await ColumnActorTests.respond(to: mutation, onFixtureIn: directory)

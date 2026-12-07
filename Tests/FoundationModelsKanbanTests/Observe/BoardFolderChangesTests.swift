@@ -367,10 +367,7 @@ struct BoardFolderChangesTests {
 
     @Test("A column and a tag that are made and deleted before the first batch give boardChanged", arguments: [
         (ColumnActorTests.addQA, CommentTests.nodeField(MutationName.removeColumn, naming: ColumnActorTests.qaSlug)),
-        (
-            TagMutationTests.addTag(named: TagMutationTests.bug),
-            CommentTests.nodeField(MutationName.removeTag, naming: TagMutationTests.bug)
-        ),
+        (TagMutationTests.addTag(named: TagMutationTests.bug), TagMutationTests.removeTag()),
     ])
     func boardNodeDeletedBeforeFirstBatchGivesBoardChanged(add: String, delete: String) async throws {
         var reader = try await makeReader()

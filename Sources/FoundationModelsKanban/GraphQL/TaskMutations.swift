@@ -114,30 +114,57 @@ private struct UpdateTaskInput: TaskReferenceInput, TaskPriorityInput, ChangedBo
 
 /// The rule of the tags of one `updateTask` field: a tag can be in `addTags` or in `removeTags`, not in the two.
 enum TagChange {
-    /// Checks that no tag is in the two lists. Two names compare by the slug of the last segment of the name, so
-    /// `Bug`, `bug`, `tag/bug`, and a tag URI that ends in `bug` are one tag.
+    /// Checks that no tag is in the two lists. Each name is read as `addTags` and `removeTags` read it
+    /// (``RefResolver/tag(named:includingTombstones:)``): a name, a slug, the stored form `tag/<slug>`, or a tag URI,
+    /// after the rename redirect. Thus `Bug`, `bug`, `tag/bug`, and the URI of the tag are one tag, and the name
+    /// `area/backend` stays a name.
     ///
     /// - Parameters:
     ///   - added: The `addTags` of the input, or `nil`.
     ///   - removed: The `removeTags` of the input, or `nil`.
+    ///   - resolver: The resolver of the forgiving refs of the board.
     /// - Throws: ``KanbanError/conflictingTagChange(tags:)`` with each name of `addTags` that is also in
-    ///   `removeTags`.
-    static func check(adding added: [String]?, removing removed: [String]?) throws(KanbanError) {
-        let removedSlugs = Set((removed ?? []).map(slug))
-        let both = (added ?? []).filter { name in removedSlugs.contains(slug(of: name)) }
+    ///   `removeTags`. An error of a name that is not valid, from the resolver.
+    static func check(
+        adding added: [String]?,
+        removing removed: [String]?,
+        resolvingWith resolver: RefResolver
+    ) throws(KanbanError) {
+        guard let added, let removed, !added.isEmpty, !removed.isEmpty else {
+            return
+        }
+        var removedTags: Set<LocalRef> = []
+        for name in removed {
+            removedTags.insert(try tag(named: name, resolvingWith: resolver))
+        }
+        var both: [String] = []
+        for name in added where removedTags.contains(try tag(named: name, resolvingWith: resolver)) {
+            both.append(name)
+        }
         guard both.isEmpty else {
             throw .conflictingTagChange(tags: both)
         }
     }
 
-    /// Gives the slug of the last segment of a tag name.
+    /// Gives the tag that a name names, with no write, after the rename redirect: the tag node, or the ref that a new
+    /// tag of the name gets.
     ///
-    /// - Parameter name: The name: a name, a slug, `tag/<slug>`, or a tag URI.
-    /// - Returns: The slug text.
-    private static func slug(of name: String) -> String {
-        Slug.normalizedText(of: String(name.split(separator: "/").last ?? Substring(name)))
+    /// - Parameters:
+    ///   - name: The name.
+    ///   - resolver: The resolver of the forgiving refs of the board.
+    /// - Returns: The local ref of the tag.
+    /// - Throws: An error of a name that is not valid, from the resolver.
+    private static func tag(named name: String, resolvingWith resolver: RefResolver) throws(KanbanError) -> LocalRef {
+        let ref: LocalRef
+        switch try resolver.tag(named: name, includingTombstones: true) {
+        case .node(let node): ref = node
+        case .name(let tagName): ref = .tag(slug: tagName.slug.value)
+        }
+        // A name follows the rename redirect too, as `removeTags` and `addTags` do when they write.
+        return resolver.graph.tagRef(redirectedFrom: ref)
     }
 }
+
 
 /// The changes of one `addTask`, `updateTask`, `moveTask`, or `copyTask` field to one task, with each ref in the stored
 /// form (plan.md §4.3).
@@ -235,7 +262,7 @@ extension KanbanResolver {
         let task = try await context.changeTask(named: MutationName.updateTask, on: board) { work, resolver, time in
             let ref = try resolver.nodeRef(for: input.id, ofType: .task)
             try work.graph.checkVersion(of: ref, against: input.ifVersion, namedBy: input.id)
-            try TagChange.check(adding: input.addTags, removing: input.removeTags)
+            try TagChange.check(adding: input.addTags, removing: input.removeTags, resolvingWith: resolver)
             let edges = try work.edges(
                 assignees: input.assignees.value(clearingTo: []),
                 tags: nil,

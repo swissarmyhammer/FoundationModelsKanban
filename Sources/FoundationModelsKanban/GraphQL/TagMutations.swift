@@ -10,7 +10,7 @@ extension MutationName {
 
     /// The mutation that changes the name, the color, or the body of a tag. A name of a new slug renames the tag with
     /// a redirect from the old slug (divergence.md C4, plan.md §6.2). It is the one rename of a tag: the audit of the
-    /// operations (answer K1, 2026-12-07) removed `renameTag`, which did the same work.
+    /// operations (answer K1, 2026-12-07) removed `renameTag`, and `updateTag` took its `board` field.
     static let updateTag = "updateTag"
 
     /// The mutation that makes a tag a tombstone.
@@ -46,7 +46,7 @@ private struct AddTagInput: NewNodeBodyInput, TargetBoardInput {
 
 /// The `input` object of `updateTag` (plan.md §4.2). A field that is not set does not change, and `null` clears the
 /// field. The `name` is required, so `null` does not change it (``IgnoredNull``).
-private struct UpdateTagInput: ChangedColorInput, ChangedBodyInput {
+private struct UpdateTagInput: ChangedColorInput, ChangedBodyInput, TargetBoardInput {
     /// The tag: a full URI, the stored form `tag/<slug>`, the slug, or a tag name (plan.md §3.2). A renamed slug
     /// names the rename target.
     let id: NodeID
@@ -60,6 +60,11 @@ private struct UpdateTagInput: ChangedColorInput, ChangedBodyInput {
 
     /// The new Markdown body of the tag: the full text. The mutation writes the diff from the current body.
     let body: FieldUpdate<String>
+
+    /// The board of the tag when `id` is not a full URI: a board key, a repo directory name, or a path, or `nil` for
+    /// the current board (plan.md §6.6). A full URI names the tag in its own board. A rename of a tag of a related
+    /// board by its short name uses it, as `renameTag` did before the audit removed it (answer K1).
+    let board: String?
 }
 
 /// The `removeTag` mutation, for its `input` type `RemoveTagInput`.
@@ -132,7 +137,7 @@ extension KanbanResolver {
         arguments: InputArguments<UpdateTagInput>
     ) async throws -> TagObject? {
         let input = arguments.input
-        let board = MutationBoard.holding(input.id)
+        let board = MutationBoard.holding(input.id, orNamed: input.board)
         let tag: TagObject? = try await context.changeNode(
             named: MutationName.updateTag,
             on: board
@@ -361,6 +366,7 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
                 InputField("name", at: \.name.value).description(SchemaDescription.changedTagName)
                 Self.makeChangedColorField()
                 Self.makeChangedBodyField()
+                Self.makeTargetBoardField()
             }
             .description(SchemaDescription.updateTagInput)
             Self.makeNodeReferenceInput(of: RemoveTagMutation.self)

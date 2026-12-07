@@ -25,6 +25,13 @@ struct UnreadableRelatedBoardTests {
     /// The POSIX permissions of a log file that its owner can read and write, and that each other user can read.
     static let readablePermissions = 0o644
 
+    /// The root fields that give a page of the tasks of a board: the name of each field, the arguments of the field
+    /// after `board`, and the selection of the field.
+    static let rootTaskFields: [(name: String, arguments: String, selection: String)] = [
+        ("tasks", "", "{ items { id } }"),
+        ("searchTasks", #", query: "port""#, "{ items { task { id } } }"),
+    ]
+
     // MARK: - Fixture
 
     /// A way to make a related board that cannot be read.
@@ -180,6 +187,31 @@ struct UnreadableRelatedBoardTests {
         let board = try KanbanGraphTests.object(named: "board", in: response)
         let task = try #require(board["task"] as? [String: Any], "\(response)")
         #expect(task["ready"] as? Bool == false)
+        try Self.expectUnreadableWarning(in: response, for: dependency.repos)
+    }
+
+    @Test(
+        "The root field tasks or searchTasks of a related board that cannot be read gives NOT_FOUND, not an empty page",
+        arguments: Breakage.allCases, rootTaskFields
+    )
+    func rootTaskFieldOfUnreadableBoardGivesNotFound(
+        breakage: Breakage,
+        field: (name: String, arguments: String, selection: String)
+    ) async throws {
+        let dependency = try await Self.makeBrokenDependency(breakage)
+        let app = try GitGraphFixture.makeGraph(at: dependency.repos.app)
+        let key = try CrossRepoWriteTests.libKey()
+        let document = #"{ \#(field.name)(board: "\#(key)"\#(field.arguments)) \#(field.selection) }"#
+        let response = try await KanbanGraphTests.execute(document, on: app)
+        await app.close()
+        let expected = KanbanError.notFound(type: .board, reference: key)
+        try ErrorCoverageTests.expectFailure(
+            of: field.name,
+            in: response,
+            giving: expected,
+            coded: "NOT_FOUND",
+            isNullable: false
+        )
         try Self.expectUnreadableWarning(in: response, for: dependency.repos)
     }
 

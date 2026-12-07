@@ -112,7 +112,17 @@ struct AddUpdateTaskTests {
         ("Bug", "bug"),
         ("Bug", "tag/bug"),
         ("tag/bug", "BUG"),
+        ("Bug", ColumnActorTests.id(of: TagMutationTests.bugTag)),
     ]
+
+    /// The tag name that the tag name with a `/` test removes.
+    private static let backendTag = "backend"
+
+    /// A tag name with a `/`. It is a name, not a ref, so its slug is ``areaBackendSlug``, not ``backendTag``.
+    private static let areaBackendName = "area/backend"
+
+    /// The slug of ``areaBackendName``.
+    private static let areaBackendSlug = "area-backend"
 
     /// A name that gives an empty slug.
     private static let emptySlugName = "---"
@@ -355,20 +365,181 @@ struct AddUpdateTaskTests {
         slugs.map { slug in .local(.tag(slug: slug)) }
     }
 
-    /// Makes the `addTags` part of an `updateTask` input.
-    ///
-    /// - Parameter tags: The tag names.
-    /// - Returns: The `input` field.
-    static func addTagsInput(_ tags: String...) -> String {
-        "addTags: \(list(of: tags))"
+    /// A list field of the tags of an `updateTask` input.
+    enum TagListField: String {
+        /// The tags that the update adds.
+        case addTags
+
+        /// The tags that the update removes.
+        case removeTags
     }
 
-    /// Makes the `removeTags` part of an `updateTask` input.
+    /// Makes the `addTags` or the `removeTags` part of an `updateTask` input.
     ///
-    /// - Parameter tags: The tag names.
+    /// - Parameters:
+    ///   - field: The list field.
+    ///   - tags: The tag names.
     /// - Returns: The `input` field.
-    static func removeTagsInput(_ tags: String...) -> String {
-        "removeTags: \(list(of: tags))"
+    static func tagListInput(_ field: TagListField, _ tags: [String]) -> String {
+        "\(field.rawValue): \(list(of: tags))"
+    }
+
+    /// Makes the `addTags` and the `removeTags` parts of an `updateTask` input.
+    ///
+    /// - Parameters:
+    ///   - added: The tag names of `addTags`.
+    ///   - removed: The tag names of `removeTags`.
+    /// - Returns: The `input` fields.
+    static func tagChangeInput(adding added: [String], removing removed: [String]) -> String {
+        "\(tagListInput(.addTags, added)), \(tagListInput(.removeTags, removed))"
+    }
+
+    /// Gives the response JSON of one `updateTask` field.
+    ///
+    /// - Parameter fields: The fields of the task object, with no braces around them.
+    /// - Returns: The JSON text.
+    private static func updateTaskData(_ fields: String) -> String {
+        #"{"data":{"updateTask":{\#(fields)}}}"#
+    }
+
+    /// Gives the `tags` field of a task object as ``tagsSelection`` selects it.
+    ///
+    /// - Parameter names: The tag names, in the order of the response.
+    /// - Returns: The JSON field, with no braces around it.
+    private static func tagsJSON(_ names: [String]) -> String {
+        let tags = names.map { name in #"{"name":"\#(name)"}"# }
+        return #""tags":[\#(tags.joined(separator: ","))]"#
+    }
+
+    /// Runs a first document, then one `updateTask` field, on a new engine of the fixture repo.
+    ///
+    /// - Parameters:
+    ///   - first: The document that runs first.
+    ///   - variables: The values of the variables of the first document. The default is no variables.
+    ///   - task: The task that the `updateTask` field changes.
+    ///   - change: The fields of the `input` object of the `updateTask` field.
+    ///   - selection: The selection of the `updateTask` field. The default is ``tagsSelection``.
+    ///   - directory: The temporary repo directory.
+    /// - Returns: The response JSON text of the `updateTask` field, with no `transaction` extension.
+    private static func updatedTaskJSON(
+        after first: String,
+        with variables: [String: Map] = [:],
+        updating task: ULID,
+        by change: String,
+        selecting selection: String = tagsSelection,
+        in directory: TemporaryDirectory
+    ) async throws -> String {
+        let response = try await respond(
+            after: first,
+            with: variables,
+            to: mutation(of: updateTask(task, with: change, selecting: selection)),
+            in: directory
+        )
+        return KanbanGraphTests.withoutTransaction(response)
+    }
+
+    /// Adds tags to the fixture task, then runs one `updateTask` field with one tag in `addTags` and one tag in
+    /// `removeTags`.
+    ///
+    /// - Parameters:
+    ///   - task: The fixture task.
+    ///   - first: The tag names that the first update adds.
+    ///   - added: The tag name of `addTags` of the second update.
+    ///   - removed: The tag name of `removeTags` of the second update.
+    ///   - directory: The temporary repo directory.
+    /// - Returns: The patches of the task that the second update wrote.
+    private static func changeTags(
+        of task: ULID,
+        after first: [String],
+        adding added: String,
+        removing removed: String,
+        in directory: TemporaryDirectory
+    ) async throws -> [PatchInput] {
+        _ = try await respond(
+            after: mutation(of: updateTask(task, with: tagListInput(.addTags, first))),
+            to: mutation(of: updateTask(task, with: tagChangeInput(adding: [added], removing: [removed]))),
+            in: directory
+        )
+        return try lastTransactionPatches(of: task, in: directory)
+    }
+
+    /// Gives the patches of a task of an update that adds one tag and removes one tag.
+    ///
+    /// - Parameters:
+    ///   - task: The task.
+    ///   - added: The slug of the tag that the update adds.
+    ///   - removed: The slug of the tag that the update removes.
+    /// - Returns: The add patch, then the remove patch.
+    private static func tagChangePatches(
+        of task: ULID,
+        adding added: String,
+        removing removed: String
+    ) throws -> [PatchInput] {
+        try [
+            PatchInput(node: .task(task), add: [PropertyName.tags: tagRefs(added)]),
+            PatchInput(node: .task(task), remove: [PropertyName.tags: tagRefs(removed)]),
+        ]
+    }
+
+    /// Gives the fixture task the body ``TaskOperationTests/markedBody`` and tags, then runs `updateTask` with
+    /// `removeTags`. Expects that the update removes the marker ``markerSlug`` from the body, removes the tag edge,
+    /// and keeps the other tags.
+    ///
+    /// - Parameters:
+    ///   - removed: The tag names of `removeTags`.
+    ///   - added: The tag names that the first update adds.
+    ///   - edge: The slug of the tag edge that the update removes.
+    ///   - kept: The tag names that the task keeps.
+    private static func expectRemoveTags(
+        _ removed: [String],
+        afterAdding added: [String],
+        removingEdgeOf edge: String,
+        keeping kept: [String]
+    ) async throws {
+        let directory = try TemporaryDirectory()
+        let task = try fixtureTask()
+        let first = updateTask(task, with: "body: $body, \(tagListInput(.addTags, added))")
+        let response = try await updatedTaskJSON(
+            after: bodyMutation(of: first),
+            with: TaskOperationTests.markedBodyVariables,
+            updating: task,
+            by: tagListInput(.removeTags, removed),
+            selecting: bodyTagsSelection,
+            in: directory
+        )
+        let body = TaskOperationTests.jsonText(of: TaskOperationTests.unmarkedBody)
+        #expect(response == updateTaskData(#""body":"\#(body)","# + tagsJSON(kept)))
+        let expected = try PatchInput(
+            node: .task(task),
+            remove: [PropertyName.tags: tagRefs(edge)],
+            edit: markerRemoveEdit
+        )
+        #expect(try lastTransactionPatches(of: task, in: directory) == [expected])
+    }
+
+    /// Runs `updateTask` with a tag name in `addTags` and a name of the same tag in `removeTags`, and expects
+    /// `INVALID_TASK` that names the tag of `addTags`. The `addTags` list also has ``addedTag``, which is not in
+    /// `removeTags`. The helper expects that the update writes nothing.
+    ///
+    /// - Parameters:
+    ///   - task: The fixture task.
+    ///   - added: The tag name in `addTags`.
+    ///   - removed: The tag name in `removeTags`.
+    ///   - setup: The document that runs before the update.
+    private static func expectConflictingTagChange(
+        of task: ULID,
+        adding added: String,
+        removing removed: String,
+        after setup: String
+    ) async throws {
+        let change = tagChangeInput(adding: [added, addedTag], removing: [removed])
+        let error = try await ColumnActorTests.failure(
+            of: mutation(of: updateTask(task, with: change)),
+            after: setup,
+            in: try TemporaryDirectory()
+        )
+        #expect(error == .conflictingTagChange(tags: [added]))
+        #expect(error.code == "INVALID_TASK")
     }
 
     /// Runs two documents, one after the other, on a new engine of the fixture repo. Each document is one
@@ -979,17 +1150,14 @@ struct AddUpdateTaskTests {
     func updateTaskAddsAndRemovesTags() async throws {
         let directory = try TemporaryDirectory()
         let task = try Self.fixtureTask()
-        let change = "\(Self.addTagsInput(Self.addedTag)), \(Self.removeTagsInput(Self.removedTag))"
-        _ = try await Self.respond(
-            after: Self.mutation(of: Self.updateTask(task, with: "addTags: \(Self.list(of: Self.firstTags))")),
-            to: Self.mutation(of: Self.updateTask(task, with: change)),
+        let patches = try await Self.changeTags(
+            of: task,
+            after: Self.firstTags,
+            adding: Self.addedTag,
+            removing: Self.removedTag,
             in: directory
         )
-        let expected = try [
-            PatchInput(node: .task(task), add: [PropertyName.tags: Self.tagRefs(Self.addedTag)]),
-            PatchInput(node: .task(task), remove: [PropertyName.tags: Self.tagRefs(Self.removedTag)]),
-        ]
-        let patches = try Self.lastTransactionPatches(of: task, in: directory)
+        let expected = try Self.tagChangePatches(of: task, adding: Self.addedTag, removing: Self.removedTag)
         #expect(patches == expected, "\(patches)")
         #expect(try ColumnActorTests.patches(of: .tag(slug: Self.addedTag), in: directory).count == 1)
     }
@@ -998,14 +1166,13 @@ struct AddUpdateTaskTests {
     func updateTaskTagChangeKeepsOtherTags() async throws {
         let directory = try TemporaryDirectory()
         let task = try Self.fixtureTask()
-        let change = "\(Self.addTagsInput(Self.addedTag)), \(Self.removeTagsInput(Self.removedTag))"
-        let response = try await Self.respond(
-            after: Self.mutation(of: Self.updateTask(task, with: "addTags: \(Self.list(of: Self.firstTags))")),
-            to: Self.mutation(of: Self.updateTask(task, with: change, selecting: Self.tagsSelection)),
+        let response = try await Self.updatedTaskJSON(
+            after: Self.mutation(of: Self.updateTask(task, with: Self.tagListInput(.addTags, Self.firstTags))),
+            updating: task,
+            by: Self.tagChangeInput(adding: [Self.addedTag], removing: [Self.removedTag]),
             in: directory
         )
-        let tags = #"{"tags":[{"name":"\#(Self.addedTag)"},{"name":"\#(Self.keptTag)"}]}"#
-        #expect(KanbanGraphTests.withoutTransaction(response) == #"{"data":{"updateTask":\#(tags)}}"#)
+        #expect(response == Self.updateTaskData(Self.tagsJSON([Self.addedTag, Self.keptTag])))
         let taskEvents = try BoardMutationTests.events(of: .task(task), inRepoAt: directory.url)
         let transaction = try #require(taskEvents.last).txn
         let tagEvents = try BoardMutationTests.events(of: .tag(slug: Self.addedTag), inRepoAt: directory.url)
@@ -1016,65 +1183,35 @@ struct AddUpdateTaskTests {
     func updateTaskAddTagsKeepsOtherTags() async throws {
         let directory = try TemporaryDirectory()
         let task = try Self.fixtureTask()
-        let response = try await Self.respond(
-            after: Self.mutation(of: Self.updateTask(task, with: Self.addTagsInput(Self.removedTag))),
-            to: Self.mutation(
-                of: Self.updateTask(task, with: Self.addTagsInput(Self.keptTag), selecting: Self.tagsSelection)
-            ),
+        let response = try await Self.updatedTaskJSON(
+            after: Self.mutation(of: Self.updateTask(task, with: Self.tagListInput(.addTags, [Self.removedTag]))),
+            updating: task,
+            by: Self.tagListInput(.addTags, [Self.keptTag]),
             in: directory
         )
-        let tags = #"{"tags":[{"name":"\#(Self.keptTag)"},{"name":"\#(Self.removedTag)"}]}"#
-        #expect(KanbanGraphTests.withoutTransaction(response) == #"{"data":{"updateTask":\#(tags)}}"#)
+        #expect(response == Self.updateTaskData(Self.tagsJSON([Self.keptTag, Self.removedTag])))
         let added = [PropertyName.tags: Self.tagRefs(Self.keptTag)]
         #expect(try Self.lastTransactionPatches(of: task, in: directory) == [PatchInput(node: .task(task), add: added)])
     }
 
     @Test("updateTask with removeTags removes the tag edge and its marker in the body, and keeps the other tags")
     func updateTaskRemoveTagsRemovesEdgeAndMarker() async throws {
-        let directory = try TemporaryDirectory()
-        let task = try Self.fixtureTask()
-        let first = Self.updateTask(task, with: "body: $body, \(Self.addTagsInput(Self.markerSlug, Self.tagSlug))")
-        let remove = Self.removeTagsInput(Self.markerSlug)
-        let response = try await Self.respond(
-            after: Self.bodyMutation(of: first),
-            with: TaskOperationTests.markedBodyVariables,
-            to: Self.mutation(of: Self.updateTask(task, with: remove, selecting: Self.bodyTagsSelection)),
-            in: directory
+        try await Self.expectRemoveTags(
+            [Self.markerSlug],
+            afterAdding: [Self.markerSlug, Self.tagSlug],
+            removingEdgeOf: Self.markerSlug,
+            keeping: [Self.tagSlug]
         )
-        let body = TaskOperationTests.jsonText(of: TaskOperationTests.unmarkedBody)
-        let tags = #"{"body":"\#(body)","tags":[{"name":"\#(Self.tagSlug)"}]}"#
-        #expect(KanbanGraphTests.withoutTransaction(response) == #"{"data":{"updateTask":\#(tags)}}"#)
-        let expected = try PatchInput(
-            node: .task(task),
-            remove: [PropertyName.tags: Self.tagRefs(Self.markerSlug)],
-            edit: Self.markerRemoveEdit
-        )
-        #expect(try Self.lastTransactionPatches(of: task, in: directory) == [expected])
     }
 
     @Test("updateTask with removeTags with each tag of the task removes the tag edges and the body markers")
     func updateTaskRemoveTagsRemovesEachTag() async throws {
-        let directory = try TemporaryDirectory()
-        let task = try Self.fixtureTask()
-        let first = Self.updateTask(task, with: "body: $body, \(Self.addTagsInput(Self.tagSlug))")
-        let remove = Self.removeTagsInput(Self.tagSlug, Self.markerSlug)
-        let response = try await Self.respond(
-            after: Self.bodyMutation(of: first),
-            with: TaskOperationTests.markedBodyVariables,
-            to: Self.mutation(of: Self.updateTask(task, with: remove, selecting: Self.bodyTagsSelection)),
-            in: directory
+        try await Self.expectRemoveTags(
+            [Self.tagSlug, Self.markerSlug],
+            afterAdding: [Self.tagSlug],
+            removingEdgeOf: Self.tagSlug,
+            keeping: []
         )
-        let body = TaskOperationTests.jsonText(of: TaskOperationTests.unmarkedBody)
-        #expect(
-            KanbanGraphTests.withoutTransaction(response)
-                == #"{"data":{"updateTask":{"body":"\#(body)","tags":[]}}}"#
-        )
-        let expected = try PatchInput(
-            node: .task(task),
-            remove: [PropertyName.tags: Self.tagRefs(Self.tagSlug)],
-            edit: Self.markerRemoveEdit
-        )
-        #expect(try Self.lastTransactionPatches(of: task, in: directory) == [expected])
     }
 
     @Test(
@@ -1083,15 +1220,42 @@ struct AddUpdateTaskTests {
     )
     func updateTaskConflictingTagChange(names: (added: String, removed: String)) async throws {
         let task = try Self.fixtureTask()
-        let marked = ##"body: "#\##(Self.markerSlug)", \##(Self.addTagsInput(Self.tagSlug))"##
-        let change = "\(Self.addTagsInput(names.added, Self.addedTag)), \(Self.removeTagsInput(names.removed))"
-        let error = try await ColumnActorTests.failure(
-            of: Self.mutation(of: Self.updateTask(task, with: change)),
-            after: Self.mutation(of: Self.updateTask(task, with: marked)),
-            in: try TemporaryDirectory()
+        let tags = Self.tagListInput(.addTags, [Self.tagSlug, TagMutationTests.bug])
+        let input = ##"body: "#\##(Self.markerSlug)", \##(tags)"##
+        try await Self.expectConflictingTagChange(
+            of: task,
+            adding: names.added,
+            removing: names.removed,
+            after: Self.mutation(of: Self.updateTask(task, with: input))
         )
-        #expect(error == .conflictingTagChange(tags: [names.added]))
-        #expect(error.code == "INVALID_TASK")
+    }
+
+    @Test(
+        "updateTask with a renamed tag in removeTags, by its URI or its old name, and its new name in addTags gives INVALID_TASK",
+        arguments: [ColumnActorTests.id(of: TagMutationTests.bugTag), TagMutationTests.bug]
+    )
+    func updateTaskRenamedTagChangeConflicts(removed: String) async throws {
+        try await Self.expectConflictingTagChange(
+            of: try Self.fixtureTask(),
+            adding: TagMutationTests.defect,
+            removing: removed,
+            after: TagMutationTests.renameBugToDefect
+        )
+    }
+
+    @Test("updateTask with the tag name area/backend in addTags and backend in removeTags adds area-backend")
+    func updateTaskTagNameWithSlashIsNotConflict() async throws {
+        let directory = try TemporaryDirectory()
+        let task = try Self.fixtureTask()
+        let patches = try await Self.changeTags(
+            of: task,
+            after: [Self.backendTag],
+            adding: Self.areaBackendName,
+            removing: Self.backendTag,
+            in: directory
+        )
+        let expected = try Self.tagChangePatches(of: task, adding: Self.areaBackendSlug, removing: Self.backendTag)
+        #expect(patches == expected, "\(patches)")
     }
 
     @Test("updateTask with the old field tags gives GRAPHQL_VALIDATION_FAILED and writes nothing")
@@ -1101,7 +1265,6 @@ struct AddUpdateTaskTests {
         let response = try await ColumnActorTests.respondWritingNothing(to: document, in: try TemporaryDirectory())
         #expect(try ViewerReachTests.errorCodes(of: response) == ["GRAPHQL_VALIDATION_FAILED"], "\(response)")
     }
-
     // MARK: - updateTask dependencies
 
     @Test("updateTask with dependsOn writes the add and remove difference to the current list")

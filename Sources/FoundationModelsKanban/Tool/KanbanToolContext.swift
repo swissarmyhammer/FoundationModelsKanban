@@ -7,22 +7,43 @@ public struct KanbanToolContext: Sendable {
     /// The engine of the board.
     let graph: KanbanGraph
 
-    /// Runs one document on the engine, as the tool: with no viewer, so each board is in reach (``KanbanTool``).
+    /// The key of the warnings of the response in an answer of the tool, as `extensions.warnings` of the endpoint.
+    static let warningsKey = "warnings"
+
+    /// The key of the text of a cut task in a page answer.
+    static let cutKey = "cut"
+
+    /// The size of the smallest page: one task.
+    private static let smallestPage = 1
+
+    /// The size of the second smallest page, the first size that the binary search tries after one task.
+    private static let secondPage = 2
+
+    /// Runs one document on the engine, as ``KanbanTool`` runs it: with no viewer, so each board is in reach, and with
+    /// the ``ToolContext`` of the call, so that the engine posts the agent plan of each board that the call changed
+    /// (plan.md §7.3).
     ///
     /// - Parameters:
     ///   - document: The GraphQL document.
     ///   - variables: The values of its variables.
-    /// - Returns: The `data` object of the response.
-    /// - Throws: ``KanbanToolError`` with the code and the message of the first error of the response.
-    func data(of document: String, variables: [String: KanbanToolValue] = [:]) async throws -> [String: Any] {
-        let response = try await graph.execute(
-            query: document, variables: variables.mapValues(\.map), operationName: nil)
-        let object = try JSONSerialization.jsonObject(with: Data(response.utf8)) as? [String: Any] ?? [:]
+    /// - Returns: The `data` object of the response, and the `extensions.warnings` of the response.
+    /// - Throws: ``KanbanToolError`` with the code and the message of the first error of the response, or for a
+    ///   response that is not a JSON object.
+    func response(of document: String, variables: [String: KanbanToolValue] = [:]) async throws
+        -> (data: [String: Any], warnings: [Any])
+    {
+        let text = try await graph.execute(
+            query: document, variables: variables.mapValues(\.map), operationName: nil, viewer: nil,
+            postingPlansTo: ToolContext.current)
+        guard let object = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any] else {
+            throw KanbanToolError(code: KanbanToolError.unknownCode, message: "The endpoint gave no JSON object: \(text)")
+        }
         if let error = (object["errors"] as? [[String: Any]])?.first {
             let code = (error["extensions"] as? [String: Any])?["code"] as? String ?? KanbanToolError.unknownCode
             throw KanbanToolError(code: code, message: error["message"] as? String ?? "")
         }
-        return object["data"] as? [String: Any] ?? [:]
+        let warnings = (object["extensions"] as? [String: Any])?[Self.warningsKey] as? [Any] ?? []
+        return (object["data"] as? [String: Any] ?? [:], warnings)
     }
 
     /// Runs one document and gives one field of its `data` as the answer.
@@ -31,7 +52,7 @@ public struct KanbanToolContext: Sendable {
     ///   - field: The response key of the field.
     ///   - document: The GraphQL document.
     ///   - variables: The values of its variables.
-    /// - Returns: The value of the field.
+    /// - Returns: The value of the field, with the warnings of the response in `warnings` when it has some.
     /// - Throws: ``KanbanToolError`` for an error of the response, and `NOT_FOUND` when the field is null.
     func answer(_ field: String, of document: String, variables: [String: KanbanToolValue] = [:]) async throws
         -> KanbanToolAnswer
@@ -39,7 +60,8 @@ public struct KanbanToolContext: Sendable {
         KanbanToolAnswer(try await value(field, of: document, variables: variables))
     }
 
-    /// Runs one document and gives one field of its `data`.
+    /// Runs one document and gives one field of its `data`. A warning of the call is not lost: an object value gets
+    /// the `extensions.warnings` of the response in `warnings`, so the model sees, for example, `SHARED_TITLE_SLUG`.
     ///
     /// - Parameters:
     ///   - field: The response key of the field.
@@ -48,11 +70,15 @@ public struct KanbanToolContext: Sendable {
     /// - Returns: The value of the field.
     /// - Throws: ``KanbanToolError`` for an error of the response, and `NOT_FOUND` when the field is null.
     func value(_ field: String, of document: String, variables: [String: KanbanToolValue] = [:]) async throws -> Any {
-        let data = try await data(of: document, variables: variables)
-        guard let value = data[field], !(value is NSNull) else {
+        let response = try await response(of: document, variables: variables)
+        guard let value = response.data[field], !(value is NSNull) else {
             throw KanbanToolError.notFound(field: field, variables: variables)
         }
-        return value
+        guard !response.warnings.isEmpty, var object = value as? [String: Any] else {
+            return value
+        }
+        object[Self.warningsKey] = response.warnings
+        return object
     }
 
     /// Gives one page of a list or a search as the answer, made to fit the room of one tool result.
@@ -60,15 +86,19 @@ public struct KanbanToolContext: Sendable {
     /// A page of the asked size that has no room is read again with fewer items: a binary search over the size, with
     /// the same cursor. The cursor is a keyset, so the `nextCursor` of the smaller page names its last item, and the
     /// next call gives the items that the cut left out (catalog contract: "the cursor is for the first item that was
-    /// cut"). When one item has no room, the answer is the text of that page cut with the mark of
-    /// ``ModelText/fitted(_:from:beside:in:readingRest:)``, which tells the model to read the item with `show task`.
+    /// cut"). The fit counts the text that the model reads: the JSON of ``KanbanToolJSON/text(_:)``, the form of the
+    /// encoder of the operation tool.
+    ///
+    /// When one item has no room, the answer keeps `nextCursor` and `unknownKeys`, has no `items`, and has the text of
+    /// the item in `cut`, cut with the mark of ``ModelText/fitted(_:from:beside:in:readingRest:)``. The mark tells the
+    /// model to read the whole item with `show task`.
     ///
     /// - Parameters:
     ///   - size: The size that the caller asked for, or `nil` for ``ListPaging/defaultSize``. A size below 1 goes to
     ///     the endpoint, which gives `INVALID_PAGE_SIZE`.
     ///   - read: Reads the page with one size: the page object, with `items` and `nextCursor`.
     ///   - id: Gives the id of an item of the page, for the sentence of a cut item.
-    /// - Returns: The page, or the text of a page of one item that is cut.
+    /// - Returns: The page, or the page with its one item cut.
     /// - Throws: ``KanbanToolError`` for an error of the response, and the error of the token counter of the host.
     func page(
         size: Int?,
@@ -77,15 +107,14 @@ public struct KanbanToolContext: Sendable {
     ) async throws -> KanbanToolAnswer {
         let requested = size ?? ListPaging.defaultSize
         let whole = try await read(requested)
-        let wholeText = try KanbanToolJSON.text(whole)
         let items = whole[KanbanToolJSON.itemsKey] as? [[String: Any]] ?? []
-        guard requested >= 1, items.count > 1, let budget = ToolContext.current?.modelTextBudget,
-            let room = await budget.tokensForOneResult(), try await budget.countTokens(wholeText) > room
+        guard let budget = ToolContext.current?.modelTextBudget, let room = await budget.tokensForOneResult(),
+            try await budget.countTokens(try KanbanToolJSON.text(whole)) > room, !items.isEmpty
         else {
-            return try await fittedItem(whole, id: id)
+            return KanbanToolAnswer(whole)
         }
-        var best = try await read(1)
-        var low = 2
+        var best = items.count == Self.smallestPage ? whole : try await read(Self.smallestPage)
+        var low = Self.secondPage
         var high = items.count - 1
         while low <= high {
             let middle = low + (high - low) / 2
@@ -97,26 +126,47 @@ public struct KanbanToolContext: Sendable {
                 high = middle - 1
             }
         }
-        return try await fittedItem(best, id: id)
+        if try await budget.countTokens(try KanbanToolJSON.text(best)) <= room {
+            return KanbanToolAnswer(best)
+        }
+        return try await cut(best, in: budget, room: room, id: id)
     }
 
-    /// Gives a page, or its text cut with the mark of the toolkit when the page has one item and no room for it.
+    /// Gives the answer of a page of one item that has no room: the page with no `items`, and the text of the item in
+    /// `cut`, cut with the mark of the toolkit. The page keeps `nextCursor`, so the model can read the next items.
+    ///
+    /// The text of the item is a JSON string in the answer, so each `"` and `\\` of it is written two characters
+    /// long. The cut counts the item text in that form, and gives the rest of the answer as the fixed part, so the
+    /// whole answer fits the room. The two counts are added, as `ModelText` adds a fixed text and a part.
     ///
     /// - Parameters:
-    ///   - page: The page object.
-    ///   - id: Gives the id of an item.
-    /// - Returns: The page, or the cut text.
-    /// - Throws: The error of the token counter of the host.
-    private func fittedItem(_ page: [String: Any], id: ([String: Any]) -> String?) async throws -> KanbanToolAnswer {
-        guard let items = page[KanbanToolJSON.itemsKey] as? [[String: Any]], items.count == 1, let first = items.first
-        else {
-            return KanbanToolAnswer(page)
-        }
-        let itemID = id(first) ?? ""
-        let fitted = try await ModelText.fitted(try KanbanToolJSON.text(page), in: ToolContext.current?.modelTextBudget) {
-            _ in "Call show task with the id \(itemID) for the whole task."
-        }
-        return fitted.isCut ? .string(fitted.text) : KanbanToolAnswer(page)
+    ///   - page: The page object of one item.
+    ///   - budget: The budget of the call.
+    ///   - room: The room of one result.
+    ///   - id: Gives the id of the item.
+    /// - Returns: The answer.
+    /// - Throws: The error of the token counter of the host, or of the encoder.
+    private func cut(
+        _ page: [String: Any],
+        in budget: ModelTextBudget,
+        room: Int,
+        id: ([String: Any]) -> String?
+    ) async throws -> KanbanToolAnswer {
+        let item = (page[KanbanToolJSON.itemsKey] as? [[String: Any]])?.first ?? [:]
+        var rest = page
+        rest[KanbanToolJSON.itemsKey] = [Any]()
+        rest[Self.cutKey] = ""
+        let fixed = try await budget.countTokens(try KanbanToolJSON.text(rest))
+        // The budget of the item: the room that the rest leaves, and a count of the item as the JSON string of it.
+        let itemBudget = ModelTextBudget(
+            tokensLeft: { max(room - fixed, .zero) },
+            countTokens: { text in try await budget.countTokens(try KanbanToolJSON.text(text)) }
+        )
+        let reading = id(item).map { itemID in "Call show task with the id \(itemID) for the whole task." }
+            ?? "Call show task with the id of the task for the whole task."
+        let fitted = try await ModelText.fitted(try KanbanToolJSON.text(item), in: itemBudget) { _ in reading }
+        rest[Self.cutKey] = fitted.text
+        return KanbanToolAnswer(rest)
     }
 }
 
@@ -160,15 +210,16 @@ enum KanbanToolJSON {
     /// The key of the id of a task.
     static let idKey = "id"
 
-    /// Gives the JSON text of a value, with sorted keys, as the tool gives it to the model.
+    /// Gives the JSON text of a value, with sorted keys, exactly as the tool gives it to the model: the encoder of the
+    /// operation tool (`JSONEncoder` with `.sortedKeys`) over ``KanbanToolAnswer``.
     ///
-    /// - Parameter value: A value of `JSONSerialization`.
+    /// - Parameter value: A value of `JSONSerialization`, or a text.
     /// - Returns: The text.
-    /// - Throws: The error of `JSONSerialization`.
+    /// - Throws: The error of the encoder.
     static func text(_ value: Any) throws -> String {
-        let data = try JSONSerialization.data(
-            withJSONObject: value, options: [.sortedKeys, .fragmentsAllowed, .withoutEscapingSlashes])
-        return String(decoding: data, as: UTF8.self)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        return String(decoding: try encoder.encode(KanbanToolAnswer(value)), as: UTF8.self)
     }
 }
 

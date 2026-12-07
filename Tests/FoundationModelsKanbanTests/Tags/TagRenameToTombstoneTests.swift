@@ -46,7 +46,7 @@ struct TagRenameToTombstoneTests {
         isDeleted: Bool,
         inRepoAt directory: TemporaryDirectory
     ) async throws -> (session: CommitSession, task: ULID) {
-        let deleteTarget = CommentTests.nodeField(MutationName.removeTag, naming: TagMutationTests.defect)
+        let deleteTarget = TagMutationTests.removeTag(TagMutationTests.defect)
         return try await HistoryTests.taggedSession(inRepoAt: directory) { _ in
             [TagMutationTests.addTag(named: TagMutationTests.defect)] + (isDeleted ? [deleteTarget] : [])
         }

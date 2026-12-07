@@ -75,14 +75,22 @@ struct ErrorCoverageTests {
     ///   - response: The response JSON text.
     ///   - expected: The error that the field must give. The message of the response must be its message.
     ///   - code: The code that `extensions.code` must give, for example `NOT_FOUND`.
-    /// - Throws: An error when the response has no `data` object or no `errors` list.
+    ///   - isNullable: Whether the type of the root field can be null. Then `data` gives the field as `null`. The
+    ///     error of a field that is not null makes `data` null, so the response has no `data` key, as each response
+    ///     with no data has. The default is `true`.
+    /// - Throws: An error when the response has no `errors` list, or a nullable field has no `data` object.
     static func expectFailure(
         of field: String,
         in response: String,
         giving expected: KanbanError,
-        coded code: String
+        coded code: String,
+        isNullable: Bool = true
     ) throws {
-        #expect(try KanbanGraphTests.data(of: response)[field] is NSNull)
+        if isNullable {
+            #expect(try KanbanGraphTests.data(of: response)[field] is NSNull)
+        } else {
+            #expect(try KanbanGraphTests.object(of: response)["data"] == nil, "\(response)")
+        }
         let errors = try NameRewriteTests.errors(of: response)
         #expect(errors.count == 1)
         let error = try #require(errors.first)
@@ -236,15 +244,8 @@ struct ErrorCoverageTests {
         let expected = try #require(throws: KanbanError.self) {
             try BoardQuery(parsing: NameRewriteTests.invalidFilter)
         }
-        // The root field `tasks` is not null (catalog contract: `TaskPage!`), so its error makes `data` null. The
-        // response then has no `data` key, as each response with no data has.
-        #expect(try KanbanGraphTests.object(of: response)["data"] == nil, "\(response)")
-        let errors = try NameRewriteTests.errors(of: response)
-        #expect(errors.count == 1)
-        let error = try #require(errors.first)
-        #expect(error["message"] as? String == expected.message)
-        #expect(error["path"] as? [String] == ["tasks"])
-        #expect(Self.code(of: error) == "INVALID_FILTER")
+        // The root field `tasks` is not null (catalog contract: `TaskPage!`), so its error makes `data` null.
+        try Self.expectFailure(of: "tasks", in: response, giving: expected, coded: "INVALID_FILTER", isNullable: false)
     }
 
     @Test(

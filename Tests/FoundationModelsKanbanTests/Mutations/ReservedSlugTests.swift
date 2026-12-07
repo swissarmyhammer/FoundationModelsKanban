@@ -111,10 +111,11 @@ struct ReservedSlugTests {
             case .addTagByURI: Self.idField(MutationName.addTag, id: Self.uri(of: LocalRef.tag, id: id))
             case .updateTagNameByURI:
                 TagMutationTests.updateTag(renaming: ColumnActorTests.id(of: TagMutationTests.bugTag), to: name)
-            case .updateTagName: TagMutationTests.updateTag(naming: name)
+            case .updateTagName: TagMutationTests.updateTag(to: name)
             case .addTaskTag: AddUpdateTaskTests.addTask(with: TaskOperationTests.tagsInput(name))
             case .addTaskMarker: AddUpdateTaskTests.addTask(with: Self.markerBody(naming: name))
-            case .updateTaskTag: AddUpdateTaskTests.updateTask(task, with: AddUpdateTaskTests.addTagsInput(name))
+            case .updateTaskTag:
+                AddUpdateTaskTests.updateTask(task, with: AddUpdateTaskTests.tagListInput(.addTags, [name]))
             case .updateTaskMarker: AddUpdateTaskTests.updateTask(task, with: Self.markerBody(naming: name))
             case .tagTask: TaskOperationTests.taskField("tagTask", of: task, with: TaskOperationTests.tagsInput(name))
             }

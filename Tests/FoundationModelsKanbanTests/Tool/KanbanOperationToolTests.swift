@@ -33,13 +33,18 @@ struct KanbanOperationToolTests {
     ///   - tool: The tool.
     ///   - room: The room of the result in characters, or `nil` for no budget.
     /// - Returns: The JSON text of the answer.
-    static func answer(_ json: String, of tool: KanbanOperationTool, room: Int? = nil) async throws -> String {
-        guard let room else {
+    static func answer(
+        _ json: String,
+        of tool: KanbanOperationTool,
+        room: Int? = nil,
+        sink: (any OperationEventSink)? = nil
+    ) async throws -> String {
+        guard room != nil || sink != nil else {
             return try await tool.call(arguments: GeneratedContent(json: json))
         }
-        let budget = ModelTextBudget(tokensLeft: { room }, countTokens: { text in text.count })
+        let budget = room.map { room in ModelTextBudget(tokensLeft: { room }, countTokens: { text in text.count }) }
         let context = ToolContext(
-            sessionID: .init(), runPlane: RunPlane(), sink: NoSink(), tool: "kanban", op: "kanban",
+            sessionID: .init(), runPlane: RunPlane(), sink: sink ?? NoSink(), tool: "kanban", op: "kanban",
             completionToken: "token", isCancelled: { false }, modelTextBudget: budget)
         return try await ToolContext.$current.withValue(context) {
             try await tool.call(arguments: GeneratedContent(json: json))
@@ -236,14 +241,45 @@ struct KanbanOperationToolTests {
         #expect(seen == all)
     }
 
-    @Test("A page whose one task has no room gives the task cut, with the mark that names show task")
+    @Test("A page whose one task has no room gives the task cut, fits the room, and keeps the cursor of the next task")
     func oneTaskCut() async throws {
         let directory = try TemporaryDirectory()
         let tool = try await Self.makeTool(in: directory)
-        let page = try await Self.answer(#"{"op": "list tasks", "limit": 3}"#, of: tool, room: 80)
+        let all = try await Self.answer(#"{"op": "list tasks", "limit": 100}"#, of: tool)
+        let ids = try #require(try Self.value("items", in: all) as? [[String: Any]]).compactMap { $0["id"] as? String }
+        // The room of the page with no items: the cut part of the task is all that the room leaves for it.
+        let room = 420
+        let page = try await Self.answer(#"{"op": "list tasks", "limit": 3}"#, of: tool, room: room)
+        let cut = try #require(try Self.value(KanbanToolContext.cutKey, in: page) as? String, "\(page)")
+        let cursor = try #require(try Self.value("nextCursor", in: page) as? String, "\(page)")
+        let next = try await Self.answer(#"{"op": "list tasks", "limit": 1, "cursor": "\#(cursor)"}"#, of: tool)
         await tool.graph.close()
-        #expect(page.contains("[cut:"), "\(page)")
-        #expect(page.contains("Call show task with the id"), "\(page)")
+        #expect(page.count <= room, "\(page.count): \(page)")
+        #expect(cut.contains("[cut:"), "\(cut)")
+        #expect(cut.contains("Call show task with the id \(ids[0])"), "\(cut)")
+        #expect((try Self.value("items", in: page) as? [Any])?.isEmpty == true)
+        let nextIDs = try #require(try Self.value("items", in: next) as? [[String: Any]]).compactMap { $0["id"] as? String }
+        #expect(nextIDs == [ids[1]])
+    }
+
+    @Test("The warnings of a call reach the answer of the tool")
+    func warningsReachAnswer() async throws {
+        let directory = try TemporaryDirectory()
+        let tool = try await Self.makeTool(in: directory)
+        let added = try await Self.answer(#"{"op": "add task", "title": "Hot fix", "priority": "urgent"}"#, of: tool)
+        await tool.graph.close()
+        let warnings = try #require(try Self.value(KanbanToolContext.warningsKey, in: added) as? [[String: Any]], "\(added)")
+        #expect(warnings.compactMap { $0["code"] as? String } == ["PRIORITY_IS_POSITION"])
+    }
+
+    @Test("A write of a catalog operation posts the agent plan of the board, as run kanban does")
+    func writePostsPlan() async throws {
+        let directory = try TemporaryDirectory()
+        let tool = try await Self.makeTool(in: directory)
+        let sink = RecordingSink()
+        _ = try await Self.answer(#"{"op": "add task", "title": "Plan me"}"#, of: tool, sink: sink)
+        await tool.graph.close()
+        #expect(await sink.events.compactMap(\.plan).count == 1)
     }
 
     // MARK: - Writes

@@ -412,7 +412,7 @@ return { warnings: r.extensions.warnings.map(w => w.code), todo: todo.data.board
 
 ## Tags
 
-- `tagTask` and `untagTask` add and remove tags. `addTask` and `updateTask` take a full `tags` list. A tag that the board does not have is made.
+- `tagTask` and `untagTask` add and remove tags. `addTask` takes the first `tags` of a new task. `updateTask` takes `addTags` and `removeTags`, and changes only the tags that it names. A tag that the board does not have is made.
 - A `#tag` in the body is also a tag. `untagTask` also removes it from the body.
 - `updateTag` with a `name` of a new slug renames a tag. The old name then points to the new tag.
 

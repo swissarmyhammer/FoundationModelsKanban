@@ -19,6 +19,15 @@ comments:
     - Examples to read: AgentViewKit `StatusLineModel` and `StatusLineWatchTests`, Skills b8536c0, Rules 08335bf.
     - Open point: FolderWatch has no default grouping latency yet; a measurement at low load decides it. Keep our 0.05 s, with a comment that names that open point.
   timestamp: 2026-12-07T18:56:34.386094+00:00
+- actor: claude-code
+  id: 01m98zqwam5emyv4zshjhdxh4m
+  text: |-
+    Update from the coordinator (2026-12-07): use FolderWatch `main` d221fb6.
+
+    - `FolderWatcher()` works with `FolderWatcher.defaultGroupingLatency`: 22 ms, from a stored measurement. The value can change, so use it only by its name.
+    - Our 0.05 s goes away. The kit or the host gives the one watcher (a `FolderWatcher` parameter). A watcher that Kanban makes itself is `FolderWatcher()`.
+    - This replaces the earlier note "keep our 0.05 s with a comment".
+  timestamp: 2026-12-07T19:29:55.540855+00:00
 position_column: todo
 position_ordinal: '8880'
 title: Use the FolderWatch package in place of Sources/FoundationModelsKanban/FolderWatch/

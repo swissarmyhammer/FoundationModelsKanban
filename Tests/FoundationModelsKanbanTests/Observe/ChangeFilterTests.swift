@@ -20,6 +20,14 @@ struct ChangeFilterTests {
         /// and waits until the engine applies the line. On a deleted task, the line is a later update of the
         /// tombstone.
         case laterTitleLine
+
+        /// Makes a step that runs one mutation field that does not read the fixture task.
+        ///
+        /// - Parameter field: The mutation field.
+        /// - Returns: The step.
+        static func fixedMutation(_ field: String) -> Step {
+            .mutation { _ in field }
+        }
     }
 
     /// One case: the filter, the steps, and the expected updates.
@@ -105,7 +113,7 @@ struct ChangeFilterTests {
     static let tombstoneSteps: [Step] = [
         .mutation { task in TaskOperationTests.taskField(MutationName.removeTask, of: task) },
         .laterTitleLine,
-        .mutation { _ in ColumnActorTests.addQA },
+        .fixedMutation(ColumnActorTests.addQA),
     ]
 
     /// The cases of ``changesEqualHistory(feedCase:)``.
@@ -139,10 +147,10 @@ struct ChangeFilterTests {
             testDescription: "No filter keeps the delete of a column and the delete of a tag",
             filter: nil,
             steps: [
-                .mutation { _ in ColumnActorTests.addQA },
-                .mutation { _ in TagMutationTests.addTag(named: TagMutationTests.bug) },
-                .mutation { _ in CommentTests.nodeField(MutationName.removeColumn, naming: ColumnActorTests.qaSlug) },
-                .mutation { _ in CommentTests.nodeField(MutationName.removeTag, naming: TagMutationTests.bug) },
+                .fixedMutation(ColumnActorTests.addQA),
+                .fixedMutation(TagMutationTests.addTag(named: TagMutationTests.bug)),
+                .fixedMutation(CommentTests.nodeField(MutationName.removeColumn, naming: ColumnActorTests.qaSlug)),
+                .fixedMutation(TagMutationTests.removeTag()),
             ],
             expected: { task in
                 let bug = LocalRef.tag(slug: TagMutationTests.bug)

@@ -791,7 +791,7 @@ struct TaskOperationTests {
         let directory = try TemporaryDirectory()
         let fixture = try ColumnActorTests.makeFixtureGraph(in: directory)
         let marker = AddUpdateTaskTests.markerSlug
-        let tag = AddUpdateTaskTests.addTagsInput(marker)
+        let tag = AddUpdateTaskTests.tagListInput(.addTags, [marker])
         let both = AddUpdateTaskTests.updateTask(fixture.task, with: "body: $body, \(tag)")
         _ = try await KanbanGraphTests.execute(
             AddUpdateTaskTests.bodyMutation(of: both),
@@ -818,7 +818,7 @@ struct TaskOperationTests {
         let directory = try TemporaryDirectory()
         let task = try AddUpdateTaskTests.fixtureTask()
         let input = Self.tagsInput(AddUpdateTaskTests.markerSlug)
-        let tag = AddUpdateTaskTests.addTagsInput(AddUpdateTaskTests.markerSlug)
+        let tag = AddUpdateTaskTests.tagListInput(.addTags, [AddUpdateTaskTests.markerSlug])
         let response = try await Self.respond(
             toFields: AddUpdateTaskTests.updateTask(task, with: "body: $body, \(tag)"),
             Self.taskField("untagTask", of: task, with: input, selecting: Self.tagsSelection),
