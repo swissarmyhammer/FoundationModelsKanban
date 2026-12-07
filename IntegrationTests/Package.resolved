@@ -43,7 +43,7 @@
       "location" : "git@github.com:swissarmyhammer/FoundationModelsExtras.git",
       "state" : {
         "branch" : "main",
-        "revision" : "cbc450900f505afac0325f9c1f3127b16ec5bf23"
+        "revision" : "8571cd8af03075ddfa63d177bf3fc0b893b2586b"
       }
     },
     {
@@ -70,7 +70,7 @@
       "location" : "git@github.com:swissarmyhammer/FoundationModelsMetadataRegistry.git",
       "state" : {
         "branch" : "main",
-        "revision" : "3760faee7a9526f81f198f5a3945f89acbd643a9"
+        "revision" : "d67db516edfab82403dd910cad6d7b20b7771446"
       }
     },
     {
@@ -79,7 +79,7 @@
       "location" : "git@github.com:swissarmyhammer/FoundationModelsMultitool.git",
       "state" : {
         "branch" : "main",
-        "revision" : "44ba00d4eb2390aa49efa0d0dd110ceea8087232"
+        "revision" : "7a22f43819ef63bb247458f1744862225659b30a"
       }
     },
     {
@@ -304,7 +304,7 @@
       "location" : "https://github.com/swissarmyhammer/swift-sdk.git",
       "state" : {
         "branch" : "main",
-        "revision" : "affc1edd0fc5cd234366a9880d1066aba32a1cad"
+        "revision" : "0286fc260e1328b14ace272037fa512810ee5d75"
       }
     },
     {

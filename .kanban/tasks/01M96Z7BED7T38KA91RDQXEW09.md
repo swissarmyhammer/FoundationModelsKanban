@@ -27,6 +27,21 @@ comments:
     - The result is one run on a busy computer. The counts of lost changes are near 16 and 32, so it is possible that full groups of 16 are lost together. This is not proved.
     - An earlier run stopped each stream at the first marker. Its counts are not valid, because a late change counted as lost.
   timestamp: 2026-12-07T01:57:31.049541+00:00
+- actor: claude-code
+  id: 01m9753gm36zb8yf6xcfjcv9xp
+  text: |-
+    Proposed design (2026-12-06), not decided. No code is changed.
+
+    Measurement with "since now", 64 new folders for each marker and volume, limit 144 s, one run, load average 33 to 88. After the marker event came, one change was made in the folder.
+    - New file in the folder: no marker event in 16 of 64 cases on the normal volume, 0 of 64 on an APFS disk image. No change lost after the marker event.
+    - `utimes`, extended attribute, or `chmod` on the root, or a file in `.git`: each marker event came, and no change was lost, on both volumes.
+    - New file in a folder of our own on the same stream: each marker event came, but 16 of 64 changes of the watched folder were lost on the normal volume. An event of one folder does not prove a different folder.
+    - One stream over 16 folders, `chmod` of each root, change two folders down: 0 of 128 lost, and each marker event came.
+
+    Design: each watched root is "not watched" until an event of the root itself comes. The watcher does a `chmod` of the root with its own mode, again after pauses that double, with no end. At the event, the root is "live", and its receiver compares the folder one time. A new stream needs a new proof of each root. The marker event goes to no feed. The state is visible to the host.
+
+    Open: the place of the code (Extras or Kanban), and the form of the visible state (Swift API or GraphQL).
+  timestamp: 2026-12-07T02:25:10.787981+00:00
 position_column: todo
 position_ordinal: '8180'
 title: 'The FSEvents stream starts at "now": measure lost changes at its start'
