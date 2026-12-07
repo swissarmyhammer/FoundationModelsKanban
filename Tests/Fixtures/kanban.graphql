@@ -933,26 +933,6 @@ type LinkCheck {
   currentName: String
 }
 
-"""
-The result of translateFilter: a filter statement of the board for a text.
-"""
-type FilterTranslation {
-  """
-  The filter statement. Give it as filter to tasks. Null when the filter agent wrote no statement that parses and names only nodes of the board.
-  """
-  filter: String
-
-  """
-  A message for the caller, for example the last error when the filter agent wrote no filter. Null when there is nothing to tell.
-  """
-  message: String
-
-  """
-  The number of statements that the filter model wrote. 0 when the text is already a filter of the board.
-  """
-  attempts: Int!
-}
-
 """The caller of a call."""
 type Viewer {
   """
@@ -1935,21 +1915,6 @@ type Query {
     """
     board: String
   ): String!
-
-  """
-  Gives a filter statement of the board for a text. A text that is already a filter of the board comes back with attempts 0, and the filter model gets no call. A text with a plain word, for example English, goes to the filter model of the host. To search for words with no model, write a phrase in quotes. The engine checks each statement of the model and sends each error back to the model, for at most 3 attempts. After 3 failed attempts, filter is null and message gives the last error. With no filter model, the call gives FILTER_MODEL_MISSING. An error of the filter model gives FILTER_AGENT_FAILED. The call writes nothing.
-  """
-  translateFilter(
-    """
-    The board of the filter. A board key, a repo directory name, a repo path, or a kanban://<board-key> URI. No value gives the current board.
-    """
-    board: ID
-
-    """
-    The text: a filter statement, or English, for example bugs that alice has not finished. A phrase in quotes is a filter term, and needs no model.
-    """
-    text: String!
-  ): FilterTranslation!
 
   """
   The caller of this call. Compare viewer.actor.id with the actor.id of a Change to find the changes of the caller.

@@ -75,17 +75,6 @@ enum KanbanError: CodedError, Hashable {
     /// `INVALID_CURSOR`: the `after` value of `searchTasks` is not a cursor of the same query.
     case invalidSearchCursor(cursor: String)
 
-    /// `FILTER_MODEL_MISSING`: the text of `translateFilter` is not a filter of the board, and the engine has no filter
-    /// model to write a filter from it (divergence.md §17). The filter error is the `INVALID_FILTER` error of the text:
-    /// the parse error, or the first name that names nothing. The error gives the span of the filter error in
-    /// `extensions.start` and `extensions.end` (``extensionFields``).
-    indirect case filterModelMissing(filterError: KanbanError)
-
-    /// `FILTER_AGENT_FAILED`: the filter agent stopped before it wrote a filter, for example because the filter model
-    /// is not available (divergence.md §17, "The loop"). The error counts no attempt. The reason is the text of the
-    /// error that stopped the agent.
-    case filterAgentFailed(reason: String)
-
     /// `INVALID_TAG_NAME`: the tag name gives an empty slug.
     case invalidTagName(name: String)
 
@@ -222,8 +211,6 @@ extension KanbanError {
         case .invalidQuery: "INVALID_QUERY"
         case .invalidSearchPageSize: "INVALID_TASK"
         case .invalidSearchCursor: "INVALID_CURSOR"
-        case .filterModelMissing: "FILTER_MODEL_MISSING"
-        case .filterAgentFailed: "FILTER_AGENT_FAILED"
         case .invalidTagName, .reservedTagName, .virtualTagName: "INVALID_TAG_NAME"
         case .invalidSlug, .reservedSlug: "INVALID_SLUG"
         case .invalidOrdinal: "INVALID_ORDINAL"
@@ -300,12 +287,6 @@ extension KanbanError {
         case .invalidSearchCursor(let cursor):
             "The cursor \"\(cursor)\" is not a cursor of this search. Send the nextCursor of a page of the same query and "
                 + "filter, or send no after for the first page."
-        case .filterModelMissing(let filterError):
-            "The engine has no filter model, so it cannot write a filter from English text. Send the text in the "
-                + "filter language. \(filterError.message)"
-        case .filterAgentFailed(let reason):
-            "The filter agent stopped before it wrote a filter: \(reason) No attempt counts. Send the call again, or "
-                + "send the text in the filter language."
         case .invalidTagName(let name):
             "The tag name \"\(name)\" gives an empty slug. \(Self.emptySlugCorrection)"
         case .reservedTagName:
@@ -440,8 +421,7 @@ extension KanbanError {
     ///
     /// `INVALID_FILTER` gives the span of its position in `start` and `end`. The span counts Swift `Character`s from
     /// the start of the filter, and `end` is exclusive, so the span is `start..<end`. These are the numbers of the
-    /// message (`start..end`). `FILTER_MODEL_MISSING` gives the span of its filter error. Each other case gives no
-    /// key.
+    /// message (`start..end`). `INVALID_QUERY` gives its span the same way. Each other case gives no key.
     var extensionFields: [String: Map] {
         switch self {
         case .invalidFilter(_, let position, _, _), .invalidQuery(_, let position, _, _):
@@ -449,11 +429,9 @@ extension KanbanError {
                 Self.spanStartKey: .number(Number(position.lowerBound)),
                 Self.spanEndKey: .number(Number(position.upperBound)),
             ]
-        case .filterModelMissing(let filterError):
-            filterError.extensionFields
         case .notFound, .nodesNotFound, .boardNotFound, .transactionBoardNotLoaded, .incompatibleBoard, .ambiguousID,
             .actorNotFound, .duplicateID, .columnNotEmpty, .dependencyCycle, .tagRenameCycle, .nothingToUndo,
-            .undoConflict, .invalidSearchPageSize, .invalidSearchCursor, .filterAgentFailed, .invalidTagName,
+            .undoConflict, .invalidSearchPageSize, .invalidSearchCursor, .invalidTagName,
             .reservedTagName, .virtualTagName, .invalidSlug, .reservedSlug, .invalidOrdinal, .conflictingPlacement, .conflictingColumnPlacement, .missingColumnPlacement,
             .staleWrite, .emptyComment, .noPreviousColumn, .boardBusy, .unreachableBoard, .unreachableBoards,
             .checklistItemNotFound, .ambiguousChecklistItem, .emptyChecklistItemText, .multilineChecklistItemText,

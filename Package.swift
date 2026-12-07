@@ -129,13 +129,7 @@ let package = Package(
                 // The C API of libgit2, for the read of the board key.
                 .product(name: "libgit2", package: libgit2Package),
             ],
-            path: "Sources/\(packageName)",
-            // The system prompt of the filter agent (divergence.md §17, "A smart
-            // prompt"). The file is a copy at the top of the resource bundle, so
-            // `Bundle.module` finds it by its name.
-            resources: [
-                .copy("Resources/FilterAgentPrompt.md")
-            ]
+            path: "Sources/\(packageName)"
         ),
         // Swift Testing only (plan.md §11). This target holds the unit tests,
         // which need no external system.

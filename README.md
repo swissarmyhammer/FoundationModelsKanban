@@ -87,10 +87,10 @@ The host loads each board one time for the process, also when many sessions
 use the same repo, a symbolic link to it, or a subfolder of it. The board then
 stays in memory, and a file watcher brings each change from outside the
 process into memory. A write of one session shows at once in a read of each
-other session. To give the related boards more search roots, to give the
-search an embedder, or to give `translateFilter` a filter model, call
-`await KanbanHost.shared.configure(locator:embedder:filterModel:)` one time,
-before the first session. A session is ready before the embeddings of its
+other session. To give the related boards more search roots, or to give the
+search an embedder, call
+`await KanbanHost.shared.configure(locator:embedder:)` one time, before the
+first session. A session is ready before the embeddings of its
 board are done: until then, `searchTasks` ranks with the keyword index
 only. When a session ends, call `await graph.close()`.
 
@@ -485,11 +485,8 @@ A package boundary separates the two test suites:
   the nested [`IntegrationTests`](IntegrationTests) package. These tests use
   real external systems, for example a real git repo. The model tests use
   Qwen 3.8 (`mlx-community/Qwen3.8-27B-mxfp4`), which MLX runs: the `kanban`
-  tool test, and the test of each example of the filter agent prompt with
-  `translateFilter`. They need a Mac with a Metal device, and they download
-  the model (about 14 GB) into the Hugging Face cache when the cache does not
-  have it. Add `--attachments-path <folder>` to keep the translation and the
-  attempts of each filter example in that folder.
+  tool test. It needs a Mac with a Metal device, and it downloads the model
+  (about 14 GB) into the Hugging Face cache when the cache does not have it.
 
 The package structure selects the suite. No environment variable changes it.
 The root `Package.swift` declares one test target, the unit suite, so a root

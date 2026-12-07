@@ -31,16 +31,13 @@ struct KanbanErrorTests {
         KanbanError.AmbiguousMatch(id: "^rc9rb4g", title: nil),
     ]
 
-    /// The `INVALID_FILTER` error of the codes test and of the `FILTER_MODEL_MISSING` test.
+    /// The `INVALID_FILTER` error of the codes test and of the span test.
     static let filterError = KanbanError.invalidFilter(
         filter: "#bug &&",
         position: filterFailureStart..<filterFailureEnd,
         detail: "an operand must follow &&",
         example: "#bug && @alice"
     )
-
-    /// The reason of the `FILTER_AGENT_FAILED` tests: the text of an error of the filter model.
-    static let filterAgentFailure = "The model is not available."
 
     /// The error of a search query that does not parse.
     static let queryError = KanbanError.invalidQuery(
@@ -65,8 +62,6 @@ struct KanbanErrorTests {
         (queryError, "INVALID_QUERY"),
         (.invalidSearchPageSize(first: 0), "INVALID_TASK"),
         (.invalidSearchCursor(cursor: "x"), "INVALID_CURSOR"),
-        (.filterModelMissing(filterError: filterError), "FILTER_MODEL_MISSING"),
-        (.filterAgentFailed(reason: filterAgentFailure), "FILTER_AGENT_FAILED"),
         (.invalidTagName(name: "!!!"), "INVALID_TAG_NAME"),
         (.invalidSlug(name: "---"), "INVALID_SLUG"),
         (.invalidOrdinal(ordinal: "zz!"), "INVALID_ORDINAL"),
@@ -149,7 +144,7 @@ struct KanbanErrorTests {
     // MARK: - Extension fields
 
     /// The codes of the errors that give the span of a filter error in `extensions`.
-    static let spanCodes: Set = ["INVALID_FILTER", "INVALID_QUERY", "FILTER_MODEL_MISSING"]
+    static let spanCodes: Set = ["INVALID_FILTER", "INVALID_QUERY"]
 
     /// The `extensions` keys of the span of ``filterError``: its start and its end, in characters.
     static let filterErrorSpan: [String: Map] = [
@@ -161,11 +156,6 @@ struct KanbanErrorTests {
     func invalidFilterGivesTheSpan() {
         #expect(Self.filterError.extensionFields == Self.filterErrorSpan)
         #expect(Self.queryError.extensionFields == Self.filterErrorSpan)
-    }
-
-    @Test("FILTER_MODEL_MISSING gives the start and the end of the position of its filter error in extensions")
-    func filterModelMissingGivesTheSpanOfItsFilterError() {
-        #expect(KanbanError.filterModelMissing(filterError: Self.filterError).extensionFields == Self.filterErrorSpan)
     }
 
     @Test(
@@ -557,25 +547,6 @@ struct KanbanErrorTests {
                 == "The call gives no place for the column \"todo\", so the call wrote nothing. Give after with the "
                 + "column to put this column after, or before with the column to put this column before, and then "
                 + "send the call again."
-        )
-    }
-
-    @Test("FILTER_MODEL_MISSING tells that the engine has no filter model, and gives the INVALID_FILTER message")
-    func filterModelMissingMessage() {
-        #expect(
-            KanbanError.filterModelMissing(filterError: Self.filterError).message
-                == "The engine has no filter model, so it cannot write a filter from English text. Send the text in "
-                + "the filter language. The filter \"#bug &&\" is not valid at 5..7: an operand must follow &&. "
-                + "Correct the filter, for example: #bug && @alice"
-        )
-    }
-
-    @Test("FILTER_AGENT_FAILED gives the error, tells that no attempt counts, and tells how to continue")
-    func filterAgentFailedMessage() {
-        #expect(
-            KanbanError.filterAgentFailed(reason: Self.filterAgentFailure).message
-                == "The filter agent stopped before it wrote a filter: The model is not available. No attempt counts. "
-                + "Send the call again, or send the text in the filter language."
         )
     }
 

@@ -4,13 +4,9 @@ import FoundationModelsKanban
 import Metal
 import Testing
 
-/// The host of the sessions of the integration tests: `KanbanHost.shared`, with the real model as the filter model.
+/// The host of the sessions of the integration tests, `KanbanHost.shared`, and the real model of the model tests.
 ///
-/// `KanbanHost.configure(locator:embedder:filterModel:)` must run before the first session loads a board, and a host
-/// loads each board one time for the process. The suites of this package run at the same time in one process. Thus
-/// each test gets its sessions from ``session(workingDirectory:actor:)``, which configures the shared host one time,
-/// before the first session of the process. The configuration gives only the filter model: the locator is the default
-/// locator, and the search has no embedder, the same as a host that does not call `configure`.
+/// The host has its default configuration: the default locator, and a search with no embedder.
 ///
 /// The model is `mlx-community/Qwen3.8-27B-mxfp4`, the standard model of the sibling packages. `PooledModel` of
 /// FoundationModelsExtras gives it as a FoundationModels `LanguageModel`. The first generation call loads it with
@@ -24,13 +20,7 @@ enum IntegrationHost {
     /// The real model, from the shared pool of the process.
     static let model = PooledModel(ref: modelReference)
 
-    /// The one configuration of `KanbanHost.shared`. The task starts at the first read, and it ends when the host has
-    /// the filter model. It is never cancelled: the configuration stays for the whole process.
-    private static let configuration = Task {
-        await KanbanHost.shared.configure(locator: .default, embedder: nil, filterModel: model)
-    }
-
-    /// Makes a session of `KanbanHost.shared`, after the one configuration of the host.
+    /// Makes a session of `KanbanHost.shared`.
     ///
     /// - Parameters:
     ///   - workingDirectory: The working directory of the session.
@@ -38,8 +28,7 @@ enum IntegrationHost {
     /// - Returns: The session view.
     /// - Throws: The errors of `KanbanHost.session(workingDirectory:actor:)`.
     static func session(workingDirectory: URL, actor: String) async throws -> KanbanGraph {
-        await configuration.value
-        return try await KanbanHost.shared.session(workingDirectory: workingDirectory, actor: actor)
+        try await KanbanHost.shared.session(workingDirectory: workingDirectory, actor: actor)
     }
 
     /// Requires a Metal device, which MLX needs to run the model.

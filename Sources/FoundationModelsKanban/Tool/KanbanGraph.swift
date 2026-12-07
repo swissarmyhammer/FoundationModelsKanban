@@ -122,8 +122,6 @@ public actor KanbanGraph: GraphQLEndpoint {
     ///   - ids: The source of the transaction ULIDs and the event ids.
     ///   - locator: Finds the related boards. The default looks only in the parent directory of the repo.
     ///   - embedder: The embedder of `searchTasks`, or `nil` for BM25 and trigram only.
-    ///   - filterModel: The model of the filter agent of `translateFilter`, or `nil` for no filter agent
-    ///     (divergence.md §17).
     ///   - observer: Gets a call when each call starts and ends, or `nil` for no calls.
     ///   - batchObserver: Gets a call when a file watcher applies a batch, or `nil` for no calls.
     ///   - logWriter: The writer of the appends of each commit. The default writes the log files.
@@ -142,7 +140,6 @@ public actor KanbanGraph: GraphQLEndpoint {
         mintingFrom ids: any ULIDSource,
         locatedBy locator: BoardLocator = .default,
         embeddingWith embedder: (any PooledEmbedding)? = nil,
-        filterModel: (any LanguageModel)? = nil,
         reportingTo observer: (any KanbanCallObserver)? = nil,
         observingBatchesWith batchObserver: (any LiveGraphObserver)? = nil,
         writingLogsWith logWriter: any EventLogWriter = FileEventLogWriter(),
@@ -157,7 +154,6 @@ public actor KanbanGraph: GraphQLEndpoint {
             ids: ids,
             locator: locator,
             embedder: embedder,
-            filterModel: filterModel,
             batchObserver: batchObserver,
             logWriter: logWriter,
             folderEvents: folderEvents,
@@ -759,7 +755,6 @@ public actor KanbanGraph: GraphQLEndpoint {
         var session = await engine.readSessionHoldingGate()
         let copy = session.copy(at: engine.root)
         let (clock, search, feeds) = (host.configuration.clock, session.source.search, feeds)
-        let filterAgent = FilterAgent(model: engine.filterModel)
         let subfolderBoard = subfolderBoard
         do {
             let response = try await session.run(
@@ -787,8 +782,7 @@ public actor KanbanGraph: GraphQLEndpoint {
                         store: store,
                         clock: clock,
                         search: search,
-                        feed: feeds,
-                        filterAgent: filterAgent
+                        feed: feeds
                     )
                     await lastRun.record(context.warnings)
                     try await Self.checkUnreadableBoards(of: store, in: context)

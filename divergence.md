@@ -1091,6 +1091,8 @@ This section lists the work in sections 10–14 that we can drop. The reasons: t
 
 ## 17. English filters: the filter agent
 
+**REMOVED (2026-12-07, decision of the user, by the coordinator: "i just want to type words in a box and have it treated as a filter. i want the filter language to be shared and generic").** No model translates a sentence into a filter. The query `translateFilter`, the type `FilterTranslation`, the filter agent, its prompt, its name check, the `filterModel` of the host and of `KanbanGraph`, and the codes `FILTER_MODEL_MISSING` and `FILTER_AGENT_FAILED` are gone. The words in a filter box are a filter of the registry language. The text below records the old decision only.
+
 **DECIDED (2026-10-23, a request from KanbanViewKit for the user).** This adds to plan §6.3 and §7.2. The user asked for a small coding agent for the filter language in the engine, not in `KanbanTool`.
 
 A person can type English where a filter goes, for example "bugs that alice has not finished". The filter agent of the engine writes a filter statement from it, for example `#bug @alice !#DONE`. The first client is the filter field of KanbanViewKit (its plan §6.9).

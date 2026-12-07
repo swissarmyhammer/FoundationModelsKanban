@@ -174,8 +174,8 @@ struct KanbanSkillTests {
         String(line.prefix { character in character != ":" }).trimmingCharacters(in: .whitespaces)
     }
 
-    /// Reads the tag of each row of the table in the ``virtualTagHeading`` section of a Markdown text: the skill, or
-    /// the system prompt of the filter agent (``FilterAgentPromptTests``). The first cell of a row is the tag in code.
+    /// Reads the tag of each row of the table in the ``virtualTagHeading`` section of a Markdown text. The first cell of
+    /// a row is the tag in code.
     ///
     /// - Parameter text: The Markdown text.
     /// - Returns: The tags, in table order.
@@ -189,8 +189,7 @@ struct KanbanSkillTests {
     }
 
     /// Expects that the table in the ``virtualTagHeading`` section of a Markdown text names each virtual tag, in the
-    /// order of ``VirtualTag/allCases``. The skill test and the test of the filter agent prompt
-    /// (``FilterAgentPromptTests``) use this one check.
+    /// order of ``VirtualTag/allCases``.
     ///
     /// - Parameters:
     ///   - text: The Markdown text.

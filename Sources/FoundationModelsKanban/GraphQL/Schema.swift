@@ -108,7 +108,7 @@ actor BoardStore {
     }
 
     /// Gives the read view of the current board, or of the board that a board ref names, for a field that must not
-    /// give `null` with no error: the root `cursor` and `translateFilter`.
+    /// give `null` with no error: the root `cursor`.
     ///
     /// - Parameter reference: The board ref: a board key, a repo directory name, a path, or the URI of a board. `nil`
     ///   gives the current board.
@@ -646,9 +646,6 @@ struct KanbanContext: GraphQLRunContext {
     /// (plan.md §6.7).
     let feed: SessionFeeds
 
-    /// The filter agent of `Query.translateFilter` (divergence.md §17). The default has no filter model.
-    var filterAgent = FilterAgent(model: nil)
-
     /// The warnings of the run: `extensions.warnings` of its response (plan.md §4.4). Each context has a new
     /// collector, so each run has its own list.
     let warnings = ResponseWarnings()
@@ -1036,7 +1033,6 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
             .addChangeTypes()
             .addTimelineTypes()
             .addLinkCheckTypes()
-            .addFilterTranslationTypes()
             .addViewerTypes()
             .addQuery {
                 Field("board", at: KanbanResolver.board) {
@@ -1063,11 +1059,6 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
                     Argument("board", at: \.board).description(SchemaDescription.cursorBoard)
                 }
                 .description(SchemaDescription.queryCursor)
-                Field("translateFilter", at: KanbanResolver.translateFilter) {
-                    Argument("board", at: \.board).description(SchemaDescription.translationBoard)
-                    Argument("text", at: \.text).description(SchemaDescription.translationText)
-                }
-                .description(SchemaDescription.queryTranslateFilter)
                 Field("viewer", at: KanbanResolver.viewer).description(SchemaDescription.queryViewer)
                 Field("tasks", at: KanbanResolver.tasks) {
                     Argument("board", at: \.board).description(SchemaDescription.taskBoard)
