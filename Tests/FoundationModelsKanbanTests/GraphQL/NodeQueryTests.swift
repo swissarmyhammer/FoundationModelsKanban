@@ -390,7 +390,7 @@ struct NodeQueryTests {
         #expect(try await Self.virtualTags(of: third, in: fixture) == Self.virtualTagsResponse(#"["DELETED"]"#))
     }
 
-    @Test("Each task list of the schema takes only the filter, and Board.tasks also the paging arguments")
+    @Test("Each task list of the schema takes only the filter, Board.tasks also the paging arguments, and Query.tasks also the board")
     func taskListsTakeOnlyTheFilter() throws {
         let lines = try PublicSchema().sdl.split(separator: "\n").map { line in
             line.trimmingCharacters(in: .whitespaces)
@@ -399,6 +399,8 @@ struct NodeQueryTests {
         let expected: Set = [
             "tasks(filter: String, first: Int = \(TasksArguments.defaultPageSize), after: String): TaskConnection",
             "tasks(filter: String): [Task!]",
+            "tasks(board: String, filter: String, first: Int = \(TasksArguments.defaultPageSize), after: String): "
+                + "TaskConnection",
         ]
         #expect(taskLists == expected)
         #expect(!lines.contains { line in line.contains("deleted: Boolean") })

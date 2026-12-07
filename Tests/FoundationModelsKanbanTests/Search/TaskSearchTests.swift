@@ -411,6 +411,34 @@ struct TaskSearchTests {
         #expect(page.unknownKeys == ["project"])
     }
 
+    @Test("A key that only the filter names is in unknownKeys")
+    func unknownKeyOfFilterIsNamed() async throws {
+        let fixture = try QueryFixture()
+        let arguments = #"\#(Self.query(Self.sharedWord)), filter: "project:x""#
+        let response = try await fixture.respond(
+            to: Self.document(searchingWith: arguments),
+            searchingWith: await fixture.makeSearch()
+        )
+        let page = try #require(try Self.page(of: response))
+        #expect(page.items.isEmpty)
+        #expect(page.unknownKeys == ["project"])
+    }
+
+    @Test("The nextCursor of a page is not a cursor of the same query with another filter")
+    func cursorOfOtherFilterGivesError() async throws {
+        let fixture = try QueryFixture()
+        let search = await fixture.makeSearch()
+        let first = Self.document(searchingWith: Self.query(Self.sharedWord), first: Self.limitedHitCount)
+        let page = try #require(try Self.page(of: await fixture.respond(to: first, searchingWith: search)))
+        let cursor = try #require(page.nextCursor)
+        let arguments = ##"\##(Self.query(Self.sharedWord)), filter: "!#DONE", after: "\##(cursor)""##
+        let response = try await fixture.respond(
+            to: Self.document(searchingWith: arguments, first: Self.limitedHitCount),
+            searchingWith: search
+        )
+        #expect(response.contains(#""code":"INVALID_CURSOR""#), "\(response)")
+    }
+
     @Test("A filter that does not parse gives null for searchTasks, and the other fields keep their data")
     func invalidFilterGivesNullField() async throws {
         let fixture = try QueryFixture()

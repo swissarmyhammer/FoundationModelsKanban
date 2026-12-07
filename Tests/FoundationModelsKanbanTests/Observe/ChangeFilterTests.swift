@@ -97,7 +97,7 @@ struct ChangeFilterTests {
 
     /// The steps that delete the fixture task, write a later title to the tombstone, and add the column `qa`.
     static let tombstoneSteps: [Step] = [
-        .mutation { task in TaskOperationTests.taskField(MutationName.deleteTask, of: task) },
+        .mutation { task in TaskOperationTests.taskField(MutationName.removeTask, of: task) },
         .laterTitleLine,
         .mutation { _ in ColumnActorTests.addQA },
     ]

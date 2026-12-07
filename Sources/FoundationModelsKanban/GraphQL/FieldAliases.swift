@@ -11,7 +11,7 @@ import FoundationModelsExtras
 /// name of the agent gives `AMBIGUOUS_NAME`.
 ///
 /// Each mutation has an `input` type of its own name (EXTRAS-9 rule 7), so the aliases of the fields of an `input`
-/// object are by the name of its type, also when two mutations share the shape of the type: `DeleteTaskInput` and
+/// object are by the name of its type, also when two mutations share the shape of the type: `RemoveTaskInput` and
 /// `DeleteColumnInput` have the same fields, and different aliases.
 enum KanbanFieldAliases {
     /// The aliases that are safe at each position of a document. The old names `description` (Board, Tag, Task) and
@@ -47,8 +47,8 @@ enum KanbanFieldAliases {
         refAliases(ofType: type) + ["slug", "name"]
     }
 
-    /// The aliases of the page size of a list.
-    private static let pageSize = ["topK", "limit", "pageSize", "count", "size"]
+    /// The aliases of the page size of a list: `limit`, the name of the page size in the model tool (catalog contract).
+    private static let pageSize = ["limit"]
 
     /// The aliases of the column of a task.
     private static let column = ["state", "status", "lane", "col", "columnId", "to", "toColumn"]
@@ -103,7 +103,7 @@ enum KanbanFieldAliases {
     /// ref, and the plural forms.
     private static let taskListID = taskID + ["ids", "tasks", "taskIds", "refs", "uris", "keys"]
 
-    /// The aliases of the fields of `DeleteTasksInput` and `UndeleteTasksInput` (divergence.md §20).
+    /// The aliases of the fields of `RemoveTasksInput` and `UndeleteTasksInput` (divergence.md §20).
     private static let taskList = ["id": taskListID]
 
     /// Gives the aliases of `MoveTaskInput` with no `board` field, together with more aliases. Each input that moves
@@ -214,6 +214,8 @@ enum KanbanFieldAliases {
         ],
         "TaskConnection": ["totalCount": ["count", "total"]],
         "Mutation": [
+            // `deleteTasks` names the list form of `removeTask`, whose alias `deleteTask` is in the noun table.
+            "removeTasks": ["deleteTasks"],
             "unassignTask": ["removeAssignee"], "assignTask": ["addAssignee"], "undoChange": ["undo"],
             "redoChange": ["redo"], "rejectTask": ["rejectReview"],
             "updateChecklistItem": ["checkSubtask", "updateSubtask", "checkItem"],
@@ -237,10 +239,10 @@ enum KanbanFieldAliases {
         "UnassignTaskInput": taskAssignee,
         "TagTaskInput": nodeReference(ofType: "task"),
         "UntagTaskInput": nodeReference(ofType: "task"),
-        "DeleteTaskInput": nodeReference(ofType: "task"),
+        "RemoveTaskInput": nodeReference(ofType: "task"),
         "UndeleteTaskInput": nodeReference(ofType: "task"),
         "MoveTasksInput": taskBlockPlacement,
-        "DeleteTasksInput": taskList,
+        "RemoveTasksInput": taskList,
         "UndeleteTasksInput": taskList,
         "RejectTaskInput": taskReject,
         "UpdateChecklistItemInput": checklistItemChange,

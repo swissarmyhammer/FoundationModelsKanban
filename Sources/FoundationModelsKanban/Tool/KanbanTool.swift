@@ -90,7 +90,7 @@ public struct KanbanTool: GraphQLEndpointTool {
         ifVersion to updateTask; a different version gives STALE_WRITE with the current version, and the call writes \
         nothing. Read the warnings in extensions.warnings. The response of a call that writes gives its transaction \
         in extensions.txn; give it as txn to undoChange to reverse the call. To change many tasks in one \
-        transaction, give a list of ids as id to moveTasks, deleteTasks, or undeleteTasks. To send a task back with a \
+        transaction, give a list of ids as id to moveTasks, removeTasks, or undeleteTasks. To send a task back with a \
         comment to the agent, use rejectTask(input: { id, comment }): one transaction adds the comment and moves the \
         task, by default to the column before its column. \
         The trigger of a column is YAML frontmatter at the top of the column body: trigger is the skill that runs \

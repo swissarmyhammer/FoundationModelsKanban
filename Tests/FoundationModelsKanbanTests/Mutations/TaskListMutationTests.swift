@@ -4,7 +4,7 @@ import ULID
 
 @testable import FoundationModelsKanban
 
-/// Tests the list mutations of tasks (divergence.md §20): `moveTasks`, `deleteTasks`, and `undeleteTasks`.
+/// Tests the list mutations of tasks (divergence.md §20): `moveTasks`, `removeTasks`, and `undeleteTasks`.
 ///
 /// The `id` field of each mutation takes a list of task refs, or one task ref. The call changes the tasks in one
 /// transaction, so one `undoChange` reverses it, and the result gives each task one time, in the order of the list.
@@ -18,7 +18,7 @@ struct TaskListMutationTests {
     /// Each list mutation, by its name.
     enum ListMutation: String, CaseIterable {
         case moveTasks
-        case deleteTasks
+        case removeTasks
         case undeleteTasks
 
         /// The fields of the `input` object other than `id`: a column for a move, and no field for the others.
@@ -26,7 +26,7 @@ struct TaskListMutationTests {
             switch self {
             case .moveTasks:
                 TaskOperationTests.moveInput()
-            case .deleteTasks, .undeleteTasks:
+            case .removeTasks, .undeleteTasks:
                 ""
             }
         }
@@ -46,8 +46,8 @@ struct TaskListMutationTests {
         func setup(of tasks: [ULID]) -> String? {
             switch self {
             case .undeleteTasks:
-                ListMutation.deleteTasks.document(on: tasks)
-            case .moveTasks, .deleteTasks:
+                ListMutation.removeTasks.document(on: tasks)
+            case .moveTasks, .removeTasks:
                 nil
             }
         }
@@ -157,56 +157,56 @@ struct TaskListMutationTests {
         #expect(try await TaskOperationTests.listedTasks(on: tasks.graph) == [tasks.third, tasks.second, tasks.first])
     }
 
-    // MARK: - deleteTasks and undeleteTasks
+    // MARK: - removeTasks and undeleteTasks
 
-    @Test("deleteTasks makes each task of the list a tombstone, and gives each task")
-    func deleteTasksMakesTombstones() async throws {
+    @Test("removeTasks makes each task of the list a tombstone, and gives each task")
+    func removeTasksMakesTombstones() async throws {
         let tasks = try await TaskOperationTests.threeTasks(in: try TemporaryDirectory())
-        let delete = Self.field("deleteTasks", naming: [tasks.third, tasks.first])
+        let delete = Self.field("removeTasks", naming: [tasks.third, tasks.first])
         let response = try await KanbanGraphTests.runWithoutTransaction(delete, on: tasks.graph)
-        #expect(response == Self.response(of: "deleteTasks", giving: [tasks.third, tasks.first]))
+        #expect(response == Self.response(of: "removeTasks", giving: [tasks.third, tasks.first]))
         #expect(try await TaskOperationTests.listedTasks(on: tasks.graph) == [tasks.second])
     }
 
     @Test("undeleteTasks makes each tombstoned task of the list live again, and gives each task")
     func undeleteTasksMakesTasksLive() async throws {
         let tasks = try await TaskOperationTests.threeTasks(in: try TemporaryDirectory())
-        _ = try await CommentTests.run(Self.field("deleteTasks", naming: [tasks.first, tasks.third]), on: tasks.graph)
+        _ = try await CommentTests.run(Self.field("removeTasks", naming: [tasks.first, tasks.third]), on: tasks.graph)
         let undelete = Self.field("undeleteTasks", naming: [tasks.third, tasks.first])
         let response = try await KanbanGraphTests.runWithoutTransaction(undelete, on: tasks.graph)
         #expect(response == Self.response(of: "undeleteTasks", giving: [tasks.third, tasks.first]))
         #expect(try await TaskOperationTests.listedTasks(on: tasks.graph) == [tasks.first, tasks.second, tasks.third])
     }
 
-    @Test("deleteTasks takes a JSON array of refs in one string")
-    func deleteTasksSplitsJSONArrayInString() async throws {
+    @Test("removeTasks takes a JSON array of refs in one string")
+    func removeTasksSplitsJSONArrayInString() async throws {
         let tasks = try await TaskOperationTests.threeTasks(in: try TemporaryDirectory())
         let refs = [tasks.first, tasks.second].map(AddUpdateTaskTests.sigilRef(of:))
         let array = String(decoding: try JSONEncoder().encode(refs), as: UTF8.self)
         let text = try KanbanArgumentsTests.jsonLiteral(of: array)
-        let delete = #"deleteTasks(input: { id: \#(text) }) \#(AddUpdateTaskTests.idSelection)"#
+        let delete = #"removeTasks(input: { id: \#(text) }) \#(AddUpdateTaskTests.idSelection)"#
         let response = try await KanbanGraphTests.runWithoutTransaction(delete, on: tasks.graph)
-        #expect(response == Self.response(of: "deleteTasks", giving: [tasks.first, tasks.second]))
+        #expect(response == Self.response(of: "removeTasks", giving: [tasks.first, tasks.second]))
         #expect(try await TaskOperationTests.listedTasks(on: tasks.graph) == [tasks.third])
     }
 
-    @Test("deleteTasks with an empty list writes nothing and gives an empty list")
-    func deleteTasksWithEmptyListWritesNothing() async throws {
+    @Test("removeTasks with an empty list writes nothing and gives an empty list")
+    func removeTasksWithEmptyListWritesNothing() async throws {
         let response = try await ColumnActorTests.respondWritingNothing(
-            to: AddUpdateTaskTests.mutation(of: Self.field("deleteTasks", naming: [String]())),
+            to: AddUpdateTaskTests.mutation(of: Self.field("removeTasks", naming: [String]())),
             in: try TemporaryDirectory()
         )
-        #expect(response == Self.response(of: "deleteTasks", giving: []))
+        #expect(response == Self.response(of: "removeTasks", giving: []))
     }
 
-    @Test("archiveTasks and unarchiveTasks name deleteTasks and undeleteTasks, and ids names id")
+    @Test("archiveTasks and unarchiveTasks name removeTasks and undeleteTasks, and ids names id")
     func archiveVerbsNameListMutations() async throws {
         let tasks = try await TaskOperationTests.threeTasks(in: try TemporaryDirectory())
         let refs = AddUpdateTaskTests.list(of: [tasks.first, tasks.second].map(AddUpdateTaskTests.sigilRef(of:)))
         let archive = #"archiveTasks(input: { ids: \#(refs) }) \#(AddUpdateTaskTests.idSelection)"#
         let response = try await KanbanGraphTests.runWithoutTransaction(archive, on: tasks.graph)
         let rewrites = [
-            #"{"from":"archiveTasks","path":["archiveTasks"],"to":"deleteTasks"}"#,
+            #"{"from":"archiveTasks","path":["archiveTasks"],"to":"removeTasks"}"#,
             #"{"from":"ids","path":["archiveTasks","input","ids"],"to":"id"}"#,
         ]
         let data = #""archiveTasks":\#(Self.idsJSON(of: [tasks.first, tasks.second]))"#

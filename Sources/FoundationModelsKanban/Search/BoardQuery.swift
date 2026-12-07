@@ -87,19 +87,6 @@ struct BoardQuery: Sendable {
         self.init(SearchQuery(expression: .term(term), timeZone: .current))
     }
 
-    /// `true` when a term of the query names the key of the default query, for example `is:deleted` or
-    /// `not:deleted`. Then the default query does not apply.
-    var namesDeleted: Bool {
-        query.expression.terms.contains { term in
-            switch term.test {
-            case .field(let key, _), .dates(let key, _), .isTrue(let key), .isNotTrue(let key):
-                key == NodeSearchItem.Key.deleted
-            case .word, .phrase, .reference:
-                false
-            }
-        }
-    }
-
     /// Joins some queries: a node must pass each of them.
     ///
     /// - Parameter queries: The queries of a call. A `nil` is an argument that the call does not give.

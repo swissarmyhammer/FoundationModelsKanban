@@ -187,8 +187,8 @@ extension SchemaDescription {
     /// The `Mutation.untagTask` field.
     static let untagTask = "Removes tags from a task: the tag edges, and the #markers of the body."
 
-    /// The `Mutation.deleteTask` field.
-    static let deleteTask = tombstoneText(of: .task)
+    /// The `Mutation.removeTask` field.
+    static let removeTask = tombstoneText(of: .task)
 
     /// The `Mutation.undeleteTask` field.
     static let undeleteTask = undeleteText(of: .task)
@@ -205,8 +205,8 @@ extension SchemaDescription {
         place puts the tasks at the end of the column. \(taskListRule)
         """
 
-    /// The `Mutation.deleteTasks` field (divergence.md §20).
-    static let deleteTasks = "Makes each task of a list a tombstone. \(taskListRule)"
+    /// The `Mutation.removeTasks` field (divergence.md §20).
+    static let removeTasks = "Makes each task of a list a tombstone. \(taskListRule)"
 
     /// The `Mutation.undeleteTasks` field (divergence.md §20).
     static let undeleteTasks = """
@@ -591,8 +591,8 @@ extension SchemaDescription {
 
     /// Gives the description of the `input` type of a list mutation of tasks that names only the tasks.
     ///
-    /// - Parameter mutation: The name of the mutation, for example `deleteTasks`.
-    /// - Returns: The description, for example "The tasks of deleteTasks.".
+    /// - Parameter mutation: The name of the mutation, for example `removeTasks`.
+    /// - Returns: The description, for example "The tasks of removeTasks.".
     static func taskListInput(of mutation: String) -> String {
         "The tasks of \(mutation)."
     }

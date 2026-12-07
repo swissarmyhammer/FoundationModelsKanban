@@ -193,7 +193,7 @@ struct ChangeBuilderTests {
             running: { refs in tagField(of: refs, as: "untagTask") },
             changing: [(.task, .updated)]
         ),
-        MutationCase("deleteTask", running: deleteTaskField, changing: [(.task, .deleted)]),
+        MutationCase("removeTask", running: deleteTaskField, changing: [(.task, .deleted)]),
         MutationCase(
             "undeleteTask",
             after: [deleteTaskField],
@@ -347,13 +347,13 @@ struct ChangeBuilderTests {
         TaskOperationTests.taskField("assignTask", of: refs.task, with: TaskOperationTests.aliceInput)
     }
 
-    /// Makes the `deleteTask` field of the fixture task.
+    /// Makes the `removeTask` field of the fixture task.
     ///
     /// - Parameter refs: The refs of the case.
     /// - Returns: The field.
     @Sendable
     static func deleteTaskField(_ refs: CaseRefs) -> String {
-        TaskOperationTests.taskField("deleteTask", of: refs.task)
+        TaskOperationTests.taskField("removeTask", of: refs.task)
     }
 
     /// Makes the `deleteColumn` field of the empty column `done`.
@@ -1006,7 +1006,7 @@ struct ChangeBuilderTests {
 
     @Test("The node of a DELETED update is the tombstone with deleted set")
     func deletedUpdateGivesTombstone() async throws {
-        let deleteTask = try #require(Self.taskCases.first { $0.testDescription == "deleteTask" })
+        let deleteTask = try #require(Self.taskCases.first { $0.testDescription == "removeTask" })
         let recorded = try await Self.record(deleteTask)
         let update = try #require(Self.updates(of: recorded, ofPatchedNodes: true).first)
         let node = try #require(await update.node(context: Self.context(of: recorded.after), arguments: NoArguments()))

@@ -6,7 +6,7 @@ import ULID
 @testable import FoundationModelsKanban
 
 /// Tests the task operation mutations (plan.md §4.2, §6, §6.1): `moveTask`, `completeTask`, `assignTask`,
-/// `unassignTask`, `tagTask`, `untagTask`, `deleteTask`, and `undeleteTask`.
+/// `unassignTask`, `tagTask`, `untagTask`, `removeTask`, and `undeleteTask`.
 ///
 /// These tests are the GraphQL form of the Rust tests of `task/mv.rs`, `task/complete.rs`, `task/assign.rs`,
 /// `task/unassign.rs`, `task/tag.rs`, `task/untag.rs`, `task/delete.rs`, and `task/archive.rs`, and of the task and tag
@@ -145,7 +145,7 @@ struct TaskOperationTests {
         ("unassignTask", aliceInput),
         ("tagTask", #"tags: ["\#(bug)"]"#),
         ("untagTask", #"tags: ["\#(bug)"]"#),
-        ("deleteTask", ""),
+        ("removeTask", ""),
         ("undeleteTask", ""),
     ]
 
@@ -866,17 +866,17 @@ struct TaskOperationTests {
         #expect(response == Self.tagsResponse(of: "untagTask"))
     }
 
-    // MARK: - deleteTask and undeleteTask
+    // MARK: - removeTask and undeleteTask
 
-    @Test("deleteTask writes delete true, the board lists do not show the task, and the is:deleted filter does")
+    @Test("removeTask writes delete true, the board lists do not show the task, and the is:deleted filter does")
     func deleteTaskHidesTask() async throws {
         let directory = try TemporaryDirectory()
         let fixture = try ColumnActorTests.makeFixtureGraph(in: directory)
-        let delete = Self.taskField("deleteTask", of: fixture.task, selecting: "{ deleted }")
+        let delete = Self.taskField("removeTask", of: fixture.task, selecting: "{ deleted }")
         let response = try await CommentTests.run(delete, on: fixture.graph)
         #expect(
             KanbanGraphTests.withoutTransaction(response)
-                == #"{"data":{"deleteTask":{"deleted":"\#(KanbanGraphTests.time.rfc3339)"}}}"#
+                == #"{"data":{"removeTask":{"deleted":"\#(KanbanGraphTests.time.rfc3339)"}}}"#
         )
         #expect(try ColumnActorTests.lastPatch(of: .task(fixture.task), isDelete: true, in: directory))
         #expect(try await Self.listedTasks(on: fixture.graph).isEmpty)
@@ -888,14 +888,14 @@ struct TaskOperationTests {
         let directory = try TemporaryDirectory()
         let fixture = try ColumnActorTests.makeFixtureGraph(in: directory)
         let mutation = AddUpdateTaskTests.mutation(
-            of: Self.taskField("deleteTask", of: fixture.task),
+            of: Self.taskField("removeTask", of: fixture.task),
             Self.taskField("undeleteTask", of: fixture.task, selecting: "{ deleted }")
         )
         let response = try await KanbanGraphTests.execute(mutation, on: fixture.graph)
         let deleted = AddUpdateTaskTests.idJSON(of: .task(fixture.task))
         #expect(
             KanbanGraphTests.withoutTransaction(response)
-                == Self.dataResponse(of: #""deleteTask":\#(deleted),"undeleteTask":{"deleted":null}"#)
+                == Self.dataResponse(of: #""removeTask":\#(deleted),"undeleteTask":{"deleted":null}"#)
         )
         #expect(try ColumnActorTests.lastPatch(of: .task(fixture.task), isDelete: false, in: directory))
         #expect(try await Self.listedTasks(on: fixture.graph) == [fixture.task])
@@ -910,7 +910,7 @@ struct TaskOperationTests {
         #expect(response == #"{"data":{"undeleteTask":\#(json)}}"#)
     }
 
-    @Test("After deleteTask, a task that depends on the deleted task has no dependency and is ready")
+    @Test("After removeTask, a task that depends on the deleted task has no dependency and is ready")
     func deleteTaskRemovesDependency() async throws {
         let directory = try TemporaryDirectory()
         let fixture = try ColumnActorTests.makeFixtureGraph(in: directory)
@@ -919,7 +919,7 @@ struct TaskOperationTests {
             AddUpdateTaskTests.addTask(with: AddUpdateTaskTests.dependsOn(fixture.task))
         )
         let dependent = try #require(try await AddUpdateTaskTests.addedTasks(by: setup, on: fixture.graph).first)
-        _ = try await CommentTests.run(Self.taskField("deleteTask", of: fixture.task), on: fixture.graph)
+        _ = try await CommentTests.run(Self.taskField("removeTask", of: fixture.task), on: fixture.graph)
         let response = try await CommentTests.respond(
             toQueryOf: dependent,
             selecting: "{ ready dependsOn { id } }",

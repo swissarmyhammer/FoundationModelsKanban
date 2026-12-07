@@ -27,7 +27,7 @@ extension MutationName {
     static let untagTask = "untagTask"
 
     /// The mutation that makes a task a tombstone.
-    static let deleteTask = "deleteTask"
+    static let removeTask = "removeTask"
 
     /// The mutation that makes a tombstoned task live again.
     static let undeleteTask = "undeleteTask"
@@ -107,10 +107,10 @@ private enum UntagTaskMutation: SharedInputMutation {
     static let name = MutationName.untagTask
 }
 
-/// The `deleteTask` mutation, for its `input` type `DeleteTaskInput`.
-private enum DeleteTaskMutation: SharedInputMutation {
+/// The `removeTask` mutation, for its `input` type `RemoveTaskInput`. `deleteTask` is its alias (catalog contract).
+private enum RemoveTaskMutation: SharedInputMutation {
     /// The name of the mutation.
-    static let name = MutationName.deleteTask
+    static let name = MutationName.removeTask
 }
 
 /// The `undeleteTask` mutation, for its `input` type `UndeleteTaskInput`.
@@ -368,7 +368,7 @@ extension KanbanResolver {
         }
     }
 
-    /// Resolves `Mutation.deleteTask`: makes the task a tombstone (plan.md §3.3). The lists do not show it, and a
+    /// Resolves `Mutation.removeTask`: makes the task a tombstone (plan.md §3.3). The lists do not show it, and a
     /// `dependsOn` edge to it does not count.
     ///
     /// - Parameters:
@@ -376,9 +376,9 @@ extension KanbanResolver {
     ///   - arguments: The task.
     /// - Returns: The tombstone, with `deleted` set.
     /// - Throws: ``KanbanError/notFound(type:reference:)`` when no live task has the id.
-    fileprivate func deleteTask(
+    fileprivate func removeTask(
         context: KanbanContext,
-        arguments: InputArguments<NodeReferenceInput<DeleteTaskMutation>>
+        arguments: InputArguments<NodeReferenceInput<RemoveTaskMutation>>
     ) async throws -> TaskObject? {
         try await changeDeleted(to: true, ofType: .task, context: context, arguments)
     }
@@ -708,7 +708,7 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
     }
 
     /// Adds the task operation mutations and their `input` types (plan.md §4.2): `moveTask`, `completeTask`,
-    /// `assignTask`, `unassignTask`, `tagTask`, `untagTask`, `deleteTask`, and `undeleteTask`. Each mutation has an
+    /// `assignTask`, `unassignTask`, `tagTask`, `untagTask`, `removeTask`, and `undeleteTask`. Each mutation has an
     /// `input` type of its own name (EXTRAS-9 rule 7). The mutations that name only the task use the `input` types of
     /// ``NodeReferenceInput``.
     ///
@@ -721,7 +721,7 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
             Self.makeAssignTaskInput(of: UnassignTaskMutation.self)
             Self.makeTagTaskInput(of: TagTaskMutation.self)
             Self.makeTagTaskInput(of: UntagTaskMutation.self)
-            Self.makeNodeReferenceInput(of: DeleteTaskMutation.self)
+            Self.makeNodeReferenceInput(of: RemoveTaskMutation.self)
             Self.makeNodeReferenceInput(of: UndeleteTaskMutation.self)
         }
         .addMutation {
@@ -752,9 +752,9 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
                 description: SchemaDescription.untagTask
             )
             Self.mutationField(
-                MutationName.deleteTask,
-                at: KanbanResolver.deleteTask,
-                description: SchemaDescription.deleteTask
+                MutationName.removeTask,
+                at: KanbanResolver.removeTask,
+                description: SchemaDescription.removeTask
             )
             Self.mutationField(
                 MutationName.undeleteTask,
@@ -774,13 +774,13 @@ extension MutationName {
     static let moveTasks = "moveTasks"
 
     /// The mutation that makes each task of a list a tombstone (divergence.md §20).
-    static let deleteTasks = "deleteTasks"
+    static let removeTasks = "removeTasks"
 
     /// The mutation that makes each tombstoned task of a list live again (divergence.md §20).
     static let undeleteTasks = "undeleteTasks"
 }
 
-/// An `input` object that names a list of tasks in its `id` field: the input of `moveTasks`, `deleteTasks`, or
+/// An `input` object that names a list of tasks in its `id` field: the input of `moveTasks`, `removeTasks`, or
 /// `undeleteTasks` (divergence.md §20). ``SchemaBuilder/makeTaskListField()`` gives the schema of the field.
 private protocol TaskListReferenceInput: Decodable, Sendable {
     /// The tasks: full URIs or short forms (plan.md §3.2), in the order of the list.
@@ -823,8 +823,8 @@ private struct MoveTasksInput: TaskListReferenceInput, TaskPlaceInput {
     }
 }
 
-/// The `input` object of `deleteTasks` or `undeleteTasks` (divergence.md §20): the tasks. Each mutation has its own
-/// `input` type, `DeleteTasksInput` or `UndeleteTasksInput` (``SharedInputMutation``), that
+/// The `input` object of `removeTasks` or `undeleteTasks` (divergence.md §20): the tasks. Each mutation has its own
+/// `input` type, `RemoveTasksInput` or `UndeleteTasksInput` (``SharedInputMutation``), that
 /// ``SchemaBuilder/makeTaskListInput(of:)`` gives.
 private struct TaskListInput<Mutation: SharedInputMutation>: TaskListReferenceInput {
     /// The GraphQL name of this `input` type: the `input` type name of its mutation (EXTRAS-9 rule 7).
@@ -834,10 +834,10 @@ private struct TaskListInput<Mutation: SharedInputMutation>: TaskListReferenceIn
     let id: [NodeID]
 }
 
-/// The `deleteTasks` mutation, for its `input` type `DeleteTasksInput`.
-private enum DeleteTasksMutation: SharedInputMutation {
+/// The `removeTasks` mutation, for its `input` type `RemoveTasksInput`.
+private enum RemoveTasksMutation: SharedInputMutation {
     /// The name of the mutation.
-    static let name = MutationName.deleteTasks
+    static let name = MutationName.removeTasks
 }
 
 /// The `undeleteTasks` mutation, for its `input` type `UndeleteTasksInput`.
@@ -871,7 +871,7 @@ extension KanbanResolver {
         }
     }
 
-    /// Resolves `Mutation.deleteTasks`: makes each task of the list a tombstone, in one transaction (divergence.md
+    /// Resolves `Mutation.removeTasks`: makes each task of the list a tombstone, in one transaction (divergence.md
     /// §20).
     ///
     /// - Parameters:
@@ -880,9 +880,9 @@ extension KanbanResolver {
     /// - Returns: Each tombstone, with `deleted` set, in the order of the list.
     /// - Throws: The errors of ``KanbanContext/changeTasks(_:named:includingTombstones:_:)``: a ref that names no live
     ///   task gives `NOT_FOUND`.
-    fileprivate func deleteTasks(
+    fileprivate func removeTasks(
         context: KanbanContext,
-        arguments: InputArguments<TaskListInput<DeleteTasksMutation>>
+        arguments: InputArguments<TaskListInput<RemoveTasksMutation>>
     ) async throws -> [TaskObject]? {
         try await changeTombstones(to: true, context: context, arguments)
     }
@@ -1068,7 +1068,7 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
         return head + placeFields(describedBy: .taskBlock)
     }
 
-    /// Gives the `input` type of `deleteTasks` or `undeleteTasks` (``TaskListInput``), with the name of the mutation
+    /// Gives the `input` type of `removeTasks` or `undeleteTasks` (``TaskListInput``), with the name of the mutation
     /// (EXTRAS-9 rule 7), so that the fields have one definition.
     ///
     /// - Parameter mutation: The mutation of the `input` type.
@@ -1082,7 +1082,7 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
         .description(SchemaDescription.taskListInput(of: mutation.name))
     }
 
-    /// Adds the list mutations of tasks and their `input` types (divergence.md §20): `moveTasks`, `deleteTasks`, and
+    /// Adds the list mutations of tasks and their `input` types (divergence.md §20): `moveTasks`, `removeTasks`, and
     /// `undeleteTasks`. These are the list mutations of the TestudoApp design KANBAN-8. Each mutation has an `input`
     /// type of its own name (EXTRAS-9 rule 7).
     ///
@@ -1090,7 +1090,7 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
     fileprivate func addTaskListMutations() -> Self {
         add {
             Input(MoveTasksInput.self, Self.moveTasksFields).description(SchemaDescription.moveTasksInput)
-            Self.makeTaskListInput(of: DeleteTasksMutation.self)
+            Self.makeTaskListInput(of: RemoveTasksMutation.self)
             Self.makeTaskListInput(of: UndeleteTasksMutation.self)
         }
         .addMutation {
@@ -1100,9 +1100,9 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
                 description: SchemaDescription.moveTasks
             )
             Self.mutationField(
-                MutationName.deleteTasks,
-                at: KanbanResolver.deleteTasks,
-                description: SchemaDescription.deleteTasks
+                MutationName.removeTasks,
+                at: KanbanResolver.removeTasks,
+                description: SchemaDescription.removeTasks
             )
             Self.mutationField(
                 MutationName.undeleteTasks,

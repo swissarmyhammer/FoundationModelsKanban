@@ -23,7 +23,7 @@ struct NameMatcherTests {
     /// The top-level mutations of plan.md §4.2.
     static let mutations = [
         "initBoard", "updateBoard", "addTask", "updateTask", "moveTask", "completeTask", "assignTask",
-        "unassignTask", "tagTask", "untagTask", "deleteTask", "undeleteTask", "undoChange", "redoChange",
+        "unassignTask", "tagTask", "untagTask", "removeTask", "undeleteTask", "undoChange", "redoChange",
         "addColumn",
         "updateColumn", "deleteColumn", "undeleteColumn", "addActor", "updateActor", "deleteActor", "undeleteActor",
         "addTag", "updateTag", "deleteTag", "undeleteTag", "renameTag", "addComment", "updateComment",
@@ -123,7 +123,7 @@ struct NameMatcherTests {
 
     @Test("A plural mutation name gives the singular mutation")
     func pluralMutationGivesSingular() {
-        #expect(Self.mutationMatch(for: "deleteTasks") == .found(canonical: "deleteTask"))
+        #expect(Self.mutationMatch(for: "tagTasks") == .found(canonical: "tagTask"))
     }
 
     @Test("A plural that ends in ies gives the form that ends in y")
@@ -138,9 +138,9 @@ struct NameMatcherTests {
         "The other word order and the verb synonyms give the canonical mutation",
         arguments: [
             ("taskAdd", "addTask"), ("createTask", "addTask"), ("create_task", "addTask"), ("newTask", "addTask"),
-            ("insertTask", "addTask"), ("TaskCreate", "addTask"), ("removeTask", "deleteTask"),
-            ("rmTask", "deleteTask"), ("delTask", "deleteTask"), ("archiveTask", "deleteTask"),
-            ("taskArchive", "deleteTask"), ("editTask", "updateTask"), ("modifyTask", "updateTask"),
+            ("insertTask", "addTask"), ("TaskCreate", "addTask"), ("deleteTask", "removeTask"),
+            ("rmTask", "removeTask"), ("delTask", "removeTask"), ("archiveTask", "removeTask"),
+            ("taskArchive", "removeTask"), ("editTask", "updateTask"), ("modifyTask", "updateTask"),
             ("setTask", "updateTask"), ("patchTask", "updateTask"), ("mvTask", "moveTask"),
             ("doneTask", "completeTask"), ("finishTask", "completeTask"), ("closeTask", "completeTask"),
             ("labelTask", "tagTask"), ("unlabelTask", "untagTask"), ("restoreTask", "undeleteTask"),

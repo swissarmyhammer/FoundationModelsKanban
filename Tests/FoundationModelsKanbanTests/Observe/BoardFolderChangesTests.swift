@@ -242,7 +242,7 @@ struct BoardFolderChangesTests {
         let host = HostFixture.makeHost()
         let changes = try await host.boardChanges(inFolder: directory.url)
         let graph = try KanbanGraphTests.makeGraph(at: directory.url)
-        _ = try await CommentTests.run(TaskOperationTests.taskField(MutationName.deleteTask, of: task), on: graph)
+        _ = try await CommentTests.run(TaskOperationTests.taskField(MutationName.removeTask, of: task), on: graph)
         // The transaction writes more than one file, and it applies only with each of its files.
         #expect(try await Self.waitsForRemoval(of: changes, ofTask: taskID, at: log.directory))
         await graph.close()
@@ -298,7 +298,7 @@ struct BoardFolderChangesTests {
         let graph = try KanbanGraphTests.makeGraph(at: directory.url)
         let added = try Self.taskID(ofURI: try await CrossRepoFixture.addTask(with: "", on: graph))
         let ulid = try #require(ULID(ulidString: added))
-        _ = try await CommentTests.run(TaskOperationTests.taskField(MutationName.deleteTask, of: ulid), on: graph)
+        _ = try await CommentTests.run(TaskOperationTests.taskField(MutationName.removeTask, of: ulid), on: graph)
         await graph.close()
         return added
     }

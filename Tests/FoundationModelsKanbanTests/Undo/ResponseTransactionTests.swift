@@ -37,7 +37,7 @@ struct ResponseTransactionTests {
         case moveTask
         case deleteTask
         case moveTasks
-        case deleteTasks
+        case removeTasks
 
         /// Makes the mutation field of the write.
         ///
@@ -55,7 +55,7 @@ struct ResponseTransactionTests {
                     of: task,
                     with: TaskOperationTests.moveInput(to: TaskOperationTests.newColumnSlug)
                 )
-            case .deleteTask, .deleteTasks:
+            case .deleteTask, .removeTasks:
                 TaskOperationTests.taskField(rawValue, of: task)
             }
         }

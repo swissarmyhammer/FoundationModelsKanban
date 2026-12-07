@@ -54,7 +54,7 @@ struct UndeleteCycleTests {
     static func makeExample(dependingOn c: String, in root: URL, on graph: KanbanGraph) async throws -> Example {
         let b = try await CrossRepoFixture.addTask(dependingOn: c, on: graph)
         let a = try await CrossRepoFixture.addTask(dependingOn: b, on: graph)
-        try await CrossRepoUndoTests.runWithNoErrors(CommentTests.nodeField(MutationName.deleteTask, naming: b), on: graph)
+        try await CrossRepoUndoTests.runWithNoErrors(CommentTests.nodeField(MutationName.removeTask, naming: b), on: graph)
         let deleteTransaction = try CrossRepoUndoTests.lastEvent(ofTask: b, inRepoAt: root).txn
         try await CrossRepoUndoTests.runWithNoErrors(CrossRepoCycleTests.dependencyField(from: c, to: a), on: graph)
         return Example(a: a, b: b, c: c, deleteTransaction: deleteTransaction)

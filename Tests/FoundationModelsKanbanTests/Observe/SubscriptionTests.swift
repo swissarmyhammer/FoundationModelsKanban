@@ -225,8 +225,8 @@ struct SubscriptionTests {
     ///   - graph: The engine.
     /// - Returns: The response JSON text of the event, with the transaction of the call.
     static func deleteTask(_ task: ULID, on graph: KanbanGraph) async throws -> String {
-        let field = TaskOperationTests.taskField(MutationName.deleteTask, of: task)
-        return try await runMutation(field, operation: MutationName.deleteTask, of: task, kind: .deleted, on: graph)
+        let field = TaskOperationTests.taskField(MutationName.removeTask, of: task)
+        return try await runMutation(field, operation: MutationName.removeTask, of: task, kind: .deleted, on: graph)
     }
 
     /// Runs one mutation field that changes one task, and gives the event that the call sends.

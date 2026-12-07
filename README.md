@@ -440,6 +440,18 @@ A search takes the same syntax in `query`, and it needs a page size in `first`:
 { board { searchTasks(query: "login #bug", first: 10) { items { task { id title } } nextCursor unknownKeys } } }
 ```
 
+`tasks`, `task`, and `searchTasks` are also root fields, with the names of the
+catalog contract of the noun `task`. Each one takes `board` (a board key, a repo
+directory name, a path, or a board URI) and gives the same result as the field
+of that board. No `board` reads the current board:
+
+```graphql
+{ tasks(filter: "#bug") { nodes { id title } } }
+```
+
+`removeTask` makes a task a tombstone, and `removeTasks` does the same for a
+list. `deleteTask` and `deleteTasks` are their aliases.
+
 `FoundationModelsMetadataRegistry` reads each filter and each query. Its
 [`QUERY.md`](https://github.com/swissarmyhammer/FoundationModelsMetadataRegistry/blob/main/QUERY.md)
 is the one definition of the syntax. These are the facts of a board:
@@ -456,9 +468,10 @@ is the one definition of the syntax. These are the facts of a board:
 - A deleted task shows only with `is:deleted`. The change feed also shows the
   delete of each task that the filter selects.
 - `tasks`, `nextTask`, `history`, and `changes` test each item, so the text of
-  an item must have each plain word. `searchTasks` ranks, and a plain word only
-  ranks there. Thus they can give different tasks for a query with a plain
-  word.
+  an item must have each plain word. `searchTasks` ranks, and a plain word of
+  its `query` only ranks there. Thus they can give different tasks for a query
+  with a plain word. The `filter` of `searchTasks` is a test, the same as the
+  filter of `tasks`.
 - `history` and `changes` take no `type`, `node`, `actor`, or `derived`
   argument. To get the author of a change, read `actor` of the `Change`.
 

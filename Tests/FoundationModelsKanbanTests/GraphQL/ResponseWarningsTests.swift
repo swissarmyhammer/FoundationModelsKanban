@@ -119,7 +119,7 @@ struct ResponseWarningsTests {
     @Test("A call with a rewrite and no warning has extensions.rewrites and no extensions.warnings")
     func rewriteWithoutWarningGivesNoWarningsKey() async throws {
         let response = try await QueryFixture().respond(
-            to: "{ board { title: name } tasks { totalCount } }",
+            to: "{ board { title: name } columns { name } }",
             extendedWith: Self.addWarnField
         )
         let extensions = try #require(KanbanGraphTests.object(of: response)["extensions"] as? [String: Any])

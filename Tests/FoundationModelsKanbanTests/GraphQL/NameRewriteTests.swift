@@ -23,10 +23,10 @@ struct NameRewriteTests {
     private static let firstMoveKey = "_kanbanRoot0"
 
     /// A query with the root field `tasks` in an inline fragment on the query type.
-    private static let inlineFragmentQuery = "{ ... on Query { tasks { totalCount } } }"
+    private static let inlineFragmentQuery = "{ ... on Query { columns { name } } }"
 
-    /// A query with the root field `tasks` in a fragment definition on the query type.
-    private static let fragmentDefinitionQuery = "{ ...Q } fragment Q on Query { tasks { totalCount } }"
+    /// A query with the root field `columns` in a fragment definition on the query type.
+    private static let fragmentDefinitionQuery = "{ ...Q } fragment Q on Query { columns { name } }"
 
     /// A filter that does not parse.
     static let invalidFilter = "&&"
@@ -264,12 +264,11 @@ struct NameRewriteTests {
 
     @Test(
         "A root query field that only Board has moves into board",
-        arguments: [("tasks", "tasks", " { totalCount }"), ("Tasks", "tasks", " { totalCount }"),
+        arguments: [("columns", "columns", " { name }"), ("Columns", "columns", " { name }"),
                     ("next_task", "nextTask", " { id }"), ("summaries", "summary", " { total }"),
                     ("description", "body", ""), ("colunns", "columns", " { name }"),
-                    ("history", "history", " { txn }"), ("getTask", "task", #"(id: "\#(Self.taskRef)") { title }"#),
-                    ("listTasks", "tasks", " { totalCount }"), ("listColumns", "columns", " { name }"),
-                    ("search", "searchTasks", #"(query: "x", first: 1) { nextCursor }"#), ("next", "nextTask", " { id }")]
+                    ("history", "history", " { txn }"), ("getColumn", "column", #"(id: "todo") { name }"#),
+                    ("listColumns", "columns", " { name }"), ("next", "nextTask", " { id }")]
     )
     func rootFieldMovesIntoBoard(written: String, canonical: String, selection: String) throws {
         let rewritten = try Self.rewritten(from: "{ \(written)\(selection) }")
@@ -279,29 +278,40 @@ struct NameRewriteTests {
     }
 
     @Test(
+        "The root fields of the noun task stay at the root (divergence.md §36)",
+        arguments: ["{ tasks { totalCount } }", #"{ task(id: "x") { title } }"#,
+                    #"{ searchTasks(query: "x", first: 1) { nextCursor } }"#]
+    )
+    func taskRootFieldStaysAtRoot(document: String) throws {
+        let rewritten = try Self.rewritten(from: document)
+        #expect(rewritten.text == document)
+        #expect(rewritten.rewrites.isEmpty)
+    }
+
+    @Test(
         "A root query field in an inline fragment or a fragment definition on the query type moves into board",
         arguments: [
             (Self.inlineFragmentQuery,
-             "{ ... on Query { \(Self.firstMoveKey): board { tasks { totalCount } } } }", ["tasks"]),
-            ("{ ... { tasks { totalCount } } }",
-             "{ ... { \(Self.firstMoveKey): board { tasks { totalCount } } } }", ["tasks"]),
+             "{ ... on Query { \(Self.firstMoveKey): board { columns { name } } } }", ["columns"]),
+            ("{ ... { columns { name } } }",
+             "{ ... { \(Self.firstMoveKey): board { columns { name } } } }", ["columns"]),
             (Self.fragmentDefinitionQuery,
-             "{ ...Q } fragment Q on Query { \(Self.firstMoveKey): board { tasks { totalCount } } }", ["Q", "tasks"]),
+             "{ ...Q } fragment Q on Query { \(Self.firstMoveKey): board { columns { name } } }", ["Q", "columns"]),
         ]
     )
     func fragmentRootFieldMovesIntoBoard(document: String, text: String, path: [String]) throws {
         let rewritten = try Self.rewritten(from: document)
         #expect(rewritten.text == text)
-        #expect(rewritten.rewrites == [NameRewrite(from: "tasks", to: "board.tasks", path: path)])
+        #expect(rewritten.rewrites == [NameRewrite(from: "columns", to: "board.columns", path: path)])
     }
 
     @Test(
-        "A root query field in a fragment on the query type gives the same result as at the root, under data.tasks",
+        "A root query field in a fragment on the query type gives the same result as at the root, under data.columns",
         arguments: [Self.inlineFragmentQuery, Self.fragmentDefinitionQuery]
     )
     func fragmentRootFieldGivesRootResult(document: String) async throws {
-        let fragmentData = try await Self.expectSameData(of: document, as: "{ tasks { totalCount } }")
-        #expect(fragmentData.keys.sorted() == ["tasks"])
+        let fragmentData = try await Self.expectSameData(of: document, as: "{ columns { name } }")
+        #expect(fragmentData.keys.sorted() == ["columns"])
     }
 
     @Test(
@@ -327,17 +337,17 @@ struct NameRewriteTests {
     @Test(
         "A root query verb in an inline fragment or a fragment definition on the query type moves into board",
         arguments: [
-            ("{ ... on Query { listTasks { totalCount } } }",
-             "{ ... on Query { \(Self.firstMoveKey): board { listTasks: tasks { totalCount } } } }", ["listTasks"]),
-            ("{ ...Q } fragment Q on Query { listTasks { totalCount } }",
-             "{ ...Q } fragment Q on Query { \(Self.firstMoveKey): board { listTasks: tasks { totalCount } } }",
-             ["Q", "listTasks"]),
+            ("{ ... on Query { listColumns { name } } }",
+             "{ ... on Query { \(Self.firstMoveKey): board { listColumns: columns { name } } } }", ["listColumns"]),
+            ("{ ...Q } fragment Q on Query { listColumns { name } }",
+             "{ ...Q } fragment Q on Query { \(Self.firstMoveKey): board { listColumns: columns { name } } }",
+             ["Q", "listColumns"]),
         ]
     )
     func fragmentQueryVerbMovesIntoBoard(document: String, text: String, path: [String]) throws {
         let rewritten = try Self.rewritten(from: document)
         #expect(rewritten.text == text)
-        #expect(rewritten.rewrites == [NameRewrite(from: "listTasks", to: "board.tasks", path: path)])
+        #expect(rewritten.rewrites == [NameRewrite(from: "listColumns", to: "board.columns", path: path)])
     }
 
     @Test("{ getTask(id:) { title } } gives the title of the task under getTask")
@@ -413,9 +423,10 @@ struct NameRewriteTests {
 
     @Test("The response of a root move has the move in extensions.rewrites")
     func rootMoveIsInExtensions() async throws {
-        let response = try await QueryFixture().respond(to: "{ tasks { totalCount } }")
-        let rewrites = #""extensions":{"rewrites":[{"from":"tasks","to":"board.tasks","path":["tasks"]}]}"#
-        #expect(response == #"{"data":{"tasks":{"totalCount":\#(QueryResolverTests.taskCount)}},\#(rewrites)}"#)
+        let response = try await QueryFixture().respond(to: "{ summary { total } }")
+        let rewrites = #""extensions":{"rewrites":[{"from":"summary","to":"board.summary","path":["summary"]}]}"#
+        #expect(response.hasPrefix(#"{"data":{"summary":{"total":"#), "\(response)")
+        #expect(response.hasSuffix(",\(rewrites)}"), "\(response)")
     }
 
     @Test("An error in a moved root field has the path that the caller wrote")
@@ -519,7 +530,7 @@ struct NameRewriteTests {
         #expect(try BoardMutationTests.storedRefs(inRepoAt: root) == BoardMutationTests.initializedRefs)
     }
 
-    @Test("archiveTask runs deleteTask through execute")
+    @Test("archiveTask runs removeTask through execute")
     func archiveTaskRunsDeleteTask() async throws {
         #expect(try await Self.lastPatch(afterRunning: ["archiveTask"], isDelete: true))
     }

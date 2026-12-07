@@ -189,7 +189,7 @@ struct UnresolvedDependsOnTests {
     func tombstonedTargetIsNotUnresolved() async throws {
         let dependency = try await UnreadableRelatedBoardTests.makeDependency()
         let lib = try GitGraphFixture.makeGraph(at: dependency.repos.lib, mintingFrom: GitGraphFixture.secondEngineIDs)
-        let delete = CommentTests.nodeField(MutationName.deleteTask, naming: dependency.target)
+        let delete = CommentTests.nodeField(MutationName.removeTask, naming: dependency.target)
         _ = try await CommentTests.run(delete, on: lib)
         await lib.close()
         let fields = try await Self.fields(of: dependency.task, onNewEngineIn: dependency.repos)

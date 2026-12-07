@@ -289,7 +289,7 @@ extension Design.ReplayPropertyTests {
             case .unassignTask: MutationName.unassignTask
             case .tagTask: MutationName.tagTask
             case .untagTask: MutationName.untagTask
-            case .deleteTask: MutationName.deleteTask
+            case .deleteTask: MutationName.removeTask
             case .undeleteTask: MutationName.undeleteTask
             case .addComment: MutationName.addComment
             case .renameTag: MutationName.renameTag

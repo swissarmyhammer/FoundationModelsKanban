@@ -132,7 +132,7 @@ struct SharedShortIDTests {
     @Test("A tombstone with the shared short id comes after the live task, also when its ULID is lower")
     func tombstoneComesAfterLiveTask() async throws {
         let graph = try KanbanGraphTests.makeGraph(at: directory.url)
-        let deletion = CommentTests.nodeField("deleteTask", naming: lowest.ulidString)
+        let deletion = CommentTests.nodeField(MutationName.removeTask, naming: lowest.ulidString)
         _ = try await KanbanGraphTests.execute(AddUpdateTaskTests.mutation(of: deletion), on: graph)
         let field = CommentTests.nodeField("completeTask", naming: sharedReference)
         let response = try await KanbanGraphTests.execute(AddUpdateTaskTests.mutation(of: field), on: graph)

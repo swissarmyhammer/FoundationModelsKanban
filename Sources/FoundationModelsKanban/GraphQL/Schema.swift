@@ -707,6 +707,18 @@ struct TasksArguments: Codable, Sendable {
     /// The cursor of the task before the page, or `nil` for the first page. A cursor is the `id` of a task, and a
     /// short form of the task also works.
     let after: String?
+
+    /// The board of the root field `Query.tasks`, or `nil` for the current board. `Board.tasks` has no such argument.
+    var board: String?
+}
+
+/// The arguments of the root field `Query.task`: the task, and its board.
+struct RootTaskArguments: Codable, Sendable {
+    /// The id of the task.
+    let id: NodeID
+
+    /// The board of the task, or `nil` for the current board.
+    let board: String?
 }
 
 /// The arguments of `Board.searchTasks` (plan.md §6.4).
@@ -722,6 +734,10 @@ struct SearchTasksArguments: Codable, Sendable {
 
     /// The `nextCursor` of the page before, or `nil` for the first page.
     let after: String?
+
+    /// The board of the root field `Query.searchTasks`, or `nil` for the current board. `Board.searchTasks` has no such
+    /// argument.
+    var board: String?
 }
 
 /// The arguments of `Board.history`: the filter of the change feed, the start, and the page size (plan.md §4.1,
@@ -1053,6 +1069,27 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
                 }
                 .description(SchemaDescription.queryTranslateFilter)
                 Field("viewer", at: KanbanResolver.viewer).description(SchemaDescription.queryViewer)
+                Field("tasks", at: KanbanResolver.tasks) {
+                    Argument("board", at: \.board).description(SchemaDescription.taskBoard)
+                    Argument("filter", at: \.filter).description(SchemaDescription.taskFilter)
+                    Argument("first", at: \.first).defaultValue(TasksArguments.defaultPageSize)
+                        .description(SchemaDescription.tasksFirst)
+                    Argument("after", at: \.after).description(SchemaDescription.tasksAfter)
+                }
+                .description(SchemaDescription.queryTasks)
+                Field("task", at: KanbanResolver.task) {
+                    Argument("board", at: \.board).description(SchemaDescription.taskBoard)
+                    Argument("id", at: \.id).description(SchemaDescription.nodeID)
+                }
+                .description(SchemaDescription.queryTask)
+                Field("searchTasks", at: KanbanResolver.searchTasks) {
+                    Argument("board", at: \.board).description(SchemaDescription.taskBoard)
+                    Argument("query", at: \.query).description(SchemaDescription.searchQuery)
+                    Argument("filter", at: \.filter).description(SchemaDescription.searchFilter)
+                    Argument("first", at: \.first).description(SchemaDescription.searchFirst)
+                    Argument("after", at: \.after).description(SchemaDescription.searchAfter)
+                }
+                .description(SchemaDescription.querySearchTasks)
             }
     }
 

@@ -29,6 +29,18 @@ enum SchemaDescription {
     /// The `id` argument of `Query.board`.
     static let boardToRead = "The board to read. \(boardForms) No value reads the current board."
 
+    /// The `board` argument of `Query.tasks`, `Query.task`, and `Query.searchTasks`.
+    static let taskBoard = "The board of the tasks. \(boardForms) No value reads the current board."
+
+    /// The `Query.tasks` field.
+    static let queryTasks = "One page of the tasks of a board that the filter selects, in board order: Board.tasks of that board."
+
+    /// The `Query.task` field.
+    static let queryTask = "One task of a board by its id, or null: Board.task of that board."
+
+    /// The `Query.searchTasks` field.
+    static let querySearchTasks = "One page of the tasks of a board that match the query: Board.searchTasks of that board."
+
     /// The `boards` argument of `Query.checkLinks`.
     static let boardsToCheck = """
         The boards whose links to check. Each item is a board ref. \(boardForms) No value, or an empty list, checks \

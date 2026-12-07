@@ -1347,8 +1347,8 @@ input UntagTaskInput {
   tags: [String!]!
 }
 
-"""The node of deleteTask."""
-input DeleteTaskInput {
+"""The node of removeTask."""
+input RemoveTaskInput {
   """The node: a full URI or a short form."""
   id: ID!
 }
@@ -1389,8 +1389,8 @@ input MoveTasksInput {
   after: ID
 }
 
-"""The tasks of deleteTasks."""
-input DeleteTasksInput {
+"""The tasks of removeTasks."""
+input RemoveTasksInput {
   """
   The tasks: a list of full URIs or short forms, or one of them. A JSON array in one string is also a list. The result gives each task one time, in the order of the list. When a ref names no task, the call writes nothing, and the error names each such ref.
   """
@@ -1955,6 +1955,70 @@ type Query {
   The caller of this call. Compare viewer.actor.id with the actor.id of a Change to find the changes of the caller.
   """
   viewer: Viewer!
+
+  """
+  One page of the tasks of a board that the filter selects, in board order: Board.tasks of that board.
+  """
+  tasks(
+    """
+    The board of the tasks. A board key, a repo directory name, a repo path, or a kanban://<board-key> URI. No value reads the current board.
+    """
+    board: String
+
+    """
+    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. Here each plain word is a test: the text of the item must have it. A task refers to its column, its assignees, its tags, the tasks that it depends on, and its comments. Examples: column:todo, assignee:alice, dependsOn:<task>. A virtual tag, for example #READY, is also a tag. No filter gives each live task, done or not. A deleted task shows only with is:deleted.
+    """
+    filter: String
+
+    """
+    The largest number of tasks in the list. A negative value gives no tasks.
+    """
+    first: Int = 10
+
+    """
+    The cursor of the task before the page: the cursor of an edge, which is the id of the task. A short form also works. No value starts the page at the first task.
+    """
+    after: String
+  ): TaskConnection
+
+  """One task of a board by its id, or null: Board.task of that board."""
+  task(
+    """
+    The board of the tasks. A board key, a repo directory name, a repo path, or a kanban://<board-key> URI. No value reads the current board.
+    """
+    board: String
+
+    """The id of the node: its full kanban:// URI, or a short form."""
+    id: ID!
+  ): Task
+
+  """
+  One page of the tasks of a board that match the query: Board.searchTasks of that board.
+  """
+  searchTasks(
+    """
+    The board of the tasks. A board key, a repo directory name, a repo path, or a kanban://<board-key> URI. No value reads the current board.
+    """
+    board: String
+
+    """
+    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. A task refers to its column, its assignees, its tags, the tasks that it depends on, and its comments. Examples: column:todo, assignee:alice, dependsOn:<task>. A virtual tag, for example #READY, is also a tag.
+    """
+    query: String!
+
+    """
+    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. Each task must pass the filter, also each plain word of it. The filter does not rank: only the query ranks.
+    """
+    filter: String
+
+    """
+    The largest number of tasks of the page, 1 or more. It has no default value.
+    """
+    first: Int!
+
+    """The nextCursor of the page before. No value gives the first page."""
+    after: String
+  ): TaskSearchPage
 }
 
 type Mutation {
@@ -2127,11 +2191,11 @@ type Mutation {
   ): Task
 
   """Makes the task a tombstone."""
-  deleteTask(
+  removeTask(
     """
     The input object of the call. Its type tells what each field does. The input is required: a call that sets no field sends input: {}.
     """
-    input: DeleteTaskInput!
+    input: RemoveTaskInput!
   ): Task
 
   """Makes a tombstoned task live again. A live task does not change."""
@@ -2155,11 +2219,11 @@ type Mutation {
   """
   Makes each task of a list a tombstone. The call is one transaction, so one undoChange reverses it. When a ref names no task, the call writes nothing, and the error names each such ref.
   """
-  deleteTasks(
+  removeTasks(
     """
     The input object of the call. Its type tells what each field does. The input is required: a call that sets no field sends input: {}.
     """
-    input: DeleteTasksInput!
+    input: RemoveTasksInput!
   ): [Task!]
 
   """

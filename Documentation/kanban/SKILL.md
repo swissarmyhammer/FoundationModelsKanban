@@ -333,7 +333,7 @@ On a board:
 - A virtual tag is a tag: `#READY`.
 - A tag matches as it is: `#needs_review` and `#needs-review` are different tags. The slug of a tag has `-`, so write `#needs-review`.
 - `type` is the node type: `type:task`, `type:column`, `type:tag`, `type:actor`, `type:comment`, or `type:board`. Use it with `history`.
-- `searchTasks` ranks, and a plain word only ranks there. A `filter` tests each item, so the text must have each plain word. Thus the two can give different tasks.
+- `searchTasks` ranks, and a plain word of its `query` only ranks there. A `filter` tests each item, so the text must have each plain word; this is also true for the `filter` of `searchTasks`. Thus `tasks` and `searchTasks` can give different tasks for the same words.
 - A list with no filter gives each task that is not deleted, also the done tasks. Use `!#DONE` for the open tasks.
 - A filter that does not parse gives `INVALID_FILTER`, with the position and a correct example.
 
@@ -437,6 +437,8 @@ return {
 ```
 
 ## Forgiving names
+
+`tasks`, `task`, and `searchTasks` are also root fields. Each one takes `board`, and no `board` reads the current board. `removeTask` deletes a task (it becomes a tombstone), and `removeTasks` deletes a list of tasks in one transaction.
 
 The tool accepts a name that is close enough, for example `createTask`, `task_id`, `labels`, or `status`. It rewrites the name to the canonical name, and `extensions.rewrites` tells you the change. Use the canonical names of this skill: a name that is close to two names gives `AMBIGUOUS_NAME`. A removed parameter of the old Rust kanban (for example `project` or `due`) gives the warning `REMOVED_PARAMETER`, and the call ignores it.
 

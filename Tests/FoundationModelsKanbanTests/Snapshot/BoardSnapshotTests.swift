@@ -386,7 +386,7 @@ struct BoardSnapshotTests {
     func deletedTaskIsLeftOut() async throws {
         let directory = try TemporaryDirectory()
         let board = try await Self.writeSessionBoard(in: directory.url)
-        let deletion = CommentTests.nodeField("deleteTask", naming: board.firstTask)
+        let deletion = CommentTests.nodeField(MutationName.removeTask, naming: board.firstTask)
         _ = try await CommentTests.run(deletion, on: board.graph)
         await board.graph.close()
         let snapshot = try #require(try await KanbanHost.shared.readBoard(inFolder: directory.url).snapshot)

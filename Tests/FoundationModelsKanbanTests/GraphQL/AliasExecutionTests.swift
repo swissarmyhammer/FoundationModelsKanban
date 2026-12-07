@@ -262,7 +262,7 @@ struct AliasExecutionTests {
         }
     }
 
-    @Test("tasks with page_size or top_k gives that number of tasks", arguments: ["page_size", "top_k"])
+    @Test("tasks with limit gives that number of tasks", arguments: ["limit"])
     func pageSizeLimitsTheTasks(name: String) async throws {
         try await Self.withFixture { fixture in
             _ = try await Self.run(Self.addSecond, on: fixture.graph)

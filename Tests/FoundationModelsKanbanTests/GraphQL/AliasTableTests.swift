@@ -44,7 +44,7 @@ struct AliasRow: Sendable, CustomTestStringConvertible {
 struct AliasTableTests {
     /// The task mutations whose `input` names the task in the field `id`.
     private static let taskOperations = [
-        "updateTask", "moveTask", "completeTask", "assignTask", "unassignTask", "tagTask", "untagTask", "deleteTask",
+        "updateTask", "moveTask", "completeTask", "assignTask", "unassignTask", "tagTask", "untagTask", "removeTask",
         "undeleteTask", "rejectTask", "updateChecklistItem", "addChecklistItem", "deleteChecklistItem",
     ]
 
@@ -64,7 +64,7 @@ struct AliasTableTests {
     private static let bodyNames = ["notes", "details", "message", "text", "description"]
 
     /// The names of the agent for the page size of a list.
-    private static let pageSizeNames = ["top_k", "topK", "limit", "page_size", "count", "size"]
+    private static let pageSizeNames = ["limit"]
 
     /// The rows of the input fields of the mutations.
     static let inputRows: [AliasRow] = [

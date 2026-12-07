@@ -1,0 +1,1 @@
+{"id":"01M989XZFXZ5CFG4ZW96WQTM29","timestamp":"2026-12-07T13:08:46.717017Z","op":"create","item_id":"01M989XZFW7QEM0J0B9YHYNETS","forward_patch":"--- original\n+++ modified\n@@ -0,0 +1,2 @@\n+color: 0e8a16\n+tag_name: contract\n","reverse_patch":"--- original\n+++ modified\n@@ -1,2 +0,0 @@\n-color: 0e8a16\n-tag_name: contract\n","transaction_id":null}
