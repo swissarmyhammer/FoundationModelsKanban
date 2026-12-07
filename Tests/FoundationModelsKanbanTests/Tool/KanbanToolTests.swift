@@ -137,6 +137,37 @@ struct KanbanToolTests {
 
     // MARK: - Tests
 
+    /// The depth of the groups of ``deepFilters``: far more groups than a recursive parser can read on the stack.
+    static let deepGroupCount = 10_000
+
+    /// A filter with ``deepGroupCount`` groups in groups around one tag, and the same filter with no `)`.
+    static let deepFilters = [
+        String(repeating: "(", count: deepGroupCount) + "#bug" + String(repeating: ")", count: deepGroupCount),
+        String(repeating: "(", count: deepGroupCount) + "#bug",
+    ]
+
+    @Test(
+        "A filter with 10,000 groups in groups gives data or INVALID_FILTER through the tool, and the process stays",
+        arguments: deepFilters
+    )
+    func deepFilterGivesResultOrError(filter: String) async throws {
+        let document = """
+            { board { tasks(filter: "\(filter)") { totalCount } \
+            searchTasks(query: "task", filter: "\(filter)", first: 5) { items { task { id } } } } }
+            """
+        let response = try await Self.call(query: document, variables: nil)
+        let object = try KanbanGraphTests.object(of: response)
+        let board = (object["data"] as? [String: Any])?["board"] as? [String: Any]
+        let errors = object["errors"] as? [[String: Any]] ?? []
+        let codes = errors.compactMap { error in (error["extensions"] as? [String: Any])?["code"] as? String }
+        if errors.isEmpty {
+            #expect(board?["tasks"] is [String: Any], "\(response.prefix(500))")
+            #expect(board?["searchTasks"] is [String: Any], "\(response.prefix(500))")
+        } else {
+            #expect(codes == ["INVALID_FILTER", "INVALID_FILTER"], "\(response.prefix(500))")
+        }
+    }
+
     @Test("The tool has the name kanban")
     func name() throws {
         #expect(try Self.makeTool(inRepoAt: TemporaryDirectory().url).name == "kanban")

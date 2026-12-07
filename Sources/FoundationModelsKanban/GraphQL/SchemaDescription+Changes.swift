@@ -154,13 +154,15 @@ extension SchemaDescription {
 
     /// The `Query.cursor` field (``KanbanResolver/cursor(context:arguments:)``).
     static let queryCursor = """
-        The cursor of the board as this query reads it. Give it as after to changes to get each change after this \
+        The cursor of the board as this query reads it. The board of this query and this cursor are read from one \
+        value, so no change comes between the two reads. Give it as after to changes to get each change after this \
         read.
         """
 
     /// The `Board.cursor` field (``BoardObject/cursor(context:arguments:)``).
     static let boardCursor = """
-        The cursor of this board as this query reads it. Give it as after to changes, with this board, to get each \
+        The cursor of this board as this query reads it. The board of this query and this cursor are read from one \
+        value, so no change comes between the two reads. Give it as after to changes, with this board, to get each \
         change after this read.
         """
 

@@ -170,7 +170,7 @@ type Board implements Node {
     query: String!
 
     """
-    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. This is a second query: a task must match the query and the filter.
+    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. Each task must pass the filter, also each plain word of it. The filter does not rank: only the query ranks.
     """
     filter: String
 
@@ -217,7 +217,7 @@ type Board implements Node {
   ): [Change!]
 
   """
-  The cursor of this board as this query reads it. Give it as after to changes, with this board, to get each change after this read.
+  The cursor of this board as this query reads it. The board of this query and this cursor are read from one value, so no change comes between the two reads. Give it as after to changes, with this board, to get each change after this read.
   """
   cursor: String!
 }
@@ -1927,7 +1927,7 @@ type Query {
   ): [LinkCheck!]
 
   """
-  The cursor of the board as this query reads it. Give it as after to changes to get each change after this read.
+  The cursor of the board as this query reads it. The board of this query and this cursor are read from one value, so no change comes between the two reads. Give it as after to changes to get each change after this read.
   """
   cursor(
     """

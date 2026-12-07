@@ -1,4 +1,6 @@
 import Foundation
+import Graphiti
+import Synchronization
 import Testing
 import ULID
 
@@ -249,6 +251,42 @@ struct ChangeCursorTests {
     }
 
     // MARK: - Changes from outside the engine
+
+    @Test("A change between the read of the board and the read of the cursor of one query is after the cursor")
+    func stateAndCursorOfOneQueryAreOneRead() async throws {
+        let directory = try TemporaryDirectory()
+        let (task, ids) = try KanbanGraphTests.writeFixture(inRepoAt: directory.url)
+        let log = EventLog(repositoryAt: directory.url)
+        let lineTxn = SubscriptionTests.nextTxn(of: ids)
+        let writer = Mutex(ids)
+        // The test field writes a line of a different process after the read of the board and before the read of
+        // the cursor: the fields of a query resolve in order.
+        let graph = try KanbanGraphTests.makeGraph(at: directory.url, extendingSchemaWith: { builder in
+            builder.addQuery {
+                Field("writeLine", at: { (_: KanbanResolver) in
+                    { (_: KanbanContext, _: NoArguments) async throws -> String in
+                        try writer.withLock { ids in
+                            try BoardWatcherTests.writeLaterTitle(to: task, mintingFrom: &ids, in: log)
+                        }
+                        return lineTxn
+                    }
+                })
+            }
+        })
+        let response = try await KanbanGraphTests.execute(
+            #"{ board { task(id: "\#(task.ulidString)") { title } } writeLine cursor }"#,
+            on: graph
+        )
+        let data = try KanbanGraphTests.data(of: response)
+        let board = try KanbanGraphTests.object(named: "board", in: response)
+        #expect((board["task"] as? [String: Any])?["title"] as? String == KanbanGraphTests.taskTitle, "\(response)")
+        #expect(data["writeLine"] as? String == lineTxn, "\(response)")
+        let cursor = try #require(data["cursor"] as? String, "\(response)")
+        let stream = try await Self.subscribe(after: cursor, on: graph)
+        let events = try await SubscriptionTests.events(1, of: stream, afterChangeAt: log.fileURL(for: .task(task)))
+        #expect(try Self.text("txn", of: events[0]) == lineTxn)
+        await graph.close()
+    }
 
     @Test("A change that the file watcher applies is after the cursor of a read before it")
     func watcherChangeIsAfterEarlierCursor() async throws {

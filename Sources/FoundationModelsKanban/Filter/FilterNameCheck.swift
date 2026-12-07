@@ -215,14 +215,3 @@ extension FilterNameCheck {
             .name
     }
 }
-
-extension SearchQuery.Expression {
-    /// Each term, also an excluded one, in the order of the query.
-    fileprivate var terms: [SearchQuery.Term] {
-        switch self {
-        case .term(let term): [term]
-        case .and(let parts), .or(let parts): parts.flatMap(\.terms)
-        case .not(let inner): inner.terms
-        }
-    }
-}

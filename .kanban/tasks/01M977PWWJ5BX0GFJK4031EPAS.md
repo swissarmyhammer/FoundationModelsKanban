@@ -1,8 +1,8 @@
 ---
 assignees:
 - claude-code
-position_column: todo
-position_ordinal: '80'
+position_column: done
+position_ordinal: ffd980
 title: The stream of a board folder gives the removal of a task that it never saw live
 ---
 Found by ACPAgent in a read of the code.

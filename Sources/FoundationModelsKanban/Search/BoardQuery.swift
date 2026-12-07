@@ -6,8 +6,8 @@ import FoundationModelsMetadataRegistry
 /// `QUERY.md` of the registry is the one definition of the syntax. This package has no parser and no test of its own:
 /// it gives a ``NodeSearchItem`` for each node, and the registry applies the query. `Board.tasks`, `Board.nextTask`, the
 /// `tasks` fields of `Column`, `Actor`, and `Tag`, `Board.history`, `Change.updates`, and `Subscription.changes` test
-/// one node at a time, so each plain word is a test of the text. `Board.searchTasks` ranks, so there a plain word only
-/// ranks. Thus the two can give different tasks for a query with a plain word.
+/// one node at a time, so each plain word is a test of the text. `Board.searchTasks` ranks, so a plain word of its query only
+/// ranks; a plain word of its filter is a test. Thus the two can give different tasks for a query with a plain word.
 struct BoardQuery: Sendable {
     /// The default query of a board: a deleted task is hidden. A query that names the key `deleted`, for example
     /// `is:deleted`, turns it off.
@@ -87,23 +87,30 @@ struct BoardQuery: Sendable {
         self.init(SearchQuery(expression: .term(term), timeZone: .current))
     }
 
+    /// `true` when a term of the query names the key of the default query, for example `is:deleted` or
+    /// `not:deleted`. Then the default query does not apply.
+    var namesDeleted: Bool {
+        query.expression.terms.contains { term in
+            switch term.test {
+            case .field(let key, _), .dates(let key, _), .isTrue(let key), .isNotTrue(let key):
+                key == NodeSearchItem.Key.deleted
+            case .word, .phrase, .reference:
+                false
+            }
+        }
+    }
+
     /// Joins some queries: a node must pass each of them.
     ///
     /// - Parameter queries: The queries of a call. A `nil` is an argument that the call does not give.
     /// - Returns: The one query, or `nil` when the call gives none.
     static func all(of queries: BoardQuery?...) -> BoardQuery? {
-        let parts = queries.compactMap(\.self).flatMap { part in
-            guard case .and(let parts) = part.query.expression else {
-                return [part.query.expression]
-            }
-            return parts
-        }
-        guard let first = parts.first else {
+        let parts = queries.compactMap(\.self).map(\.query.expression)
+        guard !parts.isEmpty else {
             return nil
         }
-        return BoardQuery(
-            SearchQuery(expression: parts.count == 1 ? first : .and(parts), timeZone: .current)
-        )
+        // An "and" of one part is the part, and an "and" in an "and" is one "and".
+        return BoardQuery(SearchQuery(expression: .and(parts), timeZone: .current))
     }
 }
 

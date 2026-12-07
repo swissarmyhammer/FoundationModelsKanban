@@ -78,13 +78,13 @@ struct TaskSearchTests {
     }
 
     /// One hit of a response.
-    struct Hit: Decodable {
+    struct Hit: Decodable, Equatable {
         /// The task of the hit.
         let task: TaskID
     }
 
     /// A task in a response: its `id`.
-    struct TaskID: Decodable {
+    struct TaskID: Decodable, Equatable {
         /// The full URI of the task.
         let id: String
     }
@@ -230,6 +230,39 @@ struct TaskSearchTests {
         let arguments = ##"\##(Self.query(Self.sharedWord)), filter: "#\##(QueryFixture.tagSlug)""##
         let hits = try await Self.hits(searchingWith: arguments)
         #expect(hits.map(\.task.id) == [Self.id(ofTask: ReadinessFixture.first)])
+    }
+
+    @Test("A plain word, a phrase, or a group with a word in the filter removes each task that does not match", arguments: [
+        titleWord,
+        #"\"write the tests\""#,
+        "\(titleWord) -#\(QueryFixture.tagSlug)",
+        "(\(titleWord) || #no-such-tag)",
+    ])
+    func textOfFilterIsTest(filter: String) async throws {
+        let fixture = try QueryFixture()
+        let search = await fixture.makeSearch(embeddingWith: FakeEmbedder())
+        await search.waitForEmbeddings()
+        // The embedder finds each task, so only a test can remove one.
+        let all = try await Self.hits(searchingWith: Self.query(Self.sharedWord), in: fixture, using: search)
+        #expect(all.count > 1)
+        let arguments = #"\#(Self.query(Self.sharedWord)), filter: "\#(filter)""#
+        let hits = try await Self.hits(searchingWith: arguments, in: fixture, using: search)
+        #expect(hits.map(\.task.id) == [Self.id(ofTask: ReadinessFixture.second)])
+    }
+
+    @Test("A word in the filter does not rank: the order is the order of the query")
+    func textOfFilterDoesNotRank() async throws {
+        let fixture = try QueryFixture()
+        let search = await fixture.makeSearch()
+        for word in [Self.titleWord, Self.sharedWord, Self.doneWord] {
+            let query = Self.query("\(word) || type:task")
+            let order = try await Self.hits(searchingWith: query, in: fixture, using: search)
+            for other in [Self.titleWord, Self.sharedWord, Self.doneWord] {
+                let arguments = #"\#(query), filter: "\#(other) || type:task""#
+                let hits = try await Self.hits(searchingWith: arguments, in: fixture, using: search)
+                #expect(hits == order, "\(word), \(other)")
+            }
+        }
     }
 
     @Test("With no filter, a done task is a hit, the same as Board.tasks")

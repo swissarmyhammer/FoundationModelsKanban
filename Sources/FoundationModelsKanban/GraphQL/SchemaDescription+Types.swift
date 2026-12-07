@@ -120,7 +120,7 @@ extension SchemaDescription {
     static let searchQuery = "\(SearchQuery.syntaxSummary) \(taskKeys)"
 
     /// The `filter` argument of `Board.searchTasks`.
-    static let searchFilter = "\(SearchQuery.syntaxSummary) This is a second query: a task must match the query and the filter."
+    static let searchFilter = "\(SearchQuery.syntaxSummary) Each task must pass the filter, also each plain word of it. The filter does not rank: only the query ranks."
 
     /// The `first` argument of `Board.searchTasks`.
     static let searchFirst = "The largest number of tasks of the page, 1 or more. It has no default value."

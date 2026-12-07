@@ -24,8 +24,7 @@ struct TaskSearch: Sendable {
         searcher = MetadataSearcher(
             items: [],
             mode: .retrieval,
-            embedder: embedder,
-            defaultQuery: BoardQuery.defaultQuery
+            embedder: embedder
         )
     }
 
@@ -51,25 +50,43 @@ struct TaskSearch: Sendable {
     /// The catalog gets the tasks of the view first. A virtual tag of a task can depend on a related board, which only
     /// the view of the call has. The searcher indexes only the tasks that changed.
     ///
+    /// The filter only tests: each task must pass it, also each plain word in it, and it does not rank. The search gets
+    /// the tasks that pass as the tasks that it can see, so the page is full when enough tasks pass. The default query
+    /// (``BoardQuery/defaultQuery``) applies the same way, unless the query or the filter names its key.
+    ///
     /// - Parameters:
     ///   - query: The query of the call.
+    ///   - filter: The filter of the call, or `nil` for no filter.
     ///   - view: The read view of the board.
     ///   - first: The largest number of tasks of the page, 1 or more.
     ///   - after: The `nextCursor` of the page before, or `nil` for the first page.
     /// - Returns: The page.
     /// - Throws: ``KanbanError/invalidSearchCursor(cursor:)`` when the cursor is not a cursor of this query.
-    func page(for query: BoardQuery, in view: BoardView, first: Int, after: String?) async throws -> TaskSearchPage {
+    func page(
+        for query: BoardQuery,
+        filteredBy filter: BoardQuery?,
+        in view: BoardView,
+        first: Int,
+        after: String?
+    ) async throws -> TaskSearchPage {
         let cursor = after.flatMap(SearchCursor.init)
         if let after, cursor == nil {
             throw KanbanError.invalidSearchCursor(cursor: after)
         }
         await update(from: view)
+        let showsDeleted = query.namesDeleted || filter?.namesDeleted == true
+        let visible = Set(
+            view.allTasks.map(NodeSearchItem.init(of:))
+                .filter { item in filter.matches(item, showingDeleted: showsDeleted) }
+                .map(\.id)
+        )
         do {
             let page = try await searcher.search(
                 query: query.query,
                 limit: first,
                 snippetLength: nil,
-                cursor: cursor
+                cursor: cursor,
+                visible: { id in visible.contains(id) }
             )
             let tasks = Dictionary(uniqueKeysWithValues: view.allTasks.map { task in (task.id.text, task) })
             return TaskSearchPage(

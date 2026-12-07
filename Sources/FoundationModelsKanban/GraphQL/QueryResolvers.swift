@@ -436,8 +436,8 @@ extension BoardObject {
         return try TaskSelection(filtering: arguments.filter).tasks(in: view, where: isReady).first
     }
 
-    /// Resolves `Board.searchTasks` (plan.md §6.4): one page of the tasks that the query selects and ranks. The query
-    /// and the filter are one query (``BoardQuery/all(of:)``), so the filter applies inside the search.
+    /// Resolves `Board.searchTasks` (plan.md §6.4): one page of the tasks that the query selects and ranks. The filter
+    /// only tests each task, also with its plain words, and it does not rank (``TaskSearch/page(for:filteredBy:in:first:after:)``).
     ///
     /// The GraphQL field is nullable: an error gives `null` for the field and one item in `errors`, and the other
     /// fields of the board keep their data.
@@ -457,7 +457,8 @@ extension BoardObject {
         let text = try BoardQuery(parsingSearch: arguments.query)
         let filter = try arguments.filter.map { filter in try BoardQuery(parsing: filter) }
         return try await (view.source?.search ?? context.search).page(
-            for: BoardQuery.all(of: text, filter) ?? text,
+            for: text,
+            filteredBy: filter,
             in: view,
             first: arguments.first,
             after: arguments.after
