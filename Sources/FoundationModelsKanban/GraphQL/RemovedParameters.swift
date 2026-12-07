@@ -41,7 +41,7 @@ enum RemovedParameter: String, CaseIterable, Sendable {
         case .excludeDone: "use the filter `!#DONE`."
         case .page: "use `first` and `after` (cursor paging)."
         case .detail: "choose the fields in the selection set."
-        case .includeCounts: "select `summary` (or `totalCount`)."
+        case .includeCounts: "select `summary`."
         case .attachments: "with no replacement."
         }
     }

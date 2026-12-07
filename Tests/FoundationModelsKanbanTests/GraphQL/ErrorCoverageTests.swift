@@ -230,7 +230,7 @@ struct ErrorCoverageTests {
     @Test("INVALID_FILTER comes back with its message, the path, and extensions.code")
     func invalidFilter() async throws {
         let response = try await ColumnActorTests.respond(
-            to: #"{ tasks(filter: "\#(NameRewriteTests.invalidFilter)") { totalCount } }"#,
+            to: #"{ tasks(filter: "\#(NameRewriteTests.invalidFilter)") { nextCursor } }"#,
             onFixtureIn: TemporaryDirectory()
         )
         let expected = try #require(throws: KanbanError.self) {
@@ -244,7 +244,7 @@ struct ErrorCoverageTests {
         arguments: filterSpans
     )
     func invalidFilterGivesTheSpan(filter: String, span: Range<Int>) async throws {
-        let document = #"{ board { tasks(filter: "\#(filter)") { totalCount } } }"#
+        let document = #"{ board { tasks(filter: "\#(filter)") { nextCursor } } }"#
         let response = try await ColumnActorTests.respond(to: document, onFixtureIn: TemporaryDirectory())
         let expected = try #require(throws: KanbanError.self) {
             try BoardQuery(parsing: filter)

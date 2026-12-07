@@ -1,8 +1,8 @@
 ---
 assignees:
 - claude-code
-position_column: todo
-position_ordinal: '8380'
+position_column: done
+position_ordinal: ffdd80
 title: 'Endpoint pages: searchTasks, Column/Actor/Tag.tasks, history and timeline in pages of 10'
 ---
 Card 4 of the accepted design of the task operations (coordinator, 2026-12-07). Audit facts: ^g9wkhsx. It waits for the Extras page type (see card 2).

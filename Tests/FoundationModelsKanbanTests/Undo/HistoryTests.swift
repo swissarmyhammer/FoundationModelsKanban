@@ -1,4 +1,5 @@
 import Foundation
+import FoundationModelsExtras
 import GraphQL
 import Testing
 import ULID
@@ -55,8 +56,9 @@ struct HistoryTests {
         in session: CommitSession
     ) async throws -> [Map] {
         var copy = session
-        let result = try await ChangeBuilderTests.run("{ board { history\(arguments) { \(selection) } } }", in: &copy)
-        return try #require(result.data?["board"]["history"].array)
+        let field = "{ board { history\(arguments) { items { \(selection) } } } }"
+        let result = try await ChangeBuilderTests.run(field, in: &copy)
+        return try #require(result.data?["board"]["history"]["items"].array)
     }
 
     /// Runs mutation fields in a session, each one in its own call.
@@ -406,7 +408,8 @@ struct HistoryTests {
 
     @Test("The Board type has the history field with only the filter and the paging arguments of plan.md §4.1")
     func schemaHasHistoryField() throws {
-        let history = "history(filter: String, since: ID, first: Int = \(HistoryArguments.defaultPageSize)): [Change!]"
+        let history = "history(filter: String, since: ID, first: Int = \(ListPaging.defaultSize), after: String): "
+            + "ChangePage"
         #expect(try SDLSignatures.ofPublicSchema().contains(history))
     }
 }

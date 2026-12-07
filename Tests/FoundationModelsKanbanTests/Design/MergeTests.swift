@@ -367,9 +367,9 @@ extension Design {
             let (main, other) = try await Self.conflictingBranches(of: task)
             let merged = try await Self.merge(other, into: main)
             #expect(try await Self.virtualTags(of: task, in: merged).contains(Self.conflictTag))
-            let query = ##"{ board { tasks(filter: "#\##(Self.conflictTag)") { edges { node { id } } } } }"##
-            let edges = try await Self.data(of: query, in: merged)["board"]["tasks"]["edges"].array ?? []
-            #expect(Self.ids(in: .array(edges.map { edge in edge["node"] })) == [ColumnActorTests.id(of: .task(task))])
+            let query = ##"{ board { tasks(filter: "#\##(Self.conflictTag)") { items { id } } } }"##
+            let tasks = try await Self.data(of: query, in: merged)["board"]["tasks"]["items"].array ?? []
+            #expect(Self.ids(in: .array(tasks)) == [ColumnActorTests.id(of: .task(task))])
         }
 
         @Test("A body update after a merge with a conflict block removes the block and the virtual tag CONFLICT")

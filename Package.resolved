@@ -1,5 +1,5 @@
 {
-  "originHash" : "bf8a43c56ac7f10079c8f6fefd77e96b360c61dfca3f38b1e93bb0dbe2b02d91",
+  "originHash" : "a447c2bbfa38d436cfbbdae978cc19588e5cb56e9735e40b36027dc1c6bda14f",
   "pins" : [
     {
       "identity" : "eventsource",
@@ -43,7 +43,7 @@
       "location" : "git@github.com:swissarmyhammer/FoundationModelsExtras.git",
       "state" : {
         "branch" : "main",
-        "revision" : "8571cd8af03075ddfa63d177bf3fc0b893b2586b"
+        "revision" : "4f2922f2b660bad0ec91414ab1197b61cde1b2af"
       }
     },
     {
@@ -79,7 +79,7 @@
       "location" : "git@github.com:swissarmyhammer/FoundationModelsMultitool.git",
       "state" : {
         "branch" : "main",
-        "revision" : "7a22f43819ef63bb247458f1744862225659b30a"
+        "revision" : "039d83d0b0a00fc38263e27ef45e1ef78ac26756"
       }
     },
     {

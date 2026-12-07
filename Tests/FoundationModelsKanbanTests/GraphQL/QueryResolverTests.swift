@@ -29,41 +29,23 @@ struct QueryResolverTests {
 
         /// The `board` object.
         struct BoardObject: Decodable {
-            /// The `tasks` connection.
-            let tasks: Connection
+            /// The `tasks` page.
+            let tasks: Page
         }
 
-        /// The `tasks` connection.
-        struct Connection: Decodable {
-            /// The number of tasks in the full list.
-            let totalCount: Int
-
+        /// The `tasks` page.
+        struct Page: Decodable {
             /// The tasks of the page.
-            let edges: [Edge]
+            let items: [TaskObject]
 
-            /// The position of the page in the list.
-            let pageInfo: PageInfoObject
-        }
-
-        /// One task of a page.
-        struct Edge: Decodable {
-            /// The task.
-            let node: TaskObject
+            /// The cursor of the next page, or `nil` on the last page.
+            let nextCursor: String?
         }
 
         /// The fields of a task that the query selects.
         struct TaskObject: Decodable {
             /// The URI of the task.
             let id: String
-        }
-
-        /// The `pageInfo` object.
-        struct PageInfoObject: Decodable {
-            /// `true` when more tasks follow the page.
-            let hasNextPage: Bool
-
-            /// The cursor of the last task of the page.
-            let endCursor: String?
         }
 
         /// The `data` object.
@@ -75,13 +57,12 @@ struct QueryResolverTests {
     /// - Parameters:
     ///   - fixture: The board.
     ///   - cursor: The cursor after which the page starts, or `nil` for the first page.
-    /// - Returns: The connection of the page.
+    /// - Returns: The page.
     /// - Throws: An error when the response is not the expected JSON.
-    static func page(of fixture: QueryFixture, after cursor: String?) async throws -> TasksResponse.Connection {
+    static func page(of fixture: QueryFixture, after cursor: String?) async throws -> TasksResponse.Page {
         let afterArgument = cursor.map { #", after: "\#($0)""# } ?? ""
         let response = try await fixture.respond(
-            to: "{ board { tasks(first: \(pageSize)\(afterArgument)) "
-                + "{ totalCount edges { node { id } } pageInfo { hasNextPage endCursor } } } }"
+            to: "{ board { tasks(first: \(pageSize)\(afterArgument)) { items { id } nextCursor } } }"
         )
         return try JSONDecoder().decode(TasksResponse.self, from: Data(response.utf8)).data.board.tasks
     }
@@ -123,33 +104,26 @@ struct QueryResolverTests {
         #expect(response == expected)
     }
 
-    @Test("Paging with first and after returns each task one time, and totalCount counts all tasks")
+    @Test("Paging with first and after returns each task one time, and only the last page has no nextCursor")
     func pagingReturnsEachTaskOneTime() async throws {
         let fixture = try QueryFixture()
         let firstPage = try await Self.page(of: fixture, after: nil)
-        let secondPage = try await Self.page(of: fixture, after: firstPage.endCursorOfPage())
-        let ids = (firstPage.edges + secondPage.edges).map(\.node.id)
+        let secondPage = try await Self.page(of: fixture, after: try #require(firstPage.nextCursor))
+        let ids = (firstPage.items + secondPage.items).map(\.id)
         let expected = [ReadinessFixture.second, ReadinessFixture.first, ReadinessFixture.third].map { text in
             QueryFixture.id(ofTask: text)
         }
         #expect(ids == expected)
-        #expect(firstPage.totalCount == Self.taskCount)
-        #expect(secondPage.totalCount == Self.taskCount)
-        #expect(firstPage.pageInfo.hasNextPage)
-        #expect(!secondPage.pageInfo.hasNextPage)
+        #expect(firstPage.items.count == Self.pageSize)
+        #expect(secondPage.nextCursor == nil)
     }
 
-    @Test("The nodes of a task page are the node of each edge, in the same order (divergence.md §4)")
-    func nodesAreTheNodeOfEachEdge() async throws {
-        let response = try await QueryFixture().respond(
-            to: "{ board { tasks(first: \(Self.pageSize)) { nodes { id } edges { node { id } } } } }"
-        )
-        let board = try KanbanGraphTests.object(named: "board", in: response)
-        let tasks = try #require(board["tasks"] as? [String: Any])
-        let nodes = try #require(tasks["nodes"] as? [[String: String]])
-        let edges = try #require(tasks["edges"] as? [[String: [String: String]]])
-        #expect(nodes.count == Self.pageSize)
-        #expect(nodes == edges.compactMap { edge in edge["node"] })
+    @Test("A task page has no nodes and no edges field, so a selection of one of them gives an error")
+    func taskPageHasNoNodesOrEdges() async throws {
+        for field in ["nodes", "edges"] {
+            let response = try await QueryFixture().respond(to: "{ board { tasks { \(field) { id } } } }")
+            #expect(try !NameRewriteTests.errors(of: response).isEmpty, "\(response)")
+        }
     }
 
     @Test("The tasks of the board are in column order, and then in ordinal order in a column")
@@ -164,13 +138,13 @@ struct QueryResolverTests {
         )
         fixture.graph.update(with: .task(fourth))
         let response = try await fixture.respond(
-            to: "{ board { tasks { edges { node { title } } } } }"
+            to: "{ board { tasks { items { title } } } }"
         )
         let titles = [
             QueryFixture.secondTitle, ReadinessFixture.fourth, QueryFixture.firstTitle, QueryFixture.thirdTitle,
         ]
-        let edges = titles.map { title in #"{"node":{"title":"\#(title)"}}"# }
-        #expect(response == #"{"data":{"board":{"tasks":{"edges":[\#(edges.joined(separator: ","))]}}}}"#)
+        let items = titles.map { title in #"{"title":"\#(title)"}"# }
+        #expect(response == #"{"data":{"board":{"tasks":{"items":[\#(items.joined(separator: ","))]}}}}"#)
     }
 
     @Test("The derived fields of a task come from the readiness, the checklist, and the tags")
@@ -206,8 +180,8 @@ struct QueryResolverTests {
     @Test("A column, an actor, and a tag list their tasks")
     func columnActorAndTagListTheirTasks() async throws {
         let response = try await QueryFixture().respond(
-            to: "{ board { columns { name order tasks { title } } "
-                + "actors { tasks { title } } tags { tasks { title } } } }"
+            to: "{ board { columns { name order tasks { items { title } } } "
+                + "actors { tasks { items { title } } } tags { tasks { items { title } } } } }"
         )
         let columnTitles = [
             ReadinessFixture.todo: [QueryFixture.secondTitle], ReadinessFixture.doing: [QueryFixture.firstTitle],
@@ -215,9 +189,9 @@ struct QueryResolverTests {
         ]
         let columns = ReadinessFixture.defaultColumns.enumerated().map { order, slug in
             let tasks = columnTitles[slug, default: []].map { title in #"{"title":"\#(title)"}"# }
-            return #"{"name":"","order":\#(order),"tasks":[\#(tasks.joined(separator: ","))]}"#
+            return #"{"name":"","order":\#(order),"tasks":{"items":[\#(tasks.joined(separator: ","))]}}"#
         }
-        let firstTask = #"[{"tasks":[{"title":"\#(QueryFixture.firstTitle)"}]}]"#
+        let firstTask = #"[{"tasks":{"items":[{"title":"\#(QueryFixture.firstTitle)"}]}}]"#
         let expected = #"{"data":{"board":{"columns":[\#(columns.joined(separator: ","))],"#
             + #""actors":\#(firstTask),"tags":\#(firstTask)}}}"#
         #expect(response == expected)
@@ -257,22 +231,13 @@ struct QueryResolverTests {
         #expect(response == #"{"data":{"board":{"task":null}}}"#)
     }
 
-    @Test("Board.tasks with an after cursor that names no task returns null and an error")
+    @Test("Board.tasks with an after text that is not a cursor returns null and INVALID_CURSOR")
     func unknownCursorGivesAnError() async throws {
         let response = try await QueryFixture().respond(
-            to: #"{ board { tasks(after: "\#(ReadinessFixture.ghost)") { totalCount } } }"#
+            to: #"{ board { tasks(after: "\#(ReadinessFixture.ghost)") { items { id } } } }"#
         )
         #expect(response.hasPrefix(#"{"data":{"board":{"tasks":null}},"errors":["#))
         #expect(response.contains(#""path":["board","tasks"]"#))
-    }
-}
-
-extension QueryResolverTests.TasksResponse.Connection {
-    /// Gives the cursor of the last task of the page.
-    ///
-    /// - Returns: The cursor.
-    /// - Throws: An error when the page has no cursor.
-    func endCursorOfPage() throws -> String {
-        try #require(pageInfo.endCursor)
+        #expect(try ViewerReachTests.errorCodes(of: response) == ["INVALID_CURSOR"])
     }
 }

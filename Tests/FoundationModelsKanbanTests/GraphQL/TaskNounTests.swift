@@ -12,7 +12,7 @@ import Testing
 @Suite("Task noun: the root fields and the aliases of the catalog contract", .watcherBudget)
 struct TaskNounTests {
     /// The selection of the id of each task of a page.
-    static let pageSelection = "{ nodes { id } }"
+    static let pageSelection = "{ items { id } }"
 
     /// Runs one document on a new engine over the fixture repo.
     ///

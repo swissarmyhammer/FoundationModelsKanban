@@ -164,7 +164,7 @@ struct TaskOperationTests {
     /// - Parameter filter: The filter, for example `#DONE`.
     /// - Returns: The query.
     private static func tasksQuery(filtering filter: String) -> String {
-        #"{ board { tasks(filter: "\#(filter)") { edges { node { id } } } } }"#
+        #"{ board { tasks(filter: "\#(filter)") { items { id } } } }"#
     }
 
     /// Makes a field of a task mutation.

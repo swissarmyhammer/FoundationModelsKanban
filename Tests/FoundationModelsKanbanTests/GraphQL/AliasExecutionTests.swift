@@ -56,7 +56,7 @@ struct AliasExecutionTests {
     private static let commentBody = "x"
 
     /// The query that gives the name of each live column and the ids of its tasks, in the order of the board.
-    private static let columnOrderQuery = "{ board { columns { name tasks { id } } } }"
+    private static let columnOrderQuery = "{ board { columns { name tasks { items { id } } } } }"
 
     // MARK: - Helpers
 
@@ -162,7 +162,7 @@ struct AliasExecutionTests {
     private static func taskIDs(inColumnNamed name: String, on graph: KanbanGraph) async throws -> [String] {
         let boardColumns = try await columns(on: graph)
         let column = try #require(boardColumns.first { column in column["name"] as? String == name })
-        let tasks = try #require(column["tasks"] as? [[String: Any]])
+        let tasks = try #require((column["tasks"] as? [String: Any])?["items"] as? [[String: Any]])
         return tasks.compactMap { task in task["id"] as? String }
     }
 
@@ -266,9 +266,9 @@ struct AliasExecutionTests {
     func pageSizeLimitsTheTasks(name: String) async throws {
         try await Self.withFixture { fixture in
             _ = try await Self.run(Self.addSecond, on: fixture.graph)
-            let query = "{ board { tasks(\(name): 1) { edges { node { id } } } } }"
+            let query = "{ board { tasks(\(name): 1) { items { id } } } }"
             let response = try await KanbanGraphTests.execute(query, on: fixture.graph)
-            #expect((try Self.value(at: "board", "tasks", "edges", in: response) as? [Any])?.count == 1)
+            #expect((try Self.value(at: "board", "tasks", "items", in: response) as? [Any])?.count == 1)
         }
     }
 

@@ -11,7 +11,7 @@ import Testing
 /// A test compares the ULID texts of the tasks that a query returns, in the order of the response.
 struct TaskQueryFixture {
     /// The selection of a `tasks` query that ``QueryResolverTests/TasksResponse`` reads.
-    private static let connectionSelection = "{ totalCount edges { node { id } } pageInfo { hasNextPage endCursor } }"
+    private static let pageSelection = "{ items { id } nextCursor }"
 
     /// The `data` part of a response to a `nextTask` query: `{ board { nextTask { id } } }`.
     private struct NextTaskResponse: Decodable {
@@ -77,9 +77,9 @@ struct TaskQueryFixture {
     /// - Returns: The ULID texts of the tasks of the first page, in the order of the response.
     /// - Throws: An error when the response is not the expected JSON.
     func taskULIDs(selectedBy arguments: String) async throws -> [String] {
-        let response = try await respond(to: "{ board { tasks(\(arguments)) \(Self.connectionSelection) } }")
+        let response = try await respond(to: "{ board { tasks(\(arguments)) \(Self.pageSelection) } }")
         let decoded = try JSONDecoder().decode(QueryResolverTests.TasksResponse.self, from: Data(response.utf8))
-        return decoded.data.board.tasks.edges.map { edge in Self.ulidText(ofID: edge.node.id) }
+        return decoded.data.board.tasks.items.map { task in Self.ulidText(ofID: task.id) }
     }
 
     /// Reads `Board.nextTask`.

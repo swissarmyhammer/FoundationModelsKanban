@@ -8,7 +8,7 @@ import GraphQL
 /// arguments of a field reads this one-line form, so that the descriptions do not change what the test compares.
 enum SDLSignatures {
     /// Gives the signature of each field of each object type and interface of the public schema SDL, for example
-    /// `history(filter: String, since: ID, first: Int = 20): [Change!]`.
+    /// `history(filter: String, since: ID, first: Int = 10, after: String): ChangePage`.
     ///
     /// - Returns: The signatures, in the order of the SDL.
     /// - Throws: An error when the schema cannot be made, or its SDL does not parse.

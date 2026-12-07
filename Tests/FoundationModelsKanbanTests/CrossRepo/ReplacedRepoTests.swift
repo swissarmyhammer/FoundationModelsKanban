@@ -21,7 +21,7 @@ struct ReplacedRepoTests {
     /// - Parameter folder: The folder that the path ref names.
     /// - Returns: The query.
     static func boardQuery(ofBoardAt folder: URL) -> String {
-        #"{ board(id: "\#(folder.path)") { key tasks { edges { node { id } } } } }"#
+        #"{ board(id: "\#(folder.path)") { key tasks { items { id } } } }"#
     }
 
     /// Gives the subscription to the task changes of the board that a path ref names.
@@ -54,7 +54,7 @@ struct ReplacedRepoTests {
         _ = try await PathBoardKeyTests.addTask(inFolderAt: repo.folder, on: repo.session)
         let newKey = try await repo.replace()
         let response = try await KanbanGraphTests.execute(Self.boardQuery(ofBoardAt: repo.folder), on: repo.session)
-        #expect(response == #"{"data":{"board":{"key":"\#(newKey)","tasks":{"edges":[]}}}}"#)
+        #expect(response == #"{"data":{"board":{"key":"\#(newKey)","tasks":{"items":[]}}}}"#)
         await repo.host.close()
     }
 

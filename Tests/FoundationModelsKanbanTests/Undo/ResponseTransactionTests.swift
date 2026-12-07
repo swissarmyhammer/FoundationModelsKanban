@@ -25,7 +25,7 @@ struct ResponseTransactionTests {
     private static let oldVersion = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
 
     /// A query that reads each live task of the board, with the fields that the writes of the tests change.
-    private static let tasksQuery = "{ board { tasks { edges { node { id title ordinal column { id } } } } } }"
+    private static let tasksQuery = "{ board { tasks { items { id title ordinal column { id } } } } }"
 
     /// The writes of the document with more than one mutation field, in the order of the fields.
     private static let writesOfOneDocument: [Write] = [.addTask, .updateTask, .moveTask]

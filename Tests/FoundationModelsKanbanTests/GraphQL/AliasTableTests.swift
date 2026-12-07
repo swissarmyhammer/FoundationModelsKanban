@@ -130,7 +130,7 @@ struct AliasTableTests {
     /// The rows of the arguments of the fields of `Board`.
     static let boardArgumentRows: [AliasRow] = [
         AliasRow.rows(on: ["tasks", "searchTasks", "history"], mapping: pageSizeNames, to: "first"),
-        AliasRow.rows(on: ["tasks"], mapping: ["cursor"], to: "after"),
+        AliasRow.rows(on: ["tasks", "searchTasks", "history"], mapping: ["cursor"], to: "after"),
         AliasRow.rows(on: ["task"], mapping: ["task", "ref", "uri", "key", "taskId", "task_id"], to: "id"),
     ].flatMap { rows in rows }
 
@@ -256,10 +256,12 @@ struct AliasTableTests {
         #expect(rewritten.text == #"{ board { task(id: "^aaaaaaa") { \#(written): \#(canonical) } } }"#)
     }
 
-    @Test("count and total on a task list give totalCount", arguments: ["count", "total"])
-    func taskListCountGetsTotalCount(written: String) throws {
-        let rewritten = try Self.rewritten(from: "{ board { tasks { \(written) } } }")
-        #expect(rewritten.text == "{ board { tasks { \(written): totalCount } } }")
+    @Test("limit and cursor on the tasks of a column, an actor, and a tag give first and after",
+          arguments: ["columns", "actors", "tags"])
+    func nodeTaskListPagingGetsCanonicalNames(list: String) throws {
+        let document = #"{ board { \#(list) { tasks(limit: 1, cursor: "x") { nextCursor } } } }"#
+        let rewritten = try Self.rewritten(from: document)
+        #expect(rewritten.text == #"{ board { \#(list) { tasks(first: 1, after: "x") { nextCursor } } } }"#)
     }
 
     @Test("total on the board summary stays total")

@@ -17,7 +17,7 @@ struct NameRewriteTests {
     private static let taskRef = "^aaaaaaa"
 
     /// The selection of the root query tests: the fields of a task list.
-    private static let taskListSelection = " { totalCount edges { node { id title } } }"
+    private static let taskListSelection = " { items { id title } nextCursor }"
 
     /// The key of the `board` field that the rewrite adds around the first moved root field.
     private static let firstMoveKey = "_kanbanRoot0"
@@ -279,7 +279,7 @@ struct NameRewriteTests {
 
     @Test(
         "The root fields of the noun task stay at the root (divergence.md §36)",
-        arguments: ["{ tasks { totalCount } }", #"{ task(id: "x") { title } }"#,
+        arguments: ["{ tasks { nextCursor } }", #"{ task(id: "x") { title } }"#,
                     #"{ searchTasks(query: "x", first: 1) { nextCursor } }"#]
     )
     func taskRootFieldStaysAtRoot(document: String) throws {
@@ -316,13 +316,13 @@ struct NameRewriteTests {
 
     @Test(
         "Two moved root fields with one response key give the merged result of board { tasks }, under data.tasks",
-        arguments: ["{ tasks { totalCount } ... on Query { tasks { edges { node { id } } } } }",
-                    "{ tasks { totalCount } tasks { edges { node { id } } } }"]
+        arguments: ["{ tasks { nextCursor } ... on Query { tasks { items { id } } } }",
+                    "{ tasks { nextCursor } tasks { items { id } } }"]
     )
     func sameKeyRootFieldsGiveMergedResult(document: String) async throws {
         try await Self.expectSameData(
             of: document,
-            as: "{ board { tasks { totalCount edges { node { id } } } } }",
+            as: "{ board { tasks { nextCursor items { id } } } }",
             under: "board"
         )
     }
@@ -371,15 +371,15 @@ struct NameRewriteTests {
         #expect(data.keys.sorted() == ["listTasks"])
     }
 
-    @Test("{ listTasks { nodes { id } } } gives the id of each task of board { tasks }, under data.listTasks.nodes")
-    func listTasksNodesGivesEachTask() async throws {
+    @Test("{ listTasks { items { id } } } gives the id of each task of board { tasks }, under data.listTasks.items")
+    func listTasksItemsGivesEachTask() async throws {
         let data = try await Self.expectSameData(
-            of: "{ listTasks { nodes { id } } }",
-            as: "{ board { listTasks: tasks { nodes { id } } } }",
+            of: "{ listTasks { items { id } } }",
+            as: "{ board { listTasks: tasks { items { id } } } }",
             under: "board"
         )
         let listTasks = try #require(data["listTasks"] as? [String: Any])
-        let nodes = try #require(listTasks["nodes"] as? [[String: String]])
+        let nodes = try #require(listTasks["items"] as? [[String: String]])
         #expect(nodes.count == QueryResolverTests.taskCount)
     }
 
@@ -432,7 +432,7 @@ struct NameRewriteTests {
     @Test("An error in a moved root field has the path that the caller wrote")
     func movedFieldErrorHasCallerPath() async throws {
         let response = try await QueryFixture().respond(
-            to: #"{ tasks(filter: "\#(Self.invalidFilter)") { totalCount } }"#
+            to: #"{ tasks(filter: "\#(Self.invalidFilter)") { nextCursor } }"#
         )
         #expect(try Self.errors(of: response).first?["path"] as? [String] == ["tasks"])
         #expect(try KanbanGraphTests.data(of: response) as? [String: NSNull] == ["tasks": NSNull()])

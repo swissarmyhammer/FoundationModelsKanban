@@ -170,8 +170,8 @@ struct NodeQueryTests {
     /// - Parameter titles: The titles of the listed tasks, in board order.
     /// - Returns: The response as JSON text.
     static func titlesResponse(_ titles: [String]) -> String {
-        let edges = titles.map { title in #"{"node":{"title":"\#(title)"}}"# }
-        return #"{"data":{"board":{"tasks":{"edges":[\#(edges.joined(separator: ","))]}}}}"#
+        let items = titles.map { title in #"{"title":"\#(title)"}"# }
+        return #"{"data":{"board":{"tasks":{"items":[\#(items.joined(separator: ","))]}}}}"#
     }
 
     @Test("node(id:) returns each of the six node types by its full URI", arguments: nodeCases)
@@ -300,14 +300,14 @@ struct NodeQueryTests {
         try fixture.delete(nodeAt: .task(DependencyMarkersTests.ulid(of: ReadinessFixture.third)))
         let response = try await fixture.respond(
             to: """
-                { board { tasks { totalCount edges { node { title } } } }
+                { board { tasks { items { title } } }
                     node(id: "\(QueryFixture.sigilRef(of: ReadinessFixture.third))") { deleted ... on Task { title } } }
                 """
         )
-        let edges = [QueryFixture.secondTitle, QueryFixture.firstTitle].map { title in
-            #"{"node":{"title":"\#(title)"}}"#
+        let items = [QueryFixture.secondTitle, QueryFixture.firstTitle].map { title in
+            #"{"title":"\#(title)"}"#
         }
-        let expected = #"{"data":{"board":{"tasks":{"totalCount":2,"edges":[\#(edges.joined(separator: ","))]}},"#
+        let expected = #"{"data":{"board":{"tasks":{"items":[\#(items.joined(separator: ","))]}},"#
             + #""node":{"deleted":"\#(Self.deletedTime)","title":"\#(QueryFixture.thirdTitle)"}}}"#
         #expect(response == expected)
     }
@@ -316,7 +316,7 @@ struct NodeQueryTests {
     func noFilterListsDoneTaskAndNoTombstone() async throws {
         var fixture = try QueryFixture()
         try fixture.delete(nodeAt: .task(DependencyMarkersTests.ulid(of: ReadinessFixture.first)))
-        let response = try await fixture.respond(to: "{ board { tasks { edges { node { title } } } } }")
+        let response = try await fixture.respond(to: "{ board { tasks { items { title } } } }")
         #expect(response == Self.titlesResponse([QueryFixture.secondTitle, QueryFixture.thirdTitle]))
     }
 
@@ -325,10 +325,10 @@ struct NodeQueryTests {
         var fixture = try QueryFixture()
         try fixture.delete(nodeAt: .task(DependencyMarkersTests.ulid(of: ReadinessFixture.third)))
         let response = try await fixture.respond(
-            to: ##"{ board { tasks(filter: "is:deleted") { totalCount edges { node { title deleted } } } } }"##
+            to: ##"{ board { tasks(filter: "is:deleted") { items { title deleted } } } }"##
         )
-        let expected = #"{"data":{"board":{"tasks":{"totalCount":1,"edges":[{"node":"#
-            + #"{"title":"\#(QueryFixture.thirdTitle)","deleted":"\#(Self.deletedTime)"}}]}}}}"#
+        let expected = #"{"data":{"board":{"tasks":{"items":["#
+            + #"{"title":"\#(QueryFixture.thirdTitle)","deleted":"\#(Self.deletedTime)"}]}}}}"#
         #expect(response == expected)
     }
 
@@ -351,7 +351,7 @@ struct NodeQueryTests {
         var fixture = try QueryFixture()
         try fixture.delete(nodeAt: .task(DependencyMarkersTests.ulid(of: filterCase.deletedTask)))
         let response = try await fixture.respond(
-            to: #"{ board { tasks(filter: "\#(filterCase.filter)") { edges { node { title } } } } }"#
+            to: #"{ board { tasks(filter: "\#(filterCase.filter)") { items { title } } } }"#
         )
         #expect(response == Self.titlesResponse(filterCase.titles))
     }
@@ -390,17 +390,15 @@ struct NodeQueryTests {
         #expect(try await Self.virtualTags(of: third, in: fixture) == Self.virtualTagsResponse(#"["DELETED"]"#))
     }
 
-    @Test("Each task list of the schema takes only the filter, Board.tasks also the paging arguments, and Query.tasks also the board")
+    @Test("Each task list of the schema takes only the filter and the paging arguments, and Query.tasks also the board")
     func taskListsTakeOnlyTheFilter() throws {
         let lines = try PublicSchema().sdl.split(separator: "\n").map { line in
             line.trimmingCharacters(in: .whitespaces)
         }
         let taskLists = Set(try SDLSignatures.ofPublicSchema().filter { field in field.hasPrefix("tasks(") })
         let expected: Set = [
-            "tasks(filter: String, first: Int = \(TasksArguments.defaultPageSize), after: String): TaskConnection",
-            "tasks(filter: String): [Task!]",
-            "tasks(board: String, filter: String, first: Int = \(TasksArguments.defaultPageSize), after: String): "
-                + "TaskConnection",
+            "tasks(filter: String, first: Int = \(ListPaging.defaultSize), after: String): TaskPage",
+            "tasks(board: String, filter: String, first: Int = \(ListPaging.defaultSize), after: String): TaskPage",
         ]
         #expect(taskLists == expected)
         #expect(!lines.contains { line in line.contains("deleted: Boolean") })

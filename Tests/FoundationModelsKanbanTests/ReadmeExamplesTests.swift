@@ -61,7 +61,7 @@ struct ReadmeExamplesTests {
     private static let toolName = "kanban"
 
     /// The response to ``DocumentationTests/nodeHistoryQuery`` on a board with no node whose short id is `01jabcd`.
-    private static let noChangesResponse = #"{"data":{"board":{"history":[]}}}"#
+    private static let noChangesResponse = #"{"data":{"board":{"history":{"items":[]}}}}"#
 
     /// The operations of the first transaction of the board: the two mutation fields of ``addTaskMutation``.
     private static let firstOperations = ["addActor", "addTask"]
@@ -327,8 +327,7 @@ struct ReadmeExamplesTests {
     func bugsOfAliceListTask() async throws {
         let (example, board) = try await Self.boardAfterFirstTask(answering: DocumentationTests.bugsOfAliceQuery)
         let prefix = try await Self.taskIDPrefix(inBoardAt: example.root)
-        let edges = (board["tasks"] as? [String: Any])?["edges"] as? [[String: Any]] ?? []
-        let nodes = edges.compactMap { edge in edge["node"] as? [String: Any] }
+        let nodes = (board["tasks"] as? [String: Any])?["items"] as? [[String: Any]] ?? []
         #expect(nodes.map { node in node["title"] as? String } == [Self.taskTitle])
         #expect(nodes.allSatisfy { node in (node["id"] as? String)?.hasPrefix(prefix) == true })
     }
@@ -337,7 +336,7 @@ struct ReadmeExamplesTests {
     func columnHistoryHasDefaultColumns() async throws {
         let (example, board) = try await Self.boardAfterFirstTask(answering: DocumentationTests.columnHistoryQuery)
         let key = try await BoardKey.read(fromRepoAt: example.root)
-        let changes = board["history"] as? [[String: Any]] ?? []
+        let changes = (board["history"] as? [String: Any])?["items"] as? [[String: Any]] ?? []
         let columns = DefaultColumn.all.map { column in
             ["kanban://\(key)/column/\(column.slug)", Self.createdKind]
         }

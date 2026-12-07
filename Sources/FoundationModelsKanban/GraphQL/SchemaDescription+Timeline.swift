@@ -5,18 +5,9 @@ extension SchemaDescription {
 
     /// The `Task.timeline` field (``TaskObject/timeline(context:arguments:)``).
     static let taskTimeline = """
-        The history of the task, newest first: each column move, each change of a stored field (body, deleted, \
+        One page of the history of the task, newest first: each column move, each change of a stored field (body, deleted, \
         title, assignees, tags, dependsOn), and each change of a comment of the task, with the time, the actor, and \
         the txn. It reads only the logs of the task and of its comments. A change of this call is not in the list.
-        """
-
-    /// The `first` argument of `Task.timeline`.
-    static let timelineFirst = pageSize(of: "entries")
-
-    /// The `after` argument of `Task.timeline` (``TimelineCursor/init(parsing:)``).
-    static let timelineAfter = """
-        The cursor of an entry, or the txn of a transaction, for example Change.txn. The page starts after it. No \
-        value starts the page at the newest entry.
         """
 
     // MARK: - TimelineEntry

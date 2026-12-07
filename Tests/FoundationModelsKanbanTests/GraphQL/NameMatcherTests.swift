@@ -262,13 +262,20 @@ struct NameMatcherTests {
     }
 
     @Test(
-        "A list, find, or query verb and a noun give the plural field",
-        arguments: [("listTasks", "tasks"), ("listTask", "tasks"), ("findTasks", "tasks"), ("queryTasks", "tasks"),
-                    ("list_columns", "columns"), ("tasksList", "tasks"), ("findColumn", "columns"),
-                    ("listHistory", "history")]
+        "A list or query verb and a noun give the plural field",
+        arguments: [("listTasks", "tasks"), ("listTask", "tasks"), ("queryTasks", "tasks"),
+                    ("list_columns", "columns"), ("tasksList", "tasks"), ("listHistory", "history")]
     )
     func listVerbGivesPluralField(name: String, expected: String) {
         #expect(Self.queryMatch(for: name) == .found(canonical: expected))
+    }
+
+    @Test(
+        "find is the verb of the search, not of a list, so find and a noun give no list field",
+        arguments: ["findTasks", "findColumn"]
+    )
+    func findVerbGivesNoListField(name: String) {
+        #expect(Self.queryMatch(for: name) == .notFound)
     }
 
     @Test("search, with or without the noun task, gives searchTasks", arguments: [
@@ -287,11 +294,15 @@ struct NameMatcherTests {
 
     @Test(
         "A query verb gives a root field of the query type",
-        arguments: [("getBoard", "board"), ("fetchBoard", "board"), ("listBoards", "boards"), ("findBoard", "boards"),
-                    ("getNode", "node")]
+        arguments: [("getBoard", "board"), ("fetchBoard", "board"), ("listBoards", "boards"), ("getNode", "node")]
     )
     func queryVerbGivesRootField(name: String, expected: String) {
         #expect(Self.queryMatch(for: name, among: Self.queryFields) == .found(canonical: expected))
+    }
+
+    @Test("find is the verb of the search, so findBoard gives no root field of the query type")
+    func findBoardGivesNoRootField() {
+        #expect(Self.queryMatch(for: "findBoard", among: Self.queryFields) == .notFound)
     }
 
     @Test("A query verb with no noun, and a noun with no field, give no match", arguments: [

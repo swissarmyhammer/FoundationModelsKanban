@@ -99,7 +99,7 @@ extension Design {
 
         /// A query that reads the whole board with the edges of each task.
         static let boardQuery = "{ board { key tags { id } columns { id } actors { id } "
-            + "tasks { edges { node { id column { id } \(edgeFields) } } } } }"
+            + "tasks { items { id column { id } \(edgeFields) } } } }"
 
         // MARK: - Helpers
 

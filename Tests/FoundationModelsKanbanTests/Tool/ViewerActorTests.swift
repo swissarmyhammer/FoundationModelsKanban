@@ -84,9 +84,10 @@ struct ViewerActorTests {
     /// - Parameter graph: The engine.
     /// - Returns: The pairs.
     static func history(on graph: KanbanGraph) async throws -> [(txn: String, actor: String)] {
-        let response = try await execute("{ board { history { txn actor { id } } } }", as: nil, on: graph)
+        let response = try await execute("{ board { history { items { txn actor { id } } } } }", as: nil, on: graph)
         let board = try KanbanGraphTests.object(named: "board", in: response)
-        let changes = try #require(board["history"] as? [[String: Any]], "\(response)")
+        let page = try #require(board["history"] as? [String: Any], "\(response)")
+        let changes = try #require(page["items"] as? [[String: Any]], "\(response)")
         return try changes.map { change in
             let actor = try #require(change["actor"] as? [String: Any])
             return (try #require(change["txn"] as? String), try #require(actor["id"] as? String))

@@ -30,14 +30,14 @@ struct KanbanHostTests {
     static let unreadablePermissions = 0o000
 
     /// A query that counts the tasks of the board.
-    static let countQuery = "{ board { tasks { totalCount } } }"
+    static let countQuery = "{ board { summary { total } } }"
 
     /// Gives the response to ``countQuery``.
     ///
     /// - Parameter count: The number of tasks.
     /// - Returns: The response JSON text.
     static func countResponse(of count: Int) -> String {
-        #"{"data":{"board":{"tasks":{"totalCount":\#(count)}}}}"#
+        #"{"data":{"board":{"summary":{"total":\#(count)}}}}"#
     }
 
     // MARK: - One host

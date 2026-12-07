@@ -68,11 +68,12 @@ struct CrossRepoRefFilterTests {
         let app = try GitGraphFixture.makeGraph(at: repos.app)
         let tasks = try await Self.makeTasks(on: app)
         let response = try await KanbanGraphTests.execute(
-            "{ board { history\(tasks.filterArguments) { updates { id } } } }",
+            "{ board { history\(tasks.filterArguments) { items { updates { id } } } } }",
             on: app
         )
         let board = try KanbanGraphTests.object(named: "board", in: response)
-        let changes = try #require(board["history"] as? [[String: Any]], "\(response)")
+        let page = try #require(board["history"] as? [String: Any], "\(response)")
+        let changes = try #require(page["items"] as? [[String: Any]], "\(response)")
         let updates = changes.flatMap { change in change["updates"] as? [[String: Any]] ?? [] }
         #expect(Set(updates.compactMap { update in update["id"] as? String }) == [tasks.dependent], "\(response)")
         await app.close()

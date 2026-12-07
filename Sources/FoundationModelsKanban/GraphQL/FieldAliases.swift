@@ -212,7 +212,6 @@ enum KanbanFieldAliases {
             "column": ["status", "state", "lane"],
             "timeline": ["history", "activity", "events", "log", "taskHistory"],
         ],
-        "TaskConnection": ["totalCount": ["count", "total"]],
         "Mutation": [
             // `deleteTasks` names the list form of `removeTask`, whose alias `deleteTask` is in the noun table.
             "removeTasks": ["deleteTasks"],
@@ -286,7 +285,10 @@ enum KanbanFieldAliases {
         "Board.tag": ["id": itemAliases(ofType: "tag")],
         "Board.tasks": ["first": pageSize, "after": ["cursor"]],
         "Board.searchTasks": ["query": ["text", "q"], "first": pageSize, "after": ["cursor"]],
-        "Board.history": ["first": pageSize],
+        "Board.history": ["first": pageSize, "after": ["cursor"]],
+        "Column.tasks": ["first": pageSize, "after": ["cursor"]],
+        "Actor.tasks": ["first": pageSize, "after": ["cursor"]],
+        "Tag.tasks": ["first": pageSize, "after": ["cursor"]],
         "Task.timeline": ["first": pageSize, "after": ["cursor"]],
     ]
 

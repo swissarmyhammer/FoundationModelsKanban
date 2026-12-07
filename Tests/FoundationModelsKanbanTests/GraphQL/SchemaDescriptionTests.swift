@@ -1,3 +1,4 @@
+import FoundationModelsExtras
 import GraphQL
 import FoundationModelsMetadataRegistry
 import Testing
@@ -20,7 +21,13 @@ struct SchemaDescriptionTests {
     /// The name of the removed virtual tag of the reverse dependency (divergence.md Q1). No description can name it.
     static let removedVirtualTag = "BLOCKING"
 
-    /// The field of a connection type that holds the edges. Each object type with this field is a connection type.
+    /// The field of a page type that holds the items. Each object type with this field is a page type.
+    static let pageItemsField = GraphQLPage.itemsField
+
+    /// The field of a page type that holds the cursor of the next page.
+    static let pageNextCursorField = GraphQLPage.nextCursorField
+
+    /// The field of the old connection type that held the edges. No type of the schema has it now.
     static let connectionEdgesField = "edges"
 
     /// The introspection query that reads the descriptions of the fields of `Task` and of `AddTaskInput`.
@@ -142,32 +149,32 @@ struct SchemaDescriptionTests {
         return (getNamedType(type: type)?.name, isList)
     }
 
-    /// Gives each connection type of the public schema: each object type with an `edges` field.
+    /// Gives each object type of the public schema that has a field of a name.
     ///
-    /// - Returns: The connection types.
+    /// - Parameter field: The name of the field.
+    /// - Returns: The object types.
     /// - Throws: An error when the schema cannot be made, or a type gives no fields.
-    static func connectionTypes() throws -> [GraphQLObjectType] {
+    static func objectTypes(withField field: String) throws -> [GraphQLObjectType] {
         try schemaTypes().compactMap { type in type as? GraphQLObjectType }.filter { type in
-            try type.fields()[connectionEdgesField] != nil
+            try type.fields()[field] != nil
         }
     }
 
     // MARK: - Tests
 
-    @Test("Each connection type has a described nodes field: a list of the node type of its edges")
-    func connectionTypesHaveDescribedNodes() throws {
-        let connections = try Self.connectionTypes()
-        #expect(!connections.isEmpty)
-        for connection in connections {
-            let fields = try connection.fields()
-            let edges = try #require(fields[Self.connectionEdgesField])
-            let edge = try #require(getNamedType(type: edges.type) as? GraphQLObjectType)
-            let node = try #require(try edge.fields()["node"])
-            let nodes = try #require(fields["nodes"], "\(connection.name) has no nodes field")
-            #expect(Self.shape(of: nodes.type).name == Self.shape(of: node.type).name)
-            #expect(Self.shape(of: nodes.type).isList)
-            #expect(!(nodes.description ?? "").isEmpty)
+    @Test("Each page type has a described items list and a described nextCursor, and no type has edges")
+    func pageTypesHaveDescribedItems() throws {
+        let pages = try Self.objectTypes(withField: Self.pageItemsField)
+        #expect(Set(pages.map(\.name)).isSuperset(of: ["TaskPage", "ChangePage", "TimelineEntryPage"]))
+        for page in pages {
+            let fields = try page.fields()
+            let items = try #require(fields[Self.pageItemsField])
+            let nextCursor = try #require(fields[Self.pageNextCursorField], "\(page.name) has no nextCursor field")
+            #expect(Self.shape(of: items.type).isList)
+            #expect(!(items.description ?? "").isEmpty)
+            #expect(!(nextCursor.description ?? "").isEmpty)
         }
+        #expect(try Self.objectTypes(withField: Self.connectionEdgesField).isEmpty)
     }
 
     @Test("Introspection of Task.dependsOn names the full kanban:// URI of a task on a different board")

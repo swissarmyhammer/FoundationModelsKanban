@@ -16,20 +16,20 @@ import FoundationModelsExtras
 public struct KanbanTool: GraphQLEndpointTool {
     /// The example query of the description. A test runs it, so that it cannot go out of date (plan.md §7.1).
     static let exampleQuery = """
-        { board { name nextTask { id shortId title } tasks(filter: "#bug") { edges { node { id title } } } } }
+        { board { name nextTask { id shortId title } tasks(filter: "#bug") { items { id title } nextCursor } } }
         """
 
     /// The history example of the description: the newest changes of the tasks. The filter keeps the updates whose
     /// node matches it: `type:task` keeps the task updates, and `^id` keeps the updates of one node. A test runs it.
     static let historyExample = """
-        { board { history(filter: "type:task", first: 5) { txn ops updates { id type kind } } } }
+        { board { history(filter: "type:task", first: 5) { items { txn ops updates { id type kind } } nextCursor } } }
         """
 
     /// The timeline example of the description (divergence.md §23): the newest entries of the history of one task,
     /// with the columns of each move and the change of each field. A test runs it.
     static let timelineExample = """
-        { board { tasks(first: 1) { nodes { timeline(first: 5) { kind at from { name } to { name } \
-        field { name before after } } } } } }
+        { board { tasks(first: 1) { items { timeline(first: 5) { items { kind at from { name } to { name } \
+        field { name before after } } nextCursor } } } } }
         """
 
     /// The example of the stored local ref form `<type>/<id>` in the description (divergence.md R18). The log stores
@@ -67,7 +67,9 @@ public struct KanbanTool: GraphQLEndpointTool {
         The root query fields are board, boards, node, nodes, and checkLinks. Mutations, for example addTask and \
         moveTask, change the board. Each mutation takes one required input object: verbNoun(input: { ... }), for \
         example initBoard(input: {}) or undoChange(input: { txn: <id> }). To learn the schema, query __schema or \
-        __type. Send the variables as a JSON object, or as a string that holds a JSON object. Example: \
+        __type. Send the variables as a JSON object, or as a string that holds a JSON object. Each list gives a page \
+        of 10 items: items and nextCursor. Give first for another size, and give nextCursor as after for the next \
+        page. Example: \
         \(KanbanTool.exampleQuery) \
         To see the changes, query board history. Its filter keeps the updates whose node matches: type:task for a node \
         type, ^id for one node. Example: \(KanbanTool.historyExample) \

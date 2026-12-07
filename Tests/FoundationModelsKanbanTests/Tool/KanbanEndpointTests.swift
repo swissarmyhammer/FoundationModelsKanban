@@ -19,7 +19,7 @@ struct KanbanEndpointTests {
     static let endpointVersion = "2"
 
     /// A query whose response does not change between two calls on one board.
-    static let boardQuery = "{ board { name columns { id name } tasks { edges { node { id title } } } } }"
+    static let boardQuery = "{ board { name columns { id name } tasks { items { id title } } } }"
 
     /// A subscription that cannot start: its filter does not parse, so its stream has one response with the error.
     static let failingSubscription = #"subscription { changes(filter: "&&") { txn } }"#

@@ -687,25 +687,22 @@ struct NodesArguments: Codable, Sendable {
     let ids: [NodeID]
 }
 
-/// The arguments of `Board.tasks`: the filter of plan.md §6.3, and the cursor paging of plan.md §4.1. The filter is
-/// the only way to select the tasks.
+/// The arguments of a list of tasks: `Board.tasks`, `Query.tasks`, and the `tasks` fields of `Column`, `Actor`, and
+/// `Tag`. The filter of plan.md §6.3 is the only way to select the tasks, and the page is a page of the toolkit
+/// (``ListPaging``).
 struct TasksArguments: Codable, Sendable {
-    /// The number of tasks of a page when the call does not give `first`.
-    static let defaultPageSize = 10
-
     /// The filter, for example `#bug && @alice`, or `nil` for no filter. No filter gives each live task, done or not.
     /// The list leaves out the tombstoned tasks unless the filter names `deleted` (plan.md §3.3 rule 3, §6.3).
     let filter: String?
 
-    /// The maximum number of tasks of the page. A negative value gives no task. An explicit `null` gives
-    /// ``defaultPageSize``.
+    /// The most tasks of the page, or `nil` for ``ListPaging/defaultSize``. A value below 1 gives `INVALID_PAGE_SIZE`.
     let first: Int?
 
-    /// The cursor of the task before the page, or `nil` for the first page. A cursor is the `id` of a task, and a
-    /// short form of the task also works.
+    /// The `nextCursor` of the page before, or `nil` for the first page.
     let after: String?
 
-    /// The board of the root field `Query.tasks`, or `nil` for the current board. `Board.tasks` has no such argument.
+    /// The board of the root field `Query.tasks`, or `nil` for the current board. The other lists have no such
+    /// argument.
     var board: String?
 }
 
@@ -726,8 +723,8 @@ struct SearchTasksArguments: Codable, Sendable {
     /// A second query that each task must also pass, or `nil` for none.
     let filter: String?
 
-    /// The largest number of tasks of the page. It has no default, because no page size of a search has a source.
-    let first: Int
+    /// The most tasks of the page, or `nil` for ``ListPaging/defaultSize``. A value below 1 gives `INVALID_PAGE_SIZE`.
+    let first: Int?
 
     /// The `nextCursor` of the page before, or `nil` for the first page.
     let after: String?
@@ -737,21 +734,20 @@ struct SearchTasksArguments: Codable, Sendable {
     var board: String?
 }
 
-/// The arguments of `Board.history`: the filter of the change feed, the start, and the page size (plan.md §4.1,
-/// §6.7).
+/// The arguments of `Board.history`: the filter of the change feed, the start, and the page (plan.md §4.1, §6.7).
 struct HistoryArguments: Codable, Sendable {
-    /// The number of changes when the call does not give `first`.
-    static let defaultPageSize = 20
-
     /// The filter of the updates to keep, for example `#bug || type:column`, or `nil` for no filter.
     let filter: String?
 
     /// The transaction after which the list starts, or `nil` for all transactions.
     let since: NodeID?
 
-    /// The maximum number of changes. A negative value gives no change. An explicit `null` gives
-    /// ``defaultPageSize``.
+    /// The most changes of the page, or `nil` for ``ListPaging/defaultSize``. A value below 1 gives
+    /// `INVALID_PAGE_SIZE`.
     let first: Int?
+
+    /// The `nextCursor` of the page before, or `nil` for the first page: the newest changes.
+    let after: String?
 }
 
 /// The arguments of `Subscription.changes`: the cursor to resume after, the board to observe, and the filter of the
@@ -768,8 +764,7 @@ struct ChangesArguments: Codable, Sendable {
     let filter: String?
 }
 
-/// The arguments of a task list that has only a filter: `Board.nextTask`, and the `tasks` fields of `Column`,
-/// `Actor`, and `Tag` (plan.md §6.3).
+/// The arguments of `Board.nextTask`: only a filter (plan.md §6.3).
 struct FilterArguments: Codable, Sendable {
     /// The filter, for example `#bug && @alice`, or `nil` for no filter.
     let filter: String?
@@ -988,32 +983,6 @@ struct CommentObject: SlotNodeObject {
     let state: CommentNode
 }
 
-/// One page of tasks, as the GraphQL `TaskConnection` type: the cursor paging of plan.md §4.1.
-struct TaskConnection: Sendable {
-    /// The tasks of the page, each with its cursor.
-    let edges: [TaskEdge]
-
-    /// The position of the page in the full list.
-    let pageInfo: PageInfo
-
-    /// The number of tasks in the full list.
-    let totalCount: Int
-
-    /// The tasks of the page, with no cursor: the node of each edge, in the same order (divergence.md §4).
-    var nodes: [TaskObject] {
-        edges.map(\.node)
-    }
-}
-
-/// One task of a page, as the GraphQL `TaskEdge` type.
-struct TaskEdge: Sendable {
-    /// The task.
-    let node: TaskObject
-
-    /// The cursor of the task: its `id`.
-    let cursor: String
-}
-
 // MARK: - Schema
 
 extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanContext {
@@ -1063,9 +1032,8 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
                 Field("tasks", at: KanbanResolver.tasks) {
                     Argument("board", at: \.board).description(SchemaDescription.taskBoard)
                     Argument("filter", at: \.filter).description(SchemaDescription.taskFilter)
-                    Argument("first", at: \.first).defaultValue(TasksArguments.defaultPageSize)
-                        .description(SchemaDescription.tasksFirst)
-                    Argument("after", at: \.after).description(SchemaDescription.tasksAfter)
+                    Self.firstArgument()
+                    Self.afterArgument()
                 }
                 .description(SchemaDescription.queryTasks)
                 Field("task", at: KanbanResolver.task) {
@@ -1077,8 +1045,8 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
                     Argument("board", at: \.board).description(SchemaDescription.taskBoard)
                     Argument("query", at: \.query).description(SchemaDescription.searchQuery)
                     Argument("filter", at: \.filter).description(SchemaDescription.searchFilter)
-                    Argument("first", at: \.first).description(SchemaDescription.searchFirst)
-                    Argument("after", at: \.after).description(SchemaDescription.searchAfter)
+                    Self.firstArgument()
+                    Self.afterArgument()
                 }
                 .description(SchemaDescription.querySearchTasks)
             }
@@ -1117,9 +1085,8 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
                 Self.singleItemField("tag", at: BoardObject.tag, description: SchemaDescription.boardTag)
                 Field("tasks", at: BoardObject.tasks) {
                     Argument("filter", at: \.filter).description(SchemaDescription.taskFilter)
-                    Argument("first", at: \.first).defaultValue(TasksArguments.defaultPageSize)
-                        .description(SchemaDescription.tasksFirst)
-                    Argument("after", at: \.after).description(SchemaDescription.tasksAfter)
+                    Self.firstArgument()
+                    Self.afterArgument()
                 }
                 .description(SchemaDescription.boardTasks)
                 Field("nextTask", at: BoardObject.nextTask) {
@@ -1129,8 +1096,8 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
                 Field("searchTasks", at: BoardObject.searchTasks) {
                     Argument("query", at: \.query).description(SchemaDescription.searchQuery)
                     Argument("filter", at: \.filter).description(SchemaDescription.searchFilter)
-                    Argument("first", at: \.first).description(SchemaDescription.searchFirst)
-                    Argument("after", at: \.after).description(SchemaDescription.searchAfter)
+                    Self.firstArgument()
+                    Self.afterArgument()
                 }
                 .description(SchemaDescription.boardSearchTasks)
                 Field("summary", at: \.summary).description(SchemaDescription.boardSummary)
@@ -1139,8 +1106,8 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
                 Field("history", at: BoardObject.history) {
                     Argument("filter", at: \.filter).description(SchemaDescription.updateFilter)
                     Argument("since", at: \.since).description(SchemaDescription.historySince)
-                    Argument("first", at: \.first).defaultValue(HistoryArguments.defaultPageSize)
-                        .description(SchemaDescription.historyFirst)
+                    Self.firstArgument()
+                    Self.afterArgument()
                 }
                 .description(SchemaDescription.boardHistory)
                 Field("cursor", at: BoardObject.cursor).description(SchemaDescription.boardCursor)
@@ -1185,8 +1152,7 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
         }
     }
 
-    /// Adds the `Task`, `Comment`, `Progress`, `TaskConnection`, `TaskEdge`, `PageInfo`, `TaskHit`, and
-    /// `TaskSearchPage` types.
+    /// Adds the `Task`, `Comment`, `Progress`, `TaskPage`, `TaskHit`, and `TaskSearchPage` types.
     ///
     /// - Returns: This builder, for method chaining.
     private func addTaskTypes() -> Self {
@@ -1209,9 +1175,8 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
                 Field("started", at: \.started).description(SchemaDescription.taskStarted)
                 Field("completed", at: \.completed).description(SchemaDescription.taskCompleted)
                 Field("timeline", at: TaskObject.timeline) {
-                    Argument("first", at: \.first).defaultValue(TimelineArguments.defaultPageSize)
-                        .description(SchemaDescription.timelineFirst)
-                    Argument("after", at: \.after).description(SchemaDescription.timelineAfter)
+                    Self.firstArgument()
+                    Self.afterArgument()
                 }
                 .description(SchemaDescription.taskTimeline)
             }
@@ -1227,25 +1192,12 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
                 Field("percent", at: \.percent).description(SchemaDescription.progressPercent)
             }
             .description(SchemaDescription.progress)
-            Type(TaskConnection.self) {
-                Field("edges", at: \.edges).description(SchemaDescription.connectionEdges)
-                Field("nodes", at: \.nodes).description(SchemaDescription.connectionNodes)
-                Field("pageInfo", at: \.pageInfo).description(SchemaDescription.pageInfo)
-                Field("totalCount", at: \.totalCount).description(SchemaDescription.connectionTotalCount)
+            Type(TaskPage.self, as: GraphQLPage.typeName(itemType: GraphQLTypeName.task)) {
+                Field(GraphQLPage.itemsField, at: \.items).description(SchemaDescription.pageItems)
+                Field(GraphQLPage.nextCursorField, at: \.nextCursor).description(SchemaDescription.pageNextCursor)
+                Field("unknownKeys", at: \.unknownKeys).description(SchemaDescription.listUnknownKeys)
             }
-            .description(SchemaDescription.taskConnection)
-            Type(TaskEdge.self) {
-                Field("node", at: \.node).description(SchemaDescription.theTask)
-                Field("cursor", at: \.cursor).description(SchemaDescription.edgeCursor)
-            }
-            .description(SchemaDescription.taskEdge)
-            Type(PageInfo.self) {
-                Field("hasPreviousPage", at: \.hasPreviousPage).description(SchemaDescription.hasPreviousPage)
-                Field("hasNextPage", at: \.hasNextPage).description(SchemaDescription.hasNextPage)
-                Field("startCursor", at: \.startCursor).description(SchemaDescription.startCursor)
-                Field("endCursor", at: \.endCursor).description(SchemaDescription.endCursor)
-            }
-            .description(SchemaDescription.pageInfo)
+            .description(SchemaDescription.taskPage)
             Type(TaskHit.self) {
                 Field("task", at: \.task).description(SchemaDescription.theTask)
             }
@@ -1337,10 +1289,66 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
     private static func taskListField<Object: TaskHolderObject>() -> FieldComponent<Object, KanbanContext> {
         Field("tasks", at: Object.tasks) {
             Argument("filter", at: \.filter).description(SchemaDescription.taskFilter)
+            firstArgument()
+            afterArgument()
         }
         .description(SchemaDescription.nodeTasks)
     }
+
+    /// Gives the GraphQL type of a page of the toolkit (``Page``, ``GraphQLPage``): `<Item>Page` with `items` and
+    /// `nextCursor`.
+    ///
+    /// - Parameters:
+    ///   - item: The Swift type of the items.
+    ///   - itemType: The GraphQL name of the item type, for example `Change`.
+    ///   - description: The description of the page type.
+    /// - Returns: The type.
+    static func pageType<Item: Sendable>(
+        of item: Item.Type,
+        itemType: String,
+        description: String
+    ) -> Graphiti.`Type`<KanbanResolver, KanbanContext, Page<Item>> {
+        Graphiti.`Type`(Page<Item>.self, as: GraphQLPage.typeName(itemType: itemType)) {
+            Field(GraphQLPage.itemsField, at: \.items).description(SchemaDescription.pageItems)
+            Field(GraphQLPage.nextCursorField, at: \.nextCursor).description(SchemaDescription.pageNextCursor)
+        }
+        .description(description)
+    }
+
+    /// Gives the argument `first` of a field that gives a page: the page size, with the default
+    /// ``ListPaging/defaultSize`` and the text of the toolkit (``GraphQLPage``).
+    ///
+    /// - Returns: The argument.
+    static func firstArgument<Arguments: PagedArguments>() -> ArgumentComponent<Arguments> {
+        Argument(GraphQLPage.firstArgument, at: \Arguments.first).defaultValue(ListPaging.defaultSize)
+            .description(ListPaging.firstText)
+    }
+
+    /// Gives the argument `after` of a field that gives a page: the cursor, with the text of the toolkit
+    /// (``GraphQLPage``).
+    ///
+    /// - Returns: The argument.
+    static func afterArgument<Arguments: PagedArguments>() -> ArgumentComponent<Arguments> {
+        Argument(GraphQLPage.afterArgument, at: \Arguments.after).description(ListPaging.afterText)
+    }
 }
+
+/// The arguments of a field that gives a page: `first` and `after` (``GraphQLPage``).
+protocol PagedArguments: Codable, Sendable {
+    /// The most items of the page, or `nil` for ``ListPaging/defaultSize``.
+    var first: Int? { get }
+
+    /// The `nextCursor` of the page before, or `nil` for the first page.
+    var after: String? { get }
+}
+
+extension TasksArguments: PagedArguments {}
+
+extension SearchTasksArguments: PagedArguments {}
+
+extension HistoryArguments: PagedArguments {}
+
+extension TimelineArguments: PagedArguments {}
 
 /// The GraphQL names of the types whose Swift names are different (plan.md §4.1).
 enum GraphQLTypeName {

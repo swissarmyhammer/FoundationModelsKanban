@@ -455,7 +455,7 @@ struct TaskSearchTests {
         (#"query: "&&""#, fullPageSize, "INVALID_QUERY"),
         (#"query: """#, fullPageSize, "INVALID_QUERY"),
         (#"query: "x", filter: "&&""#, fullPageSize, "INVALID_FILTER"),
-        (#"query: "x""#, 0, "INVALID_TASK"),
+        (#"query: "x""#, 0, "INVALID_PAGE_SIZE"),
     ])
     func wrongInputGivesContractCode(arguments: String, first: Int, code: String) async throws {
         let fixture = try QueryFixture()

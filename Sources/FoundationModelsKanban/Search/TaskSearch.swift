@@ -63,7 +63,7 @@ struct TaskSearch: Sendable {
     ///   - first: The largest number of tasks of the page, 1 or more.
     ///   - after: The `nextCursor` of the page before, or `nil` for the first page.
     /// - Returns: The page.
-    /// - Throws: ``KanbanError/invalidSearchCursor(cursor:)`` when the cursor is not a cursor of this query.
+    /// - Throws: ``KanbanError/page(_:)`` with ``PageError/invalidCursor`` when the cursor is not a cursor of this query.
     func page(
         for query: BoardQuery,
         filteredBy filter: BoardQuery?,
@@ -72,8 +72,8 @@ struct TaskSearch: Sendable {
         after: String?
     ) async throws -> TaskSearchPage {
         let cursor = after.flatMap(SearchCursor.init)
-        if let after, cursor == nil {
-            throw KanbanError.invalidSearchCursor(cursor: after)
+        if after != nil, cursor == nil {
+            throw KanbanError.page(.invalidCursor)
         }
         await update(from: view)
         do {
@@ -91,7 +91,7 @@ struct TaskSearch: Sendable {
                 unknownKeys: page.unknownKeys
             )
         } catch is SearchCursorMismatch {
-            throw KanbanError.invalidSearchCursor(cursor: after ?? "")
+            throw KanbanError.page(.invalidCursor)
         }
     }
 }

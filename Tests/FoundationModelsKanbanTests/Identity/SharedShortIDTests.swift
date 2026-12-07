@@ -143,24 +143,27 @@ struct SharedShortIDTests {
     @Test("A filter with the shared short id lists each task with it, and @ lists each task that depends on one of them")
     func filterWithSharedShortIDMatchesAll() async throws {
         let graph = try KanbanGraphTests.makeGraph(at: directory.url)
-        let query = #"{ board { tasks(filter: "\#(sharedReference)") { totalCount } } }"#
+        let query = TitleSlugRefTests.countQuery(filter: sharedReference)
         let owners = try await KanbanGraphTests.execute(query, on: graph)
-        #expect(owners == Self.totalCountResponse(Self.ownerCount))
+        #expect(try Self.taskCount(in: owners) == Self.ownerCount)
         let dependsOn = #"dependsOn: ["\#(second.ulidString)"]"#
         let link = CommentTests.nodeField("updateTask", naming: unique.ulidString, with: dependsOn)
         _ = try await KanbanGraphTests.execute(AddUpdateTaskTests.mutation(of: link), on: graph)
         let reference = sharedReference.replacing("^", with: "@")
         let dependents = try await KanbanGraphTests.execute(TitleSlugRefTests.countQuery(filter: reference), on: graph)
-        #expect(dependents == Self.totalCountResponse(Self.dependentCount))
+        #expect(try Self.taskCount(in: dependents) == Self.dependentCount)
         await graph.close()
     }
 
-    /// Gives the response of a `tasks` query of the board that selects only `totalCount`.
+    /// Gives the number of tasks in the response of a `tasks` query of the board that selects `items`.
     ///
-    /// - Parameter count: The number of tasks of the list.
-    /// - Returns: The response JSON text.
-    static func totalCountResponse(_ count: Int) -> String {
-        #"{"data":{"board":{"tasks":{"totalCount":\#(count)}}}}"#
+    /// - Parameter response: The response JSON text.
+    /// - Returns: The number of tasks of the page.
+    /// - Throws: An error when the response has no page of tasks.
+    static func taskCount(in response: String) throws -> Int {
+        let board = try KanbanGraphTests.object(named: "board", in: response)
+        let page = try #require(board["tasks"] as? [String: Any], "\(response)")
+        return try #require(page["items"] as? [Any], "\(response)").count
     }
 
     @Test("A subscription whose filter names the shared short id sends the change of each task with it")

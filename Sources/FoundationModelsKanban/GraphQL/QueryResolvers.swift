@@ -448,11 +448,11 @@ extension BoardObject {
     /// - Returns: The page. The value is never `nil`. The optional type makes the GraphQL field nullable.
     /// - Throws: ``KanbanError/invalidQuery(query:position:detail:example:)`` when the query is empty or does not parse,
     ///   and ``KanbanError/invalidFilter(filter:position:detail:example:)`` for the filter.
-    ///   ``KanbanError/invalidSearchPageSize(first:)`` when `first` is less than 1.
-    ///   ``KanbanError/invalidSearchCursor(cursor:)`` when the cursor is not of this query.
+    ///   ``KanbanError/page(_:)`` when `first` is less than 1, or when the cursor is not of this query.
     func searchTasks(context: KanbanContext, arguments: SearchTasksArguments) async throws -> TaskSearchPage? {
-        guard arguments.first >= 1 else {
-            throw KanbanError.invalidSearchPageSize(first: arguments.first)
+        let first = arguments.first ?? ListPaging.defaultSize
+        guard first >= 1 else {
+            throw KanbanError.page(.pageSizeBelowOne)
         }
         let text = try BoardQuery(parsingSearch: arguments.query)
         let filter = try arguments.filter.map { filter in try BoardQuery(parsing: filter) }
@@ -460,7 +460,7 @@ extension BoardObject {
             for: text,
             filteredBy: filter,
             in: view,
-            first: arguments.first,
+            first: first,
             after: arguments.after
         )
     }
@@ -475,32 +475,13 @@ extension BoardObject {
     /// - Parameters:
     ///   - context: The context of the call. The field does not read it.
     ///   - arguments: The filter, the page size, and the cursor before the page.
-    /// - Returns: The page, the page info, and the number of all selected tasks. The value is never `nil`. The
-    ///   optional type makes the GraphQL field nullable.
+    /// - Returns: The page (``TaskSelection/page(in:filter:first:after:)``). The value is never `nil`. The optional
+    ///   type makes the GraphQL field nullable.
     /// - Throws: ``KanbanError/invalidFilter(filter:position:detail:example:)`` when the filter is empty or does not
-    ///   parse. ``KanbanError/notFound(type:reference:)`` when the cursor names no task of the list.
-    ///   ``KanbanError/ambiguousID(reference:matches:)`` when the cursor is a prefix of more than one ULID.
-    func tasks(context _: KanbanContext, arguments: TasksArguments) throws(KanbanError) -> TaskConnection? {
-        let tasks = try TaskSelection(filtering: arguments.filter).tasks(in: view)
-        var start = tasks.startIndex
-        if let cursor = arguments.after {
-            // The cursor can name a tombstone of an `is:deleted` list. A task that the list does not hold is not found.
-            let after = try view.task(for: cursor, includingTombstones: true)
-            guard let position = tasks.firstIndex(where: { task in task.slot == after.slot }) else {
-                throw .notFound(type: .task, reference: cursor)
-            }
-            start = tasks.index(after: position)
-        }
-        let pageSize = arguments.first ?? TasksArguments.defaultPageSize
-        let page = tasks[start...].prefix(max(pageSize, .zero))
-        let edges = page.map { task in TaskEdge(node: task, cursor: task.id.text) }
-        let pageInfo = PageInfo(
-            hasPreviousPage: start > tasks.startIndex,
-            hasNextPage: page.endIndex < tasks.endIndex,
-            startCursor: edges.first?.cursor,
-            endCursor: edges.last?.cursor
-        )
-        return TaskConnection(edges: edges, pageInfo: pageInfo, totalCount: tasks.count)
+    ///   parse. ``KanbanError/page(_:)`` for a page size below 1 or a text that is not a cursor of the list.
+    func tasks(context _: KanbanContext, arguments: TasksArguments) throws(KanbanError) -> TaskPage? {
+        try TaskSelection(filtering: arguments.filter)
+            .page(in: view, filter: arguments.filter, first: arguments.first, after: arguments.after)
     }
 }
 
@@ -516,7 +497,7 @@ extension TaskHolderObject {
         BoardQuery(referringTo: NodeURI(boardKey: view.boardKey, ref: state.ref))
     }
 
-    /// Resolves the `tasks` field: the tasks that the node holds and that match the filter, in board order.
+    /// Resolves the `tasks` field: one page of the tasks that the node holds and that match the filter, in board order.
     ///
     /// The list is the same as `Board.tasks` with the filter `<scope> && (<filter>)`, where the scope is the cross
     /// reference to the node. Thus the defaults are the same: with no filter, the node lists each live task that it holds, done or
@@ -527,12 +508,13 @@ extension TaskHolderObject {
     ///
     /// - Parameters:
     ///   - context: The context of the call. The field does not read it.
-    ///   - arguments: The filter.
-    /// - Returns: The tasks. The value is never `nil`. The optional type makes the GraphQL field nullable.
+    ///   - arguments: The filter, the page size, and the cursor before the page.
+    /// - Returns: One page of the tasks. The value is never `nil`. The optional type makes the GraphQL field nullable.
     /// - Throws: ``KanbanError/invalidFilter(filter:position:detail:example:)`` when the filter is empty or does not
-    ///   parse.
-    func tasks(context _: KanbanContext, arguments: FilterArguments) throws(KanbanError) -> [TaskObject]? {
-        try tasks(filteredBy: arguments.filter)
+    ///   parse. ``KanbanError/page(_:)`` for a page size below 1 or a text that is not a cursor of the list.
+    func tasks(context _: KanbanContext, arguments: TasksArguments) throws(KanbanError) -> TaskPage? {
+        try TaskSelection(filtering: arguments.filter, within: scope)
+            .page(in: view, filter: arguments.filter, first: arguments.first, after: arguments.after)
     }
 
     /// Gives the tasks that the node holds and that match a filter, in board order: the list of the `tasks` field.

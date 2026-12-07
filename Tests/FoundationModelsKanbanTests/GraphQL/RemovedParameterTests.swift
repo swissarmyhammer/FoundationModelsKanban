@@ -64,7 +64,7 @@ struct RemovedParameterTests {
     private static let excludeDoneText = " is removed, use the filter `!#DONE`. The call ignored it."
 
     /// The warning text of `include_counts` and `INCLUDE_COUNTS`, after the name in back quotes.
-    private static let includeCountsText = " is removed, select `summary` (or `totalCount`). The call ignored it."
+    private static let includeCountsText = " is removed, select `summary`. The call ignored it."
 
     /// The warning text of the removed `due` parameter.
     private static let dueWarning = "`due`" + noDateText
@@ -79,7 +79,7 @@ struct RemovedParameterTests {
     private static let addTaskInputLead = "The fields of AddTaskInput are: "
 
     /// The selection of a task list field.
-    private static let taskListSelection = "{ edges { node { id } } }"
+    private static let taskListSelection = "{ items { id } }"
 
     /// Each removed parameter, in each position where the agent writes it, with the text of its warning.
     static let cases: [RemovedParameterCase] = [
@@ -140,9 +140,9 @@ struct RemovedParameterTests {
             rewrittenText: "mutation ($t: String!) { addTask(input: { title: $t,  }) { title } }"
         ),
         RemovedVariableCase(
-            document: "query ($p: Int) { board { tasks(page: $p) { totalCount } } }",
+            document: "query ($p: Int) { board { tasks(page: $p) { nextCursor } } }",
             variables: ["p": 2],
-            rewrittenText: "query  { board { tasks { totalCount } } }",
+            rewrittenText: "query  { board { tasks { nextCursor } } }",
             resultKey: "board",
             warning: pageWarning
         ),
@@ -407,7 +407,7 @@ struct RemovedParameterTests {
     func argumentWithNoMatchListsTheArguments() async throws {
         try await Self.withFixture { graph in
             let names = try await Self.canonicalNames(of: "Board", argumentsOf: "tasks", on: graph)
-            let response = try await KanbanGraphTests.execute("{ board { tasks(zzz: 1) { totalCount } } }", on: graph)
+            let response = try await KanbanGraphTests.execute("{ board { tasks(zzz: 1) { nextCursor } } }", on: graph)
             let lead = "The arguments of Board.tasks are: "
             try Self.expectNoMatchError(in: response, naming: "zzz", listing: lead, of: names)
         }

@@ -86,8 +86,8 @@ struct TagMutationTests {
     /// response for ``bug``.
     private static let bugIDJSON = AddUpdateTaskTests.idJSON(of: bugTag)
 
-    /// The response of a query of the tasks that match a filter, when one task matches.
-    private static let oneMatch = #"{"data":{"board":{"tasks":{"totalCount":1}}}}"#
+    /// The number of tasks that match a filter in the tests where one task matches.
+    private static let oneMatch = 1
 
     /// The `input` of `addTag` that gives a name that gives an empty slug, and the `input` that gives no name and no
     /// id, each with the name that the `INVALID_TAG_NAME` error gives.
@@ -286,16 +286,16 @@ struct TagMutationTests {
         #"{"data":{"board":{"task":{"tags":[{"name":"\#(name)"}]}}}}"#
     }
 
-    /// Gives the response of a query of the number of tasks that match a filter. The fixture column `todo` is the
-    /// terminal column, so its tasks are done, and the filter selects from them.
+    /// Gives the number of tasks that match a filter. The fixture column `todo` is the terminal column, so its tasks
+    /// are done, and the filter selects from them.
     ///
     /// - Parameters:
     ///   - filter: The filter text.
     ///   - graph: The engine.
-    /// - Returns: The response JSON text.
-    private static func respond(toFilter filter: String, on graph: KanbanGraph) async throws -> String {
-        let query = #"{ board { tasks(filter: "\#(filter)") { totalCount } } }"#
-        return try await KanbanGraphTests.execute(query, on: graph)
+    /// - Returns: The number of tasks.
+    private static func respond(toFilter filter: String, on graph: KanbanGraph) async throws -> Int {
+        let query = TitleSlugRefTests.countQuery(filter: filter)
+        return try SharedShortIDTests.taskCount(in: try await KanbanGraphTests.execute(query, on: graph))
     }
 
     // MARK: - addTag

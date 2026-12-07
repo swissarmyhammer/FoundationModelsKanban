@@ -183,14 +183,13 @@ struct CollectBoardsTests {
     ///   comments.
     /// - Throws: An error when the response has no board.
     static func board(on graph: KanbanGraph) async throws -> (columns: [String], tasks: [ULID: [String]]) {
-        let query = "{ board { columns { id } tasks { edges { node { id comments { body } } } } } }"
+        let query = "{ board { columns { id } tasks { items { id comments { body } } } } }"
         let response = try await KanbanGraphTests.execute(query, on: graph)
         #expect(try CrossRepoWriteTests.hasNoErrors(response), "\(response)")
         let board = try KanbanGraphTests.object(named: "board", in: response)
         let columns = try #require(board["columns"] as? [[String: Any]]).compactMap { column in column["id"] as? String }
-        let edges = try #require((board["tasks"] as? [String: Any])?["edges"] as? [[String: Any]])
-        let tasks = try edges.map { edge in
-            let node = try #require(edge["node"] as? [String: Any])
+        let nodes = try #require((board["tasks"] as? [String: Any])?["items"] as? [[String: Any]])
+        let tasks = try nodes.map { node in
             let comments = try #require(node["comments"] as? [[String: Any]]).compactMap { comment in
                 comment["body"] as? String
             }

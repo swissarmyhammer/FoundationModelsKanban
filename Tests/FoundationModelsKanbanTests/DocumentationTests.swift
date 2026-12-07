@@ -18,15 +18,17 @@ struct DocumentationTests {
 
     /// The filter example of the tasks that have the tag `bug` and the assignee `alice`. A filter that starts with `#`
     /// follows a `"`, so each raw string of a filter example has two `#` delimiters.
-    static let bugsOfAliceQuery = ##"{ board { tasks(filter: "#bug && @alice") { edges { node { id title } } } } }"##
+    static let bugsOfAliceQuery = ##"{ board { tasks(filter: "#bug && @alice") { items { id title } nextCursor } } }"##
 
     /// The filter example of the five newest changes that have a column update.
     static let columnHistoryQuery =
-        ##"{ board { history(filter: "type:column", first: 5) { txn ops updates { id kind } } } }"##
+        ##"{ board { history(filter: "type:column", first: 5) { items { txn ops updates { id kind } } "##
+            + ##"nextCursor } } }"##
 
     /// The filter example of the changes that have an update of one node.
     static let nodeHistoryQuery =
-        ##"{ board { history(filter: "^01jabcd") { txn actor { name } updates { fields { name before after } } } } }"##
+        ##"{ board { history(filter: "^01jabcd") { items { txn actor { name } "##
+            + ##"updates { fields { name before after } } } } } }"##
 
     /// The filter example of a subscription to the updates of the tasks with the tag `bug` and of each comment.
     static let bugOrCommentSubscription =

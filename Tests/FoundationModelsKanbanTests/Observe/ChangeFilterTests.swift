@@ -75,8 +75,14 @@ struct ChangeFilterTests {
     struct HistoryResponse: Decodable {
         /// The `board` object.
         struct BoardPayload: Decodable {
+            /// The page of the changes.
+            let history: Page
+        }
+
+        /// One page of the changes.
+        struct Page: Decodable {
             /// The changes, newest first.
-            let history: [ChangeRow]
+            let items: [ChangeRow]
         }
 
         /// The `data` object.
@@ -237,8 +243,12 @@ struct ChangeFilterTests {
     /// - Returns: The changes, oldest first.
     static func history(filteredBy filter: String?, count: Int, on graph: KanbanGraph) async throws -> [ChangeRow] {
         let arguments = argumentList(filterArguments(filter) + ["first: \(count)"])
-        let response = try await KanbanGraphTests.execute("{ board { history\(arguments) \(selection) } }", on: graph)
-        return try JSONDecoder().decode(HistoryResponse.self, from: Data(response.utf8)).data.board.history.reversed()
+        let response = try await KanbanGraphTests.execute(
+            "{ board { history\(arguments) { items \(selection) } } }",
+            on: graph
+        )
+        let page = try JSONDecoder().decode(HistoryResponse.self, from: Data(response.utf8)).data.board.history
+        return page.items.reversed()
     }
 
     // MARK: - Tests

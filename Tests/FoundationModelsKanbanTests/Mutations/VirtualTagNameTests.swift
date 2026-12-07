@@ -37,7 +37,7 @@ struct VirtualTagNameTests {
     ]
 
     /// A query of the tags of the board, and of the body and the tags of each task.
-    static let tagsQuery = "{ board { tags { name } tasks { edges { node { body tags { name } } } } } }"
+    static let tagsQuery = "{ board { tags { name } tasks { items { body tags { name } } } } }"
 
     @Test(
         "A mutation that makes a tag with the name of a virtual tag gives INVALID_TAG_NAME and writes nothing",
@@ -61,8 +61,8 @@ struct VirtualTagNameTests {
         let mutation = AddUpdateTaskTests.mutation(of: field.field(on: fixture.task, naming: Self.markerName))
         _ = try await KanbanGraphTests.execute(mutation, on: fixture.graph)
         let response = try await KanbanGraphTests.execute(Self.tagsQuery, on: fixture.graph)
-        let edges = bodies.map { body in #"{"node":{"body":"\#(body)","tags":[]}}"# }.joined(separator: ",")
-        #expect(response == #"{"data":{"board":{"tags":[],"tasks":{"edges":[\#(edges)]}}}}"#)
+        let items = bodies.map { body in #"{"body":"\#(body)","tags":[]}"# }.joined(separator: ",")
+        #expect(response == #"{"data":{"board":{"tags":[],"tasks":{"items":[\#(items)]}}}}"#)
         #expect(try ColumnActorTests.patches(of: .tag(slug: Self.markerName.lowercased()), in: directory) == [])
     }
 }

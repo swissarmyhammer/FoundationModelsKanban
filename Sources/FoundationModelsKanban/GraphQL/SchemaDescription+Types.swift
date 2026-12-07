@@ -101,15 +101,6 @@ extension SchemaDescription {
     /// The `Board.tasks` field.
     static let boardTasks = "One page of the tasks that the filter selects, in board order."
 
-    /// The `first` argument of `Board.tasks`.
-    static let tasksFirst = pageSize(of: "tasks")
-
-    /// The `after` argument of `Board.tasks`.
-    static let tasksAfter = """
-        The cursor of the task before the page: the cursor of an edge, which is the id of the task. A short form also \
-        works. No value starts the page at the first task.
-        """
-
     /// The `Board.searchTasks` field.
     static let boardSearchTasks = """
         One page of the tasks that match the query, the best match first. A plain word ranks the tasks. It is not a \
@@ -122,12 +113,6 @@ extension SchemaDescription {
     /// The `filter` argument of `Board.searchTasks`.
     static let searchFilter = "\(SearchQuery.syntaxSummary) Each task must pass the filter, also each plain word of it. The filter does not rank: only the query ranks."
 
-    /// The `first` argument of `Board.searchTasks`.
-    static let searchFirst = "The largest number of tasks of the page, 1 or more. It has no default value."
-
-    /// The `after` argument of `Board.searchTasks`.
-    static let searchAfter = "The nextCursor of the page before. No value gives the first page."
-
     /// The `Board.summary` field and the `BoardSummary` type.
     static let boardSummary = "The counts of the live tasks and of the live actors of the board."
 
@@ -136,25 +121,15 @@ extension SchemaDescription {
 
     /// The `Board.history` field.
     static let boardHistory = """
-        The transactions that changed the board, newest first, that the filter keeps. A change of this call is not in \
-        the list.
+        One page of the transactions that changed the board, newest first, that the filter keeps. after gives the \
+        older changes. A change of this call is not in the list.
         """
 
     /// The `since` argument of `Board.history`.
     static let historySince = """
-        The id of a transaction. The list holds only the transactions after it. No value lists each transaction.
+        The id of a transaction. The list holds only the transactions after it: since is the lower limit of the \
+        list, and after is the place of the page in it. No value lists each transaction.
         """
-
-    /// The `first` argument of `Board.history`.
-    static let historyFirst = pageSize(of: "changes")
-
-    /// Gives the description of the `first` argument of a list.
-    ///
-    /// - Parameter items: The items of the list in the plural, for example `tasks`.
-    /// - Returns: The description.
-    static func pageSize(of items: String) -> String {
-        "The largest number of \(items) in the list. A negative value gives no \(items)."
-    }
 
     // MARK: - Column, actor, and tag
 
@@ -186,7 +161,7 @@ extension SchemaDescription {
         """
 
     /// The `tasks` field of `Column`, `Actor`, and `Tag`.
-    static let nodeTasks = "The tasks of this node that match the filter, in board order."
+    static let nodeTasks = "One page of the tasks of this node that match the filter, in board order."
 
     /// The `Actor` type. Its `id`, `name`, and `aliases` fields have the same form as the `Actor` type of
     /// FoundationModelsExtras (`SchemaBuilder.addActorType()`), so that `viewer { actor { id name aliases } }` has one
@@ -312,38 +287,28 @@ extension SchemaDescription {
 
     // MARK: - Pages
 
-    /// The `TaskConnection` type.
-    static let taskConnection = "One page of tasks, with the cursor of each task."
+    /// The `TaskPage` type.
+    static let taskPage = "One page of a list of tasks, in board order."
 
-    /// The `TaskConnection.edges` field.
-    static let connectionEdges = "The tasks of the page, each with its cursor."
+    /// The `ChangePage` type.
+    static let changePage = "One page of the history of a board, newest first."
 
-    /// The `TaskConnection.totalCount` field.
-    static let connectionTotalCount = "The number of tasks in the full list, on all pages."
+    /// The `TimelineEntryPage` type.
+    static let timelinePage = "One page of the timeline of a task, newest first."
 
-    /// The `TaskEdge` type.
-    static let taskEdge = "One task of a page, with its cursor."
+    /// The `items` field of a page.
+    static let pageItems = "The items of the page, in the order of the list."
 
-    /// The `TaskEdge.node` field and the `TaskHit.task` field.
+    /// The `nextCursor` field of a page.
+    static let pageNextCursor = "The cursor of the next page, for the argument after. Null on the last page."
+
+    /// The `TaskPage.unknownKeys` field.
+    static let listUnknownKeys = """
+        The metadata keys of the filter that no task has. They tell why a page is empty. Empty with no filter.
+        """
+
+    /// The `TaskHit.task` field.
     static let theTask = "The task."
-
-    /// The `TaskEdge.cursor` field.
-    static let edgeCursor = "The cursor of the task: its id. Give it as after to get the page after this task."
-
-    /// The `PageInfo` type and the `TaskConnection.pageInfo` field.
-    static let pageInfo = "The place of a page in the full list."
-
-    /// The `PageInfo.hasPreviousPage` field.
-    static let hasPreviousPage = "True when the full list has tasks before the page."
-
-    /// The `PageInfo.hasNextPage` field.
-    static let hasNextPage = "True when the full list has tasks after the page."
-
-    /// The `PageInfo.startCursor` field.
-    static let startCursor = "The cursor of the first task of the page. Null for an empty page."
-
-    /// The `PageInfo.endCursor` field.
-    static let endCursor = "The cursor of the last task of the page. Null for an empty page."
 
     // MARK: - Search
 

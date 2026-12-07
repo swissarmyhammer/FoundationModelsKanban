@@ -36,9 +36,9 @@ struct CrossRepoActorTests {
         await lib.close()
         let app = try GitGraphFixture.makeGraph(at: repos.app)
         let libKey = try CrossRepoFixture.keyText(of: BoardLocatorTests.libOrigin)
-        let query = #"{ board(id: "\#(libKey)") { history(first: 1) \#(Self.actorSelection) } }"#
+        let query = #"{ board(id: "\#(libKey)") { history(first: 1) { items \#(Self.actorSelection) } } }"#
         let response = try await KanbanGraphTests.execute(query, on: app)
-        #expect(response == #"{"data":{"board":{"history":[\#(Self.libActorChange)]}}}"#)
+        #expect(response == #"{"data":{"board":{"history":{"items":[\#(Self.libActorChange)]}}}}"#)
         await app.close()
     }
 

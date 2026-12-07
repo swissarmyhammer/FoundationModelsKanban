@@ -1,4 +1,5 @@
 import Foundation
+import FoundationModelsExtras
 import OrderedCollections
 import ULID
 
@@ -113,16 +114,29 @@ extension BoardObject {
     ///
     /// - Parameters:
     ///   - context: The context of the call. Its store holds the global event list of a board in memory only.
-    ///   - arguments: The filter, the start, and the page size.
-    /// - Returns: The newest `first` changes after `since` that the filter keeps. The value is never `nil`. The
-    ///   optional type makes the GraphQL field nullable.
-    /// - Throws: An error of ``ChangeFilter/init(parsing:)``.
-    func history(context: KanbanContext, arguments: HistoryArguments) async throws(KanbanError) -> [Change]? {
+    ///   - arguments: The filter, the start, the page size, and the cursor before the page.
+    /// - Returns: One page of the changes after `since` that the filter keeps, newest first. The cursor is a keyset
+    ///   of the toolkit on the transaction ULID, so a new change does not move an older page. The value is never
+    ///   `nil`. The optional type makes the GraphQL field nullable.
+    /// - Throws: An error of ``ChangeFilter/init(parsing:)``, and ``KanbanError/page(_:)`` for a page size below 1 or
+    ///   a text that is not a cursor of the list.
+    func history(context: KanbanContext, arguments: HistoryArguments) async throws(KanbanError) -> Page<Change>? {
         let filter = try ChangeFilter(parsing: arguments.filter)
         let currentEvents = await context.store.work.liveEvents
         let events = view.source?.events ?? currentEvents
         let changes = History(of: events, inBoard: view.boardKey).changes(after: arguments.since?.text)
-        let pageSize = max(arguments.first ?? HistoryArguments.defaultPageSize, .zero)
-        return Array(filter.applied(to: changes.reversed(), readingNodesOf: view).prefix(pageSize))
+        let kept = Array(filter.applied(to: changes.reversed(), readingNodesOf: view))
+        return try KanbanPaging.page(
+            of: kept,
+            id: \.txn.text,
+            order: Change.pageOrder,
+            first: arguments.first,
+            after: arguments.after
+        )
     }
+}
+
+extension Change {
+    /// The order of a page of the history: newest first, by the transaction ULID. The ULID text sorts in time order.
+    static let pageOrder = PageOrder<Change>(descending: true) { change in .text(change.txn.text) }
 }

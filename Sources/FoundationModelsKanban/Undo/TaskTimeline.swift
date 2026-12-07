@@ -32,25 +32,22 @@ extension TimelineKind: DescribedGraphQLEnum {
     }
 }
 
-// MARK: - Cursor
+// MARK: - Place
 
 /// The place of one entry in the timeline of a task (divergence.md §23): the transaction of the entry, and the place
 /// of the entry among the entries of that transaction. The timeline sorts its entries by this value: the newest
 /// transaction first, and the entries of one transaction in their own order.
-struct TimelineCursor: Comparable, Sendable {
-    /// The character between the transaction and the place in the text of a cursor.
-    static let separator: Character = ":"
-
-    /// The number of parts of the text of a cursor: the transaction and the place.
-    private static let partCount = 2
+struct TimelinePlace: Sendable {
+    /// The character between the transaction and the place in the id of an entry.
+    private static let separator: Character = ":"
 
     /// The ULID text of the transaction, in uppercase. The ULID text sorts in time order.
-    private let txnText: String
+    let txnText: String
 
     /// The place of the entry among the entries of its transaction, from zero.
-    private let index: Int
+    let index: Int
 
-    /// Makes the cursor of one entry.
+    /// Makes the place of one entry.
     ///
     /// - Parameters:
     ///   - txn: The transaction of the entry.
@@ -60,37 +57,16 @@ struct TimelineCursor: Comparable, Sendable {
         self.index = index
     }
 
-    /// Reads the `after` argument of `Task.timeline`: the cursor of an entry, or the txn of a transaction, in any case
-    /// and with white space at its ends. A txn has no place, so the page after it starts at the first entry of an
-    /// older transaction. Text that is not a cursor reads as a txn: the ULID text sorts in time order, so the text
-    /// does not have to be a transaction of the log, the same as `Board.history(since:)`.
-    ///
-    /// - Parameter text: The text of the argument.
-    init(parsing text: String) {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-        let parts = trimmed.split(separator: Self.separator, omittingEmptySubsequences: false)
-        if parts.count == Self.partCount, let txn = parts.first, let place = parts.last, let index = Int(place) {
-            txnText = String(txn)
-            self.index = index
-        } else {
-            txnText = trimmed
-            index = .max
-        }
+    /// The id of the entry in a cursor: the transaction and the place. A page is newest first, and two entries of one
+    /// transaction compare by their ids in the same direction, so the id holds the place counted down from the
+    /// largest number: the first entry of a transaction has the largest id.
+    var pageID: String {
+        "\(txnText)\(Self.separator)\(KanbanPaging.sortableHex(UInt64.max - UInt64(index)))"
     }
 
-    /// The text of the cursor: `<txn>:<place>`.
-    var text: String {
-        "\(txnText)\(Self.separator)\(index)"
-    }
-
-    /// Tells if one cursor comes before a different cursor in the timeline.
-    ///
-    /// - Parameters:
-    ///   - lhs: A cursor.
-    ///   - rhs: A different cursor.
-    /// - Returns: `true` when `lhs` has a newer transaction, or the same transaction and an earlier place.
-    static func < (lhs: Self, rhs: Self) -> Bool {
-        lhs.txnText == rhs.txnText ? lhs.index < rhs.index : lhs.txnText > rhs.txnText
+    /// The cursor of the page that starts after the entry, in the cursor form of the toolkit.
+    var cursor: String {
+        PageCursor(id: pageID, orderValue: .text(txnText)).text
     }
 }
 
@@ -113,7 +89,7 @@ enum TimelineChange: Sendable {
 /// One entry of `Task.timeline`: the GraphQL `TimelineEntry` type (divergence.md §23, TestudoApp KANBAN-13).
 struct TimelineEntry: Sendable {
     /// The place of the entry in the timeline.
-    let place: TimelineCursor
+    let place: TimelinePlace
 
     /// The transaction of the entry.
     let txnID: ULID
@@ -135,7 +111,7 @@ struct TimelineEntry: Sendable {
 
     /// The cursor of the entry: give it as `after` to get the entries after it.
     var cursor: String {
-        place.text
+        place.cursor
     }
 
     /// The transaction ULID.
@@ -243,7 +219,7 @@ extension TaskObject {
     /// comment in the order of the comment ULIDs.
     ///
     /// - Parameter logs: The node logs of the board of the task.
-    /// - Returns: The entries, sorted by ``TimelineCursor``.
+    /// - Returns: The entries, sorted by ``TimelinePlace``: the newest transaction first.
     func timelineEntries(reading logs: some NodeLogReading) -> [TimelineEntry] {
         let taskChanges = TransactionStep.steps(folding: logs.events(of: state.ref), for: state.ref)
             .flatMap(changes(madeBy:))
@@ -255,7 +231,7 @@ extension TaskObject {
         return byTransaction.keys.sorted(by: >).flatMap { txn in
             byTransaction[txn, default: []].enumerated().map { index, step in
                 TimelineEntry(
-                    place: TimelineCursor(txn: txn, index: index),
+                    place: TimelinePlace(txn: txn, index: index),
                     txnID: txn,
                     at: step.event.at,
                     actorRef: step.event.actor,
@@ -316,39 +292,49 @@ extension TaskObject {
     /// - Parameters:
     ///   - context: The context of the call. Its store holds the global event list of a board in memory only.
     ///   - arguments: The page size and the cursor before the page.
-    /// - Returns: The newest `first` entries after `after`. The value is never `nil`. The optional type makes the
+    /// - Returns: One page of the entries, newest first. The cursor is a keyset of the toolkit on the place of the
+    ///   entry, so a new entry does not move an older page. The value is never `nil`. The optional type makes the
     ///   GraphQL field nullable.
-    func timeline(context: KanbanContext, arguments: TimelineArguments) async -> [TimelineEntry]? {
+    /// - Throws: ``KanbanError/page(_:)`` for a page size below 1 or a text that is not a cursor of the list.
+    func timeline(context: KanbanContext, arguments: TimelineArguments) async throws(KanbanError)
+        -> Page<TimelineEntry>?
+    {
         let logs: NodeLogs
         if let source = view.source {
             logs = source.logs
         } else {
             logs = NodeLogs(of: await context.store.work.liveEvents)
         }
-        let start = arguments.after.map(TimelineCursor.init(parsing:))
-        let entries = timelineEntries(reading: logs).drop { entry in
-            start.map { start in entry.place <= start } ?? false
-        }
-        return Array(entries.prefix(max(arguments.first ?? TimelineArguments.defaultPageSize, .zero)))
+        return try KanbanPaging.page(
+            of: timelineEntries(reading: logs),
+            id: \.place.pageID,
+            order: TimelineEntry.pageOrder,
+            first: arguments.first,
+            after: arguments.after
+        )
     }
+}
+
+extension TimelineEntry {
+    /// The order of a page of the timeline: newest first, by the transaction, and then by ``TimelinePlace/pageID``.
+    static let pageOrder = PageOrder<TimelineEntry>(descending: true) { entry in .text(entry.place.txnText) }
 }
 
 /// The arguments of `Task.timeline`: the page size and the cursor before the page (divergence.md §23).
 struct TimelineArguments: Codable, Sendable {
-    /// The number of entries when the call does not give `first`: the default page of `Board.history`.
-    static let defaultPageSize = HistoryArguments.defaultPageSize
-
-    /// The largest number of entries. A negative value gives no entry. An explicit `null` gives ``defaultPageSize``.
+    /// The most entries of the page, or `nil` for ``ListPaging/defaultSize``. A value below 1 gives
+    /// `INVALID_PAGE_SIZE`.
     let first: Int?
 
-    /// The cursor of the entry before the page, or the txn of a transaction, or `nil` to start at the newest entry.
+    /// The `nextCursor` of the page before, or `nil` to start at the newest entry.
     let after: String?
 }
 
 // MARK: - Schema
 
 extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanContext {
-    /// Adds the `TimelineEntry` type and the `TimelineKind` enum (divergence.md §23). `Task.timeline` gives them.
+    /// Adds the `TimelineEntry` type, the `TimelineEntryPage` type, and the `TimelineKind` enum (divergence.md §23).
+    /// `Task.timeline` gives them.
     ///
     /// - Returns: This builder, for method chaining.
     func addTimelineTypes() -> Self {
@@ -368,6 +354,7 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
                 Field("commentUpdate", at: \.commentUpdate).description(SchemaDescription.timelineCommentUpdate)
             }
             .description(SchemaDescription.timelineEntry)
+            Self.pageType(of: TimelineEntry.self, itemType: "TimelineEntry", description: SchemaDescription.timelinePage)
         }
     }
 }

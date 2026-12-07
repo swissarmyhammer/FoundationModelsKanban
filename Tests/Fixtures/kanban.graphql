@@ -139,16 +139,12 @@ type Board implements Node {
     """
     filter: String
 
-    """
-    The largest number of tasks in the list. A negative value gives no tasks.
-    """
+    """The most items of the page. The default is 10."""
     first: Int = 10
 
-    """
-    The cursor of the task before the page: the cursor of an edge, which is the id of the task. A short form also works. No value starts the page at the first task.
-    """
+    """The nextCursor of the page before. Leave it out for the first page."""
     after: String
-  ): TaskConnection
+  ): TaskPage
 
   """
   The first task in board order that has the READY virtual tag and matches the filter: a live task that is not done, and that no dependency stops. Null when no task is ready.
@@ -174,12 +170,10 @@ type Board implements Node {
     """
     filter: String
 
-    """
-    The largest number of tasks of the page, 1 or more. It has no default value.
-    """
-    first: Int!
+    """The most items of the page. The default is 10."""
+    first: Int = 10
 
-    """The nextCursor of the page before. No value gives the first page."""
+    """The nextCursor of the page before. Leave it out for the first page."""
     after: String
   ): TaskSearchPage
 
@@ -197,7 +191,7 @@ type Board implements Node {
   path: String
 
   """
-  The transactions that changed the board, newest first, that the filter keeps. A change of this call is not in the list.
+  One page of the transactions that changed the board, newest first, that the filter keeps. after gives the older changes. A change of this call is not in the list.
   """
   history(
     """
@@ -206,15 +200,16 @@ type Board implements Node {
     filter: String
 
     """
-    The id of a transaction. The list holds only the transactions after it. No value lists each transaction.
+    The id of a transaction. The list holds only the transactions after it: since is the lower limit of the list, and after is the place of the page in it. No value lists each transaction.
     """
     since: ID
 
-    """
-    The largest number of changes in the list. A negative value gives no changes.
-    """
-    first: Int = 20
-  ): [Change!]
+    """The most items of the page. The default is 10."""
+    first: Int = 10
+
+    """The nextCursor of the page before. Leave it out for the first page."""
+    after: String
+  ): ChangePage
 
   """
   The cursor of this board as this query reads it. The board of this query and this cursor are read from one value, so no change comes between the two reads. Give it as after to changes, with this board, to get each change after this read.
@@ -276,13 +271,21 @@ type Column implements Node {
   """
   readyCount: Int!
 
-  """The tasks of this node that match the filter, in board order."""
+  """
+  One page of the tasks of this node that match the filter, in board order.
+  """
   tasks(
     """
     The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. Here each plain word is a test: the text of the item must have it. A task refers to its column, its assignees, its tags, the tasks that it depends on, and its comments. Examples: column:todo, assignee:alice, dependsOn:<task>. A virtual tag, for example #READY, is also a tag. No filter gives each live task, done or not. A deleted task shows only with is:deleted.
     """
     filter: String
-  ): [Task!]
+
+    """The most items of the page. The default is 10."""
+    first: Int = 10
+
+    """The nextCursor of the page before. Leave it out for the first page."""
+    after: String
+  ): TaskPage
 }
 
 """
@@ -319,13 +322,21 @@ type Actor implements Node {
   """
   color: String
 
-  """The tasks of this node that match the filter, in board order."""
+  """
+  One page of the tasks of this node that match the filter, in board order.
+  """
   tasks(
     """
     The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. Here each plain word is a test: the text of the item must have it. A task refers to its column, its assignees, its tags, the tasks that it depends on, and its comments. Examples: column:todo, assignee:alice, dependsOn:<task>. A virtual tag, for example #READY, is also a tag. No filter gives each live task, done or not. A deleted task shows only with is:deleted.
     """
     filter: String
-  ): [Task!]
+
+    """The most items of the page. The default is 10."""
+    first: Int = 10
+
+    """The nextCursor of the page before. Leave it out for the first page."""
+    after: String
+  ): TaskPage
 
   """
   The avatar of the actor as text, for example a URL or an emoji. Null when the actor has no avatar.
@@ -372,13 +383,21 @@ type Tag implements Node {
   """
   color: String!
 
-  """The tasks of this node that match the filter, in board order."""
+  """
+  One page of the tasks of this node that match the filter, in board order.
+  """
   tasks(
     """
     The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. Here each plain word is a test: the text of the item must have it. A task refers to its column, its assignees, its tags, the tasks that it depends on, and its comments. Examples: column:todo, assignee:alice, dependsOn:<task>. A virtual tag, for example #READY, is also a tag. No filter gives each live task, done or not. A deleted task shows only with is:deleted.
     """
     filter: String
-  ): [Task!]
+
+    """The most items of the page. The default is 10."""
+    first: Int = 10
+
+    """The nextCursor of the page before. Leave it out for the first page."""
+    after: String
+  ): TaskPage
 }
 
 """The counts of the live tasks and of the live actors of the board."""
@@ -518,19 +537,15 @@ type Task implements Node {
   completed: DateTime
 
   """
-  The history of the task, newest first: each column move, each change of a stored field (body, deleted, title, assignees, tags, dependsOn), and each change of a comment of the task, with the time, the actor, and the txn. It reads only the logs of the task and of its comments. A change of this call is not in the list.
+  One page of the history of the task, newest first: each column move, each change of a stored field (body, deleted, title, assignees, tags, dependsOn), and each change of a comment of the task, with the time, the actor, and the txn. It reads only the logs of the task and of its comments. A change of this call is not in the list.
   """
   timeline(
-    """
-    The largest number of entries in the list. A negative value gives no entries.
-    """
-    first: Int = 20
+    """The most items of the page. The default is 10."""
+    first: Int = 10
 
-    """
-    The cursor of an entry, or the txn of a transaction, for example Change.txn. The page starts after it. No value starts the page at the newest entry.
-    """
+    """The nextCursor of the page before. Leave it out for the first page."""
     after: String
-  ): [TimelineEntry!]
+  ): TimelineEntryPage
 }
 
 """A comment on a task, with its author."""
@@ -590,47 +605,20 @@ type Progress {
   percent: Float!
 }
 
-"""One page of tasks, with the cursor of each task."""
-type TaskConnection {
-  """The tasks of the page, each with its cursor."""
-  edges: [TaskEdge!]!
+"""One page of a list of tasks, in board order."""
+type TaskPage {
+  """The items of the page, in the order of the list."""
+  items: [Task!]!
 
   """
-  The nodes of the page, in the same order as edges. Use it in place of edges { node } when you do not need the cursor of each node.
+  The cursor of the next page, for the argument after. Null on the last page.
   """
-  nodes: [Task!]!
-
-  """The place of a page in the full list."""
-  pageInfo: PageInfo!
-
-  """The number of tasks in the full list, on all pages."""
-  totalCount: Int!
-}
-
-"""One task of a page, with its cursor."""
-type TaskEdge {
-  """The task."""
-  node: Task!
+  nextCursor: String
 
   """
-  The cursor of the task: its id. Give it as after to get the page after this task.
+  The metadata keys of the filter that no task has. They tell why a page is empty. Empty with no filter.
   """
-  cursor: String!
-}
-
-"""The place of a page in the full list."""
-type PageInfo {
-  """True when the full list has tasks before the page."""
-  hasPreviousPage: Boolean!
-
-  """True when the full list has tasks after the page."""
-  hasNextPage: Boolean!
-
-  """The cursor of the first task of the page. Null for an empty page."""
-  startCursor: String
-
-  """The cursor of the last task of the page. Null for an empty page."""
-  endCursor: String
+  unknownKeys: [String!]!
 }
 
 """One task that a search found."""
@@ -687,6 +675,17 @@ enum UpdateKind {
 
   """The node was undeleted: it is live again."""
   RESTORED
+}
+
+"""One page of the history of a board, newest first."""
+type ChangePage {
+  """The items of the page, in the order of the list."""
+  items: [Change!]!
+
+  """
+  The cursor of the next page, for the argument after. Null on the last page.
+  """
+  nextCursor: String
 }
 
 """
@@ -866,6 +865,17 @@ type TimelineEntry {
   How the comment changed: CREATED, UPDATED, DELETED, or RESTORED. Null for each other kind.
   """
   commentUpdate: UpdateKind
+}
+
+"""One page of the timeline of a task, newest first."""
+type TimelineEntryPage {
+  """The items of the page, in the order of the list."""
+  items: [TimelineEntry!]!
+
+  """
+  The cursor of the next page, for the argument after. Null on the last page.
+  """
+  nextCursor: String
 }
 
 """The field of a task that holds a stored link."""
@@ -1935,16 +1945,12 @@ type Query {
     """
     filter: String
 
-    """
-    The largest number of tasks in the list. A negative value gives no tasks.
-    """
+    """The most items of the page. The default is 10."""
     first: Int = 10
 
-    """
-    The cursor of the task before the page: the cursor of an edge, which is the id of the task. A short form also works. No value starts the page at the first task.
-    """
+    """The nextCursor of the page before. Leave it out for the first page."""
     after: String
-  ): TaskConnection
+  ): TaskPage
 
   """One task of a board by its id, or null: Board.task of that board."""
   task(
@@ -1976,12 +1982,10 @@ type Query {
     """
     filter: String
 
-    """
-    The largest number of tasks of the page, 1 or more. It has no default value.
-    """
-    first: Int!
+    """The most items of the page. The default is 10."""
+    first: Int = 10
 
-    """The nextCursor of the page before. No value gives the first page."""
+    """The nextCursor of the page before. Leave it out for the first page."""
     after: String
   ): TaskSearchPage
 }

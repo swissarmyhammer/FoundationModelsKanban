@@ -226,11 +226,11 @@ struct RustFieldTests {
         let (graph, task) = try ColumnActorTests.makeFixtureGraph(in: directory)
         let update = AddUpdateTaskTests.updateTask(task, with: #"body: "\#(Self.halfDoneBody)""#)
         _ = try await KanbanGraphTests.execute(AddUpdateTaskTests.mutation(of: update), on: graph)
-        let query = "{ board { tasks { nodes { progress { fraction percent } } } } }"
+        let query = "{ board { tasks { items { progress { fraction percent } } } } }"
         let data = try KanbanGraphTests.data(of: try await KanbanGraphTests.execute(query, on: graph))
         let board = try #require(data["board"] as? [String: Any])
         let tasks = try #require(board["tasks"] as? [String: Any])
-        let node = try #require((tasks["nodes"] as? [[String: Any]])?.first)
+        let node = try #require((tasks["items"] as? [[String: Any]])?.first)
         let progress = try #require(node["progress"] as? [String: Any])
         let fraction = try #require(progress["fraction"] as? Double)
         #expect(progress["percent"] as? Double == Self.halfPercent)
@@ -263,10 +263,10 @@ struct RustFieldTests {
         let graph = try ColumnActorTests.makeFixtureGraph(in: directory).graph
         _ = try await KanbanGraphTests.execute("mutation { \(Self.addActorField) }", on: graph)
         _ = try await KanbanGraphTests.execute("mutation { \(field) }", on: graph)
-        let query = "{ board { history { updates { fields { name after } } } } }"
+        let query = "{ board { history { items { updates { fields { name after } } } } } }"
         let data = try KanbanGraphTests.data(of: try await KanbanGraphTests.execute(query, on: graph))
         let board = try #require(data["board"] as? [String: Any])
-        let changes = try #require(board["history"] as? [[String: Any]])
+        let changes = try #require((board["history"] as? [String: Any])?["items"] as? [[String: Any]])
         let updates = changes.compactMap { change in change["updates"] as? [[String: Any]] }.joined()
         let fields = updates.compactMap { update in update["fields"] as? [[String: Any]] }.joined()
         let isExpected: ([String: Any]) -> Bool = { change in

@@ -150,21 +150,21 @@ that have a column update, and the changes of one node:
 
 ```swift
 let bugsOfAlice = try await graph.execute(query: """
-    { board { tasks(filter: "#bug && @alice") { edges { node { id title } } } } }
+    { board { tasks(filter: "#bug && @alice") { items { id title } nextCursor } } }
     """, variables: [:], operationName: nil)
 
 let columnChanges = try await graph.execute(query: """
-    { board { history(filter: "type:column", first: 5) { txn ops updates { id kind } } } }
+    { board { history(filter: "type:column", first: 5) { items { txn ops updates { id kind } } nextCursor } } }
     """, variables: [:], operationName: nil)
 
 let nodeChanges = try await graph.execute(query: """
-    { board { history(filter: "^01jabcd") { txn actor { name } updates { fields { name before after } } } } }
+    { board { history(filter: "^01jabcd") { items { txn actor { name } updates { fields { name before after } } } } } }
     """, variables: [:], operationName: nil)
 ```
 
 - The first response has the task `Fix the login bug`. Its `id` is a URI, for
   example `kanban://local/c83fae4e58ce/task/<ULID>`.
-- The second response has the first transaction. Its `ops` are `addActor` and
+- The second response has the first transaction in `items`. Its `ops` are `addActor` and
   `addTask`. Its updates are the four new columns, with the kind `CREATED`.
 - `01jabcd` is a short id. Put the short id of a node of your board there. When
   no node has the short id, the history is empty.
@@ -411,19 +411,19 @@ of a list and the updates of the change feed.
 The tasks that have the tag `bug` and the assignee `alice`:
 
 ```graphql
-{ board { tasks(filter: "#bug && @alice") { edges { node { id title } } } } }
+{ board { tasks(filter: "#bug && @alice") { items { id title } nextCursor } } }
 ```
 
 The five newest changes that have a column update:
 
 ```graphql
-{ board { history(filter: "type:column", first: 5) { txn ops updates { id kind } } } }
+{ board { history(filter: "type:column", first: 5) { items { txn ops updates { id kind } } nextCursor } } }
 ```
 
 The changes that have an update of one node:
 
 ```graphql
-{ board { history(filter: "^01jabcd") { txn actor { name } updates { fields { name before after } } } } }
+{ board { history(filter: "^01jabcd") { items { txn actor { name } updates { fields { name before after } } } } } }
 ```
 
 A subscription to the updates of the tasks that have the tag `bug`, and to the
@@ -434,11 +434,18 @@ updates of each comment. `KanbanGraph.subscribe` runs a subscription. The
 subscription { changes(filter: "#bug || type:comment") { txn ops updates { id type kind } } }
 ```
 
-A search takes the same syntax in `query`, and it needs a page size in `first`:
+A search takes the same syntax in `query`:
 
 ```graphql
-{ board { searchTasks(query: "login #bug", first: 10) { items { task { id title } } nextCursor unknownKeys } } }
+{ board { searchTasks(query: "login #bug") { items { task { id title } } nextCursor unknownKeys } } }
 ```
+
+Each list and each search gives a page of 10 items: `items` and `nextCursor`.
+Give `first` for another size; there is no maximum. Give the `nextCursor` of a
+page as `after` to get the next page. `tasks` (also of a column, an actor, and
+a tag) gives a `TaskPage`, `history` a `ChangePage`, and `Task.timeline` a
+`TimelineEntryPage`. A cursor that is not a cursor of the list gives
+`INVALID_CURSOR`, and a `first` below 1 gives `INVALID_PAGE_SIZE`.
 
 `tasks`, `task`, and `searchTasks` are also root fields, with the names of the
 catalog contract of the noun `task`. Each one takes `board` (a board key, a repo
@@ -446,7 +453,7 @@ directory name, a path, or a board URI) and gives the same result as the field
 of that board. No `board` reads the current board:
 
 ```graphql
-{ tasks(filter: "#bug") { nodes { id title } } }
+{ tasks(filter: "#bug") { items { id title } nextCursor } }
 ```
 
 `removeTask` makes a task a tombstone, and `removeTasks` does the same for a

@@ -90,11 +90,11 @@ struct BoardSnapshotTests {
     static let boardQuery = """
         { board {
           columns { id name order }
-          tasks(first: \(pageSize)) { edges { node {
+          tasks(first: \(pageSize)) { items {
             id shortId title body created updated virtualTags
             column { id } tags { name } assignees { id name } dependsOn { id }
             comments { id body created author { id name } }
-          } } }
+          } }
         } }
         """
 
@@ -163,7 +163,7 @@ struct BoardSnapshotTests {
             columns: try board.columns.map { column in
                 BoardSnapshot.Column(id: try localID(of: column.id), name: column.name, order: column.order)
             },
-            tasks: try board.tasks.edges.map { edge in try expectedTask(from: edge.node) },
+            tasks: try board.tasks.items.map { task in try expectedTask(from: task) },
             stamp: try #require(KanbanHost.shared.boardStamp(ofFolder: folder))
         )
     }
@@ -569,16 +569,10 @@ extension BoardSnapshotTests {
             let order: Int
         }
 
-        /// The edge of one task of the task list.
-        struct Edge: Decodable {
-            /// The task.
-            let node: TaskResponse
-        }
-
-        /// The task list of the board.
+        /// The page of the task list.
         struct Tasks: Decodable {
-            /// The edges of the tasks.
-            let edges: [Edge]
+            /// The tasks of the page.
+            let items: [TaskResponse]
         }
 
         /// The board.

@@ -60,7 +60,7 @@ struct KanbanGraphTests {
     /// terminal column, so its tasks are done. The query gives no filter, so it lists them.
     static let boardQuery = """
         { board { name key tasks {
-            totalCount edges { node { id shortId title column { name } } } } } }
+            items { id shortId title column { name } } } } }
         """
 
     /// A query that reads the name of the board.
@@ -278,11 +278,11 @@ struct KanbanGraphTests {
     /// - Parameters:
     ///   - task: The ULID of the task.
     ///   - title: The title of the task.
-    /// - Returns: The JSON object of the edge of the task, with sorted keys.
-    static func edgeJSON(of task: ULID, titled title: String) -> String {
+    /// - Returns: The JSON object of the task, with sorted keys.
+    static func taskJSON(of task: ULID, titled title: String) -> String {
         let id = NodeURI(boardKey: boardKey.description, ref: .task(task)).description
         let node = #"{"column":{"name":"\#(todoName)"},"id":"\#(id)","shortId":"\#(ShortID(of: task).value)","#
-        return #"{"node":\#(node)"title":"\#(title)"}}"#
+        return #"\#(node)"title":"\#(title)"}"#
     }
 
     /// Gives the response to ``boardQuery`` on a board whose one task is in the `todo` column.
@@ -292,7 +292,7 @@ struct KanbanGraphTests {
     ///   - title: The title of the task.
     /// - Returns: The response JSON text, with sorted keys.
     static func boardResponse(withTask task: ULID, titled title: String) -> String {
-        let tasks = #"{"edges":[\#(edgeJSON(of: task, titled: title))],"totalCount":1}"#
+        let tasks = #"{"items":[\#(taskJSON(of: task, titled: title))]}"#
         let board = #"{"key":"\#(boardKey)","name":"\#(boardName)","tasks":\#(tasks)}"#
         return #"{"data":{"board":\#(board)}}"#
     }
@@ -410,9 +410,9 @@ struct KanbanGraphTests {
     func queryOnEmptyRepo() async throws {
         let directory = try TemporaryDirectory()
         let root = try Self.makeEmptyRepo(in: directory)
-        let query = "{ board { name created tasks { totalCount } } }"
+        let query = "{ board { name created tasks { items { id } } } }"
         let response = try await Self.execute(query, on: Self.makeGraph(at: root))
-        let board = #"{"created":"\#(Self.time.rfc3339)","name":"\#(Self.emptyRepoName)","tasks":{"totalCount":0}}"#
+        let board = #"{"created":"\#(Self.time.rfc3339)","name":"\#(Self.emptyRepoName)","tasks":{"items":[]}}"#
         #expect(response == #"{"data":{"board":\#(board)}}"#)
         #expect(try FileManager.default.contentsOfDirectory(atPath: root.path).isEmpty)
     }
@@ -421,9 +421,9 @@ struct KanbanGraphTests {
     func boardInPlainFolder() async throws {
         let directory = try TemporaryDirectory()
         let graph = try await KanbanHost.shared.session(workingDirectory: directory.url, actor: Self.actorName)
-        let response = try await Self.execute("{ board { tasks { totalCount } } }", on: graph)
+        let response = try await Self.execute("{ board { tasks { items { id } } } }", on: graph)
         await graph.close()
-        #expect(response == #"{"data":{"board":{"tasks":{"totalCount":0}}}}"#)
+        #expect(response == #"{"data":{"board":{"tasks":{"items":[]}}}}"#)
         #expect(!FileManager.default.fileExists(atPath: EventLog(repositoryAt: directory.url).directory.path))
     }
 
@@ -470,7 +470,7 @@ struct KanbanGraphTests {
             query Names { board { name } }
             query Page($first: Int) {
                 board { tasks(first: $first) {
-                    edges { node { title } } totalCount } }
+                    items { title } } }
             }
             """
         let response = try await Self.makeGraph(at: directory.url).execute(
@@ -478,7 +478,8 @@ struct KanbanGraphTests {
             variables: ["first": 0],
             operationName: "Page"
         )
-        #expect(response == #"{"data":{"board":{"tasks":{"edges":[],"totalCount":1}}}}"#)
+        // A page size of 0 is not valid. So the error shows that the variable reached the operation.
+        #expect(try ViewerReachTests.errorCodes(of: response) == ["INVALID_PAGE_SIZE"], "\(response)")
     }
 
     @Test("A call that fails to read the key throws, and the next call runs and loads the board")

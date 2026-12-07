@@ -265,7 +265,7 @@ struct CrossRepoTransferTests {
     /// - Parameter filter: The filter.
     /// - Returns: The query.
     static func filteredTasksQuery(_ filter: String) -> String {
-        #"{ board { tasks(filter: "\#(filter)") { edges { node { id \#(assigneesSelection) } } } } }"#
+        #"{ board { tasks(filter: "\#(filter)") { items { id \#(assigneesSelection) } } } }"#
     }
 
     /// Gives the tasks of a `filteredTasksQuery(_:)` response.
@@ -275,9 +275,8 @@ struct CrossRepoTransferTests {
     /// - Throws: An error when the response has no task list.
     static func filteredTasks(in response: String) throws -> [[String: Any]] {
         let board = try KanbanGraphTests.object(named: "board", in: response)
-        let connection = try #require(board["tasks"] as? [String: Any], "\(response)")
-        let edges = try #require(connection["edges"] as? [[String: Any]], "\(response)")
-        return try edges.map { edge in try #require(edge["node"] as? [String: Any]) }
+        let page = try #require(board["tasks"] as? [String: Any], "\(response)")
+        return try #require(page["items"] as? [[String: Any]], "\(response)")
     }
 
     // MARK: - Move

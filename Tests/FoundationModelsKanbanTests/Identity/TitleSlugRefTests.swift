@@ -68,12 +68,12 @@ struct TitleSlugRefTests {
         ids = fixture.ids
     }
 
-    /// Makes a query of the tasks of the board with a filter that selects only `totalCount`.
+    /// Makes a query of the tasks of the board with a filter that selects only the id of each task.
     ///
     /// - Parameter filter: The filter.
     /// - Returns: The GraphQL document.
     static func countQuery(filter: String) -> String {
-        #"{ board { tasks(filter: "\#(filter)") { totalCount } } }"#
+        #"{ board { tasks(filter: "\#(filter)") { items { id } } } }"#
     }
 
     /// Runs ``countQuery(filter:)`` on a new engine of the board.
@@ -138,17 +138,17 @@ struct TitleSlugRefTests {
         let graph = try KanbanGraphTests.makeGraph(at: directory.url)
         let query = Self.countQuery(filter: "^\(Self.sharedSlug)")
         let owners = try await KanbanGraphTests.execute(query, on: graph)
-        #expect(owners == SharedShortIDTests.totalCountResponse(Self.ownerCount))
+        #expect(try SharedShortIDTests.taskCount(in: owners) == Self.ownerCount)
         try await linkDependent(on: graph)
         let dependents = try await KanbanGraphTests.execute(Self.countQuery(filter: "@\(Self.sharedSlug)"), on: graph)
-        #expect(dependents == SharedShortIDTests.totalCountResponse(SharedShortIDTests.dependentCount))
+        #expect(try SharedShortIDTests.taskCount(in: dependents) == SharedShortIDTests.dependentCount)
         await graph.close()
     }
 
     @Test("A filter ^<title-slug> of one task lists only that task")
     func filterWithTitleSlugMatchesTask() async throws {
         let response = try await countResponse(filter: "^\(Self.fixtureSlug)")
-        #expect(response == SharedShortIDTests.totalCountResponse(Self.oneTask))
+        #expect(try SharedShortIDTests.taskCount(in: response) == Self.oneTask)
     }
 
     // MARK: - Task fields

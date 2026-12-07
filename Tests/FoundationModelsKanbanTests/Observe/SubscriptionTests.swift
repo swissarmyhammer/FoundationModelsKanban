@@ -31,7 +31,7 @@ struct SubscriptionTests {
     static let taskArguments = #"(filter: "type:task")"#
 
     /// The query of the newest transaction of the current board.
-    static let latestTxnQuery = "{ board { history(first: 1) { txn } } }"
+    static let latestTxnQuery = "{ board { history(first: 1) { items { txn } } } }"
 
     /// The name of the public mutation of a title change.
     static let updateTask = "updateTask"
@@ -202,7 +202,8 @@ struct SubscriptionTests {
     static func latestTxn(on graph: KanbanGraph) async throws -> String {
         let response = try await KanbanGraphTests.execute(latestTxnQuery, on: graph)
         let board = try KanbanGraphTests.object(named: "board", in: response)
-        let history = try #require(board["history"] as? [[String: Any]], "\(response)")
+        let page = try #require(board["history"] as? [String: Any], "\(response)")
+        let history = try #require(page["items"] as? [[String: Any]], "\(response)")
         return try #require(history.first?["txn"] as? String, "\(response)")
     }
 

@@ -7,7 +7,7 @@ extension KanbanResolver {
     ///   - arguments: The board, the filter, the page size, and the cursor.
     /// - Returns: The page, or `nil` in a run that the engine runs again after it loads the board.
     /// - Throws: An error of `Query.board` or of `Board.tasks`.
-    func tasks(context: KanbanContext, arguments: TasksArguments) async throws(KanbanError) -> TaskConnection? {
+    func tasks(context: KanbanContext, arguments: TasksArguments) async throws(KanbanError) -> TaskPage? {
         try await board(context: context, arguments: BoardArguments(id: arguments.board))?
             .tasks(context: context, arguments: arguments)
     }

@@ -13,7 +13,7 @@ import Testing
 struct KanbanToolTests {
     /// The selection of a page of the tasks whose size is the variable `first`.
     static let pageSelection = """
-        { board { tasks(first: $first) { edges { node { title } } totalCount } } }
+        { board { tasks(first: $first) { items { title } } } }
         """
 
     /// A page of the tasks whose size is the required variable `first`.
@@ -22,11 +22,12 @@ struct KanbanToolTests {
     /// The same page, whose variable `first` has the default value 0.
     static let defaultPageQuery = "query($first: Int = 0) \(pageSelection)"
 
-    /// The `variables` of ``requiredPageQuery`` as a JSON object: a page of zero tasks.
+    /// The `variables` of ``requiredPageQuery`` as a JSON object: a page of zero tasks. A page size of 0 is not valid,
+    /// so the error shows that the variable reached the document.
     static let pageVariables = #"{"first": 0}"#
 
-    /// The response to a page of zero tasks on the fixture board.
-    static let emptyPageResponse = #"{"data":{"board":{"tasks":{"edges":[],"totalCount":1}}}}"#
+    /// The error codes of the response to a page of zero tasks on the fixture board.
+    static let zeroPageCodes = ["INVALID_PAGE_SIZE"]
 
     /// The `variables` JSON values that hold ``pageVariables``: an object, a JSON string, and JSON in a code fence.
     static let variablesForms = [
@@ -152,7 +153,7 @@ struct KanbanToolTests {
     )
     func deepFilterGivesResultOrError(filter: String) async throws {
         let document = """
-            { board { tasks(filter: "\(filter)") { totalCount } \
+            { board { tasks(filter: "\(filter)") { items { id } } \
             searchTasks(query: "task", filter: "\(filter)", first: 5) { items { task { id } } } } }
             """
         let response = try await Self.call(query: document, variables: nil)
@@ -179,7 +180,7 @@ struct KanbanToolTests {
     )
     func variablesReachDocument(variables: String) async throws {
         let response = try await Self.call(query: Self.requiredPageQuery, variables: variables)
-        #expect(response == Self.emptyPageResponse)
+        #expect(try ViewerReachTests.errorCodes(of: response) == Self.zeroPageCodes, "\(response)")
     }
 
     @Test(
@@ -188,7 +189,7 @@ struct KanbanToolTests {
     )
     func noVariables(variables: String?) async throws {
         let response = try await Self.call(query: Self.defaultPageQuery, variables: variables)
-        #expect(response == Self.emptyPageResponse)
+        #expect(try ViewerReachTests.errorCodes(of: response) == Self.zeroPageCodes, "\(response)")
     }
 
     @Test("A string that is not a JSON object gives INVALID_VARIABLES with the two correct forms")
@@ -283,7 +284,8 @@ struct KanbanToolTests {
         let move = #"{"at":"\#(at)","field":null,"from":null,"kind":"MOVE","to":\#(todo)}"#
         let title = #"{"after":"\#(KanbanGraphTests.taskTitle)","before":null,"name":"title"}"#
         let field = #"{"at":"\#(at)","field":\#(title),"from":null,"kind":"FIELD","to":null}"#
-        #expect(response == #"{"data":{"board":{"tasks":{"nodes":[{"timeline":[\#(move),\#(field)]}]}}}}"#)
+        let timeline = #"{"items":[\#(move),\#(field)],"nextCursor":null}"#
+        #expect(response == #"{"data":{"board":{"tasks":{"items":[{"timeline":\#(timeline)}]}}}}"#)
     }
 
     @Test("The history example of the description runs, and its filter keeps only the task updates")
@@ -291,7 +293,8 @@ struct KanbanToolTests {
         #expect(try Self.makeTool(inRepoAt: TemporaryDirectory().url).description.contains(KanbanTool.historyExample))
         let response = try await Self.call(query: KanbanTool.historyExample, variables: nil)
         let board = try KanbanGraphTests.object(named: "board", in: response)
-        let history = try #require(board["history"] as? [[String: Any]], "\(response)")
+        let page = try #require(board["history"] as? [String: Any], "\(response)")
+        let history = try #require(page["items"] as? [[String: Any]], "\(response)")
         let updates = history.flatMap { change in change["updates"] as? [[String: Any]] ?? [] }
         #expect(!updates.isEmpty)
         #expect(updates.allSatisfy { update in update["type"] as? String == NodeType.task.rawValue })

@@ -239,12 +239,13 @@ struct ChangeCursorTests {
         let graph = try KanbanGraphTests.makeGraph(at: directory.url)
         _ = try await Self.retitle(task, to: KanbanGraphTests.laterTitle, on: graph)
         let response = try await KanbanGraphTests.execute(
-            "{ cursor board { cursor history(first: 1) { cursor } } }",
+            "{ cursor board { cursor history(first: 1) { items { cursor } } } }",
             on: graph
         )
         let root = try #require(KanbanGraphTests.data(of: response)["cursor"] as? String, "\(response)")
         let board = try KanbanGraphTests.object(named: "board", in: response)
-        let history = try #require(board["history"] as? [[String: Any]], "\(response)")
+        let page = try #require(board["history"] as? [String: Any], "\(response)")
+        let history = try #require(page["items"] as? [[String: Any]], "\(response)")
         #expect(board["cursor"] as? String == root)
         #expect(history.first?["cursor"] as? String == root)
         await graph.close()

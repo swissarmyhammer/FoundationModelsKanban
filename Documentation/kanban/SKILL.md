@@ -296,9 +296,13 @@ The tool calculates these tags. A filter uses them as `#READY`, `#DONE`, and so 
 
 BLOCKING is not a virtual tag: `#BLOCKING` is an ordinary tag filter. To find the work that blocks a task, read its `blockedBy`.
 
+## Pages
+
+Each list and each search gives a page of 10 items: `items`, and `nextCursor` while more items follow. `tasks` (also the `tasks` of a column, an actor, or a tag), `searchTasks`, `history`, and `Task.timeline` give pages. Give `first` for another page size; there is no maximum. Give the `nextCursor` of a page as `after` to get the next page. A cursor that is not a cursor of the list gives `INVALID_CURSOR`, and a `first` below 1 gives `INVALID_PAGE_SIZE`.
+
 ## Filters
 
-`tasks`, `nextTask`, `history`, and the `tasks` field of a column, an actor, or a tag take one `filter`. `searchTasks` takes the same syntax in `query`, and it needs `first`. There is no `column`, `tag`, or `assignee` argument: write the term.
+`tasks`, `nextTask`, `history`, and the `tasks` field of a column, an actor, or a tag take one `filter`. `searchTasks` takes the same syntax in `query`. There is no `column`, `tag`, or `assignee` argument: write the term.
 
 The terms of a query:
 - `word`: A plain word. It goes into the ranking. Inside an "or" or a "not", it is also a test of the text.
@@ -350,10 +354,10 @@ const filters = {
 const lists = {};
 for (const [name, filter] of Object.entries(filters)) {
   const r = await tools.kanban({
-    query: `query($filter: String!) { board { tasks(filter: $filter) { nodes { title } } } }`,
+    query: `query($filter: String!) { board { tasks(filter: $filter) { items { title } } } }`,
     variables: { filter }
   });
-  lists[name] = r.data.board.tasks.nodes.map(t => t.title);
+  lists[name] = r.data.board.tasks.items.map(t => t.title);
 }
 return lists;
 ```
@@ -381,8 +385,8 @@ const r = await tools.kanban({
     addTask(input: { title: "Fix the crash", tags: ["bug"], priority: "urgent" }) { title }
   }`
 });
-const todo = await tools.kanban({ query: `{ board { tasks(filter: "column:todo") { nodes { title virtualTags } } } }` });
-return { warnings: r.extensions.warnings.map(w => w.code), todo: todo.data.board.tasks.nodes };
+const todo = await tools.kanban({ query: `{ board { tasks(filter: "column:todo") { items { title virtualTags } } } }` });
+return { warnings: r.extensions.warnings.map(w => w.code), todo: todo.data.board.tasks.items };
 ```
 
 ```json
@@ -419,14 +423,14 @@ return r.data;
 ```js
 await tools.kanban({ query: `mutation { addTask(input: { title: "A wrong task" }) { title } }` });
 const undo = await tools.kanban({ query: `mutation { undoChange(input: {}) { ops } }` });
-const history = await tools.kanban({ query: `{ board { history(first: 2) { ops undone } } }` });
-const deleted = await tools.kanban({ query: `{ board { tasks(filter: "is:deleted") { nodes { title } } } }` });
+const history = await tools.kanban({ query: `{ board { history(first: 2) { items { ops undone } } } }` });
+const deleted = await tools.kanban({ query: `{ board { tasks(filter: "is:deleted") { items { title } } } }` });
 const redo = await tools.kanban({ query: `mutation { redoChange(input: {}) { ops } }` });
 const back = await tools.kanban({ query: `{ board { task(id: "a-wrong-task") { title } } }` });
 return {
   undo: undo.data.undoChange.ops,
-  history: history.data.board.history,
-  deleted: deleted.data.board.tasks.nodes.map(t => t.title),
+  history: history.data.board.history.items,
+  deleted: deleted.data.board.tasks.items.map(t => t.title),
   redo: redo.data.redoChange.ops,
   back: back.data.board.task.title
 };

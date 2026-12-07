@@ -69,11 +69,9 @@ enum KanbanError: CodedError, Hashable {
     /// error gives the position in the same `extensions` keys.
     case invalidQuery(query: String, position: Range<Int>, detail: String, example: String)
 
-    /// `INVALID_TASK`: the `first` value of `searchTasks` is less than 1.
-    case invalidSearchPageSize(first: Int)
-
-    /// `INVALID_CURSOR`: the `after` value of `searchTasks` is not a cursor of the same query.
-    case invalidSearchCursor(cursor: String)
+    /// `INVALID_PAGE_SIZE` or `INVALID_CURSOR`: the `first` or the `after` of a list or a search is not valid (catalog
+    /// contract, the search section). The code and the text come from the toolkit, so they are the same on each noun.
+    case page(PageError)
 
     /// `INVALID_TAG_NAME`: the tag name gives an empty slug.
     case invalidTagName(name: String)
@@ -209,8 +207,7 @@ extension KanbanError {
         case .undoConflict: "UNDO_CONFLICT"
         case .invalidFilter: "INVALID_FILTER"
         case .invalidQuery: "INVALID_QUERY"
-        case .invalidSearchPageSize: "INVALID_TASK"
-        case .invalidSearchCursor: "INVALID_CURSOR"
+        case .page(let error): error.code
         case .invalidTagName, .reservedTagName, .virtualTagName: "INVALID_TAG_NAME"
         case .invalidSlug, .reservedSlug: "INVALID_SLUG"
         case .invalidOrdinal: "INVALID_ORDINAL"
@@ -282,11 +279,8 @@ extension KanbanError {
         case .invalidQuery(let query, let position, let detail, let example):
             "The query \"\(query)\" is not valid at \(position.lowerBound)..\(position.upperBound): \(detail). "
                 + "Correct the query, for example: \(example)"
-        case .invalidSearchPageSize(let first):
-            "The page size \(first) is not valid. Send a first of 1 or more."
-        case .invalidSearchCursor(let cursor):
-            "The cursor \"\(cursor)\" is not a cursor of this search. Send the nextCursor of a page of the same query and "
-                + "filter, or send no after for the first page."
+        case .page(let error):
+            error.message
         case .invalidTagName(let name):
             "The tag name \"\(name)\" gives an empty slug. \(Self.emptySlugCorrection)"
         case .reservedTagName:
@@ -431,7 +425,7 @@ extension KanbanError {
             ]
         case .notFound, .nodesNotFound, .boardNotFound, .transactionBoardNotLoaded, .incompatibleBoard, .ambiguousID,
             .actorNotFound, .duplicateID, .columnNotEmpty, .dependencyCycle, .tagRenameCycle, .nothingToUndo,
-            .undoConflict, .invalidSearchPageSize, .invalidSearchCursor, .invalidTagName,
+            .undoConflict, .page, .invalidTagName,
             .reservedTagName, .virtualTagName, .invalidSlug, .reservedSlug, .invalidOrdinal, .conflictingPlacement, .conflictingColumnPlacement, .missingColumnPlacement,
             .staleWrite, .emptyComment, .noPreviousColumn, .boardBusy, .unreachableBoard, .unreachableBoards,
             .checklistItemNotFound, .ambiguousChecklistItem, .emptyChecklistItemText, .multilineChecklistItemText,

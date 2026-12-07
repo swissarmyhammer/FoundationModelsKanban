@@ -42,10 +42,10 @@ struct VirtualTagSlugTests {
         try Self.writeOldLog(inRepoAt: directory.url)
         let graph = try KanbanGraphTests.makeGraph(at: directory.url)
         let response = try await KanbanGraphTests.execute(
-            ##"{ board { tags { name } tasks(filter: "#\##(Self.doneSlug)") { edges { node { title } } } } }"##,
+            ##"{ board { tags { name } tasks(filter: "#\##(Self.doneSlug)") { items { title } } } }"##,
             on: graph
         )
-        let tasks = #"{"edges":[{"node":{"title":"\#(Self.doneTaskTitle)"}}]}"#
+        let tasks = #"{"items":[{"title":"\#(Self.doneTaskTitle)"}]}"#
         #expect(response == #"{"data":{"board":{"tags":[{"name":"\#(Self.doneSlug)"}],"tasks":\#(tasks)}}}"#)
     }
 

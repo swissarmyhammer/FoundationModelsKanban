@@ -67,7 +67,7 @@ struct TaskTimelineTests {
         selecting selection: String = entrySelection,
         on graph: KanbanGraph
     ) async throws -> String {
-        let field = "{ timeline\(arguments) { \(selection) } }"
+        let field = "{ timeline\(arguments) { items { \(selection) } } }"
         return try await CommentTests.respond(toQueryOf: task, selecting: field, on: graph)
     }
 
@@ -76,7 +76,7 @@ struct TaskTimelineTests {
     /// - Parameter entries: The JSON object text of each entry, in the order of the list.
     /// - Returns: The response JSON text.
     private static func timelineResponse(_ entries: [String]) -> String {
-        #"{"data":{"board":{"task":{"timeline":[\#(entries.joined(separator: ","))]}}}}"#
+        #"{"data":{"board":{"task":{"timeline":{"items":[\#(entries.joined(separator: ","))]}}}}}"#
     }
 
     /// Gives the JSON object that ``entrySelection`` gives for one entry of the session actor.
@@ -133,8 +133,29 @@ struct TaskTimelineTests {
     ///   - kind: The kind of the entry.
     /// - Returns: The JSON object text, with sorted keys.
     private static func pageEntryJSON(txn: String, index: Int, kind: TimelineKind) throws -> String {
-        let cursor = TimelineCursor(txn: try #require(ULID(ulidString: txn)), index: index).text
+        let cursor = TimelinePlace(txn: try #require(ULID(ulidString: txn)), index: index).cursor
         return #"{"cursor":"\#(cursor)","kind":"\#(kind.rawValue)"}"#
+    }
+
+    /// Gives a response with each `cursor` value in its decoded form: the JSON object of the cursor, with sorted keys.
+    ///
+    /// A cursor is base64url text of a JSON object. The order of the keys in that object is not fixed, so two cursors
+    /// of the same entry can have different texts. The decoded form is the same for the two.
+    ///
+    /// - Parameter response: The response JSON text.
+    /// - Returns: The response with each cursor text in its decoded form.
+    /// - Throws: An error when a cursor is not base64url text of a JSON object.
+    private static func withCursorsDecoded(_ response: String) throws -> String {
+        var result = response
+        for match in response.matches(of: #/"cursor":"([A-Za-z0-9_-]+)"/#).reversed() {
+            var base64 = String(match.output.1).replacing("-", with: "+").replacing("_", with: "/")
+            base64 += String(repeating: "=", count: (4 - base64.count % 4) % 4)
+            let data = try #require(Data(base64Encoded: base64), "\(match.output.1)")
+            let object = try JSONSerialization.jsonObject(with: data)
+            let sorted = try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
+            result.replaceSubrange(match.range, with: #""cursor":"# + String(decoding: sorted, as: UTF8.self))
+        }
+        return result
     }
 
     /// Makes an `updateTask` field that gives the fixture task the title ``ChangeBuilderTests/newTitle``.
@@ -294,7 +315,7 @@ struct TaskTimelineTests {
             selecting: Self.pageSelection,
             on: fixture.graph
         )
-        let lastCursor = TimelineCursor(txn: try #require(ULID(ulidString: fixture.renamed)), index: .zero).text
+        let lastCursor = TimelinePlace(txn: try #require(ULID(ulidString: fixture.renamed)), index: .zero).cursor
         let nextPage = try await Self.timeline(
             of: fixture.task,
             with: #"(first: \#(Self.pageSize), after: "\#(lastCursor)")"#,
@@ -309,12 +330,12 @@ struct TaskTimelineTests {
             try Self.pageEntryJSON(txn: fixture.created, index: .zero, kind: .move),
             try Self.pageEntryJSON(txn: fixture.created, index: 1, kind: .field),
         ])
-        #expect(firstPage == expectedFirst)
-        #expect(nextPage == expectedNext)
+        #expect(try Self.withCursorsDecoded(firstPage) == Self.withCursorsDecoded(expectedFirst))
+        #expect(try Self.withCursorsDecoded(nextPage) == Self.withCursorsDecoded(expectedNext))
     }
 
-    @Test("timeline(after:) takes the txn of a transaction in lowercase, and starts after each entry of it")
-    func timelineAfterTakesTransaction() async throws {
+    @Test("timeline(after:) does not take the txn of a transaction as a cursor, and gives INVALID_CURSOR")
+    func timelineAfterRejectsTransaction() async throws {
         let directory = try TemporaryDirectory()
         let fixture = try await Self.renamedAndMoved(in: directory)
         let response = try await Self.timeline(
@@ -323,16 +344,11 @@ struct TaskTimelineTests {
             selecting: Self.pageSelection,
             on: fixture.graph
         )
-        let expected = Self.timelineResponse([
-            try Self.pageEntryJSON(txn: fixture.renamed, index: .zero, kind: .field),
-            try Self.pageEntryJSON(txn: fixture.created, index: .zero, kind: .move),
-            try Self.pageEntryJSON(txn: fixture.created, index: 1, kind: .field),
-        ])
-        #expect(response == expected)
+        #expect(try ViewerReachTests.errorCodes(of: response) == ["INVALID_CURSOR"], "\(response)")
     }
 
-    @Test("timeline(first:) with a negative value gives no entries")
-    func timelineNegativeFirstGivesNoEntries() async throws {
+    @Test("timeline(first:) with a negative value gives INVALID_PAGE_SIZE")
+    func timelineNegativeFirstGivesPageSizeError() async throws {
         let directory = try TemporaryDirectory()
         let fixture = try ColumnActorTests.makeFixtureGraph(in: directory)
         let response = try await Self.timeline(
@@ -341,7 +357,7 @@ struct TaskTimelineTests {
             selecting: Self.pageSelection,
             on: fixture.graph
         )
-        #expect(response == Self.timelineResponse([]))
+        #expect(try ViewerReachTests.errorCodes(of: response) == ["INVALID_PAGE_SIZE"], "\(response)")
     }
 
     // MARK: - Reads
