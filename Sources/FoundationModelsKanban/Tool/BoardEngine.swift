@@ -197,7 +197,8 @@ actor BoardEngine {
     /// also waits for the watcher starts of the other loads, and the boards do not load at the same time. A change
     /// during the load is not lost: after the load and the start, the watcher gives one batch that holds its
     /// directory, so the engine compares each file of the board with the signatures of the load. A change after the
-    /// start gives its own batch, which waits until the engine is made.
+    /// start gives its own batch, which waits until the engine is made. The stream can lose a change directly after its
+    /// start, so the engine compares each file one more time when the directory is live (``FolderWatchState``).
     ///
     /// The load checks first that the `.kanban/` directory is not a board of the old Rust kanban (divergence.md Q6),
     /// so the engine reads and writes nothing of an incompatible board. When the load fails, the watcher stops. When
@@ -210,7 +211,7 @@ actor BoardEngine {
     /// - Returns: The engine, with the board in memory and its search updated.
     /// - Throws: ``EventLogError/incompatibleBoard(directory:)`` when the `.kanban/` directory has Rust files. An
     ///   ``EventLogError`` when a file cannot be read, a ``BoardKeyError`` when git cannot give the key, or a
-    ///   ``BoardWatcherError`` when the watcher cannot start.
+    ///   ``FolderWatchError`` when the watcher cannot start.
     static func load(_ request: EngineLoad) async throws -> BoardEngine {
         async let starting = startedWatcher(for: request)
         let session: CommitSession
@@ -243,8 +244,8 @@ actor BoardEngine {
     ///
     /// - Parameter request: What to load, and the parts of the host that the engine uses.
     /// - Returns: The started watcher, or `nil` when the load starts no watcher.
-    /// - Throws: ``BoardWatcherError/streamNotStarted(path:)`` when the watcher cannot start.
-    private static func startedWatcher(for request: EngineLoad) async throws(BoardWatcherError) -> StartedWatcher? {
+    /// - Throws: ``FolderWatchError/streamNotStarted(path:)`` when the watcher cannot start.
+    private static func startedWatcher(for request: EngineLoad) async throws(FolderWatchError) -> StartedWatcher? {
         guard request.startsWatcher else {
             return nil
         }
@@ -509,7 +510,7 @@ actor BoardEngine {
     ///
     /// - Parameter paths: The changed paths of the batch.
     /// - Returns: The node files that the apply read again (``apply(_:)``).
-    /// - Throws: A ``BoardWatcherError`` when the watcher cannot move, or an ``EventLogError`` when a file cannot be
+    /// - Throws: A ``FolderWatchError`` when the watcher cannot move, or an ``EventLogError`` when a file cannot be
     ///   read.
     @discardableResult
     private func applyPublishing(_ paths: [URL]) async throws -> [URL] {
@@ -554,7 +555,7 @@ actor BoardEngine {
     /// - Parameter paths: The changed paths of the batch.
     /// - Returns: The node files that the apply read again, in the sort order of their refs. The list is empty when the
     ///   engine stored nothing.
-    /// - Throws: A ``BoardWatcherError`` when the watcher cannot move, or an ``EventLogError`` when a file cannot be
+    /// - Throws: A ``FolderWatchError`` when the watcher cannot move, or an ``EventLogError`` when a file cannot be
     ///   read.
     private func apply(_ paths: [URL]) async throws -> [URL] {
         guard let watch = activeWatch, await readsRoot() else {
@@ -627,9 +628,9 @@ actor BoardEngine {
     ///
     /// - Parameter watch: The watch of the board.
     /// - Returns: The new watch, or `nil` when the watcher did not move.
-    /// - Throws: ``BoardWatcherError/streamNotStarted(path:)`` when the new watcher cannot start. Then the old
+    /// - Throws: ``FolderWatchError/streamNotStarted(path:)`` when the new watcher cannot start. Then the old
     ///   watcher stays.
-    private func movedWatch(_ watch: BoardWatch) async throws(BoardWatcherError) -> BoardWatch? {
+    private func movedWatch(_ watch: BoardWatch) async throws(FolderWatchError) -> BoardWatch? {
         guard
             watch.directory == root,
             let boardDirectory = BoardWatcher.existingBoardDirectory(ofBoardAt: root)
@@ -779,8 +780,8 @@ struct StartedWatcher: Sendable {
     /// - Parameters:
     ///   - directory: The directory to watch.
     ///   - folderStreams: The FSEvents stream of the host.
-    /// - Throws: ``BoardWatcherError/streamNotStarted(path:)`` when the watcher cannot start.
-    init(watching directory: URL, in folderStreams: FolderStreams) async throws(BoardWatcherError) {
+    /// - Throws: ``FolderWatchError/streamNotStarted(path:)`` when the watcher cannot start.
+    init(watching directory: URL, in folderStreams: FolderStreams) async throws(FolderWatchError) {
         watcher = try await BoardWatcher(watching: directory, in: folderStreams)
         self.directory = directory
     }
@@ -794,11 +795,11 @@ extension BoardWatcher {
     ///   - root: The root directory of the repo of the board.
     ///   - folderStreams: The FSEvents stream of the host.
     /// - Returns: The started watcher.
-    /// - Throws: ``BoardWatcherError/streamNotStarted(path:)`` when the watcher cannot start.
+    /// - Throws: ``FolderWatchError/streamNotStarted(path:)`` when the watcher cannot start.
     static func started(
         onBoardAt root: URL,
         in folderStreams: FolderStreams
-    ) async throws(BoardWatcherError) -> StartedWatcher {
+    ) async throws(FolderWatchError) -> StartedWatcher {
         try await StartedWatcher(watching: existingBoardDirectory(ofBoardAt: root) ?? root, in: folderStreams)
     }
 

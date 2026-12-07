@@ -42,8 +42,8 @@ comments:
 
     Open: the place of the code (Extras or Kanban), and the form of the visible state (Swift API or GraphQL).
   timestamp: 2026-12-07T02:25:10.787981+00:00
-position_column: todo
-position_ordinal: '8180'
+position_column: done
+position_ordinal: ffd880
 title: 'The FSEvents stream starts at "now": measure lost changes at its start'
 ---
 `SystemFolderEvents.makeStream` (`Sources/FoundationModelsKanban/Observe/FolderEventService.swift`) starts each FSEvents stream with `kFSEventStreamEventIdSinceNow`. A change just after the start can be lost.

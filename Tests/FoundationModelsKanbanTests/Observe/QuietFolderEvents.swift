@@ -73,6 +73,9 @@ final class QuietFolderEvents: FolderEventService {
         }
         return QuietStream()
     }
+
+    /// Writes nothing: the streams give no event of a marker.
+    func writeMarker(atFolder path: String, keeping access: FolderAccess) {}
 }
 
 /// A hold on a stream start of a ``QuietFolderEvents``: the shared ``TestGate`` of the test target. The held start

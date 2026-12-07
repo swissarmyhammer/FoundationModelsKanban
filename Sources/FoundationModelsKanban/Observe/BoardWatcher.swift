@@ -29,8 +29,8 @@ actor BoardWatcher {
     /// - Parameters:
     ///   - directory: The directory. It must exist.
     ///   - folderStreams: The FSEvents stream of the host.
-    /// - Throws: ``BoardWatcherError/streamNotStarted(path:)`` when FSEvents cannot make or start the stream.
-    init(watching directory: URL, in folderStreams: FolderStreams) async throws(BoardWatcherError) {
+    /// - Throws: ``FolderWatchError/streamNotStarted(path:)`` when FSEvents cannot make or start the stream.
+    init(watching directory: URL, in folderStreams: FolderStreams) async throws(FolderWatchError) {
         let (batches, continuation) = AsyncStream<[URL]>.makeStream()
         let sink = BatchSink(watching: directory, feeding: continuation)
         try await folderStreams.add(sink)
@@ -44,7 +44,9 @@ actor BoardWatcher {
     ///
     /// FSEvents gives a folder only the events after the start of a stream that watches the folder. Thus a change
     /// between a read of the files and the start of the watcher gives no event. A caller that read the files before
-    /// the start calls this one time after the start, so that the compare finds that change: a board engine after its
+    /// the start calls this one time after the start, so that the compare finds that change early. The stream can also
+    /// give no events for some time after its start. Thus the watcher gives the same batch one more time when an event
+    /// proves that the stream gives the events of the directory (``FolderWatchState``). The callers are: a board engine after its
     /// load, and a host after it records what git told about a folder that a path ref named.
     nonisolated func compareEachFile() {
         sink.receive([], losingEvents: true)
@@ -68,47 +70,4 @@ actor BoardWatcher {
         folderStreams.removeWithoutWait(sink)
         sink.finish()
     }
-}
-
-// MARK: - Sink
-
-/// Gives the paths of each group of events in one directory as one batch.
-final class BatchSink: Sendable {
-    /// The watched directory.
-    let directory: URL
-
-    /// The continuation of the batches of the watcher.
-    private let continuation: AsyncStream<[URL]>.Continuation
-
-    /// Makes the sink of a watcher.
-    ///
-    /// - Parameters:
-    ///   - directory: The watched directory.
-    ///   - continuation: The continuation of the batches of the watcher.
-    init(watching directory: URL, feeding continuation: AsyncStream<[URL]>.Continuation) {
-        self.directory = directory
-        self.continuation = continuation
-    }
-
-    /// Gives the paths of one group of events in the directory as one batch. When events of the directory are lost,
-    /// the batch also holds the watched directory, so that the receiver compares each file of the directory.
-    ///
-    /// - Parameters:
-    ///   - paths: The changed paths in the directory.
-    ///   - isLost: `true` when FSEvents tells that events of the directory are lost.
-    func receive(_ paths: [String], losingEvents isLost: Bool) {
-        let changed = paths.map { path in URL(filePath: path) }
-        continuation.yield(isLost ? changed + [directory] : changed)
-    }
-
-    /// Ends the batches.
-    func finish() {
-        continuation.finish()
-    }
-}
-
-/// An error of a ``BoardWatcher``.
-enum BoardWatcherError: Error, Hashable, Sendable {
-    /// FSEvents cannot make or start the stream of a directory.
-    case streamNotStarted(path: String)
 }

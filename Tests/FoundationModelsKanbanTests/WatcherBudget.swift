@@ -6,7 +6,7 @@ import Testing
 ///
 /// Each host of a test, and each ``FolderStreams`` that a test makes, holds one FSEvents stream, and the system gives a
 /// small number of streams to all processes together. When too many tests hold a stream at the same time,
-/// `FSEventStreamStart` fails, and the call of the test throws ``BoardWatcherError/streamNotStarted(path:)``. A test
+/// `FSEventStreamStart` fails, and the call of the test throws ``FolderWatchError/streamNotStarted(path:)``. A test
 /// takes one slot of the budget for the time that it runs. The host of the test, and its stream, are gone before the
 /// slot is free.
 enum WatcherBudget {

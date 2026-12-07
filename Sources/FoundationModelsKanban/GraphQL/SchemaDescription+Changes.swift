@@ -137,8 +137,9 @@ extension SchemaDescription {
     static let changesSubscription = """
         Sends a Change for each new transaction of the board: a call of this tool, or a change that a different \
         process, git pull, or a merge writes. A transaction of a different board can also give a Change, with the \
-        updates of the nodes of this board. A Change with no update after the filter is not sent. The same type as \
-        Board.history, so a client can read history(since:) and then subscribe with the same filter.
+        updates of the nodes of this board. A Change with no update after the filter is not sent. To \
+        lose no change, first read cursor and the state of the board in one query: the two are of the same moment. \
+        Then subscribe with that cursor as after. The type is the type of Board.history.
         """
 
     /// The `after` argument of `Subscription.changes` (``ChangeFeed``).

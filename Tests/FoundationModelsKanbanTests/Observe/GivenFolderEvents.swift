@@ -24,6 +24,25 @@ final class GivenFolderEvents: FolderEventService {
 
         /// The router of each stream that runs, by the identity of the stream.
         var routers: [ObjectIdentifier: EventRouter] = [:]
+
+        /// The path of each marker, in order.
+        var markerPaths: [String] = []
+    }
+
+    /// The failure of each marker, or `nil` when a marker can be written.
+    private let markerFailure: FolderMarkerFailure?
+
+    /// Makes a service.
+    ///
+    /// - Parameter markerFailure: The failure of each marker. The default writes each marker.
+    init(refusingMarkersWith markerFailure: FolderMarkerFailure? = nil) {
+        self.markerFailure = markerFailure
+    }
+
+    /// The path of each marker that the streams wrote, also a marker that the service refused, in order. The shared
+    /// service records none.
+    var markerPaths: [String] {
+        state.withLock { state in state.markerPaths }
     }
 
     /// The state, behind a lock.
@@ -63,7 +82,38 @@ final class GivenFolderEvents: FolderEventService {
         var isDirectory: ObjCBool = false
         let exists = FileManager.default.fileExists(atPath: changed.path, isDirectory: &isDirectory)
         let flag = exists && isDirectory.boolValue ? kFSEventStreamEventFlagMustScanSubDirs : kFSEventStreamEventFlagNone
-        let path = Self.eventPath(of: changed)
+        give(flag, at: Self.eventPath(of: changed))
+    }
+
+    /// Records the marker, and gives no event. The test gives the event with ``give(markerOf:)``, so a folder of a test
+    /// is not live until the test makes it live.
+    ///
+    /// - Parameters:
+    ///   - path: The path of the folder.
+    ///   - access: The access of the folder. The fake writes nothing.
+    /// - Throws: The failure that the test gave to the service.
+    func writeMarker(atFolder path: String, keeping access: FolderAccess) throws(FolderMarkerFailure) {
+        if self !== Self.shared {
+            state.withLock { state in state.markerPaths.append(path) }
+        }
+        if let markerFailure {
+            throw markerFailure
+        }
+    }
+
+    /// Gives the event of the marker of a folder to each stream.
+    ///
+    /// - Parameter folder: The folder.
+    func give(markerOf folder: URL) {
+        give(kFSEventStreamEventFlagItemInodeMetaMod | kFSEventStreamEventFlagItemIsDir, at: Self.eventPath(of: folder))
+    }
+
+    /// Gives one event to each stream, in one group.
+    ///
+    /// - Parameters:
+    ///   - flag: The flags of the event.
+    ///   - path: The path of the event, as FSEvents gives it.
+    private func give(_ flag: Int, at path: String) {
         let (id, routers) = state.withLock { state in
             state.lastEventID += 1
             return (state.lastEventID, Array(state.routers.values))

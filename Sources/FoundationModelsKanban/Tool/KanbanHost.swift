@@ -105,7 +105,7 @@ public actor KanbanHost {
     ///   calls.
     init(configuration: HostConfiguration) {
         self.configuration = configuration
-        folderStreams = FolderStreams(service: configuration.folderEvents)
+        folderStreams = FolderStreams(service: configuration.folderEvents, reportingTo: Log.kanban)
         locator = configuration.locator
         embedder = configuration.embedder
         filterModel = configuration.filterModel
@@ -244,6 +244,30 @@ public actor KanbanHost {
             return AsyncStream { continuation in continuation.finish() }
         }
         return feed.changes
+    }
+
+    /// The state of each folder that a file watcher of the host watches now: whether an event proved that the system
+    /// gives the changes of the folder (``FolderWatchState``).
+    ///
+    /// The folders are the `.kanban/` folder of each loaded board (or its repo folder until `.kanban/` is there), the
+    /// folder of each ``boardChanges(inFolder:)``, and the folders that the host watches to find related boards. Each
+    /// path has its symbolic links resolved, for example `/private/tmp/…` for `/tmp/…`.
+    ///
+    /// While a folder is not live, a change of a different process can be missing until the proof comes. To get the
+    /// proof, the host sets the mode of the folder to its present mode. This is a write to a folder of the user: it
+    /// changes the status change time of the folder, and nothing else. See ``FolderWatchState``.
+    public nonisolated var watchedFolders: [URL: FolderWatchState] {
+        folderStreams.states
+    }
+
+    /// Gives ``watchedFolders`` now, and again after each change: a new folder, a folder that is not watched any more, or
+    /// a different state. When the host starts to watch one more folder, each folder can be not watched again for a
+    /// short time, until its new proof comes.
+    ///
+    /// - Returns: The states of all the watched folders. A slow reader gets only the newest states. The stream ends when
+    ///   the caller cancels the task of its loop.
+    public nonisolated func watchedFolderChanges() -> AsyncStream<[URL: FolderWatchState]> {
+        folderStreams.stateChanges()
     }
 
     /// Starts the change stream of the board of a folder (``boardChanges(inFolder:)``), and records its watcher, so
@@ -512,11 +536,11 @@ public actor KanbanHost {
     ///   - root: The root directory of the repo of the board.
     ///   - identity: The identity of the repo directory of the board.
     /// - Returns: The watch.
-    /// - Throws: ``BoardWatcherError/streamNotStarted(path:)`` when the watcher cannot start.
+    /// - Throws: ``FolderWatchError/streamNotStarted(path:)`` when the watcher cannot start.
     private func makeUnloadableWatch(
         of root: URL,
         _ identity: FolderIdentity
-    ) async throws(BoardWatcherError) -> BoardWatch {
+    ) async throws(FolderWatchError) -> BoardWatch {
         let started = try await BoardWatcher.started(onBoardAt: root, in: folderStreams)
         return BoardWatch(of: started, heldWeaklyBy: self) { host, _ in
             await host.unloadableBoardDidChange(identity, at: root)
@@ -750,8 +774,8 @@ public actor KanbanHost {
     ///
     /// - Parameter place: The place.
     /// - Returns: The watch.
-    /// - Throws: ``BoardWatcherError/streamNotStarted(path:)`` when the watcher cannot start.
-    private func makePlaceWatch(of place: URL) async throws(BoardWatcherError) -> BoardWatch {
+    /// - Throws: ``FolderWatchError/streamNotStarted(path:)`` when the watcher cannot start.
+    private func makePlaceWatch(of place: URL) async throws(FolderWatchError) -> BoardWatch {
         let watched = WatchedPlace(watching: place)
         return try await makeFolderWatch(of: place) { host, paths in
             await host.placeDidChange(watched, in: paths)
@@ -889,11 +913,11 @@ public actor KanbanHost {
     ///   - path: The canonical path of the folder that the path ref named.
     ///   - repo: The watched repo folder.
     /// - Returns: The watch.
-    /// - Throws: ``BoardWatcherError/streamNotStarted(path:)`` when the watcher cannot start.
+    /// - Throws: ``FolderWatchError/streamNotStarted(path:)`` when the watcher cannot start.
     private func makeKnownFolderWatch(
         of path: String,
         watchingRepoAt repo: URL
-    ) async throws(BoardWatcherError) -> BoardWatch {
+    ) async throws(FolderWatchError) -> BoardWatch {
         try await makeParentWatch(ofRepoAt: repo) { host, parent, paths in
             await host.knownFolderDidChange(path, in: parent, at: paths)
         }
@@ -1072,11 +1096,11 @@ public actor KanbanHost {
     ///   - repo: The repo folder.
     ///   - receive: Gets the host, the watched parent folder, and the changed paths of each batch.
     /// - Returns: The watch.
-    /// - Throws: ``BoardWatcherError/streamNotStarted(path:)`` when the watcher cannot start.
+    /// - Throws: ``FolderWatchError/streamNotStarted(path:)`` when the watcher cannot start.
     private func makeParentWatch(
         ofRepoAt repo: URL,
         sendingBatchesTo receive: @escaping @Sendable (KanbanHost, WatchedPlace, [URL]) async -> Void
-    ) async throws(BoardWatcherError) -> BoardWatch {
+    ) async throws(FolderWatchError) -> BoardWatch {
         let parent = repo.deletingLastPathComponent()
         let watched = WatchedPlace(watching: parent)
         return try await makeFolderWatch(of: parent) { host, paths in
@@ -1091,11 +1115,11 @@ public actor KanbanHost {
     ///   - folder: The folder to watch.
     ///   - receive: Gets the host and the changed paths of each batch.
     /// - Returns: The watch.
-    /// - Throws: ``BoardWatcherError/streamNotStarted(path:)`` when the watcher cannot start.
+    /// - Throws: ``FolderWatchError/streamNotStarted(path:)`` when the watcher cannot start.
     private func makeFolderWatch(
         of folder: URL,
         sendingBatchesTo receive: @escaping @Sendable (KanbanHost, [URL]) async -> Void
-    ) async throws(BoardWatcherError) -> BoardWatch {
+    ) async throws(FolderWatchError) -> BoardWatch {
         let started = try await StartedWatcher(watching: folder, in: folderStreams)
         return BoardWatch(of: started, heldWeaklyBy: self, sendingBatchesTo: receive)
     }

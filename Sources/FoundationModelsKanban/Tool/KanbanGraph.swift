@@ -244,7 +244,7 @@ public actor KanbanGraph: GraphQLEndpoint {
     ///   - operationName: The operation of the document to run, or `nil` when the document has one operation.
     /// - Returns: The GraphQL response (`{data, errors}`) as JSON text with sorted keys.
     /// - Throws: An I/O fault only: a ``BoardKeyError`` when git cannot give the board key, an ``EventLogError``
-    ///   when a log file cannot be read, locked, or written, or a ``BoardWatcherError`` when the file watcher of a
+    ///   when a log file cannot be read, locked, or written, or a ``FolderWatchError`` when the file watcher of a
     ///   board cannot start.
     public func execute(query: String, variables: [String: Map], operationName: String?) async throws -> String {
         try await execute(query: query, variables: variables, operationName: operationName, viewer: nil)
@@ -397,7 +397,7 @@ public actor KanbanGraph: GraphQLEndpoint {
     /// Finds and loads the board of the working directory, when the view did not find it yet (divergence.md §16,
     /// Gap 2).
     ///
-    /// - Throws: A ``BoardKeyError``, an ``EventLogError``, or a ``BoardWatcherError`` when the board cannot load.
+    /// - Throws: A ``BoardKeyError``, an ``EventLogError``, or a ``FolderWatchError`` when the board cannot load.
     func prepareBoard() async throws {
         guard case .unresolved = boardState else {
             return
@@ -420,7 +420,7 @@ public actor KanbanGraph: GraphQLEndpoint {
     /// and the host gives the engine of its board: it loads the board when no session loaded it yet.
     ///
     /// - Returns: The engine.
-    /// - Throws: A ``BoardKeyError``, an ``EventLogError``, or a ``BoardWatcherError`` when the board cannot load. The
+    /// - Throws: A ``BoardKeyError``, an ``EventLogError``, or a ``FolderWatchError`` when the board cannot load. The
     ///   next call then tries again.
     private func currentBoard() async throws -> BoardEngine {
         if case .resolved(let engine, _) = boardState {
@@ -442,7 +442,7 @@ public actor KanbanGraph: GraphQLEndpoint {
     ///
     /// - Returns: The engine of the board.
     /// - Throws: A ``BoardKeyError`` other than ``BoardKeyError/notARepo(path:)``, an ``EventLogError``, or a
-    ///   ``BoardWatcherError`` when the board cannot load. Then the view stays unresolved.
+    ///   ``FolderWatchError`` when the board cannot load. Then the view stays unresolved.
     private func resolveBoard() async throws -> BoardEngine {
         let root: URL
         let subfolderBoard: SubfolderBoard?
@@ -619,7 +619,7 @@ public actor KanbanGraph: GraphQLEndpoint {
     ///   - reach: The boards that the call can read and change.
     ///   - actor: The write actor of the call, or the error of a person whose id gives no actor ref.
     /// - Returns: The result of the call. Its value is the response as JSON text with sorted keys.
-    /// - Throws: A ``BoardKeyError``, a ``BoardWatcherError``, or an ``EventLogError`` when a board cannot load or a
+    /// - Throws: A ``BoardKeyError``, a ``FolderWatchError``, or an ``EventLogError`` when a board cannot load or a
     ///   commit cannot write. ``GateShortfall`` when the call needs one more gate.
     private func respond(
         to query: String,
@@ -659,7 +659,7 @@ public actor KanbanGraph: GraphQLEndpoint {
     ///     event of the subscription reads the store of the start, so the subscription keeps this actor.
     /// - Returns: The result of the start. Its value is the response of each event as JSON text with sorted keys. A
     ///   subscription that cannot start gives a stream with one response with the error.
-    /// - Throws: A ``BoardKeyError``, a ``BoardWatcherError``, or an ``EventLogError`` when a board cannot load.
+    /// - Throws: A ``BoardKeyError``, a ``FolderWatchError``, or an ``EventLogError`` when a board cannot load.
     private func startSubscription(
         to query: String,
         variables: [String: Map],
@@ -702,7 +702,7 @@ public actor KanbanGraph: GraphQLEndpoint {
     ///   - call: Runs the document against the schema and the context of one run, and gives the output.
     /// - Returns: ``CallResult/completed(_:)`` with the output of the run that committed or kept no patch, or
     ///   ``CallResult/failed(_:)`` with the output of `answer`.
-    /// - Throws: A ``BoardKeyError``, a ``BoardWatcherError``, or an ``EventLogError`` when a board cannot load or a
+    /// - Throws: A ``BoardKeyError``, a ``FolderWatchError``, or an ``EventLogError`` when a board cannot load or a
     ///   commit cannot write. ``GateShortfall`` when the call needs one more gate. An error from the JSON encoder.
     private func runSchemaCall<Output: Sendable>(
         _ run: SchemaRun,
@@ -741,7 +741,7 @@ public actor KanbanGraph: GraphQLEndpoint {
     ///   - call: Runs the document against the context of one run, and gives the response.
     /// - Returns: The response of the run that committed, or of the run that kept no patch.
     /// - Throws: The error of `board`. ``GateShortfall`` when the call does not hold the gate of a board that it
-    ///   commits. A ``BoardKeyError``, a ``BoardWatcherError``, or an ``EventLogError`` when a board cannot load or a
+    ///   commits. A ``BoardKeyError``, a ``FolderWatchError``, or an ``EventLogError`` when a board cannot load or a
     ///   commit cannot write. A ``KanbanError`` of the commit, for example ``KanbanError/boardBusy(attempts:)``.
     private func runCall<Response: Sendable>(
         _ run: SchemaRun,
