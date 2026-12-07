@@ -85,10 +85,13 @@ struct BoardFolderProofTests {
         let log = EventLog(repositoryAt: directory.url)
         let file = log.fileURL(for: .task(fixture.task))
         service.give(markerOf: directory.url)
+        // The hold is armed before the write, so that the first read of the file after the write is the held read,
+        // also when a compare batch of the start reads it.
+        hold.arm(at: .task(fixture.task))
+        defer { hold.gate.release() }
         // The first write. The reader of its batch reads the stamp, and then stops at the read of the file.
         try BoardWatcherTests.writeLaterTitle(to: fixture.task, mintingFrom: &fixture.ids, in: log)
         let afterFirst = try #require(host.boardStamp(ofFolder: directory.url))
-        hold.arm(at: .task(fixture.task))
         service.give(changeAt: file)
         await hold.gate.waitForArrival()
         // The second write comes after the read of the stamp and before the read of the file.
@@ -121,6 +124,47 @@ struct BoardFolderProofTests {
         #expect(last != afterFirst, "\(stampsOfTask)")
         #expect(last == expected || last == afterSentinel, "\(stampsOfTask)")
     }
+
+    @Test("A file that cannot be read during the read again keeps the change that the first read found")
+    func unreadableFileDuringRepeatKeepsChange() async throws {
+        let directory = try TemporaryDirectory()
+        var fixture = try KanbanGraphTests.writeFixture(inRepoAt: directory.url)
+        let service = GivenFolderEvents()
+        let hold = ReadHold()
+        let host = HostFixture.makeHost(reportingWorkersTo: hold, watchingWith: service)
+        let changes = try await host.boardChanges(inFolder: directory.url)
+        let log = EventLog(repositoryAt: directory.url)
+        service.give(markerOf: directory.url)
+        hold.arm(at: .task(fixture.task))
+        defer { hold.gate.release() }
+        try BoardWatcherTests.writeLaterTitle(to: fixture.task, mintingFrom: &fixture.ids, in: log)
+        service.give(changeAt: log.fileURL(for: .task(fixture.task)))
+        await hold.gate.waitForArrival()
+        // During the held read, a new task file comes that the reader cannot read. The read again after the first
+        // read compares it, and fails.
+        let locked = try KanbanGraphTests.writeTask(titled: Self.lockedTitle, mintingFrom: &fixture.ids, to: log)
+        let lockedFile = log.fileURL(for: .task(locked))
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: lockedFile.path)
+        hold.gate.release()
+        // The sentinel: the file can be read again, and its event comes after the batch of the first write.
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: lockedFile.path)
+        service.give(changeAt: lockedFile)
+        var changedTasks: [String] = []
+        for await change in changes {
+            guard case .tasksChanged(let ids) = change.kind else {
+                continue
+            }
+            changedTasks += ids
+            if ids.contains(where: { id in id.hasSuffix(locked.ulidString) }) {
+                break
+            }
+        }
+        await host.close()
+        #expect(changedTasks.contains { id in id.hasSuffix(fixture.task.ulidString) }, "\(changedTasks)")
+    }
+
+    /// The title of the task whose file cannot be read for a time.
+    static let lockedTitle = "Locked"
 
     /// The title of the second write.
     static let secondTitle = "The second title"

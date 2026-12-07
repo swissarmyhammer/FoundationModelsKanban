@@ -16,9 +16,9 @@ public struct BoardFolderChange: Hashable, Sendable {
 
     /// The stamp of the board after the change (``KanbanHost/boardStamp(ofFolder:)``), or `nil` for
     /// ``Kind/boardRemoved``. The stream reads the stamp after the merge of the iCloud conflict versions of the batch,
-    /// and before it reads the changed log files, the same as ``BoardSnapshot/stamp``. Thus, when nothing changed after
-    /// the change, the stamp is equal to the stamp that ``KanbanHost/boardStamp(ofFolder:)`` gives now, and a write
-    /// during the read gives a different stamp.
+    /// before and after it reads the changed log files, and reads again while a write came during the read. Thus the
+    /// stamp is the stamp of a read that holds each write of the change, and when nothing changed after the change, it
+    /// is equal to the stamp that ``KanbanHost/boardStamp(ofFolder:)`` gives now.
     public let stamp: BoardStamp?
 
     /// What changed.
@@ -310,37 +310,82 @@ struct BoardFolderReader: Sendable {
 
     /// Reads one batch of paths of the board, and gives the changes of the board with the folder and the stamp.
     ///
-    /// The reader reads the stamp of the board first (``BoardStamp/init(ofBoardAt:)``), before it reads a log file.
-    /// No stamp tells that `.kanban/` is not there. After the read of the files, the reader reads the stamp again. A
-    /// write between the two reads of the stamp is in the files that the reader read, but not in the first stamp, and
-    /// its own event later finds no change, because the reader read that file already. Thus, while the second stamp is
-    /// different, the reader compares each file again and reads the stamp again. The changes then hold the stamp of a
-    /// read that no write came into, so that the last change of a write holds the stamp of the board after it (card
-    /// ^82cjrrr). Each repeat needs a new write during the read before it, so the repeats end when the writes stop.
+    /// The reader reads the stamp entries of the board first (``BoardStamp/entries(ofBoardAt:)``), then the changed
+    /// log files, then the stamp entries again. No entries tell that `.kanban/` is not there.
     ///
-    /// - When `.kanban/` went away, the reader forgets the board and gives ``BoardFolderChange/Kind/boardRemoved``.
+    /// A write between the two reads of the entries is in the files that the reader read, but not in the first stamp,
+    /// and its own event later finds no change, because the reader read that file already. A subscriber that keeps
+    /// the stamp and reads the board only when a stamp differs then shows old data (card ^82cjrrr). Thus, while the
+    /// entries differ, the reader compares again the files whose entries differ, and reads the entries again. The
+    /// changes then hold the stamp of the last read of the entries: the stamp of a read that no write came into. Each
+    /// repeat needs a new write during the read before it, so the repeats end when the writes stop.
+    ///
+    /// - When `.kanban/` went away, the reader forgets the board and gives ``BoardFolderChange/Kind/boardRemoved``,
+    ///   after the changes that it read before.
     /// - When `.kanban/` came, the reader loads the board and gives the changes of a new board.
     /// - Else the reader applies the changed files to the live graph, and compares the graph before and after.
+    /// - When a repeat cannot read a file, the reader keeps the changes that it read before, with the stamp of the
+    ///   last read of the entries, and records the failure with swift-log. The board in memory keeps the old signature
+    ///   of that file, so the next event of the file gives its change.
     ///
     /// - Parameter paths: The changed paths of the board.
     /// - Returns: The changes, or an empty list when the board did not change.
-    /// - Throws: ``EventLogError`` when a folder or a file cannot be read, or when a new `.kanban/` is a board of the
-    ///   old Rust kanban.
+    /// - Throws: ``EventLogError`` when the first read of a folder or a file fails, or when a new `.kanban/` is a board
+    ///   of the old Rust kanban.
     private mutating func changes(afterBoardPaths paths: [URL]) async throws(EventLogError) -> [BoardFolderChange] {
-        guard var stamp = BoardStamp(ofBoardAt: folder) else {
+        guard var entries = BoardStamp.entries(ofBoardAt: folder) else {
             return forgetBoard().map { kind in BoardFolderChange(folder: folder, stamp: nil, kind: kind) }
         }
         var kinds = try await kinds(afterBoardPaths: paths)
-        while let next = BoardStamp(ofBoardAt: folder), next != stamp {
-            stamp = next
-            // The watched folder stands for each file of the board: the compare reads each changed file again.
-            kinds += try await self.kinds(afterBoardPaths: [folder])
+        while true {
+            guard let next = BoardStamp.entries(ofBoardAt: folder) else {
+                // `.kanban/` went away during the read: the changes before, then the remove.
+                let stamp = BoardStamp(digesting: entries)
+                return kinds.map { kind in BoardFolderChange(folder: folder, stamp: stamp, kind: kind) }
+                    + forgetBoard().map { kind in BoardFolderChange(folder: folder, stamp: nil, kind: kind) }
+            }
+            let changed = Self.changedPaths(from: entries, to: next, in: log)
+            entries = next
+            guard !changed.isEmpty else {
+                break
+            }
+            do {
+                kinds += try await self.kinds(afterBoardPaths: changed)
+            } catch {
+                Log.kanban.error(
+                    "The change stream of a board folder cannot read again the files that changed during a read",
+                    metadata: ["folder": "\(folder.path)", "paths": "\(changed.map(\.path))", "error": "\(error)"]
+                )
+                break
+            }
         }
-        guard BoardStamp(ofBoardAt: folder) != nil else {
-            // `.kanban/` went away during the read.
-            return forgetBoard().map { kind in BoardFolderChange(folder: folder, stamp: nil, kind: kind) }
-        }
+        let stamp = BoardStamp(digesting: entries)
         return kinds.map { kind in BoardFolderChange(folder: folder, stamp: stamp, kind: kind) }
+    }
+
+    /// Gives the paths whose stamp entries differ between two reads: each log file that is new, gone, or changed. A
+    /// directory entry that differs (a directory that a tool replaced) gives the `.kanban/` directory, so that the
+    /// reader compares each file.
+    ///
+    /// - Parameters:
+    ///   - old: The entries of the first read.
+    ///   - new: The entries of the second read.
+    ///   - log: The event log of the board, for the paths.
+    /// - Returns: The paths, or an empty list when the entries are the same.
+    private static func changedPaths(
+        from old: [String: FileStamp],
+        to new: [String: FileStamp],
+        in log: EventLog
+    ) -> [URL] {
+        let keys = Set(old.keys).union(new.keys).filter { key in old[key] != new[key] }
+        guard !keys.isEmpty else {
+            return []
+        }
+        let paths = keys.sorted().map { key in log.directory.appending(path: key) }
+        if keys.contains(where: { key in old[key]?.isDirectory == true || new[key]?.isDirectory == true }) {
+            return [log.directory]
+        }
+        return paths
     }
 
     /// Reads one batch of paths of a board whose `.kanban/` folder is there, and gives what changed.
