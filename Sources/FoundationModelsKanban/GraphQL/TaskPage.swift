@@ -115,8 +115,8 @@ struct TaskPageOrder {
 /// The identity of one list of the endpoint, so that a cursor of one list is not a cursor of another list.
 ///
 /// The toolkit checks only the kind of the order value of a cursor (``PageOrderValue``), and each list of this endpoint
-/// has a text order value. Thus each order value starts with ``key``: the SHA-256 hex of the kind and the parts of the
-/// list. Each item of one list has the same start, so the order does not change. A cursor whose order value does not
+/// has a text order value. Thus each order value starts with ``key``: the SHA-256 hex of the JSON array of the kind and
+/// the parts of the list. Each item of one list has the same start, so the order does not change. A cursor whose order value does not
 /// start with the key of the list gives `INVALID_CURSOR` (catalog contract: "a cursor that is not a cursor of the list").
 struct PageList: Sendable {
     /// The kind of a list.
@@ -131,9 +131,6 @@ struct PageList: Sendable {
         case timeline
     }
 
-    /// The separator between the parts of the identity text: the ASCII unit separator, which no part has.
-    private static let separator = "\u{1F}"
-
     /// The start of each order value of the list: the SHA-256 hex of the identity text, with a fixed length, so that
     /// no key is the start of another key.
     let key: String
@@ -144,8 +141,10 @@ struct PageList: Sendable {
     ///   - kind: The kind of the list.
     ///   - parts: The values that make two lists of one kind different, for example the board key and the filter.
     init(kind: Kind, parts: [String]) {
-        let text = ([kind.rawValue] + parts).joined(separator: Self.separator)
-        key = SHA256.hash(data: Data(text.utf8)).map { byte in KanbanPaging.hexByte(byte) }.joined()
+        // A JSON array of the parts: each part is a quoted string, so no two lists of parts give one text, also
+        // when a part (a filter, a since) holds any character. An array of strings always encodes.
+        let text = (try? JSONEncoder().encode([kind.rawValue] + parts)) ?? Data()
+        key = SHA256.hash(data: text).map { byte in KanbanPaging.hexByte(byte) }.joined()
     }
 }
 

@@ -326,8 +326,9 @@ struct TaskPageTests {
             on: graph)
         #expect(try KanbanGraphTests.object(of: added)["errors"] == nil, "\(added)")
         let ids = try await Self.page(at: ["tasks"], of: "tasks(first: 100) PAGE", on: graph).ids
+        let columns = ["early", "late", "todo"]
         let moves = ids.enumerated().map { index, id in
-            let column = index % 3 == 0 ? "early" : index % 3 == 1 ? "late" : "todo"
+            let column = columns[index % columns.count]
             return #"m\#(index): moveTask(input: { id: "\#(id)", column: "\#(column)", ordinal: "\#(Ordinal.defaultText)" }) { id }"#
         }
         let moved = try await KanbanGraphTests.execute("mutation { \(moves.joined(separator: " ")) }", on: graph)
@@ -364,6 +365,43 @@ struct TaskPageTests {
             of: "{ board { \(target.replacing("CURSOR", with: #""\#(cursor)""#)) } }", on: graph)
         await graph.close()
         #expect(codes == [PageError.invalidCursor.code])
+    }
+
+    @Test("A cursor of history with one since gives INVALID_CURSOR on history with another since")
+    func historyCursorOfAnotherSince() async throws {
+        let directory = try TemporaryDirectory()
+        let graph = try await Self.makeGraph(in: directory)
+        let all = try await Self.page(at: ["history"], of: "history(first: 100) PAGE", selecting: "txn", on: graph)
+        let since = try #require(all.ids.last)
+        let cursor = try #require(try await Self.page(
+            at: ["history"], of: #"history(first: 1, since: "\#(since)") PAGE"#, selecting: "txn", on: graph
+        ).nextCursor)
+        let other = try await Self.codes(
+            of: #"{ board { history(after: "\#(cursor)") { items { txn } } } }"#, on: graph)
+        let same = try await Self.codes(
+            of: #"{ board { history(since: "\#(since)", after: "\#(cursor)") { items { txn } } } }"#, on: graph)
+        await graph.close()
+        #expect(other == [PageError.invalidCursor.code])
+        #expect(same == [])
+    }
+
+    @Test("The root field tasks and board { tasks } are one list: the cursor of one works on the other")
+    func rootAndBoardTasksAreOneList() async throws {
+        let directory = try TemporaryDirectory()
+        let graph = try await Self.makeGraph(in: directory)
+        let all = try await Self.page(at: ["tasks"], of: "tasks(first: 100) PAGE", on: graph)
+        let rootResponse = try await KanbanGraphTests.execute("{ tasks(first: 3) { nextCursor } }", on: graph)
+        let rootCursor = try #require(
+            (KanbanGraphTests.data(of: rootResponse)["tasks"] as? [String: Any])?["nextCursor"] as? String,
+            "\(rootResponse)")
+        let fromRoot = try await Self.page(at: ["tasks"], of: #"tasks(first: 3, after: "\#(rootCursor)") PAGE"#, on: graph)
+        let boardCursor = try #require(try await Self.page(at: ["tasks"], of: "tasks(first: 3) PAGE", on: graph).nextCursor)
+        let rootNext = try await KanbanGraphTests.execute(
+            #"{ tasks(first: 3, after: "\#(boardCursor)") { items { id } } }"#, on: graph)
+        await graph.close()
+        #expect(fromRoot.ids == Array(all.ids[3..<6]))
+        let rootItems = (try KanbanGraphTests.data(of: rootNext)["tasks"] as? [String: Any])?["items"] as? [[String: Any]]
+        #expect(rootItems?.compactMap { item in item["id"] as? String } == Array(all.ids[3..<6]), "\(rootNext)")
     }
 
     @Test("The cursor of the timeline of one task gives INVALID_CURSOR on the timeline of another task")

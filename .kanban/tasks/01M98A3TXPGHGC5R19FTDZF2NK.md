@@ -45,6 +45,28 @@ comments:
       - The fixture adds each task in its own document, so that the history has more than one page.
     - Evidence: full run, 2041 tests in 178 suites passed (`/tmp/sah-build swift test`).
   timestamp: 2026-12-07T17:09:53.045805+00:00
+- actor: claude-code
+  id: 01m98r5ht0wydv1aer7je2axqc
+  text: |-
+    ## Review Findings (2026-12-07 11:10) — review sha 26d18d4~1..26d18d4
+
+    Scope: the diffs of commit 26d18d4 only. Engine counts: 1 finding, 1 confirmed, 3 refuted (the engine finding is on ^zrrc21j). README.md and SKILL.md had no validator, so the reviewer read them. This card holds 1 reviewer finding.
+
+    ### Findings of the reviewer (checked against the source)
+
+    - [ ] `Sources/FoundationModelsKanban/Tool/KanbanTool.swift:70` — The tool text says "A task list, a search, history, and timeline give a page of 10 items: items and nextCursor." `README.md:443` says "A list of tasks, a search, `history`, and `Task.timeline` give a page of 10 items". This is not true for each list of tasks: `Task.dependsOn: [Task!]!` and `Task.blockedBy: [Task!]!` are lists of tasks and plain lists (`Tests/Fixtures/kanban.graphql`). The README then says that only "`columns`, `actors`, and `tags` are plain lists", but `Task.comments`, `Task.tags`, `Task.dependsOn`, and `Task.blockedBy` are plain lists too. The fix comment says "The texts now name the lists that are pages: `tasks` …", but only SKILL.md names the field `tasks`. Failing scenario: a model reads "a task list gives a page" and sends `{ board { task(id: "…") { dependsOn { items { id } } } } }`. The endpoint gives a GraphQL error, because `Task` has no field `items`. Correction: in the tool text and in the README, name the fields that give a page (`tasks`, also of a column, an actor, and a tag; `searchTasks`; `history`; `Task.timeline`), as SKILL.md does, and say that each other list is a plain list.
+
+    ### Checked with no finding
+
+    - `searchTasks` (`QueryResolvers.swift:452`): it parses the query, then the filter, then the size through `PageRequest(size:cursor: nil)`. The `do`/`catch` gives `KanbanError.page(PageError)`; the build at 26d18d4 is complete (`/tmp/sah-build swift build`), so the inferred error type of the `do` body is `PageError`. A bad cursor stays the check of `TaskSearch.page` (`SearchCursor`). `searchReadsQueryFirst` proves `INVALID_QUERY` and `INVALID_FILTER` before `INVALID_PAGE_SIZE`.
+    - `findTasks` alias (`FieldAliases.swift:213`): `Board` had no `byType` entry before, and no other field or alias of `Board` is named `findTasks`. The argument aliases are on the coordinate `Board.searchTasks`. `findTasksIsSearch` runs both the board and the root form with no error and a page, and `NameMatcherTests` gives `findTasks` → `searchTasks` and no match for `findColumn` and `findBoards`. The full suite (with the conformance tests) passed in the fix comment.
+    - `Actor.tasks` and `Tag.tasks`: `smallPagesGiveWholeList` walks pages of 3 over each one, and `pageErrors` covers each one.
+    - SKILL.md Pages text: it names the fields that give a page, and the `INVALID_CURSOR` text matches the code.
+
+    ### review — findings
+    - evidence: review sha 26d18d4~1..26d18d4; 1 open on this card: KanbanTool.swift:70 (with README.md:443)
+    - next: the implementer corrects the finding; the card stays in `review`.
+  timestamp: 2026-12-07T17:17:34.912709+00:00
 position_column: review
 position_ordinal: '8180'
 title: 'Endpoint pages: searchTasks, Column/Actor/Tag.tasks, history and timeline in pages of 10'

@@ -440,8 +440,11 @@ A search takes the same syntax in `query`:
 { board { searchTasks(query: "login #bug") { items { task { id title } } nextCursor unknownKeys } } }
 ```
 
-A list of tasks, a search, `history`, and `Task.timeline` give a page of 10
-items: `items` and `nextCursor`. `columns`, `actors`, and `tags` are plain lists.
+The `tasks` fields (of the board, a column, an actor, and a tag),
+`searchTasks`, `history`, and `Task.timeline` give a page of 10 items: `items`
+and `nextCursor`. Each other list is a plain list, for example `columns`,
+`actors`, `tags`, and the `comments`, `tags`, `dependsOn`, and `blockedBy` of a
+task.
 Give `first` for another size; there is no maximum. Give the `nextCursor` of a
 page as `after` to get the next page. `tasks` (also of a column, an actor, and
 a tag) gives a `TaskPage`, `history` a `ChangePage`, and `Task.timeline` a

@@ -20,6 +20,26 @@ comments:
     - `deleteTask` now reaches `removeTask` by its alias, and no longer `deleteTasks`, so our work-around can go.
     - Send KanbanViewKit the exact old and new names: input types such as `DeleteColumnInput` → `RemoveColumnInput`, from a search of its origin/main.
   timestamp: 2026-12-07T16:21:28.701136+00:00
+- actor: claude-code
+  id: 01m98qyg2fr844b4t9zjygv090
+  text: |-
+    DECISION of the coordinator (2026-12-07) for this card: option A, with one change.
+
+    - A NEW public type `KanbanOperationTool` in FoundationModelsKanban is THE tool named `kanban` that a host mounts.
+      - Catalog operations: `list tasks`, `show task`, `search tasks` (alias `find`), `add task`, `edit task`, `remove task`, `tag task`, `untag task`.
+      - `run kanban` runs a GraphQL document (`query`, `variables`, `operationName`).
+    - ACPAgent deletes its own `KanbanOperationTool` and mounts ours, in one step with our push. `sessionToolFactory(host:)` stays in ACPAgent.
+    - `KanbanTool` stays as the library type for a GraphQL document (a `GraphQLEndpointTool`). It is no longer what the docs and the code-mode tests show as `tools.kanban`.
+      - README, SKILL.md and the code-mode tests show `tools.kanban({ op: "list tasks", … })` and `tools.kanban({ op: "run kanban", query })`.
+      - Keep one small test that `KanbanTool` still works as a plain GraphQL tool.
+      - Rule of the user: no old forms, and the skills must tell what really happens. Send the coordinator the lines of the skills repository texts that change; the coordinator edits that repository.
+    - `edit task` with `column` moves the task to the end of that column.
+    - `edit task` takes `addTags` and `removeTags`, and NO `tags`. A tag in both lists is refused. `tag task` and `untag task` make the same change, with the tags given by name.
+    - Pin: Extras 9d67fef. Each operation that is not read-only declares its facts; `remove task` is `.delete`.
+    - Tests: `GraphQLCatalogConformance` and `OperationMarkCheck` for each catalog operation, and the field marks for the mutations.
+    - With the push, send ACPAgent and KanbanViewKit the exact lines.
+    - Also in this card (see the comment above): the remove* rename of Extras 024af16, which 9d67fef includes.
+  timestamp: 2026-12-07T17:13:43.759937+00:00
 position_column: todo
 position_ordinal: '8480'
 title: 'Tool: one OperationTool with list, show, search, add, edit, remove task and run kanban'
