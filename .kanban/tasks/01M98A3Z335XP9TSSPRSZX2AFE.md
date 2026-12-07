@@ -40,8 +40,8 @@ comments:
     - With the push, send ACPAgent and KanbanViewKit the exact lines.
     - Also in this card (see the comment above): the remove* rename of Extras 024af16, which 9d67fef includes.
   timestamp: 2026-12-07T17:13:43.759937+00:00
-position_column: todo
-position_ordinal: '8480'
+position_column: doing
+position_ordinal: '80'
 title: 'Tool: one OperationTool with list, show, search, add, edit, remove task and run kanban'
 ---
 Card 5 of the accepted design of the task operations (coordinator, 2026-12-07). Audit facts: ^g9wkhsx. It waits for the third audit of the coordinator, which decides what stays in `run kanban` (for example `assignTask`, `tagTask`, `completeTask`, `rejectTask`, `copyTask`, `moveTask` and the bulk forms).
