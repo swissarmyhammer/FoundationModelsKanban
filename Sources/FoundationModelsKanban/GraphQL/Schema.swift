@@ -1083,12 +1083,7 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
                 Self.singleItemField("column", at: BoardObject.column, description: SchemaDescription.boardColumn)
                 Self.singleItemField("actor", at: BoardObject.actor, description: SchemaDescription.boardActor)
                 Self.singleItemField("tag", at: BoardObject.tag, description: SchemaDescription.boardTag)
-                Field("tasks", at: BoardObject.tasks) {
-                    Argument("filter", at: \.filter).description(SchemaDescription.taskFilter)
-                    Self.firstArgument()
-                    Self.afterArgument()
-                }
-                .description(SchemaDescription.boardTasks)
+                Self.taskListField(at: BoardObject.tasks, description: SchemaDescription.boardTasks)
                 Field("nextTask", at: BoardObject.nextTask) {
                     Argument("filter", at: \.filter).description(SchemaDescription.nextTaskFilter)
                 }
@@ -1119,7 +1114,7 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
                 Field("next", at: \.next).description(SchemaDescription.columnNextField)
                 Field("taskCount", at: \.taskCount).description(SchemaDescription.columnTaskCount)
                 Field("readyCount", at: \.readyCount).description(SchemaDescription.columnReadyCount)
-                Self.taskListField()
+                Self.taskListField(at: ColumnObject.tasks, description: SchemaDescription.nodeTasks)
             }
             Self.nodeType(ActorObject.self, as: GraphQLTypeName.actor, description: SchemaDescription.actor) {
                 // The explicit `return` turns off the result builder, so the closure gives the array as it is.
@@ -1260,7 +1255,7 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
     private static func labelFields<Object: LabelObject>() -> [FieldComponent<Object, KanbanContext>] {
         Field("name", at: \.name).description(SchemaDescription.labelName)
         Field("color", at: \.color).description(SchemaDescription.labelColor)
-        taskListField()
+        taskListField(at: Object.tasks, description: SchemaDescription.nodeTasks)
     }
 
     /// Gives a single-item field of the board: one node by `id:` (EXTRAS-9 rule 5). The field is nullable, and the
@@ -1282,17 +1277,24 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
         .description(description)
     }
 
-    /// Gives the `tasks(filter:)` field of a column, an actor, or a tag.
+    /// Gives a `tasks(filter:first:after:)` field: of the board, or of a column, an actor, or a tag. Each one gives a
+    /// ``TaskPage``.
     ///
+    /// - Parameters:
+    ///   - resolver: The resolver of the field.
+    ///   - description: The description of the field.
     /// - Returns: The field. Its type is nullable, so that a filter that does not parse gives `null` for the field
     ///   only, and the other fields keep their data.
-    private static func taskListField<Object: TaskHolderObject>() -> FieldComponent<Object, KanbanContext> {
-        Field("tasks", at: Object.tasks) {
+    private static func taskListField<Object: Sendable>(
+        at resolver: @escaping @Sendable (Object) -> (KanbanContext, TasksArguments) throws -> TaskPage?,
+        description: String
+    ) -> FieldComponent<Object, KanbanContext> {
+        Field("tasks", at: resolver) {
             Argument("filter", at: \.filter).description(SchemaDescription.taskFilter)
             firstArgument()
             afterArgument()
         }
-        .description(SchemaDescription.nodeTasks)
+        .description(description)
     }
 
     /// Gives the GraphQL type of a page of the toolkit (``Page``, ``GraphQLPage``): `<Item>Page` with `items` and

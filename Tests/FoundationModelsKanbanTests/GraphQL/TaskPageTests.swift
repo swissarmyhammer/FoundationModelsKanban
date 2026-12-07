@@ -19,6 +19,12 @@ struct TaskPageTests {
     /// The word that each task title has.
     static let titleWord = "parser"
 
+    /// The tag of each added task.
+    static let tag = "paged"
+
+    /// The assignee of each added task.
+    static let actor = "alice"
+
     /// Makes an engine over the fixture repo with ``GraphQLPageConformance/itemCount`` tasks.
     ///
     /// - Parameter directory: The repo directory.
@@ -26,11 +32,15 @@ struct TaskPageTests {
     static func makeGraph(in directory: TemporaryDirectory) async throws -> KanbanGraph {
         _ = try KanbanGraphTests.writeFixture(inRepoAt: directory.url)
         let graph = try KanbanGraphTests.makeGraph(at: directory.url)
-        let fields = addedTitles.enumerated().map { index, title in
-            #"t\#(index): addTask(input: { title: "\#(title)" }) { id }"#
+        // One document for each task, so that the history has one transaction for each task: more than one page.
+        let documents = [#"mutation { addActor(input: { id: "\#(actor)", name: "\#(actor)" }) { id } }"#]
+            + addedTitles.map { title in
+                #"mutation { addTask(input: { title: "\#(title)", tags: ["\#(tag)"], assignees: ["\#(actor)"] }) { id } }"#
+            }
+        for document in documents {
+            let response = try await KanbanGraphTests.execute(document, on: graph)
+            #expect(try KanbanGraphTests.object(of: response)["errors"] == nil, "\(response)")
         }
-        let response = try await KanbanGraphTests.execute("mutation { \(fields.joined(separator: " ")) }", on: graph)
-        #expect(try KanbanGraphTests.object(of: response)["errors"] == nil, "\(response)")
         return graph
     }
 
@@ -225,6 +235,8 @@ struct TaskPageTests {
             #"searchTasks(query: "parser", ARGS) { items { task { id } } }"#,
             "history(ARGS) { items { txn } }",
             #"column(id: "todo") { tasks(ARGS) { items { id } } }"#,
+            #"actor(id: "alice") { tasks(ARGS) { items { id } } }"#,
+            #"tag(id: "paged") { tasks(ARGS) { items { id } } }"#,
             "tasks(first: 1) { items { timeline(ARGS) { items { kind } } } }",
         ]
     )
@@ -245,6 +257,161 @@ struct TaskPageTests {
             #expect(KanbanError.page(error).code == error.code)
             #expect(KanbanError.page(error).message == error.message)
         }
+    }
+
+    // MARK: - Small pages
+
+    /// Reads a whole list of the board with pages of one size: it follows `nextCursor` until it is null.
+    ///
+    /// - Parameters:
+    ///   - path: The response keys from `board` to the page.
+    ///   - field: The field text in `board` with `ARGS` in place of the arguments and `PAGE` in place of the page.
+    ///   - size: The page size.
+    ///   - item: The selection of the id of an item.
+    ///   - graph: The engine.
+    /// - Returns: The ids of the items, in the order of the pages.
+    static func walk(
+        _ path: [String],
+        _ field: String,
+        size: Int,
+        selecting item: String = "id",
+        on graph: KanbanGraph
+    ) async throws -> [String] {
+        var ids: [String] = []
+        var cursor: String?
+        // Each page has one item or more, so the walk ends after one page for each item and the last page.
+        for _ in 0...GraphQLPageConformance.itemCount {
+            let after = cursor.map { cursor in #", after: "\#(cursor)""# } ?? ""
+            let page = try await Self.page(
+                at: path, of: field.replacing("ARGS", with: "first: \(size)\(after)"), selecting: item, on: graph)
+            ids += page.ids
+            cursor = page.nextCursor
+            if cursor == nil {
+                return ids
+            }
+        }
+        Issue.record("The pages of \(field) did not end.")
+        return ids
+    }
+
+    @Test(
+        "Pages of 3 give the whole list, in its order, with no item two times",
+        arguments: [
+            (["tasks"], "tasks(ARGS) PAGE", "id"),
+            (["column", "tasks"], #"column(id: "todo") { tasks(ARGS) PAGE }"#, "id"),
+            (["actor", "tasks"], #"actor(id: "alice") { tasks(ARGS) PAGE }"#, "id"),
+            (["tag", "tasks"], #"tag(id: "paged") { tasks(ARGS) PAGE }"#, "id"),
+            (["history"], "history(ARGS) PAGE", "txn"),
+        ]
+    )
+    func smallPagesGiveWholeList(path: [String], field: String, item: String) async throws {
+        let directory = try TemporaryDirectory()
+        let graph = try await Self.makeGraph(in: directory)
+        let all = try await Self.page(
+            at: path, of: field.replacing("ARGS", with: "first: 100"), selecting: item, on: graph)
+        let walked = try await Self.walk(path, field, size: 3, selecting: item, on: graph)
+        await graph.close()
+        #expect(all.nextCursor == nil)
+        #expect(all.ids.count >= ListPaging.defaultSize)
+        #expect(walked == all.ids)
+    }
+
+    @Test("Pages of 1 follow the board order over columns whose order is not the order of their slots, also for equal ordinals")
+    func pagesFollowBoardOrderOverColumns() async throws {
+        let directory = try TemporaryDirectory()
+        let graph = try await Self.makeGraph(in: directory)
+        let added = try await KanbanGraphTests.execute(
+            "mutation { \(ColumnActorTests.addColumnField(named: "early", order: -1)) "
+                + "\(ColumnActorTests.addColumnField(named: "late", order: 5)) }",
+            on: graph)
+        #expect(try KanbanGraphTests.object(of: added)["errors"] == nil, "\(added)")
+        let ids = try await Self.page(at: ["tasks"], of: "tasks(first: 100) PAGE", on: graph).ids
+        let moves = ids.enumerated().map { index, id in
+            let column = index % 3 == 0 ? "early" : index % 3 == 1 ? "late" : "todo"
+            return #"m\#(index): moveTask(input: { id: "\#(id)", column: "\#(column)", ordinal: "\#(Ordinal.defaultText)" }) { id }"#
+        }
+        let moved = try await KanbanGraphTests.execute("mutation { \(moves.joined(separator: " ")) }", on: graph)
+        #expect(try KanbanGraphTests.object(of: moved)["errors"] == nil, "\(moved)")
+        let all = try await Self.page(
+            at: ["tasks"], of: "tasks(first: 100) PAGE", selecting: "column { name }", on: graph)
+        let order = try await Self.page(at: ["tasks"], of: "tasks(first: 100) PAGE", on: graph).ids
+        let walked = try await Self.walk(["tasks"], "tasks(ARGS) PAGE", size: 1, on: graph)
+        await graph.close()
+        #expect(walked == order)
+        #expect(Set(walked).count == GraphQLPageConformance.itemCount)
+        #expect(all.ids.first?.contains("early") == true, "\(all.ids)")
+        #expect(all.ids.last?.contains("late") == true, "\(all.ids)")
+    }
+
+    // MARK: - The cursor of another list
+
+    @Test(
+        "A cursor of another list, or of the same list with another filter, gives INVALID_CURSOR",
+        arguments: [
+            (["history"], "history(first: 1) PAGE", "txn", "tasks(after: CURSOR) { items { id } }"),
+            (["tasks"], "tasks(first: 1) PAGE", "id", "history(after: CURSOR) { items { txn } }"),
+            (["column", "tasks"], #"column(id: "todo") { tasks(first: 1) PAGE }"#, "id",
+             #"actor(id: "alice") { tasks(after: CURSOR) { items { id } } }"#),
+            (["tasks"], "tasks(first: 1) PAGE", "id", ##"tasks(filter: "#paged", after: CURSOR) { items { id } }"##),
+            (["tasks"], "tasks(first: 1) PAGE", "id", "tasks(first: 1) { items { timeline(after: CURSOR) { items { kind } } } }"),
+        ]
+    )
+    func cursorOfAnotherList(path: [String], source: String, item: String, target: String) async throws {
+        let directory = try TemporaryDirectory()
+        let graph = try await Self.makeGraph(in: directory)
+        let cursor = try #require(try await Self.page(at: path, of: source, selecting: item, on: graph).nextCursor)
+        let codes = try await Self.codes(
+            of: "{ board { \(target.replacing("CURSOR", with: #""\#(cursor)""#)) } }", on: graph)
+        await graph.close()
+        #expect(codes == [PageError.invalidCursor.code])
+    }
+
+    @Test("The cursor of the timeline of one task gives INVALID_CURSOR on the timeline of another task")
+    func timelineCursorOfAnotherTask() async throws {
+        let directory = try TemporaryDirectory()
+        let graph = try await Self.makeGraph(in: directory)
+        let response = try await KanbanGraphTests.execute(
+            "{ board { tasks(first: 2) { items { id timeline(first: 1) { nextCursor items { cursor } } } } } }", on: graph)
+        let board = try KanbanGraphTests.object(named: "board", in: response)
+        let tasks = try #require((board["tasks"] as? [String: Any])?["items"] as? [[String: Any]], "\(response)")
+        let entries = try #require((tasks.first?["timeline"] as? [String: Any])?["items"] as? [[String: Any]])
+        let cursor = try #require(entries.first?["cursor"] as? String, "\(response)")
+        let other = try #require(tasks.last?["id"] as? String)
+        let own = try #require(tasks.first?["id"] as? String)
+        let codes = try await Self.codes(
+            of: #"{ board { task(id: "\#(other)") { timeline(after: "\#(cursor)") { items { kind } } } } }"#, on: graph)
+        let ownCodes = try await Self.codes(
+            of: #"{ board { task(id: "\#(own)") { timeline(after: "\#(cursor)") { items { kind } } } } }"#, on: graph)
+        await graph.close()
+        #expect(codes == [PageError.invalidCursor.code])
+        #expect(ownCodes == [])
+    }
+
+    // MARK: - Search
+
+    @Test("searchTasks reads the query before the page size, as tasks reads the filter first")
+    func searchReadsQueryFirst() async throws {
+        let directory = try TemporaryDirectory()
+        let graph = try await Self.makeGraph(in: directory)
+        let search = try await Self.codes(
+            of: #"{ board { searchTasks(query: "&&", first: 0) { items { task { id } } } } }"#, on: graph)
+        let list = try await Self.codes(of: #"{ board { tasks(filter: "&&", first: 0) { items { id } } } }"#, on: graph)
+        await graph.close()
+        #expect(search == ["INVALID_QUERY"])
+        #expect(list == ["INVALID_FILTER"])
+    }
+
+    @Test("findTasks is an alias of searchTasks, on the board and at the root", arguments: [
+        #"{ board { findTasks(query: "parser") { items { task { id } } nextCursor } } }"#,
+        #"{ findTasks(query: "parser") { items { task { id } } nextCursor } }"#,
+    ])
+    func findTasksIsSearch(document: String) async throws {
+        let directory = try TemporaryDirectory()
+        let graph = try await Self.makeGraph(in: directory)
+        let response = try await KanbanGraphTests.execute(document, on: graph)
+        await graph.close()
+        #expect(try KanbanGraphTests.object(of: response)["errors"] == nil, "\(response)")
+        #expect(response.contains(#""nextCursor":""#), "\(response)")
     }
 
     // MARK: - Order value

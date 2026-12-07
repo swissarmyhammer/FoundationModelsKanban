@@ -128,13 +128,26 @@ struct TaskTimelineTests {
     /// Gives the JSON object that ``pageSelection`` gives for one entry.
     ///
     /// - Parameters:
+    ///   - task: The task of the timeline.
     ///   - txn: The ULID text of the transaction of the entry.
     ///   - index: The place of the entry among the entries of its transaction.
     ///   - kind: The kind of the entry.
     /// - Returns: The JSON object text, with sorted keys.
-    private static func pageEntryJSON(txn: String, index: Int, kind: TimelineKind) throws -> String {
-        let cursor = TimelinePlace(txn: try #require(ULID(ulidString: txn)), index: index).cursor
+    private static func pageEntryJSON(of task: ULID, txn: String, index: Int, kind: TimelineKind) throws -> String {
+        let cursor = try place(of: task, txn: txn, index: index).cursor
         return #"{"cursor":"\#(cursor)","kind":"\#(kind.rawValue)"}"#
+    }
+
+    /// Gives the place of one entry of the timeline of a task.
+    ///
+    /// - Parameters:
+    ///   - task: The task of the timeline.
+    ///   - txn: The ULID text of the transaction of the entry.
+    ///   - index: The place of the entry among the entries of its transaction.
+    /// - Returns: The place.
+    private static func place(of task: ULID, txn: String, index: Int) throws -> TimelinePlace {
+        let list = PageList.timeline(of: NodeID(text: SubscriptionTests.id(of: task)))
+        return TimelinePlace(txn: try #require(ULID(ulidString: txn)), index: index, in: list)
     }
 
     /// Makes an `updateTask` field that gives the fixture task the title ``ChangeBuilderTests/newTitle``.
@@ -294,7 +307,7 @@ struct TaskTimelineTests {
             selecting: Self.pageSelection,
             on: fixture.graph
         )
-        let lastCursor = TimelinePlace(txn: try #require(ULID(ulidString: fixture.renamed)), index: .zero).cursor
+        let lastCursor = try Self.place(of: fixture.task, txn: fixture.renamed, index: .zero).cursor
         let nextPage = try await Self.timeline(
             of: fixture.task,
             with: #"(first: \#(Self.pageSize), after: "\#(lastCursor)")"#,
@@ -302,12 +315,12 @@ struct TaskTimelineTests {
             on: fixture.graph
         )
         let expectedFirst = Self.timelineResponse([
-            try Self.pageEntryJSON(txn: fixture.moved, index: .zero, kind: .move),
-            try Self.pageEntryJSON(txn: fixture.renamed, index: .zero, kind: .field),
+            try Self.pageEntryJSON(of: fixture.task, txn: fixture.moved, index: .zero, kind: .move),
+            try Self.pageEntryJSON(of: fixture.task, txn: fixture.renamed, index: .zero, kind: .field),
         ])
         let expectedNext = Self.timelineResponse([
-            try Self.pageEntryJSON(txn: fixture.created, index: .zero, kind: .move),
-            try Self.pageEntryJSON(txn: fixture.created, index: 1, kind: .field),
+            try Self.pageEntryJSON(of: fixture.task, txn: fixture.created, index: .zero, kind: .move),
+            try Self.pageEntryJSON(of: fixture.task, txn: fixture.created, index: 1, kind: .field),
         ])
         #expect(firstPage == expectedFirst)
         #expect(nextPage == expectedNext)

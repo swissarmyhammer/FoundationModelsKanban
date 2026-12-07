@@ -208,6 +208,9 @@ enum KanbanFieldAliases {
     /// The aliases of each object type and each `input` object type, by its GraphQL name. The alias of a mutation
     /// name can be the bare verb (EXTRAS-9 rule 7): `undo` names `undoChange`.
     private static let byType: [String: [String: [String]]] = [
+        // `find` is an alias of the search on each noun (catalog contract). The noun table gives `findTasks` at the
+        // root, and this gives it in `board { … }`.
+        "Board": ["searchTasks": ["findTasks"]],
         "Task": [
             "column": ["status", "state", "lane"],
             "timeline": ["history", "activity", "events", "log", "taskHistory"],

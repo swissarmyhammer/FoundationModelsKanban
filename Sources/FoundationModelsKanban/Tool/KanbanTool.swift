@@ -67,8 +67,8 @@ public struct KanbanTool: GraphQLEndpointTool {
         The root query fields are board, boards, node, nodes, and checkLinks. Mutations, for example addTask and \
         moveTask, change the board. Each mutation takes one required input object: verbNoun(input: { ... }), for \
         example initBoard(input: {}) or undoChange(input: { txn: <id> }). To learn the schema, query __schema or \
-        __type. Send the variables as a JSON object, or as a string that holds a JSON object. Each list gives a page \
-        of 10 items: items and nextCursor. Give first for another size, and give nextCursor as after for the next \
+        __type. Send the variables as a JSON object, or as a string that holds a JSON object. A task list, a search, \
+        history, and timeline give a page of 10 items: items and nextCursor. Give first for another size, and give nextCursor as after for the next \
         page. Example: \
         \(KanbanTool.exampleQuery) \
         To see the changes, query board history. Its filter keeps the updates whose node matches: type:task for a node \

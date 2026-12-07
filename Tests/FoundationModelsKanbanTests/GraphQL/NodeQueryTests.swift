@@ -170,8 +170,15 @@ struct NodeQueryTests {
     /// - Parameter titles: The titles of the listed tasks, in board order.
     /// - Returns: The response as JSON text.
     static func titlesResponse(_ titles: [String]) -> String {
-        let items = titles.map { title in #"{"title":"\#(title)"}"# }
-        return #"{"data":{"board":{"tasks":{"items":[\#(items.joined(separator: ","))]}}}}"#
+        #"{"data":{"board":{"tasks":{"items":\#(titleItems(titles))}}}}"#
+    }
+
+    /// Gives the JSON list of the items of a page with the selection `{ title }`.
+    ///
+    /// - Parameter titles: The titles of the tasks, in board order.
+    /// - Returns: The JSON list text.
+    static func titleItems(_ titles: [String]) -> String {
+        "[" + titles.map { title in #"{"title":"\#(title)"}"# }.joined(separator: ",") + "]"
     }
 
     @Test("node(id:) returns each of the six node types by its full URI", arguments: nodeCases)
@@ -304,10 +311,8 @@ struct NodeQueryTests {
                     node(id: "\(QueryFixture.sigilRef(of: ReadinessFixture.third))") { deleted ... on Task { title } } }
                 """
         )
-        let items = [QueryFixture.secondTitle, QueryFixture.firstTitle].map { title in
-            #"{"title":"\#(title)"}"#
-        }
-        let expected = #"{"data":{"board":{"tasks":{"items":[\#(items.joined(separator: ","))]}},"#
+        let items = Self.titleItems([QueryFixture.secondTitle, QueryFixture.firstTitle])
+        let expected = #"{"data":{"board":{"tasks":{"items":\#(items)}},"#
             + #""node":{"deleted":"\#(Self.deletedTime)","title":"\#(QueryFixture.thirdTitle)"}}}"#
         #expect(response == expected)
     }

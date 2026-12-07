@@ -47,14 +47,19 @@ struct TimelinePlace: Sendable {
     /// The place of the entry among the entries of its transaction, from zero.
     let index: Int
 
+    /// The identity of the timeline of the task, which the cursor of the entry holds.
+    let list: PageList
+
     /// Makes the place of one entry.
     ///
     /// - Parameters:
     ///   - txn: The transaction of the entry.
     ///   - index: The place of the entry among the entries of the transaction, from zero.
-    init(txn: ULID, index: Int) {
+    ///   - list: The identity of the timeline of the task (``PageList/timeline(of:)``).
+    init(txn: ULID, index: Int, in list: PageList) {
         txnText = txn.ulidString
         self.index = index
+        self.list = list
     }
 
     /// The id of the entry in a cursor: the transaction and the place. A page is newest first, and two entries of one
@@ -66,7 +71,17 @@ struct TimelinePlace: Sendable {
 
     /// The cursor of the page that starts after the entry, in the cursor form of the toolkit.
     var cursor: String {
-        PageCursor(id: pageID, orderValue: .text(txnText)).text
+        PageCursor(id: pageID, orderValue: .text(list.key + txnText)).text
+    }
+}
+
+extension PageList {
+    /// Gives the identity of the timeline of a task.
+    ///
+    /// - Parameter task: The id of the task.
+    /// - Returns: The identity.
+    static func timeline(of task: NodeID) -> PageList {
+        PageList(kind: .timeline, parts: [task.text])
     }
 }
 
@@ -228,10 +243,11 @@ extension TaskObject {
         }
         let undone = logs.undoneState
         let byTransaction = OrderedDictionary(grouping: taskChanges + commentChanges, by: \.event.txn)
+        let list = PageList.timeline(of: id)
         return byTransaction.keys.sorted(by: >).flatMap { txn in
             byTransaction[txn, default: []].enumerated().map { index, step in
                 TimelineEntry(
-                    place: TimelinePlace(txn: txn, index: index),
+                    place: TimelinePlace(txn: txn, index: index, in: list),
                     txnID: txn,
                     at: step.event.at,
                     actorRef: step.event.actor,
@@ -308,16 +324,13 @@ extension TaskObject {
         return try KanbanPaging.page(
             of: timelineEntries(reading: logs),
             id: \.place.pageID,
-            order: TimelineEntry.pageOrder,
+            list: .timeline(of: id),
+            descending: true,
+            orderText: \.place.txnText,
             first: arguments.first,
             after: arguments.after
         )
     }
-}
-
-extension TimelineEntry {
-    /// The order of a page of the timeline: newest first, by the transaction, and then by ``TimelinePlace/pageID``.
-    static let pageOrder = PageOrder<TimelineEntry>(descending: true) { entry in .text(entry.place.txnText) }
 }
 
 /// The arguments of `Task.timeline`: the page size and the cursor before the page (divergence.md §23).

@@ -440,12 +440,14 @@ A search takes the same syntax in `query`:
 { board { searchTasks(query: "login #bug") { items { task { id title } } nextCursor unknownKeys } } }
 ```
 
-Each list and each search gives a page of 10 items: `items` and `nextCursor`.
+A list of tasks, a search, `history`, and `Task.timeline` give a page of 10
+items: `items` and `nextCursor`. `columns`, `actors`, and `tags` are plain lists.
 Give `first` for another size; there is no maximum. Give the `nextCursor` of a
 page as `after` to get the next page. `tasks` (also of a column, an actor, and
 a tag) gives a `TaskPage`, `history` a `ChangePage`, and `Task.timeline` a
-`TimelineEntryPage`. A cursor that is not a cursor of the list gives
-`INVALID_CURSOR`, and a `first` below 1 gives `INVALID_PAGE_SIZE`.
+`TimelineEntryPage`. A cursor that is not a cursor of the list, also a cursor
+of another list or of another filter, gives `INVALID_CURSOR`, and a `first`
+below 1 gives `INVALID_PAGE_SIZE`.
 
 `tasks`, `task`, and `searchTasks` are also root fields, with the names of the
 catalog contract of the noun `task`. Each one takes `board` (a board key, a repo

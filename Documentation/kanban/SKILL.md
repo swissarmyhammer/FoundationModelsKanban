@@ -298,7 +298,7 @@ BLOCKING is not a virtual tag: `#BLOCKING` is an ordinary tag filter. To find th
 
 ## Pages
 
-Each list and each search gives a page of 10 items: `items`, and `nextCursor` while more items follow. `tasks` (also the `tasks` of a column, an actor, or a tag), `searchTasks`, `history`, and `Task.timeline` give pages. Give `first` for another page size; there is no maximum. Give the `nextCursor` of a page as `after` to get the next page. A cursor that is not a cursor of the list gives `INVALID_CURSOR`, and a `first` below 1 gives `INVALID_PAGE_SIZE`.
+`tasks` (also the `tasks` of a column, an actor, or a tag), `searchTasks`, `history`, and `Task.timeline` give a page of 10 items: `items`, and `nextCursor` while more items follow. `columns`, `actors`, and `tags` of a board are plain lists. Give `first` for another page size; there is no maximum. Give the `nextCursor` of a page as `after` to get the next page. A cursor that is not a cursor of the list, also a cursor of another list or of another filter, gives `INVALID_CURSOR`, and a `first` below 1 gives `INVALID_PAGE_SIZE`.
 
 ## Filters
 

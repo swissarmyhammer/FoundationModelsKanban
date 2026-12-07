@@ -116,7 +116,8 @@ extension BoardObject {
     ///   - context: The context of the call. Its store holds the global event list of a board in memory only.
     ///   - arguments: The filter, the start, the page size, and the cursor before the page.
     /// - Returns: One page of the changes after `since` that the filter keeps, newest first. The cursor is a keyset
-    ///   of the toolkit on the transaction ULID, so a new change does not move an older page. The value is never
+    ///   of the toolkit on the transaction ULID, whose text sorts in time order, so a new change does not move an
+    ///   older page. The value is never
     ///   `nil`. The optional type makes the GraphQL field nullable.
     /// - Throws: An error of ``ChangeFilter/init(parsing:)``, and ``KanbanError/page(_:)`` for a page size below 1 or
     ///   a text that is not a cursor of the list.
@@ -129,14 +130,11 @@ extension BoardObject {
         return try KanbanPaging.page(
             of: kept,
             id: \.txn.text,
-            order: Change.pageOrder,
+            list: PageList(kind: .history, parts: [view.boardKey, arguments.filter ?? "", arguments.since?.text ?? ""]),
+            descending: true,
+            orderText: \.txn.text,
             first: arguments.first,
             after: arguments.after
         )
     }
-}
-
-extension Change {
-    /// The order of a page of the history: newest first, by the transaction ULID. The ULID text sorts in time order.
-    static let pageOrder = PageOrder<Change>(descending: true) { change in .text(change.txn.text) }
 }

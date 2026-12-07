@@ -264,22 +264,23 @@ struct NameMatcherTests {
     @Test(
         "A list or query verb and a noun give the plural field",
         arguments: [("listTasks", "tasks"), ("listTask", "tasks"), ("queryTasks", "tasks"),
-                    ("list_columns", "columns"), ("tasksList", "tasks"), ("listHistory", "history")]
+                    ("list_columns", "columns"), ("tasksList", "tasks"), ("listHistory", "history"),
+                    ("ListTasks", "tasks"), ("LIST_TASKS", "tasks")]
     )
     func listVerbGivesPluralField(name: String, expected: String) {
         #expect(Self.queryMatch(for: name) == .found(canonical: expected))
     }
 
     @Test(
-        "find is the verb of the search, not of a list, so find and a noun give no list field",
-        arguments: ["findTasks", "findColumn"]
+        "find is the verb of the search, not of a list, so find and a noun with no search give no list field",
+        arguments: ["findColumn", "findBoards"]
     )
     func findVerbGivesNoListField(name: String) {
         #expect(Self.queryMatch(for: name) == .notFound)
     }
 
-    @Test("search, with or without the noun task, gives searchTasks", arguments: [
-        "search", "Search", "searchTask", "search_task", "tasksSearch",
+    @Test("search, with or without the noun task, and findTasks give searchTasks", arguments: [
+        "search", "Search", "searchTask", "search_task", "tasksSearch", "findTasks",
     ])
     func searchGivesSearchTasks(name: String) {
         #expect(Self.queryMatch(for: name) == .found(canonical: "searchTasks"))

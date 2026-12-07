@@ -450,12 +450,15 @@ extension BoardObject {
     ///   and ``KanbanError/invalidFilter(filter:position:detail:example:)`` for the filter.
     ///   ``KanbanError/page(_:)`` when `first` is less than 1, or when the cursor is not of this query.
     func searchTasks(context: KanbanContext, arguments: SearchTasksArguments) async throws -> TaskSearchPage? {
-        let first = arguments.first ?? ListPaging.defaultSize
-        guard first >= 1 else {
-            throw KanbanError.page(.pageSizeBelowOne)
-        }
         let text = try BoardQuery(parsingSearch: arguments.query)
         let filter = try arguments.filter.map { filter in try BoardQuery(parsing: filter) }
+        // The cursor of a search is the cursor of the registry, so the request reads only the size.
+        let first: Int
+        do {
+            first = try PageRequest(size: arguments.first, cursor: nil).size
+        } catch {
+            throw KanbanError.page(error)
+        }
         return try await (view.source?.search ?? context.search).page(
             for: text,
             filteredBy: filter,
@@ -513,8 +516,13 @@ extension TaskHolderObject {
     /// - Throws: ``KanbanError/invalidFilter(filter:position:detail:example:)`` when the filter is empty or does not
     ///   parse. ``KanbanError/page(_:)`` for a page size below 1 or a text that is not a cursor of the list.
     func tasks(context _: KanbanContext, arguments: TasksArguments) throws(KanbanError) -> TaskPage? {
-        try TaskSelection(filtering: arguments.filter, within: scope)
-            .page(in: view, filter: arguments.filter, first: arguments.first, after: arguments.after)
+        try TaskSelection(filtering: arguments.filter, within: scope).page(
+            in: view,
+            heldBy: id.text,
+            filter: arguments.filter,
+            first: arguments.first,
+            after: arguments.after
+        )
     }
 
     /// Gives the tasks that the node holds and that match a filter, in board order: the list of the `tasks` field.
