@@ -137,27 +137,6 @@ struct TaskTimelineTests {
         return #"{"cursor":"\#(cursor)","kind":"\#(kind.rawValue)"}"#
     }
 
-    /// Gives a response with each `cursor` value in its decoded form: the JSON object of the cursor, with sorted keys.
-    ///
-    /// A cursor is base64url text of a JSON object. The order of the keys in that object is not fixed, so two cursors
-    /// of the same entry can have different texts. The decoded form is the same for the two.
-    ///
-    /// - Parameter response: The response JSON text.
-    /// - Returns: The response with each cursor text in its decoded form.
-    /// - Throws: An error when a cursor is not base64url text of a JSON object.
-    private static func withCursorsDecoded(_ response: String) throws -> String {
-        var result = response
-        for match in response.matches(of: #/"cursor":"([A-Za-z0-9_-]+)"/#).reversed() {
-            var base64 = String(match.output.1).replacing("-", with: "+").replacing("_", with: "/")
-            base64 += String(repeating: "=", count: (4 - base64.count % 4) % 4)
-            let data = try #require(Data(base64Encoded: base64), "\(match.output.1)")
-            let object = try JSONSerialization.jsonObject(with: data)
-            let sorted = try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
-            result.replaceSubrange(match.range, with: #""cursor":"# + String(decoding: sorted, as: UTF8.self))
-        }
-        return result
-    }
-
     /// Makes an `updateTask` field that gives the fixture task the title ``ChangeBuilderTests/newTitle``.
     ///
     /// - Parameter task: The ULID of the task.
@@ -330,8 +309,8 @@ struct TaskTimelineTests {
             try Self.pageEntryJSON(txn: fixture.created, index: .zero, kind: .move),
             try Self.pageEntryJSON(txn: fixture.created, index: 1, kind: .field),
         ])
-        #expect(try Self.withCursorsDecoded(firstPage) == Self.withCursorsDecoded(expectedFirst))
-        #expect(try Self.withCursorsDecoded(nextPage) == Self.withCursorsDecoded(expectedNext))
+        #expect(firstPage == expectedFirst)
+        #expect(nextPage == expectedNext)
     }
 
     @Test("timeline(after:) does not take the txn of a transaction as a cursor, and gives INVALID_CURSOR")

@@ -82,22 +82,14 @@ struct TaskPageTests {
         #expect(problems == [])
     }
 
-    @Test("searchTasks gives 10 tasks with no first, and after gives the rest with no task two times")
-    func searchGivesPagesOfTen() async throws {
+    @Test("The root field searchTasks passes the page check of the toolkit, with the id of the task of each hit")
+    func rootSearchConforms() async throws {
         let directory = try TemporaryDirectory()
         let graph = try await Self.makeGraph(in: directory)
-        let query = #"query: "\#(Self.titleWord)""#
-        let first = try await Self.page(
-            at: ["searchTasks"], of: "searchTasks(\(query)) PAGE", selecting: "task { id }", on: graph)
-        let cursor = try #require(first.nextCursor)
-        let second = try await Self.page(
-            at: ["searchTasks"], of: #"searchTasks(\#(query), after: "\#(cursor)") PAGE"#, selecting: "task { id }",
-            on: graph)
+        let problems = await GraphQLPageConformance.problems(
+            ofList: "searchTasks", on: graph, id: "task.id", arguments: #"query: "\#(Self.titleWord)""#)
         await graph.close()
-        #expect(first.ids.count == ListPaging.defaultSize)
-        #expect(second.ids.count == 1)
-        #expect(second.nextCursor == nil)
-        #expect(Set(first.ids + second.ids).count == GraphQLPageConformance.itemCount)
+        #expect(problems == [])
     }
 
     // MARK: - The lists of a node
