@@ -287,7 +287,7 @@ enum SchemaDescription {
 
     // MARK: - Comment inputs
 
-    /// The `task` field of `UpdateCommentInput`, `DeleteCommentInput`, and `UndeleteCommentInput` (divergence.md E5,
+    /// The `task` field of `UpdateCommentInput`, `RemoveCommentInput`, and `UndeleteCommentInput` (divergence.md E5,
     /// K16).
     static let commentTask = """
         The task of the comment. The comment id alone names the comment. When this task is not the task of the \

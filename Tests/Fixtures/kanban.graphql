@@ -1120,8 +1120,8 @@ input UpdateActorInput {
   body: String
 }
 
-"""The node of deleteColumn."""
-input DeleteColumnInput {
+"""The node of removeColumn."""
+input RemoveColumnInput {
   """The node: a full URI or a short form."""
   id: ID!
 }
@@ -1132,8 +1132,8 @@ input UndeleteColumnInput {
   id: ID!
 }
 
-"""The node of deleteActor."""
-input DeleteActorInput {
+"""The node of removeActor."""
+input RemoveActorInput {
   """The node: a full URI or a short form."""
   id: ID!
 }
@@ -1457,9 +1457,9 @@ input AddChecklistItemInput {
 }
 
 """
-The fields of deleteChecklistItem. The call removes the item that item names, and gives the task after the change.
+The fields of removeChecklistItem. The call removes the item that item names, and gives the task after the change.
 """
-input DeleteChecklistItemInput {
+input RemoveChecklistItemInput {
   """The task: a full URI or a short form."""
   id: ID!
 
@@ -1539,8 +1539,8 @@ input UpdateCommentInput {
   task: ID
 }
 
-"""The comment of deleteComment."""
-input DeleteCommentInput {
+"""The comment of removeComment."""
+input RemoveCommentInput {
   """The comment: a full URI or a short form."""
   id: ID!
 
@@ -1657,8 +1657,8 @@ input RenameTagInput {
   board: String
 }
 
-"""The node of deleteTag."""
-input DeleteTagInput {
+"""The node of removeTag."""
+input RemoveTagInput {
   """The node: a full URI or a short form."""
   id: ID!
 }
@@ -2032,11 +2032,11 @@ type Mutation {
   """
   Makes the column a tombstone. A column with live tasks gives COLUMN_NOT_EMPTY.
   """
-  deleteColumn(
+  removeColumn(
     """
     The input object of the call. Its type tells what each field does. The input is required: a call that sets no field sends input: {}.
     """
-    input: DeleteColumnInput!
+    input: RemoveColumnInput!
   ): Column
 
   """Makes a tombstoned column live again. A live column does not change."""
@@ -2064,11 +2064,11 @@ type Mutation {
   ): Actor
 
   """Makes the actor a tombstone."""
-  deleteActor(
+  removeActor(
     """
     The input object of the call. Its type tells what each field does. The input is required: a call that sets no field sends input: {}.
     """
-    input: DeleteActorInput!
+    input: RemoveActorInput!
   ): Actor
 
   """Makes a tombstoned actor live again. A live actor does not change."""
@@ -2228,11 +2228,11 @@ type Mutation {
   """
   Removes one checklist item from the body of a task: the line of the item and its line break. Each other line of the body does not change. If the item is on the last line and that line has no line break, the line break before it also goes away. An item ref that names no item gives NOT_FOUND, and the call writes nothing.
   """
-  deleteChecklistItem(
+  removeChecklistItem(
     """
     The input object of the call. Its type tells what each field does. The input is required: a call that sets no field sends input: {}.
     """
-    input: DeleteChecklistItemInput!
+    input: RemoveChecklistItemInput!
   ): Task
 
   """
@@ -2262,11 +2262,11 @@ type Mutation {
   ): Comment
 
   """Makes the comment a tombstone."""
-  deleteComment(
+  removeComment(
     """
     The input object of the call. Its type tells what each field does. The input is required: a call that sets no field sends input: {}.
     """
-    input: DeleteCommentInput!
+    input: RemoveCommentInput!
   ): Comment
 
   """Makes a tombstoned comment live again. A live comment does not change."""
@@ -2308,11 +2308,11 @@ type Mutation {
   ): Tag
 
   """Makes the tag a tombstone."""
-  deleteTag(
+  removeTag(
     """
     The input object of the call. Its type tells what each field does. The input is required: a call that sets no field sends input: {}.
     """
-    input: DeleteTagInput!
+    input: RemoveTagInput!
   ): Tag
 
   """Makes a tombstoned tag live again. A live tag does not change."""

@@ -212,7 +212,7 @@ struct ChangeBuilderTests {
             },
             changing: [(.column, .updated)]
         ),
-        MutationCase("deleteColumn", running: deleteDoneField, changing: [(.column, .deleted)]),
+        MutationCase("removeColumn", running: deleteDoneField, changing: [(.column, .deleted)]),
         MutationCase(
             "undeleteColumn",
             after: [deleteDoneField],
@@ -232,7 +232,7 @@ struct ChangeBuilderTests {
             },
             changing: [(.actor, .updated)]
         ),
-        MutationCase("deleteActor", running: deleteAliceField, changing: [(.actor, .deleted)]),
+        MutationCase("removeActor", running: deleteAliceField, changing: [(.actor, .deleted)]),
         MutationCase(
             "undeleteActor",
             after: [deleteAliceField],
@@ -255,7 +255,7 @@ struct ChangeBuilderTests {
             },
             changing: [(.tag, .updated)]
         ),
-        MutationCase("deleteTag", running: deleteBugField, changing: [(.tag, .deleted)]),
+        MutationCase("removeTag", running: deleteBugField, changing: [(.tag, .deleted)]),
         MutationCase(
             "undeleteTag",
             after: [deleteBugField],
@@ -278,14 +278,14 @@ struct ChangeBuilderTests {
             changing: [(.comment, .updated)]
         ),
         MutationCase(
-            "deleteComment",
+            "removeComment",
             after: [addCommentField],
-            running: deleteCommentField,
+            running: removeCommentField,
             changing: [(.comment, .deleted)]
         ),
         MutationCase(
             "undeleteComment",
-            after: [addCommentField, deleteCommentField],
+            after: [addCommentField, removeCommentField],
             running: { refs in CommentTests.nodeField(MutationName.undeleteComment, naming: refs.comment) },
             changing: [(.comment, .restored)]
         ),
@@ -356,34 +356,34 @@ struct ChangeBuilderTests {
         TaskOperationTests.taskField("removeTask", of: refs.task)
     }
 
-    /// Makes the `deleteColumn` field of the empty column `done`.
+    /// Makes the `removeColumn` field of the empty column `done`.
     ///
     /// The field does not read the refs of the case, so the parameter has no name.
     ///
     /// - Returns: The field.
     @Sendable
     static func deleteDoneField(_: CaseRefs) -> String {
-        CommentTests.nodeField("deleteColumn", naming: TaskOperationTests.doneSlug)
+        CommentTests.nodeField("removeColumn", naming: TaskOperationTests.doneSlug)
     }
 
-    /// Makes the `deleteActor` field of `alice`.
+    /// Makes the `removeActor` field of `alice`.
     ///
     /// The field does not read the refs of the case, so the parameter has no name.
     ///
     /// - Returns: The field.
     @Sendable
     static func deleteAliceField(_: CaseRefs) -> String {
-        CommentTests.nodeField("deleteActor", naming: AddUpdateTaskTests.alice)
+        CommentTests.nodeField("removeActor", naming: AddUpdateTaskTests.alice)
     }
 
-    /// Makes the `deleteTag` field of `bug`.
+    /// Makes the `removeTag` field of `bug`.
     ///
     /// The field does not read the refs of the case, so the parameter has no name.
     ///
     /// - Returns: The field.
     @Sendable
     static func deleteBugField(_: CaseRefs) -> String {
-        CommentTests.nodeField("deleteTag", naming: TagMutationTests.bug)
+        CommentTests.nodeField("removeTag", naming: TagMutationTests.bug)
     }
 
     /// Makes the `renameTag` field that renames `bug` to `defect`.
@@ -405,13 +405,13 @@ struct ChangeBuilderTests {
         CommentTests.addComment(to: AddUpdateTaskTests.sigilRef(of: refs.task))
     }
 
-    /// Makes the `deleteComment` field of the first comment of the board.
+    /// Makes the `removeComment` field of the first comment of the board.
     ///
     /// - Parameter refs: The refs of the case.
     /// - Returns: The field.
     @Sendable
-    static func deleteCommentField(_ refs: CaseRefs) -> String {
-        CommentTests.nodeField(MutationName.deleteComment, naming: refs.comment)
+    static func removeCommentField(_ refs: CaseRefs) -> String {
+        CommentTests.nodeField(MutationName.removeComment, naming: refs.comment)
     }
 
     /// Makes the `updateTask` field that gives the fixture task a body marker to ``missingTaskURI``.
@@ -997,7 +997,7 @@ struct ChangeBuilderTests {
     func actorOfChangeIsTombstoneAfterDelete() async throws {
         let recorded = try await Self.record(try #require(Self.taskCases.first))
         var later = recorded.after
-        let sessionActor = CommentTests.nodeField("deleteActor", naming: ColumnActorTests.id(of: ReplayTests.actor))
+        let sessionActor = CommentTests.nodeField("removeActor", naming: ColumnActorTests.id(of: ReplayTests.actor))
         try await Self.run(AddUpdateTaskTests.mutation(of: sessionActor), in: &later)
         let actor = try await recorded.change.actor(context: Self.context(of: later), arguments: NoArguments())
         #expect(actor.id.text == ColumnActorTests.id(of: ReplayTests.actor))

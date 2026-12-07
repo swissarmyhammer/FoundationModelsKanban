@@ -12,7 +12,7 @@ extension MutationName {
     static let updateComment = "updateComment"
 
     /// The mutation that makes a comment a tombstone.
-    static let deleteComment = "deleteComment"
+    static let removeComment = "removeComment"
 
     /// The mutation that makes a tombstoned comment live again.
     static let undeleteComment = "undeleteComment"
@@ -34,7 +34,7 @@ private struct AddCommentInput: Decodable, Sendable {
 }
 
 /// An `input` object that names one comment in its `id` field, and can name the task of the comment in its `task`
-/// field: the input of `updateComment`, `deleteComment`, and `undeleteComment`.
+/// field: the input of `updateComment`, `removeComment`, and `undeleteComment`.
 /// ``SchemaBuilder/makeCommentReferenceField()`` and ``SchemaBuilder/makeCommentTaskField()`` give the schema of the
 /// fields.
 private protocol CommentReferringInput: Decodable, Sendable {
@@ -59,8 +59,8 @@ private struct UpdateCommentInput: CommentReferringInput, ChangedBodyInput {
     let body: FieldUpdate<String>
 }
 
-/// The `input` object of `deleteComment` or `undeleteComment` (plan.md §4.2): the comment, and the task of the
-/// comment as a check (divergence.md E5, K16). Each mutation has its own `input` type, `DeleteCommentInput` or
+/// The `input` object of `removeComment` or `undeleteComment` (plan.md §4.2): the comment, and the task of the
+/// comment as a check (divergence.md E5, K16). Each mutation has its own `input` type, `RemoveCommentInput` or
 /// `UndeleteCommentInput` (``SharedInputMutation``), that ``SchemaBuilder/makeCommentReferenceInput(of:)`` gives.
 private struct CommentReferenceInput<Mutation: SharedInputMutation>: CommentReferringInput {
     /// The GraphQL name of this `input` type: the `input` type name of its mutation (EXTRAS-9 rule 7).
@@ -73,10 +73,10 @@ private struct CommentReferenceInput<Mutation: SharedInputMutation>: CommentRefe
     let task: NodeID?
 }
 
-/// The `deleteComment` mutation, for its `input` type `DeleteCommentInput`.
-private enum DeleteCommentMutation: SharedInputMutation {
+/// The `removeComment` mutation, for its `input` type `RemoveCommentInput`.
+private enum RemoveCommentMutation: SharedInputMutation {
     /// The name of the mutation.
-    static let name = MutationName.deleteComment
+    static let name = MutationName.removeComment
 }
 
 /// The `undeleteComment` mutation, for its `input` type `UndeleteCommentInput`.
@@ -141,7 +141,7 @@ extension KanbanResolver {
         }
     }
 
-    /// Resolves `Mutation.deleteComment`: makes the comment a tombstone (plan.md §3.3). The comment id alone names the
+    /// Resolves `Mutation.removeComment`: makes the comment a tombstone (plan.md §3.3). The comment id alone names the
     /// comment. A task in the input must be the task of the comment (divergence.md K16).
     ///
     /// - Parameters:
@@ -150,9 +150,9 @@ extension KanbanResolver {
     /// - Returns: The tombstone, with `deleted` set.
     /// - Throws: ``KanbanError/notFound(type:reference:)`` when no live comment has the id, or the input names a task
     ///   that is not the task of the comment.
-    fileprivate func deleteComment(
+    fileprivate func removeComment(
         context: KanbanContext,
-        arguments: InputArguments<CommentReferenceInput<DeleteCommentMutation>>
+        arguments: InputArguments<CommentReferenceInput<RemoveCommentMutation>>
     ) async throws -> CommentObject? {
         try await changeDeleted(ofComment: arguments.input, to: true, context: context)
     }
@@ -310,7 +310,7 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
         InputField("task", at: \Holder.task).description(SchemaDescription.commentTask)
     }
 
-    /// Gives the `input` type of `deleteComment` or `undeleteComment` (``CommentReferenceInput``), with the name of
+    /// Gives the `input` type of `removeComment` or `undeleteComment` (``CommentReferenceInput``), with the name of
     /// the mutation (EXTRAS-9 rule 7), so that the fields have one definition.
     ///
     /// - Parameter mutation: The mutation of the `input` type.
@@ -344,7 +344,7 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
                 Self.makeCommentTaskField()
             }
             .description(SchemaDescription.updateCommentInput)
-            Self.makeCommentReferenceInput(of: DeleteCommentMutation.self)
+            Self.makeCommentReferenceInput(of: RemoveCommentMutation.self)
             Self.makeCommentReferenceInput(of: UndeleteCommentMutation.self)
         }
         .addMutation {
@@ -359,9 +359,9 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
                 description: SchemaDescription.updateComment
             )
             Self.mutationField(
-                MutationName.deleteComment,
-                at: KanbanResolver.deleteComment,
-                description: SchemaDescription.deleteComment
+                MutationName.removeComment,
+                at: KanbanResolver.removeComment,
+                description: SchemaDescription.removeComment
             )
             Self.mutationField(
                 MutationName.undeleteComment,

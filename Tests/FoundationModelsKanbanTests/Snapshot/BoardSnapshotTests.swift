@@ -353,7 +353,7 @@ struct BoardSnapshotTests {
         let board = try await Self.writeSessionBoard(in: directory.url)
         let before = try #require(try await KanbanHost.shared.readBoard(inFolder: directory.url).snapshot)
         let comment = try #require(before.tasks.first { task in task.id == board.firstTask }?.comments.first)
-        _ = try await CommentTests.run(CommentTests.nodeField("deleteComment", naming: comment.id), on: board.graph)
+        _ = try await CommentTests.run(CommentTests.nodeField("removeComment", naming: comment.id), on: board.graph)
         await board.graph.close()
         let after = try #require(try await KanbanHost.shared.readBoard(inFolder: directory.url).snapshot)
         #expect(after.tasks.first { task in task.id == board.firstTask }?.comments == [])
@@ -363,7 +363,7 @@ struct BoardSnapshotTests {
     func deletedColumnIsLeftOut() async throws {
         let directory = try TemporaryDirectory()
         let board = try await Self.writeSessionBoard(in: directory.url)
-        let deletion = CommentTests.nodeField("deleteColumn", naming: Self.emptyColumn)
+        let deletion = CommentTests.nodeField("removeColumn", naming: Self.emptyColumn)
         _ = try await CommentTests.run(deletion, on: board.graph)
         await board.graph.close()
         let snapshot = try #require(try await KanbanHost.shared.readBoard(inFolder: directory.url).snapshot)

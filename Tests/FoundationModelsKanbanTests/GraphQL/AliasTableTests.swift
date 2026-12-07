@@ -45,7 +45,7 @@ struct AliasTableTests {
     /// The task mutations whose `input` names the task in the field `id`.
     private static let taskOperations = [
         "updateTask", "moveTask", "completeTask", "assignTask", "unassignTask", "tagTask", "untagTask", "removeTask",
-        "undeleteTask", "rejectTask", "updateChecklistItem", "addChecklistItem", "deleteChecklistItem",
+        "undeleteTask", "rejectTask", "updateChecklistItem", "addChecklistItem", "removeChecklistItem",
     ]
 
     /// The mutations whose `input` has the place fields of a move: the column and the neighbors.
@@ -75,7 +75,7 @@ struct AliasTableTests {
         AliasRow.rows(on: taskOperations, mapping: ["task", "ref", "uri", "key", "taskId", "task_id"], to: "id"),
         AliasRow.rows(on: ["rejectTask"], mapping: rejectCommentNames, to: "comment"),
         AliasRow.rows(
-            on: ["updateChecklistItem", "deleteChecklistItem"],
+            on: ["updateChecklistItem", "removeChecklistItem"],
             mapping: ["subtask", "checklistItem", "index", "line"],
             to: "item"
         ),
@@ -97,18 +97,18 @@ struct AliasTableTests {
             mapping: ["state", "status", "lane", "col", "columnId", "column_id", "to", "toColumn"],
             to: "column"
         ),
-        AliasRow.rows(on: ["updateColumn", "deleteColumn", "undeleteColumn", "moveColumn"],
+        AliasRow.rows(on: ["updateColumn", "removeColumn", "undeleteColumn", "moveColumn"],
                       mapping: ["column", "columnId", "column_id", "ref", "uri", "key"], to: "id"),
         AliasRow.rows(on: ["moveColumn"], mapping: ["before_id", "beforeId", "beforeColumn"], to: "before"),
         AliasRow.rows(on: ["moveColumn"], mapping: ["after_id", "afterId", "afterColumn"], to: "after"),
-        AliasRow.rows(on: ["updateActor", "deleteActor", "undeleteActor"],
+        AliasRow.rows(on: ["updateActor", "removeActor", "undeleteActor"],
                       mapping: ["actor", "actorId", "actor_id", "ref", "uri", "key"], to: "id"),
-        AliasRow.rows(on: ["updateTag", "deleteTag", "undeleteTag"],
+        AliasRow.rows(on: ["updateTag", "removeTag", "undeleteTag"],
                       mapping: ["tag", "tagId", "tag_id", "ref", "uri", "key"], to: "id"),
-        AliasRow.rows(on: ["updateComment", "deleteComment", "undeleteComment"],
+        AliasRow.rows(on: ["updateComment", "removeComment", "undeleteComment"],
                       mapping: ["commentId", "comment_id", "ref", "uri", "key"], to: "id"),
-        AliasRow.rows(on: ["deleteComment", "undeleteComment"], mapping: ["comment"], to: "id"),
-        AliasRow.rows(on: ["addComment", "updateComment", "deleteComment", "undeleteComment"],
+        AliasRow.rows(on: ["removeComment", "undeleteComment"], mapping: ["comment"], to: "id"),
+        AliasRow.rows(on: ["addComment", "updateComment", "removeComment", "undeleteComment"],
                       mapping: ["task_id", "taskId"], to: "task"),
         AliasRow.rows(on: ["addComment"], mapping: ["author", "user"], to: "actor"),
         AliasRow.rows(on: ["addTask", "updateTask"], mapping: ["name", "subject", "summary"], to: "title"),

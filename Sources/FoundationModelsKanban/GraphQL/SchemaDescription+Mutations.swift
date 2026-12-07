@@ -114,8 +114,8 @@ extension SchemaDescription {
         column itself, writes nothing.
         """
 
-    /// The `Mutation.deleteColumn` field.
-    static let deleteColumn = tombstoneText(of: .column) + " A column with live tasks gives COLUMN_NOT_EMPTY."
+    /// The `Mutation.removeColumn` field.
+    static let removeColumn = tombstoneText(of: .column) + " A column with live tasks gives COLUMN_NOT_EMPTY."
 
     /// The `Mutation.undeleteColumn` field.
     static let undeleteColumn = undeleteText(of: .column)
@@ -126,8 +126,8 @@ extension SchemaDescription {
     /// The `Mutation.updateActor` field.
     static let updateActor = "Changes the name, the color, the avatar, or the body of an actor."
 
-    /// The `Mutation.deleteActor` field.
-    static let deleteActor = tombstoneText(of: .actor)
+    /// The `Mutation.removeActor` field.
+    static let removeActor = tombstoneText(of: .actor)
 
     /// The `Mutation.undeleteActor` field.
     static let undeleteActor = undeleteText(of: .actor)
@@ -159,8 +159,8 @@ extension SchemaDescription {
         after put the item after the last checklist item, or at the end of a body that has no checklist item.
         """
 
-    /// The `Mutation.deleteChecklistItem` field (divergence.md §32).
-    static let deleteChecklistItem = """
+    /// The `Mutation.removeChecklistItem` field (divergence.md §32).
+    static let removeChecklistItem = """
         Removes one checklist item from the body of a task: the line of the item and its line break. Each other line \
         of the body does not change. If the item is on the last line and that line has no line break, the line break \
         before it also goes away. An item ref that names no item gives NOT_FOUND, and the call writes nothing.
@@ -235,8 +235,8 @@ extension SchemaDescription {
     /// The `Mutation.updateComment` field.
     static let updateComment = "Changes the body of a comment."
 
-    /// The `Mutation.deleteComment` field.
-    static let deleteComment = tombstoneText(of: .comment)
+    /// The `Mutation.removeComment` field.
+    static let removeComment = tombstoneText(of: .comment)
 
     /// The `Mutation.undeleteComment` field.
     static let undeleteComment = undeleteText(of: .comment)
@@ -256,8 +256,8 @@ extension SchemaDescription {
         renameTag.
         """
 
-    /// The `Mutation.deleteTag` field.
-    static let deleteTag = tombstoneText(of: .tag)
+    /// The `Mutation.removeTag` field.
+    static let removeTag = tombstoneText(of: .tag)
 
     /// The `Mutation.undeleteTag` field.
     static let undeleteTag = undeleteText(of: .tag)
@@ -683,9 +683,9 @@ extension SchemaDescription {
     /// The `after` field of `AddChecklistItemInput` (divergence.md §31).
     static let newChecklistItemAfter = checklistItemNeighborText(on: .after)
 
-    /// The `DeleteChecklistItemInput` type (divergence.md §32).
-    static let deleteChecklistItemInput = """
-        The fields of deleteChecklistItem. The call removes the item that item names, and gives the task after the \
+    /// The `RemoveChecklistItemInput` type (divergence.md §32).
+    static let removeChecklistItemInput = """
+        The fields of removeChecklistItem. The call removes the item that item names, and gives the task after the \
         change.
         """
 
@@ -712,10 +712,10 @@ extension SchemaDescription {
         """
 
     /// Gives the description of the `input` type of a comment mutation that names one comment: the type of
-    /// ``CommentReferenceInput``, `DeleteCommentInput` or `UndeleteCommentInput`.
+    /// ``CommentReferenceInput``, `RemoveCommentInput` or `UndeleteCommentInput`.
     ///
-    /// - Parameter mutation: The name of the mutation: `deleteComment` or `undeleteComment`.
-    /// - Returns: The description, for example "The comment of deleteComment.".
+    /// - Parameter mutation: The name of the mutation: `removeComment` or `undeleteComment`.
+    /// - Returns: The description, for example "The comment of removeComment.".
     static func commentReferenceInput(of mutation: String) -> String {
         "The comment of \(mutation)."
     }

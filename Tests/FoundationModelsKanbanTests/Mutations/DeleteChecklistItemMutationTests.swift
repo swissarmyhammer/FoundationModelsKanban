@@ -4,22 +4,22 @@ import ULID
 
 @testable import FoundationModelsKanban
 
-/// Tests the `deleteChecklistItem` mutation (divergence.md §32): the call removes one checklist item from the body of
+/// Tests the `removeChecklistItem` mutation (divergence.md §32): the call removes one checklist item from the body of
 /// a task. The call writes the body diff of `updateTask`, so undo and the change stream work with it.
 ///
 /// Each test uses the fixture logs of ``KanbanGraphTests``, and first gives the fixture task a body with
 /// ``ChecklistItemMutationTests/bodySetup(_:of:)``. ``ChecklistItemDeletionTests`` tests each line rule.
-@Suite("deleteChecklistItem mutation", .watcherBudget)
-struct DeleteChecklistItemMutationTests {
+@Suite("removeChecklistItem mutation", .watcherBudget)
+struct RemoveChecklistItemMutationTests {
     /// The name of the mutation.
-    private static let mutationName = MutationName.deleteChecklistItem
+    private static let mutationName = MutationName.removeChecklistItem
 
     /// The body of most tests: two open items.
     private static let twoOpenItems = "- [ ] one\n- [ ] two"
 
     // MARK: - Helpers
 
-    /// Makes a `deleteChecklistItem` field.
+    /// Makes a `removeChecklistItem` field.
     ///
     /// - Parameters:
     ///   - task: The ULID of the task. The field names it by `^` and the short id.
@@ -30,7 +30,7 @@ struct DeleteChecklistItemMutationTests {
         TaskOperationTests.taskField(name, of: task, with: input, selecting: "{ body }")
     }
 
-    /// Runs one `deleteChecklistItem` field on a task with a body, and gives the body after the call.
+    /// Runs one `removeChecklistItem` field on a task with a body, and gives the body after the call.
     ///
     /// - Parameters:
     ///   - input: The fields of the `input` object, without `id`.
@@ -47,7 +47,7 @@ struct DeleteChecklistItemMutationTests {
         }
     }
 
-    /// Runs one `deleteChecklistItem` field that fails, and gives its error.
+    /// Runs one `removeChecklistItem` field that fails, and gives its error.
     ///
     /// - Parameters:
     ///   - input: The fields of the `input` object, without `id`.
@@ -69,7 +69,7 @@ struct DeleteChecklistItemMutationTests {
         #expect(try await Self.bodyAfter("item: 1", on: Self.twoOpenItems) == "- [ ] one")
     }
 
-    @Test("removeSubtask with subtask names deleteChecklistItem with item")
+    @Test("removeSubtask with subtask names removeChecklistItem with item")
     func removeSubtaskNamesMutation() async throws {
         let body = try await Self.bodyAfter(#"subtask: "two""#, on: Self.twoOpenItems, named: "removeSubtask")
         #expect(body == "- [ ] one")

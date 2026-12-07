@@ -199,20 +199,30 @@ struct TaskListMutationTests {
         #expect(response == Self.response(of: "removeTasks", giving: []))
     }
 
-    @Test("archiveTasks and unarchiveTasks name removeTasks and undeleteTasks, and ids names id")
-    func archiveVerbsNameListMutations() async throws {
+    @Test("rmTasks and unarchiveTasks name removeTasks and undeleteTasks, and ids names id")
+    func removeVerbsNameListMutations() async throws {
         let tasks = try await TaskOperationTests.threeTasks(in: try TemporaryDirectory())
         let refs = AddUpdateTaskTests.list(of: [tasks.first, tasks.second].map(AddUpdateTaskTests.sigilRef(of:)))
-        let archive = #"archiveTasks(input: { ids: \#(refs) }) \#(AddUpdateTaskTests.idSelection)"#
-        let response = try await KanbanGraphTests.runWithoutTransaction(archive, on: tasks.graph)
+        let remove = #"rmTasks(input: { ids: \#(refs) }) \#(AddUpdateTaskTests.idSelection)"#
+        let response = try await KanbanGraphTests.runWithoutTransaction(remove, on: tasks.graph)
         let rewrites = [
-            #"{"from":"archiveTasks","path":["archiveTasks"],"to":"removeTasks"}"#,
-            #"{"from":"ids","path":["archiveTasks","input","ids"],"to":"id"}"#,
+            #"{"from":"rmTasks","path":["rmTasks"],"to":"removeTasks"}"#,
+            #"{"from":"ids","path":["rmTasks","input","ids"],"to":"id"}"#,
         ]
-        let data = #""archiveTasks":\#(Self.idsJSON(of: [tasks.first, tasks.second]))"#
+        let data = #""rmTasks":\#(Self.idsJSON(of: [tasks.first, tasks.second]))"#
         #expect(response == #"{"data":{\#(data)},"extensions":{"rewrites":[\#(rewrites.joined(separator: ","))]}}"#)
         let unarchive = #"unarchiveTasks(input: { id: \#(refs) }) \#(AddUpdateTaskTests.idSelection)"#
         _ = try await CommentTests.run(unarchive, on: tasks.graph)
+        #expect(try await TaskOperationTests.listedTasks(on: tasks.graph) == [tasks.first, tasks.second, tasks.third])
+    }
+
+    @Test("archiveTasks reaches no mutation: an archive is a different fact from a remove")
+    func archiveTasksIsNotRemove() async throws {
+        let tasks = try await TaskOperationTests.threeTasks(in: try TemporaryDirectory())
+        let refs = AddUpdateTaskTests.list(of: [tasks.first].map(AddUpdateTaskTests.sigilRef(of:)))
+        let response = try await KanbanGraphTests.runWithoutTransaction(
+            #"archiveTasks(input: { id: \#(refs) }) \#(AddUpdateTaskTests.idSelection)"#, on: tasks.graph)
+        #expect(try ViewerReachTests.errorCodes(of: response) == ["GRAPHQL_VALIDATION_FAILED"], "\(response)")
         #expect(try await TaskOperationTests.listedTasks(on: tasks.graph) == [tasks.first, tasks.second, tasks.third])
     }
 

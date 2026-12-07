@@ -530,9 +530,9 @@ struct NameRewriteTests {
         #expect(try BoardMutationTests.storedRefs(inRepoAt: root) == BoardMutationTests.initializedRefs)
     }
 
-    @Test("archiveTask runs removeTask through execute")
-    func archiveTaskRunsDeleteTask() async throws {
-        #expect(try await Self.lastPatch(afterRunning: ["archiveTask"], isDelete: true))
+    @Test("rmTask runs removeTask through execute")
+    func rmTaskRunsRemoveTask() async throws {
+        #expect(try await Self.lastPatch(afterRunning: ["rmTask"], isDelete: true))
     }
 
     @Test("restoreTask runs undeleteTask through execute")

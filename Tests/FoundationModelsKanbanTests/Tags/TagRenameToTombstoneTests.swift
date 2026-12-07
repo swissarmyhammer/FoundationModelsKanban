@@ -12,7 +12,7 @@ import ULID
 ///
 /// Each test runs ``ChangeBuilderTests/baseSetup``, which adds ``TagMutationTests/bug``, in a commit session of the
 /// fixture board. Then the test runs a `tagTask` of the fixture task with `bug` and an `addTag` of
-/// ``TagMutationTests/defect``. For a deleted target, the test also runs a `deleteTag` of `defect`.
+/// ``TagMutationTests/defect``. For a deleted target, the test also runs a `removeTag` of `defect`.
 @Suite("Tag rename to a tag that exists")
 struct TagRenameToTombstoneTests {
     /// The local ref of the rename target ``TagMutationTests/defect``.
@@ -25,7 +25,7 @@ struct TagRenameToTombstoneTests {
     /// patch on the target.
     static let deletesAfterMerge: [Bool] = []
 
-    /// The `delete` values of the patches on a deleted target after the rename: the `deleteTag` of the setup, then the
+    /// The `delete` values of the patches on a deleted target after the rename: the `removeTag` of the setup, then the
     /// `delete: false` of the rename.
     static let deletesAfterRename = [true, false]
 
@@ -46,7 +46,7 @@ struct TagRenameToTombstoneTests {
         isDeleted: Bool,
         inRepoAt directory: TemporaryDirectory
     ) async throws -> (session: CommitSession, task: ULID) {
-        let deleteTarget = CommentTests.nodeField(MutationName.deleteTag, naming: TagMutationTests.defect)
+        let deleteTarget = CommentTests.nodeField(MutationName.removeTag, naming: TagMutationTests.defect)
         return try await HistoryTests.taggedSession(inRepoAt: directory) { _ in
             [TagMutationTests.addTag(named: TagMutationTests.defect)] + (isDeleted ? [deleteTarget] : [])
         }

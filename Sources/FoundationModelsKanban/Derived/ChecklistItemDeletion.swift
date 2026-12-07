@@ -1,6 +1,6 @@
 import Foundation
 
-/// The line remove of `deleteChecklistItem` (divergence.md §32).
+/// The line remove of `removeChecklistItem` (divergence.md §32).
 ///
 /// The remove takes away the line of one item, with its indent and its line break. Each other line stays byte for
 /// byte. When the line of the item is the last line and has no line break, the line break of the line before it also

@@ -580,7 +580,7 @@ struct TaskOperationTests {
         let slug = Self.deletedColumnSlug
         let setup = AddUpdateTaskTests.mutation(
             of: #"addColumn(input: { id: "\#(slug)", name: "QA" }) { id }"#,
-            CommentTests.nodeField("deleteColumn", naming: slug)
+            CommentTests.nodeField("removeColumn", naming: slug)
         )
         let move = AddUpdateTaskTests.mutation(of: try Self.fixtureField("moveTask", with: Self.moveInput(to: slug)))
         let error = try await ColumnActorTests.failure(of: move, after: setup, in: try TemporaryDirectory())

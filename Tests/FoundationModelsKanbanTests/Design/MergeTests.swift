@@ -413,7 +413,7 @@ extension Design {
             let move = TaskOperationTests.taskField(MutationName.moveTask, of: task, with: toQA)
             let merged = try await Self.mergedBoard(
                 after: [ColumnActorTests.addQA],
-                runningOnMain: [CommentTests.nodeField(MutationName.deleteColumn, naming: qa)],
+                runningOnMain: [CommentTests.nodeField(MutationName.removeColumn, naming: qa)],
                 runningOnOther: [move]
             )
             let column = try await Self.task(task, selecting: "{ column { id } }", in: merged)["column"]["id"]

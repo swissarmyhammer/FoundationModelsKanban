@@ -7,14 +7,14 @@ import GraphQL
 
 extension MutationName {
     /// The mutation that removes one checklist item from the body of a task (divergence.md §32).
-    static let deleteChecklistItem = "deleteChecklistItem"
+    static let removeChecklistItem = "removeChecklistItem"
 }
 
 // MARK: - Arguments
 
-/// The `input` object of `deleteChecklistItem` (divergence.md §32): the task, the item, and the board of a short task
+/// The `input` object of `removeChecklistItem` (divergence.md §32): the task, the item, and the board of a short task
 /// ref.
-private struct DeleteChecklistItemInput: TaskReferenceInput, TargetBoardInput {
+private struct RemoveChecklistItemInput: TaskReferenceInput, TargetBoardInput {
     /// The task: a full URI or a short form (plan.md §3.2).
     let id: NodeID
 
@@ -30,7 +30,7 @@ private struct DeleteChecklistItemInput: TaskReferenceInput, TargetBoardInput {
 // MARK: - Resolver
 
 extension KanbanResolver {
-    /// Resolves `Mutation.deleteChecklistItem`: removes one checklist item from the body of a task (divergence.md
+    /// Resolves `Mutation.removeChecklistItem`: removes one checklist item from the body of a task (divergence.md
     /// §32). The call writes the body diff of `updateTask`, so undo gives the line back.
     ///
     /// - Parameters:
@@ -42,12 +42,12 @@ extension KanbanResolver {
     ///   ``KanbanError/checklistItemNotFound(task:item:items:field:)`` and
     ///   ``KanbanError/ambiguousChecklistItem(task:item:matches:field:)`` when the item ref does not name one item.
     ///   The errors of ``KanbanContext/changeTaskBody(named:of:inBoard:_:)``.
-    fileprivate func deleteChecklistItem(
+    fileprivate func removeChecklistItem(
         context: KanbanContext,
-        arguments: InputArguments<DeleteChecklistItemInput>
+        arguments: InputArguments<RemoveChecklistItemInput>
     ) async throws -> TaskObject? {
         let input = arguments.input
-        let name = MutationName.deleteChecklistItem
+        let name = MutationName.removeChecklistItem
         return try await context.changeTaskBody(named: name, of: input.id, inBoard: input.board) { body in
             let edited = try ChecklistItemDeletion.body(body, removing: input.item.text, ofTask: input.id.text)
             return (edited, [])
@@ -58,23 +58,23 @@ extension KanbanResolver {
 // MARK: - Schema
 
 extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanContext {
-    /// Adds the `deleteChecklistItem` mutation and its `input` type (divergence.md §32).
+    /// Adds the `removeChecklistItem` mutation and its `input` type (divergence.md §32).
     ///
     /// - Returns: This builder, for method chaining.
     func addChecklistItemDeletionMutation() -> Self {
         add {
-            Input(DeleteChecklistItemInput.self) {
+            Input(RemoveChecklistItemInput.self) {
                 Self.makeTaskReferenceField()
                 InputField("item", at: \.item).description(SchemaDescription.checklistItemReference)
                 Self.makeTargetBoardField()
             }
-            .description(SchemaDescription.deleteChecklistItemInput)
+            .description(SchemaDescription.removeChecklistItemInput)
         }
         .addMutation {
             Self.mutationField(
-                MutationName.deleteChecklistItem,
-                at: KanbanResolver.deleteChecklistItem,
-                description: SchemaDescription.deleteChecklistItem
+                MutationName.removeChecklistItem,
+                at: KanbanResolver.removeChecklistItem,
+                description: SchemaDescription.removeChecklistItem
             )
         }
     }

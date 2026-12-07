@@ -13,7 +13,7 @@ extension MutationName {
     static let updateTag = "updateTag"
 
     /// The mutation that makes a tag a tombstone.
-    static let deleteTag = "deleteTag"
+    static let removeTag = "removeTag"
 
     /// The mutation that makes a tombstoned tag live again.
     static let undeleteTag = "undeleteTag"
@@ -78,10 +78,10 @@ private struct RenameTagInput: TargetBoardInput {
     let board: String?
 }
 
-/// The `deleteTag` mutation, for its `input` type `DeleteTagInput`.
-private enum DeleteTagMutation: SharedInputMutation {
+/// The `removeTag` mutation, for its `input` type `RemoveTagInput`.
+private enum RemoveTagMutation: SharedInputMutation {
     /// The name of the mutation.
-    static let name = MutationName.deleteTag
+    static let name = MutationName.removeTag
 }
 
 /// The `undeleteTag` mutation, for its `input` type `UndeleteTagInput`.
@@ -162,7 +162,7 @@ extension KanbanResolver {
         return tag
     }
 
-    /// Resolves `Mutation.deleteTag`: makes the tag a tombstone (plan.md §3.3). A renamed slug names the rename
+    /// Resolves `Mutation.removeTag`: makes the tag a tombstone (plan.md §3.3). A renamed slug names the rename
     /// target, so the target gets the tombstone (plan.md §6.2).
     ///
     /// - Parameters:
@@ -170,9 +170,9 @@ extension KanbanResolver {
     ///   - arguments: The tag.
     /// - Returns: The tombstone, with `deleted` set.
     /// - Throws: ``KanbanError/notFound(type:reference:)`` when no live tag has the id.
-    fileprivate func deleteTag(
+    fileprivate func removeTag(
         context: KanbanContext,
-        arguments: InputArguments<NodeReferenceInput<DeleteTagMutation>>
+        arguments: InputArguments<NodeReferenceInput<RemoveTagMutation>>
     ) async throws -> TagObject? {
         try await changeDeleted(to: true, ofType: .tag, context: context, arguments)
     }
@@ -383,7 +383,7 @@ extension Graph {
 
 extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanContext {
     /// Adds the tag mutations and their `input` types (plan.md §4.2). The delete and the undelete mutations use the
-    /// `input` types of ``NodeReferenceInput``, `DeleteTagInput` and `UndeleteTagInput` (EXTRAS-9 rule 7).
+    /// `input` types of ``NodeReferenceInput``, `RemoveTagInput` and `UndeleteTagInput` (EXTRAS-9 rule 7).
     ///
     /// - Returns: This builder, for method chaining.
     func addTagMutations() -> Self {
@@ -409,7 +409,7 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
                 Self.makeTargetBoardField()
             }
             .description(SchemaDescription.renameTagInput)
-            Self.makeNodeReferenceInput(of: DeleteTagMutation.self)
+            Self.makeNodeReferenceInput(of: RemoveTagMutation.self)
             Self.makeNodeReferenceInput(of: UndeleteTagMutation.self)
         }
         .addMutation {
@@ -420,9 +420,9 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
                 description: SchemaDescription.updateTag
             )
             Self.mutationField(
-                MutationName.deleteTag,
-                at: KanbanResolver.deleteTag,
-                description: SchemaDescription.deleteTag
+                MutationName.removeTag,
+                at: KanbanResolver.removeTag,
+                description: SchemaDescription.removeTag
             )
             Self.mutationField(
                 MutationName.undeleteTag,

@@ -12,7 +12,7 @@ extension MutationName {
     static let updateColumn = "updateColumn"
 
     /// The mutation that makes a column a tombstone.
-    static let deleteColumn = "deleteColumn"
+    static let removeColumn = "removeColumn"
 
     /// The mutation that makes a tombstoned column live again.
     static let undeleteColumn = "undeleteColumn"
@@ -24,7 +24,7 @@ extension MutationName {
     static let updateActor = "updateActor"
 
     /// The mutation that makes an actor a tombstone.
-    static let deleteActor = "deleteActor"
+    static let removeActor = "removeActor"
 
     /// The mutation that makes a tombstoned actor live again.
     static let undeleteActor = "undeleteActor"
@@ -185,10 +185,10 @@ struct NodeReferenceInput<Mutation: SharedInputMutation>: Codable, Sendable {
     let id: NodeID
 }
 
-/// The `deleteColumn` mutation, for its `input` type `DeleteColumnInput`.
-private enum DeleteColumnMutation: SharedInputMutation {
+/// The `removeColumn` mutation, for its `input` type `RemoveColumnInput`.
+private enum RemoveColumnMutation: SharedInputMutation {
     /// The name of the mutation.
-    static let name = MutationName.deleteColumn
+    static let name = MutationName.removeColumn
 }
 
 /// The `undeleteColumn` mutation, for its `input` type `UndeleteColumnInput`.
@@ -197,10 +197,10 @@ private enum UndeleteColumnMutation: SharedInputMutation {
     static let name = MutationName.undeleteColumn
 }
 
-/// The `deleteActor` mutation, for its `input` type `DeleteActorInput`.
-private enum DeleteActorMutation: SharedInputMutation {
+/// The `removeActor` mutation, for its `input` type `RemoveActorInput`.
+private enum RemoveActorMutation: SharedInputMutation {
     /// The name of the mutation.
-    static let name = MutationName.deleteActor
+    static let name = MutationName.removeActor
 }
 
 /// The `undeleteActor` mutation, for its `input` type `UndeleteActorInput`.
@@ -280,7 +280,7 @@ extension KanbanResolver {
         return column
     }
 
-    /// Resolves `Mutation.deleteColumn`: makes the column a tombstone (plan.md §3.3).
+    /// Resolves `Mutation.removeColumn`: makes the column a tombstone (plan.md §3.3).
     ///
     /// - Parameters:
     ///   - context: The context of the call.
@@ -288,9 +288,9 @@ extension KanbanResolver {
     /// - Returns: The tombstone, with `deleted` set.
     /// - Throws: ``KanbanError/notFound(type:reference:)`` when no live column has the id.
     ///   ``KanbanError/columnNotEmpty(column:liveTaskCount:)`` when the column shows live tasks.
-    fileprivate func deleteColumn(
+    fileprivate func removeColumn(
         context: KanbanContext,
-        arguments: InputArguments<NodeReferenceInput<DeleteColumnMutation>>
+        arguments: InputArguments<NodeReferenceInput<RemoveColumnMutation>>
     ) async throws -> ColumnObject? {
         try await changeDeleted(to: true, ofType: .column, context: context, arguments)
     }
@@ -381,16 +381,16 @@ extension KanbanResolver {
         return actor
     }
 
-    /// Resolves `Mutation.deleteActor`: makes the actor a tombstone (plan.md §3.3).
+    /// Resolves `Mutation.removeActor`: makes the actor a tombstone (plan.md §3.3).
     ///
     /// - Parameters:
     ///   - context: The context of the call.
     ///   - arguments: The actor.
     /// - Returns: The tombstone, with `deleted` set.
     /// - Throws: ``KanbanError/notFound(type:reference:)`` when no live actor has the id.
-    fileprivate func deleteActor(
+    fileprivate func removeActor(
         context: KanbanContext,
-        arguments: InputArguments<NodeReferenceInput<DeleteActorMutation>>
+        arguments: InputArguments<NodeReferenceInput<RemoveActorMutation>>
     ) async throws -> ActorObject? {
         try await changeDeleted(to: true, ofType: .actor, context: context, arguments)
     }
@@ -795,9 +795,9 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
                 Self.makeChangedBodyField()
             }
             .description(SchemaDescription.updateActorInput)
-            Self.makeNodeReferenceInput(of: DeleteColumnMutation.self)
+            Self.makeNodeReferenceInput(of: RemoveColumnMutation.self)
             Self.makeNodeReferenceInput(of: UndeleteColumnMutation.self)
-            Self.makeNodeReferenceInput(of: DeleteActorMutation.self)
+            Self.makeNodeReferenceInput(of: RemoveActorMutation.self)
             Self.makeNodeReferenceInput(of: UndeleteActorMutation.self)
         }
         .addMutation {
@@ -812,9 +812,9 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
                 description: SchemaDescription.updateColumn
             )
             Self.mutationField(
-                MutationName.deleteColumn,
-                at: KanbanResolver.deleteColumn,
-                description: SchemaDescription.deleteColumn
+                MutationName.removeColumn,
+                at: KanbanResolver.removeColumn,
+                description: SchemaDescription.removeColumn
             )
             Self.mutationField(
                 MutationName.undeleteColumn,
@@ -832,9 +832,9 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
                 description: SchemaDescription.updateActor
             )
             Self.mutationField(
-                MutationName.deleteActor,
-                at: KanbanResolver.deleteActor,
-                description: SchemaDescription.deleteActor
+                MutationName.removeActor,
+                at: KanbanResolver.removeActor,
+                description: SchemaDescription.removeActor
             )
             Self.mutationField(
                 MutationName.undeleteActor,

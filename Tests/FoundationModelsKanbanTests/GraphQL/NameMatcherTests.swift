@@ -25,9 +25,9 @@ struct NameMatcherTests {
         "initBoard", "updateBoard", "addTask", "updateTask", "moveTask", "completeTask", "assignTask",
         "unassignTask", "tagTask", "untagTask", "removeTask", "undeleteTask", "undoChange", "redoChange",
         "addColumn",
-        "updateColumn", "deleteColumn", "undeleteColumn", "addActor", "updateActor", "deleteActor", "undeleteActor",
-        "addTag", "updateTag", "deleteTag", "undeleteTag", "renameTag", "addComment", "updateComment",
-        "deleteComment", "undeleteComment",
+        "updateColumn", "removeColumn", "undeleteColumn", "addActor", "updateActor", "removeActor", "undeleteActor",
+        "addTag", "updateTag", "removeTag", "undeleteTag", "renameTag", "addComment", "updateComment",
+        "removeComment", "undeleteComment",
     ].map { CanonicalName(field: $0, in: .selection(type: "Mutation")) }
 
     /// The fields of the `Task` type, with their aliases.
@@ -139,8 +139,8 @@ struct NameMatcherTests {
         arguments: [
             ("taskAdd", "addTask"), ("createTask", "addTask"), ("create_task", "addTask"), ("newTask", "addTask"),
             ("insertTask", "addTask"), ("TaskCreate", "addTask"), ("deleteTask", "removeTask"),
-            ("rmTask", "removeTask"), ("delTask", "removeTask"), ("archiveTask", "removeTask"),
-            ("taskArchive", "removeTask"), ("editTask", "updateTask"), ("modifyTask", "updateTask"),
+            ("rmTask", "removeTask"), ("delTask", "removeTask"), ("rmTag", "removeTag"),
+            ("delComment", "removeComment"), ("deleteColumn", "removeColumn"), ("editTask", "updateTask"), ("modifyTask", "updateTask"),
             ("setTask", "updateTask"), ("patchTask", "updateTask"), ("mvTask", "moveTask"),
             ("doneTask", "completeTask"), ("finishTask", "completeTask"), ("closeTask", "completeTask"),
             ("labelTask", "tagTask"), ("unlabelTask", "untagTask"), ("restoreTask", "undeleteTask"),
@@ -150,6 +150,14 @@ struct NameMatcherTests {
     )
     func wordOrderAndSynonymsGiveMutation(name: String, expected: String) {
         #expect(Self.mutationMatch(for: name) == .found(canonical: expected))
+    }
+
+    @Test(
+        "archive is not a verb of a remove: an archive is a different fact, so archive and a noun give no mutation",
+        arguments: ["archiveTask", "taskArchive", "archiveTasks"]
+    )
+    func archiveGivesNoMutation(name: String) {
+        #expect(Self.mutationMatch(for: name) == .notFound)
     }
 
     @Test("The word order and the verb synonyms apply only to a top-level mutation")

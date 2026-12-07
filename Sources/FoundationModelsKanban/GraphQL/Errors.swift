@@ -138,7 +138,7 @@ enum KanbanError: CodedError, Hashable {
     case unreachableBoards(field: String)
 
     /// `NOT_FOUND`: no checklist item of the task matches an item ref of `updateChecklistItem`, `addChecklistItem`, or
-    /// `deleteChecklistItem` (divergence.md §30, §31, §32). The task and the item are the refs as the call wrote them.
+    /// `removeChecklistItem` (divergence.md §30, §31, §32). The task and the item are the refs as the call wrote them.
     /// The items are each item of the body, with its index, so that the next call can name one of them. The field is
     /// the input field of the item ref, for example `item` or `before`.
     case checklistItemNotFound(
@@ -149,7 +149,7 @@ enum KanbanError: CodedError, Hashable {
     )
 
     /// `AMBIGUOUS_ITEM`: two or more checklist items of the task match an item ref of `updateChecklistItem`,
-    /// `addChecklistItem`, or `deleteChecklistItem` at one step of the match (divergence.md §30, §31, §32). The matches
+    /// `addChecklistItem`, or `removeChecklistItem` at one step of the match (divergence.md §30, §31, §32). The matches
     /// are these items, with their indexes. The field is the input field of the item ref.
     case ambiguousChecklistItem(
         task: String,
@@ -354,7 +354,7 @@ extension KanbanError {
     static let ownBoardCorrection = "Leave out the board ref, or name the board of that folder, and then send the "
         + "call again."
 
-    /// The input field of the item ref of `updateChecklistItem` and `deleteChecklistItem`: the field of a checklist
+    /// The input field of the item ref of `updateChecklistItem` and `removeChecklistItem`: the field of a checklist
     /// item error that names no other field (divergence.md §30, §32).
     static let checklistItemField = "item"
 
@@ -482,7 +482,7 @@ extension KanbanError {
 // MARK: - Checklist item
 
 extension KanbanError {
-    /// One checklist item that an error of `updateChecklistItem`, `addChecklistItem`, or `deleteChecklistItem` lists
+    /// One checklist item that an error of `updateChecklistItem`, `addChecklistItem`, or `removeChecklistItem` lists
     /// (divergence.md §30, §31, §32).
     struct ChecklistMatch: Hashable, Sendable {
         /// The index of the item among the items of the body, from 0.

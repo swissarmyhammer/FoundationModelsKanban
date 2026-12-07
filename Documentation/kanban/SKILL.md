@@ -17,7 +17,7 @@ Do the tasks of the kanban board.
 ## Use the board for all task tracking
 
 - The board is your todo list. Do not use TodoWrite, TaskCreate, or a different task tool. Use only `kanban`. The board is the one record for all agent sessions.
-- A subtask is one line of a GFM checklist (`- [ ]` or `- [x]`) in the `body` of the task. Put the checklist in the body when you add the task. To check off one subtask or to change its text, use `updateChecklistItem`. To add one subtask, use `addChecklistItem`. To remove one subtask, use `deleteChecklistItem`.
+- A subtask is one line of a GFM checklist (`- [ ]` or `- [x]`) in the `body` of the task. Put the checklist in the body when you add the task. To check off one subtask or to change its text, use `updateChecklistItem`. To add one subtask, use `addChecklistItem`. To remove one subtask, use `removeChecklistItem`.
 
 ## Call the tool
 
@@ -137,7 +137,7 @@ After each subtask, check it off with `updateChecklistItem`. Do not wait to chec
 
 When you find more work during the task, add a subtask with `addChecklistItem`, for example `addChecklistItem(input: { id: "fix-the-login-bug", text: "Add a regression test" })`. `text` is the text of the subtask, without a box. No `before` and no `after` put the subtask after the last subtask. `after: 0` puts it after the first subtask, and `before: "Find the cause"` puts it before that subtask. Send one call for each subtask. The call does not change the other lines of the body.
 
-When a subtask is not necessary, remove it with `deleteChecklistItem`, for example `deleteChecklistItem(input: { id: "fix-the-login-bug", item: "Add a test" })`. `item` is the index or the text of the subtask, the same as in `updateChecklistItem`. The call removes the line of the subtask and does not change the other lines of the body. An `item` that names no subtask gives `NOT_FOUND` with the list of the subtasks, and the call writes nothing. Do not remove a subtask to hide work that is not done.
+When a subtask is not necessary, remove it with `removeChecklistItem`, for example `removeChecklistItem(input: { id: "fix-the-login-bug", item: "Add a test" })`. `item` is the index or the text of the subtask, the same as in `updateChecklistItem`. The call removes the line of the subtask and does not change the other lines of the body. An `item` that names no subtask gives `NOT_FOUND` with the list of the subtasks, and the call writes nothing. Do not remove a subtask to hide work that is not done.
 
 ```js
 const r = await tools.kanban({

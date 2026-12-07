@@ -252,7 +252,7 @@ extension KanbanContext {
         return changed.view.object(of: changed.value.ref)
     }
 
-    /// Runs one checklist field (`updateChecklistItem`, `addChecklistItem`, or `deleteChecklistItem`) with
+    /// Runs one checklist field (`updateChecklistItem`, `addChecklistItem`, or `removeChecklistItem`) with
     /// ``changeTask(named:on:_:)``: finds the live task, gives its body to the edit, and writes the new body as the
     /// body diff of `updateTask` (divergence.md §30, §31, §32). Thus undo, the change stream, the tag markers, the
     /// dependency markers, and the timeline work with the field.

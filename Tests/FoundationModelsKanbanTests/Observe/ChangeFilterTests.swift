@@ -141,8 +141,8 @@ struct ChangeFilterTests {
             steps: [
                 .mutation { _ in ColumnActorTests.addQA },
                 .mutation { _ in TagMutationTests.addTag(named: TagMutationTests.bug) },
-                .mutation { _ in CommentTests.nodeField(MutationName.deleteColumn, naming: ColumnActorTests.qaSlug) },
-                .mutation { _ in CommentTests.nodeField(MutationName.deleteTag, naming: TagMutationTests.bug) },
+                .mutation { _ in CommentTests.nodeField(MutationName.removeColumn, naming: ColumnActorTests.qaSlug) },
+                .mutation { _ in CommentTests.nodeField(MutationName.removeTag, naming: TagMutationTests.bug) },
             ],
             expected: { task in
                 let bug = LocalRef.tag(slug: TagMutationTests.bug)

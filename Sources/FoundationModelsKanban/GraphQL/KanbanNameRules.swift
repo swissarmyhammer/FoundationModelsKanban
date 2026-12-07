@@ -17,23 +17,21 @@ extension GraphQLNameRules {
 
 /// The verbs that the kanban name rewrite adds to the general verbs of the toolkit.
 private enum KanbanVerbs {
-    /// The verb synonyms of a top-level mutation that the Rust kanban has and the general table does not: `archive`
-    /// maps to `delete` and `unarchive` maps to `undelete` (plan.md §12, item 21). The Rust alias `create` → `init` is in
+    /// The verb synonyms of a top-level mutation that the Rust kanban has and the general table does not:
+    /// `unarchive` maps to `undelete` (plan.md §12, item 21). `archive` has no synonym: an archive is a different fact
+    /// from a remove (decision of the coordinator, 2026-12-07). The Rust alias `create` → `init` is in
     /// ``nounSynonyms``, for the noun `board` only.
     static let synonyms: [String: String] = [
-        "archive": "delete",
         "done": "complete", "finish": "complete", "close": "complete",
         "label": "tag", "unlabel": "untag",
         "restore": "undelete", "unarchive": "undelete", "recover": "undelete",
     ]
 
     /// The verb synonyms of a top-level mutation for one noun. The schema has `initBoard` and no `addBoard`, so
-    /// `createBoard` and `newBoard` give `initBoard` (divergence.md Q11). The remove of a task is `removeTask` and
-    /// `removeTasks` (catalog contract), and the general table maps the verbs of a remove to `delete`, so the noun
-    /// `task` maps them to `remove` (divergence.md §36).
+    /// `createBoard` and `newBoard` give `initBoard` (divergence.md Q11). The general table maps `delete`, `rm` and
+    /// `del` to `remove`, the verb of the contract, so no noun needs a map of its own for a remove.
     static let nounSynonyms: [String: [String: String]] = [
         "board": ["create": "init", "new": "init"],
-        "task": ["delete": "remove", "archive": "remove", "rm": "remove", "del": "remove"],
     ]
 
     /// The query verbs of the board that the general table does not have (divergence.md Q10): `search` and `next`

@@ -3,7 +3,7 @@ import Testing
 
 @testable import FoundationModelsKanban
 
-/// Tests the line remove of `deleteChecklistItem` (``ChecklistItemDeletion``, divergence.md §32): the remove takes
+/// Tests the line remove of `removeChecklistItem` (``ChecklistItemDeletion``, divergence.md §32): the remove takes
 /// away the line of one item and its line break, and each other line stays byte for byte.
 @Suite("Checklist item deletion")
 struct ChecklistItemDeletionTests {
