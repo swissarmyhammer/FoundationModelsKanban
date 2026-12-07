@@ -1,0 +1,166 @@
+import Foundation
+import Synchronization
+import Testing
+import ULID
+
+@testable import FoundationModelsKanban
+
+/// Tests that a subscriber of the changes of a board folder never misses a change because of the start of the watch
+/// (card ^rwsx52k, ^82cjrrr): a change whose file event is lost, or that comes before the stream gives the events of the
+/// folder, comes to the subscriber with the compare of the proof of the folder.
+///
+/// Each test uses a service of its own that gives only the events that the test gives, so no event of the system
+/// arrives, and the order of the events is the order of the test.
+@Suite("Board folder changes: a change with no file event comes with the proof of the folder", .watcherBudget)
+struct BoardFolderProofTests {
+    /// Waits for the first change of a stream that is a change of one task.
+    ///
+    /// - Parameters:
+    ///   - changes: The stream of changes.
+    ///   - task: The ULID of the task.
+    ///   - path: The file or the folder that the test changed, for the failure message at the time limit.
+    /// - Returns: The change, or `nil` when the stream ended first.
+    static func change(
+        of task: ULID,
+        in changes: AsyncStream<BoardFolderChange>,
+        at path: URL
+    ) async throws -> BoardFolderChange? {
+        let id = task.ulidString
+        return try await BoardFolderChangesTests.firstChange(
+            of: changes, waitingFor: "a change of task \(id)", at: path
+        ) { change in
+            guard case .tasksChanged(let ids) = change.kind else {
+                return false
+            }
+            return ids.contains { changed in changed.hasSuffix(id) }
+        }
+    }
+
+    @Test("A write with no file event before the proof of the folder comes to the subscriber with the proof")
+    func lostEventComesWithProof() async throws {
+        let directory = try TemporaryDirectory()
+        var fixture = try KanbanGraphTests.writeFixture(inRepoAt: directory.url)
+        let service = GivenFolderEvents()
+        let host = HostFixture.makeHost(watchingWith: service)
+        let changes = try await host.boardChanges(inFolder: directory.url)
+        let log = EventLog(repositoryAt: directory.url)
+        // The write gives no file event: the stream does not give the events of the folder yet.
+        try BoardWatcherTests.writeLaterTitle(to: fixture.task, mintingFrom: &fixture.ids, in: log)
+        // The first event of the watched folder itself: the folder is live, and each receiver compares it.
+        service.give(markerOf: directory.url)
+        let change = try await Self.change(of: fixture.task, in: changes, at: directory.url)
+        #expect(change != nil)
+        #expect(change?.stamp == host.boardStamp(ofFolder: directory.url))
+        await host.close()
+    }
+
+    @Test("A write after the proof whose file event is lost comes to the subscriber when the stream tells of lost events")
+    func lostEventAfterProofComesWithLostEvents() async throws {
+        let directory = try TemporaryDirectory()
+        var fixture = try KanbanGraphTests.writeFixture(inRepoAt: directory.url)
+        let service = GivenFolderEvents()
+        let host = HostFixture.makeHost(watchingWith: service)
+        let changes = try await host.boardChanges(inFolder: directory.url)
+        let log = EventLog(repositoryAt: directory.url)
+        service.give(markerOf: directory.url)
+        try BoardWatcherTests.writeLaterTitle(to: fixture.task, mintingFrom: &fixture.ids, in: log)
+        // The event of the write is lost, and the stream tells it: a group with the flag of lost events.
+        service.give(lostEventsAt: directory.url)
+        let change = try await Self.change(of: fixture.task, in: changes, at: directory.url)
+        #expect(change != nil)
+        #expect(change?.stamp == host.boardStamp(ofFolder: directory.url))
+        await host.close()
+    }
+
+    // MARK: - The stamp of a change
+
+    @Test("A write between the read of the stamp and the read of a file still gives a change with the stamp after it")
+    func writeDuringReadGivesChangeWithLaterStamp() async throws {
+        let directory = try TemporaryDirectory()
+        var fixture = try KanbanGraphTests.writeFixture(inRepoAt: directory.url)
+        let service = GivenFolderEvents()
+        let hold = ReadHold()
+        let host = HostFixture.makeHost(reportingWorkersTo: hold, watchingWith: service)
+        let changes = try await host.boardChanges(inFolder: directory.url)
+        let log = EventLog(repositoryAt: directory.url)
+        let file = log.fileURL(for: .task(fixture.task))
+        service.give(markerOf: directory.url)
+        // The first write. The reader of its batch reads the stamp, and then stops at the read of the file.
+        try BoardWatcherTests.writeLaterTitle(to: fixture.task, mintingFrom: &fixture.ids, in: log)
+        let afterFirst = try #require(host.boardStamp(ofFolder: directory.url))
+        hold.arm(at: .task(fixture.task))
+        service.give(changeAt: file)
+        await hold.gate.waitForArrival()
+        // The second write comes after the read of the stamp and before the read of the file.
+        let patch = try ReplayTests.titlePatch(setting: Self.secondTitle, of: .task(fixture.task))
+        try KanbanGraphTests.append(patch, mintingFrom: &fixture.ids, to: log)
+        hold.gate.release()
+        let expected = try #require(host.boardStamp(ofFolder: directory.url))
+        service.give(changeAt: file)
+        // A sentinel: a change of a different task, after each batch of the two writes.
+        let sentinel = try KanbanGraphTests.writeTask(titled: Self.sentinelTitle, mintingFrom: &fixture.ids, to: log)
+        service.give(changeAt: log.fileURL(for: .task(sentinel)))
+        var stampsOfTask: [BoardStamp?] = []
+        for await change in changes {
+            guard case .tasksChanged(let ids) = change.kind else {
+                continue
+            }
+            if ids.contains(where: { id in id.hasSuffix(sentinel.ulidString) }) {
+                break
+            }
+            if ids.contains(where: { id in id.hasSuffix(fixture.task.ulidString) }) {
+                stampsOfTask.append(change.stamp)
+            }
+        }
+        let afterSentinel = host.boardStamp(ofFolder: directory.url)
+        await host.close()
+        // The last change of the task before the sentinel holds the stamp after the two writes. A batch can read the
+        // board after the sentinel too, so its stamp can also be the stamp after the sentinel. It must not be the stamp
+        // of the board before the second write, whose content the change already holds.
+        let last = try #require(stampsOfTask.last, "\(stampsOfTask)")
+        #expect(last != afterFirst, "\(stampsOfTask)")
+        #expect(last == expected || last == afterSentinel, "\(stampsOfTask)")
+    }
+
+    /// The title of the second write.
+    static let secondTitle = "The second title"
+
+    /// The title of the sentinel task.
+    static let sentinelTitle = "Sentinel"
+}
+
+/// Holds the read of one log file by a worker of the loader, one time, after the test arms it: a gate between the read
+/// of the stamp of a batch and the read of its files.
+final class ReadHold: LoaderWorkerObserver {
+    /// The gate that the held read blocks at.
+    let gate = TestGate()
+
+    /// The node whose file read is held, or `nil` while the hold is not armed or after it held one read.
+    private let armedRef = Mutex<LocalRef?>(nil)
+
+    /// Arms the hold for the next read of the file of a node.
+    ///
+    /// - Parameter ref: The node.
+    func arm(at ref: LocalRef) {
+        armedRef.withLock { armed in armed = ref }
+    }
+
+    func workerDidStart() {}
+
+    func workerDidFinish() {}
+
+    /// Holds the read when the hold is armed for the node, and disarms it.
+    ///
+    /// - Parameter ref: The node whose file the worker reads.
+    func workerWillRead(fileOf ref: LocalRef) {
+        let isHeld = armedRef.withLock { armed in
+            defer { if armed == ref { armed = nil } }
+            return armed == ref
+        }
+        guard isHeld else {
+            return
+        }
+        gate.recordArrival()
+        gate.blockUntilReleased()
+    }
+}

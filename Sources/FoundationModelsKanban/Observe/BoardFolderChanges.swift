@@ -311,7 +311,12 @@ struct BoardFolderReader: Sendable {
     /// Reads one batch of paths of the board, and gives the changes of the board with the folder and the stamp.
     ///
     /// The reader reads the stamp of the board first (``BoardStamp/init(ofBoardAt:)``), before it reads a log file.
-    /// No stamp tells that `.kanban/` is not there.
+    /// No stamp tells that `.kanban/` is not there. After the read of the files, the reader reads the stamp again. A
+    /// write between the two reads of the stamp is in the files that the reader read, but not in the first stamp, and
+    /// its own event later finds no change, because the reader read that file already. Thus, while the second stamp is
+    /// different, the reader compares each file again and reads the stamp again. The changes then hold the stamp of a
+    /// read that no write came into, so that the last change of a write holds the stamp of the board after it (card
+    /// ^82cjrrr). Each repeat needs a new write during the read before it, so the repeats end when the writes stop.
     ///
     /// - When `.kanban/` went away, the reader forgets the board and gives ``BoardFolderChange/Kind/boardRemoved``.
     /// - When `.kanban/` came, the reader loads the board and gives the changes of a new board.
@@ -322,10 +327,19 @@ struct BoardFolderReader: Sendable {
     /// - Throws: ``EventLogError`` when a folder or a file cannot be read, or when a new `.kanban/` is a board of the
     ///   old Rust kanban.
     private mutating func changes(afterBoardPaths paths: [URL]) async throws(EventLogError) -> [BoardFolderChange] {
-        guard let stamp = BoardStamp(ofBoardAt: folder) else {
+        guard var stamp = BoardStamp(ofBoardAt: folder) else {
             return forgetBoard().map { kind in BoardFolderChange(folder: folder, stamp: nil, kind: kind) }
         }
-        let kinds = try await kinds(afterBoardPaths: paths)
+        var kinds = try await kinds(afterBoardPaths: paths)
+        while let next = BoardStamp(ofBoardAt: folder), next != stamp {
+            stamp = next
+            // The watched folder stands for each file of the board: the compare reads each changed file again.
+            kinds += try await self.kinds(afterBoardPaths: [folder])
+        }
+        guard BoardStamp(ofBoardAt: folder) != nil else {
+            // `.kanban/` went away during the read.
+            return forgetBoard().map { kind in BoardFolderChange(folder: folder, stamp: nil, kind: kind) }
+        }
         return kinds.map { kind in BoardFolderChange(folder: folder, stamp: stamp, kind: kind) }
     }
 

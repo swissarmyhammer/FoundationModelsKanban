@@ -108,6 +108,14 @@ final class GivenFolderEvents: FolderEventService {
         give(kFSEventStreamEventFlagItemInodeMetaMod | kFSEventStreamEventFlagItemIsDir, at: Self.eventPath(of: folder))
     }
 
+    /// Gives the event that tells that the stream lost events at a path, to each stream: FSEvents dropped events
+    /// (`kFSEventStreamEventFlagUserDropped`), so the receiver must compare each file under the path.
+    ///
+    /// - Parameter path: The path whose events were lost.
+    func give(lostEventsAt path: URL) {
+        give(kFSEventStreamEventFlagUserDropped | kFSEventStreamEventFlagMustScanSubDirs, at: Self.eventPath(of: path))
+    }
+
     /// Gives one event to each stream, in one group.
     ///
     /// - Parameters:

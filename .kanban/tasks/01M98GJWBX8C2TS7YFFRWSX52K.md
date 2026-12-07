@@ -28,8 +28,8 @@ comments:
     - Our 0.05 s goes away. The kit or the host gives the one watcher (a `FolderWatcher` parameter). A watcher that Kanban makes itself is `FolderWatcher()`.
     - This replaces the earlier note "keep our 0.05 s with a comment".
   timestamp: 2026-12-07T19:29:55.540855+00:00
-position_column: todo
-position_ordinal: '8880'
+position_column: doing
+position_ordinal: '80'
 title: Use the FolderWatch package in place of Sources/FoundationModelsKanban/FolderWatch/
 ---
 Request of the coordinator (2026-12-07). Do it after the pages (cards 2, 4) and the tool (card 5).
