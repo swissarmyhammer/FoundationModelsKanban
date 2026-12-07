@@ -1,6 +1,24 @@
 ---
 assignees:
 - claude-code
+comments:
+- actor: claude-code
+  id: 01m98xtt2jt5d2qzv0ekpt82j2
+  text: |-
+    Coordinator, 2026-12-07: this card is NEXT after card 5 (^szx2afe), before cards 6 and 8.
+
+    - Read ^82cjrrr as a possible PRODUCT defect, not only a test fault. In a run, the change with the stamp of a write did not come in 71 s, so a subscriber of a board can miss a change for an unlimited time ("the board shows old data"). FolderWatch and AgentViewKit had the same picture today:
+      - a watch that was never proved and never failed (a timer that did not start again after one order of events);
+      - a read that ran before the watch was armed.
+    - FolderWatch `main` 19fddd1:
+      - `watch` comes before the first read, and each batch reads again;
+      - `.live`, `.eventsLost`, `.markerRefused` and `.folderAppeared` read all;
+      - `GivenFolderEvents` is for tests;
+      - `waitingForFolder` is for a board folder that does not exist yet.
+    - Write FIRST the test that the old code must fail: a write whose file event is lost, or comes before the watch is armed, and the subscriber still gets the change (from the proof batch).
+    - Examples to read: AgentViewKit `StatusLineModel` and `StatusLineWatchTests`, Skills b8536c0, Rules 08335bf.
+    - Open point: FolderWatch has no default grouping latency yet; a measurement at low load decides it. Keep our 0.05 s, with a comment that names that open point.
+  timestamp: 2026-12-07T18:56:34.386094+00:00
 position_column: todo
 position_ordinal: '8880'
 title: Use the FolderWatch package in place of Sources/FoundationModelsKanban/FolderWatch/

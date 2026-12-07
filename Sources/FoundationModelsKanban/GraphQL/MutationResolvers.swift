@@ -113,11 +113,11 @@ extension FieldUpdate where Value == String {
 // MARK: - Shared input fields
 
 /// An `input` object with a `board` field that names the board to change: the input of `addColumn`, `addActor`,
-/// `addTask`, `addTag`, `renameTag`, `initBoard`, and `updateBoard`. ``SchemaBuilder/makeTargetBoardField()`` gives
+/// `addTask`, `addTag`, `initBoard`, and `updateBoard`. ``SchemaBuilder/makeTargetBoardField()`` gives
 /// the schema of the field.
 protocol TargetBoardInput: Decodable, Sendable {
     /// The board to change: a board key, a repo directory name, or a path, or `nil` for the current board (plan.md
-    /// §6.6). For `renameTag`, a full URI in `from` names the board, and this field is ignored.
+    /// §6.6).
     var board: String? { get }
 }
 

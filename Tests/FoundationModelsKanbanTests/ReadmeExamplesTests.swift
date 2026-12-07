@@ -359,7 +359,7 @@ struct ReadmeExamplesTests {
     func sessionTakesKanbanTool() async throws {
         let board = try await ExampleBoard()
         let session = LanguageModelSession(
-            tools: [KanbanTool(graph: board.graph)],
+            tools: [try KanbanOperationTool(graph: board.graph)],
             instructions: Self.sessionInstructions
         )
         #expect(session.transcript.compactMap(Self.toolNames(of:)) == [[Self.toolName]])

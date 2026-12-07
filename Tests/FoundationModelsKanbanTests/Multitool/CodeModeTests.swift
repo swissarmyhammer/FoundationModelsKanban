@@ -1,5 +1,6 @@
 import Foundation
 import FoundationModels
+import FoundationModelsExtras
 import FoundationModelsMultitool
 import Testing
 
@@ -26,6 +27,21 @@ struct CodeModeTests {
     /// string. It returns the task that it read, and the two mutation responses whole. Thus a GraphQL error in a
     /// response shows in the result.
     private static let script = """
+        const added = await tools.kanban.runKanban({
+          query: `mutation($title: String!) { addTask(input: { title: $title }) { id } }`,
+          variables: { title: "\(taskTitle)" }
+        });
+        const r = await tools.kanban.runKanban({ query: `{ board { nextTask { id shortId title } } }` });
+        const t = r.data.board.nextTask;
+        if (!t) return "no task is ready";
+        const moved = await tools.kanban.runKanban({
+          query: `mutation($id: ID!) { moveTask(input: { id: $id, column: "\(doingSlug)" }) { id column { name } } }`,
+          variables: JSON.stringify({ id: t.id })
+        });
+        return { added, next: t, moved };
+        """
+
+    private static let documentScript = """
         const added = await tools.kanban({
           query: `mutation($title: String!) { addTask(input: { title: $title }) { id } }`,
           variables: { title: "\(taskTitle)" }
@@ -42,14 +58,29 @@ struct CodeModeTests {
 
     // MARK: - Helpers
 
-    /// Runs a script in a `runCode` tool whose one tool is the `kanban` tool over an engine.
+    /// Runs a script in a `runCode` tool whose one tool is the `kanban` tool that a host mounts
+    /// (``KanbanOperationTool``) over an engine.
     ///
     /// - Parameters:
     ///   - code: The JavaScript snippet.
     ///   - graph: The engine of the `kanban` tool.
     /// - Returns: The rendered result of `runCode`.
     static func run(_ code: String, on graph: KanbanGraph) async throws -> String {
-        try await run(code, with: KanbanTool(graph: graph))
+        try await run(code, mounting: KanbanOperationTool(graph: graph))
+    }
+
+    /// Runs a script in a `runCode` tool that mounts an operation tool under the noun `kanban`, as a host mounts the
+    /// `kanban` tool: one function for each operation, for example `tools.kanban.runKanban`.
+    ///
+    /// - Parameters:
+    ///   - code: The JavaScript snippet.
+    ///   - tool: The operation tool.
+    /// - Returns: The rendered result of `runCode`.
+    static func run(_ code: String, mounting tool: some OperationDescribing) async throws -> String {
+        let registry = try MultiTool.Builder(mode: .open)
+            .withOperationTool(noun: KanbanOperationTool.toolName, tool: tool)
+            .buildRegistry()
+        return try await MultiTool(registry: registry).call(arguments: RunCodeArguments(code: code))
     }
 
     /// Runs a script in a `runCode` tool whose one tool is a given tool.
@@ -82,6 +113,23 @@ struct CodeModeTests {
         let directory = try TemporaryDirectory()
         let root = try KanbanGraphTests.makeEmptyRepo(in: directory)
         let output = try await Self.run(Self.script, on: KanbanGraphTests.makeGraph(at: root))
+        let result = try KanbanGraphTests.object(of: output)
+        let added = try #require(Self.dataField("addTask", of: result["added"])?["id"] as? String, "\(output)")
+        let next = try #require(result["next"] as? [String: Any], "\(output)")
+        let moved = try #require(Self.dataField("moveTask", of: result["moved"]), "\(output)")
+        #expect(next["title"] as? String == Self.taskTitle)
+        #expect(next["id"] as? String == added)
+        #expect(moved["id"] as? String == added)
+        #expect((moved["column"] as? [String: Any])?["name"] as? String == Self.doingName)
+        let patch = try #require(try CrossRepoWriteTests.events(ofTask: added, inRepoAt: root).last?.patch)
+        #expect(patch.set[PropertyName.column] == .ref(.local(.column(slug: Self.doingSlug))))
+    }
+
+    @Test("KanbanTool alone takes one GraphQL document with no op, and runs the same script")
+    func documentToolRunsScript() async throws {
+        let directory = try TemporaryDirectory()
+        let root = try KanbanGraphTests.makeEmptyRepo(in: directory)
+        let output = try await Self.run(Self.documentScript, with: KanbanTool(graph: KanbanGraphTests.makeGraph(at: root)))
         let result = try KanbanGraphTests.object(of: output)
         let added = try #require(Self.dataField("addTask", of: result["added"])?["id"] as? String, "\(output)")
         let next = try #require(result["next"] as? [String: Any], "\(output)")

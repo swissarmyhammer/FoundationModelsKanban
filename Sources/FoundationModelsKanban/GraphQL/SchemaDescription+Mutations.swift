@@ -252,8 +252,9 @@ extension SchemaDescription {
 
     /// The `Mutation.updateTag` field.
     static let updateTag = """
-        Changes the name, the color, or the body of a tag. A name with a new slug renames the tag, the same as \
-        renameTag.
+        Changes the name, the color, or the body of a tag. A name with a new slug renames the tag: the old slug \
+        redirects to the new slug, so each task with the old tag shows the new tag. A new slug that a tag has already \
+        merges the two tags.
         """
 
     /// The `Mutation.removeTag` field.
@@ -261,12 +262,6 @@ extension SchemaDescription {
 
     /// The `Mutation.undeleteTag` field.
     static let undeleteTag = undeleteText(of: .tag)
-
-    /// The `Mutation.renameTag` field.
-    static let renameTag = """
-        Renames a tag. The old slug redirects to the new slug, so each task with the old tag shows the new tag. A new \
-        slug that a tag has already merges the two tags.
-        """
 
     // MARK: - Undo mutations
 
@@ -766,18 +761,6 @@ extension SchemaDescription {
         The new tag name. A name with the same slug changes only the display name, and a name with a new slug renames \
         the tag. \(nullIgnored)
         """
-
-    /// The `RenameTagInput` type.
-    static let renameTagInput = "The fields of renameTag."
-
-    /// The `from` field of `RenameTagInput`.
-    static let renameFrom = """
-        The tag to rename: \(tagReferenceForms). \(renamedSlugRule) A full URI names the board, and the board field is \
-        then ignored.
-        """
-
-    /// The `to` field of `RenameTagInput`.
-    static let renameTo = "The new tag name."
 
     // MARK: - Undo inputs
 

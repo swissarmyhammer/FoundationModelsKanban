@@ -4,8 +4,8 @@ import ULID
 
 @testable import FoundationModelsKanban
 
-/// Tests the tag mutations and the tag rename (plan.md §4.2, §6.1, §6.2): `addTag`, `updateTag`, `removeTag`,
-/// `undeleteTag`, and `renameTag`.
+/// Tests the tag mutations and the tag rename (plan.md §4.2, §6.1, §6.2): `addTag`, `updateTag`, `removeTag`, and
+/// `undeleteTag`.
 ///
 /// These tests are the GraphQL form of the Rust tag tests: the tag dispatch tests of `dispatch/tests/actors_tags.rs`,
 /// and the tests of `tag/update.rs` and `tag/delete.rs`. Each test uses the fixture logs of ``KanbanGraphTests``: the
@@ -16,8 +16,8 @@ import ULID
 /// delete makes a tombstone and changes no task body, and the tasks lose the tag at read time; the Rust code removed
 /// the markers from each body.
 ///
-/// `updateTag` with a name of a new slug does the same as `renameTag` (divergence.md C4, E1), so the rename tests run
-/// on the two fields.
+/// `updateTag` with a name of a new slug renames the tag (divergence.md C4, E1). The schema has no `renameTag` field
+/// (audit K1), so the rename tests run on `updateTag`, with the tag named by its slug and by its full URI.
 @Suite("Tag mutations", .watcherBudget)
 struct TagMutationTests {
     /// The slug of the first tag of a test.
@@ -30,7 +30,7 @@ struct TagMutationTests {
     private static let issue = "issue"
 
     /// The local ref of ``bug``.
-    private static let bugTag = LocalRef.tag(slug: bug)
+    static let bugTag = LocalRef.tag(slug: bug)
 
     /// The local ref of ``defect``.
     private static let defectTag = LocalRef.tag(slug: defect)
@@ -50,11 +50,11 @@ struct TagMutationTests {
     /// The response key of each field of ``bugToDefectRenames``.
     private static let renameKey = "rename"
 
-    /// The two fields that rename ``bug`` to ``defect``, each with the response key ``renameKey``: `renameTag`, and
-    /// `updateTag` with a name of a new slug (divergence.md C4).
+    /// The two `updateTag` fields that rename ``bug`` to ``defect``, each with the response key ``renameKey``: one
+    /// names the tag by its slug, and one names the tag by its full URI (divergence.md C4).
     private static let bugToDefectRenames = [
-        "\(renameKey): " + renameTag(from: bug, to: defect),
-        "\(renameKey): " + updateTag(naming: defect),
+        "\(renameKey): " + updateTag(renaming: bug, to: defect),
+        "\(renameKey): " + updateTag(renaming: ColumnActorTests.id(of: bugTag), to: defect),
     ]
 
     /// A slug that names no tag.
@@ -72,7 +72,7 @@ struct TagMutationTests {
     /// The mutation document that adds ``bug`` and renames it to ``defect``.
     static let renameBugToDefect = AddUpdateTaskTests.mutation(
         of: addTag(named: bug),
-        renameTag(from: bug, to: defect)
+        updateTag(renaming: bug, to: defect)
     )
 
     /// The mutation document that adds ``bug``.
@@ -141,19 +141,20 @@ struct TagMutationTests {
         CommentTests.nodeField(name, naming: bug, with: input, selecting: selection)
     }
 
-    /// Makes a `renameTag` field.
+    /// Makes an `updateTag` field that renames a tag: the field gives the tag a new name (divergence.md C4).
     ///
     /// - Parameters:
-    ///   - source: The tag to rename, as the field writes it.
+    ///   - source: The tag to rename, as the `id` of the field writes it: a slug or a full URI.
     ///   - target: The new tag name.
     ///   - selection: The selection of the field.
     /// - Returns: The field.
-    static func renameTag(
-        from source: String,
+    static func updateTag(
+        renaming source: String,
         to target: String,
         selecting selection: String = tagSelection
     ) -> String {
-        #"renameTag(input: { from: "\#(source)", to: "\#(target)" }) \#(selection)"#
+        let name = #"name: "\#(target)""#
+        return CommentTests.nodeField(MutationName.updateTag, naming: source, with: name, selecting: selection)
     }
 
     /// Makes an `updateTag` field that gives a new name to ``bug``.
@@ -584,7 +585,7 @@ struct TagMutationTests {
         #expect(task == #"{"data":{"board":{"task":{"body":"\#(Self.markedBody)","tags":[]}}}}"#)
     }
 
-    @Test("removeTag with the old slug after renameTag deletes the rename target")
+    @Test("removeTag with the old slug after a rename deletes the rename target")
     func removeTagFollowsRedirect() async throws {
         let directory = try TemporaryDirectory()
         let graph = try await Self.graph(after: Self.renameBugToDefect, in: directory)
@@ -613,7 +614,7 @@ struct TagMutationTests {
         #expect(try ColumnActorTests.lastPatch(of: Self.bugTag, isDelete: false, in: directory))
     }
 
-    // MARK: - renameTag
+    // MARK: - Rename with updateTag
 
     @Test(
         "A rename to a new slug writes the new tag with the color and the body of the old tag, then the redirect",
@@ -652,7 +653,7 @@ struct TagMutationTests {
         #expect(try await Self.respond(toFilter: "#\(Self.defect)", on: added.graph) == Self.oneMatch)
     }
 
-    @Test("addTask with the old slug after renameTag writes the tag edge to the new tag")
+    @Test("addTask with the old slug after a rename writes the tag edge to the new tag")
     func addTaskAfterRenameUsesTarget() async throws {
         let directory = try TemporaryDirectory()
         let graph = try await Self.graph(after: Self.renameBugToDefect, in: directory)
@@ -662,7 +663,7 @@ struct TagMutationTests {
         #expect(added == [.local(Self.defectTag)])
     }
 
-    @Test("After renameTag, Board.tags lists the new tag and not the old tag")
+    @Test("After a rename, Board.tags lists the new tag and not the old tag")
     func renamedTagIsListedOnce() async throws {
         let directory = try TemporaryDirectory()
         let graph = try await Self.graph(after: Self.renameBugToDefect, in: directory)
@@ -695,62 +696,51 @@ struct TagMutationTests {
         #expect(try Self.lastPatch(of: Self.bugTag, in: directory) == Self.redirect(of: Self.bugTag, to: Self.defect))
     }
 
-    @Test("renameTag of a renamed slug renames the end of the chain, and a task with the first slug shows the last tag")
+    @Test("A rename of a renamed slug renames the end of the chain, and a task with the first slug shows the last tag")
     func renameTagChain() async throws {
         let directory = try TemporaryDirectory()
         let added = try await Self.addedTask(with: Self.tags(Self.bug), in: directory)
-        _ = try await CommentTests.run(Self.renameTag(from: Self.bug, to: Self.defect), on: added.graph)
+        _ = try await CommentTests.run(Self.updateTag(renaming: Self.bug, to: Self.defect), on: added.graph)
         let response = try await CommentTests.run(
-            Self.renameTag(from: Self.bug, to: Self.issue, selecting: AddUpdateTaskTests.idSelection),
+            Self.updateTag(renaming: Self.bug, to: Self.issue, selecting: AddUpdateTaskTests.idSelection),
             on: added.graph
         )
         #expect(
             KanbanGraphTests.withoutTransaction(response)
-                == Self.idResponse(of: "renameTag", naming: .tag(slug: Self.issue))
+                == Self.idResponse(of: MutationName.updateTag, naming: .tag(slug: Self.issue))
         )
         let redirect = try Self.redirect(of: Self.defectTag, to: Self.issue)
         #expect(try Self.lastPatch(of: Self.defectTag, in: directory) == redirect)
         #expect(try await Self.tagNames(of: added.task, on: added.graph) == Self.tagNamesResponse(Self.issue))
     }
 
-    @Test("renameTag that makes a rename cycle gives TAG_RENAME_CYCLE and writes nothing")
+    @Test("A rename that makes a rename cycle gives TAG_RENAME_CYCLE and writes nothing")
     func renameTagCycleIsRefused() async throws {
         let directory = try TemporaryDirectory()
         let error = try await ColumnActorTests.failure(
-            of: AddUpdateTaskTests.mutation(of: Self.renameTag(from: Self.defect, to: Self.bug)),
+            of: AddUpdateTaskTests.mutation(of: Self.updateTag(renaming: Self.defect, to: Self.bug)),
             after: Self.renameBugToDefect,
             in: directory
         )
         #expect(error == .tagRenameCycle(path: [Self.defect, Self.bug, Self.defect]))
     }
 
-    @Test("renameTag to the slug of the tag itself writes nothing and returns the tag")
-    func renameTagToSameSlug() async throws {
-        let directory = try TemporaryDirectory()
-        let response = try await ColumnActorTests.respondWritingNothing(
-            to: AddUpdateTaskTests.mutation(of: Self.renameTag(from: Self.bug, to: Self.bug.uppercased())),
-            after: Self.addBug,
-            in: directory
-        )
-        #expect(response == #"{"data":{"renameTag":\#(Self.tagJSON(Self.bug))}}"#)
-    }
-
-    @Test("renameTag from a tag that does not exist gives NOT_FOUND and writes nothing")
+    @Test("A rename of a tag that does not exist gives NOT_FOUND and writes nothing")
     func renameTagUnknownSource() async throws {
         let directory = try TemporaryDirectory()
-        let rename = Self.renameTag(from: Self.unknownTag, to: Self.defect)
+        let rename = Self.updateTag(renaming: Self.unknownTag, to: Self.defect)
         let error = try await CommentTests.failure(of: rename, in: directory)
         #expect(error == .notFound(type: .tag, reference: Self.unknownTag))
     }
 
-    @Test("renameTag to a name that gives an empty slug gives INVALID_TAG_NAME and writes nothing")
-    func renameTagInvalidTarget() async throws {
-        let directory = try TemporaryDirectory()
-        let error = try await ColumnActorTests.failure(
-            of: AddUpdateTaskTests.mutation(of: Self.renameTag(from: Self.bug, to: ColumnActorTests.emptySlugName)),
+    @Test("The removed field renameTag gives GRAPHQL_VALIDATION_FAILED and writes nothing")
+    func renameTagFieldIsRefused() async throws {
+        let field = #"renameTag(input: { from: "\#(Self.bug)", to: "\#(Self.defect)" }) { id }"#
+        let response = try await ColumnActorTests.respondWritingNothing(
+            to: AddUpdateTaskTests.mutation(of: field),
             after: Self.addBug,
-            in: directory
+            in: try TemporaryDirectory()
         )
-        #expect(error == .invalidTagName(name: ColumnActorTests.emptySlugName))
+        #expect(try ViewerReachTests.errorCodes(of: response) == ["GRAPHQL_VALIDATION_FAILED"], "\(response)")
     }
 }

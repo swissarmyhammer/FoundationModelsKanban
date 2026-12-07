@@ -92,12 +92,6 @@ struct CrossRepoWriteTests {
             input: #"name: "\#(TagMutationTests.bug)""#,
             ref: .tag(slug: TagMutationTests.bug)
         ),
-        BoardFieldCase(
-            name: MutationName.renameTag,
-            setup: #"addTag(input: { \#(boardField(boardMarker)), name: "\#(TagMutationTests.bug)" }) { id }"#,
-            input: #"from: "\#(TagMutationTests.bug)", to: "\#(TagMutationTests.defect)""#,
-            ref: .tag(slug: TagMutationTests.defect)
-        ),
     ]
 
     // MARK: - Helpers
@@ -328,6 +322,24 @@ struct CrossRepoWriteTests {
         let response = try await CommentTests.run(mutation.field(naming: reference), on: app)
         #expect(try Self.hasNoErrors(response), "\(response)")
         #expect(try !BoardMutationTests.events(of: mutation.ref, inRepoAt: repos.lib).isEmpty)
+        #expect(!Self.hasBoardDirectory(inRepoAt: repos.app))
+    }
+
+    @Test("updateTag with the full URI of a tag of the related board renames the tag in the related board")
+    func updateTagRenamesTagOfRelatedBoard() async throws {
+        let repos = try await CrossRepoFixture.SideBySide.make()
+        let app = try GitGraphFixture.makeGraph(at: repos.app)
+        let reference = try Self.libKey()
+        let bug = TagMutationTests.bug
+        let defect = TagMutationTests.defect
+        let add = #"addTag(input: { \#(Self.boardField(reference)), name: "\#(bug)" }) { id }"#
+        _ = try await CommentTests.run(add, on: app)
+        let uri = "kanban://\(reference)/tag/\(bug)"
+        let response = try await CommentTests.run(TagMutationTests.updateTag(renaming: uri, to: defect), on: app)
+        #expect(try Self.hasNoErrors(response), "\(response)")
+        #expect(try !BoardMutationTests.events(of: .tag(slug: defect), inRepoAt: repos.lib).isEmpty)
+        let redirect = try BoardMutationTests.events(of: .tag(slug: bug), inRepoAt: repos.lib).last?.patch
+        #expect(redirect?.set[PropertyName.renamedTo] == .ref(.local(.tag(slug: defect))))
         #expect(!Self.hasBoardDirectory(inRepoAt: repos.app))
     }
 

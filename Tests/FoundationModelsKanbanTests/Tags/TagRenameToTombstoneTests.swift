@@ -5,10 +5,10 @@ import ULID
 
 @testable import FoundationModelsKanban
 
-/// Tests `renameTag` to the slug of a tag that exists (plan.md §6.2, §6.5). A rename to a slug that exists is a merge.
-/// When the target is a tombstone, the rename writes `delete: false` on it, and the tasks with the old tag show the
-/// target. `undoChange` of the rename reverses the two patches. When the target is live, the rename writes no patch
-/// on it.
+/// Tests `updateTag` with a name that renames a tag to the slug of a tag that exists (plan.md §6.2, §6.5). A rename
+/// to a slug that exists is a merge. When the target is a tombstone, the rename writes `delete: false` on it, and the
+/// tasks with the old tag show the target. `undoChange` of the rename reverses the two patches. When the target is
+/// live, the rename writes no patch on it.
 ///
 /// Each test runs ``ChangeBuilderTests/baseSetup``, which adds ``TagMutationTests/bug``, in a commit session of the
 /// fixture board. Then the test runs a `tagTask` of the fixture task with `bug` and an `addTag` of
@@ -18,7 +18,7 @@ struct TagRenameToTombstoneTests {
     /// The local ref of the rename target ``TagMutationTests/defect``.
     static let defectTag = LocalRef.tag(slug: TagMutationTests.defect)
 
-    /// The selection of the `renameTag` field: the id of the tag and the time of its delete.
+    /// The selection of the `updateTag` field of the rename: the id of the tag and the time of its delete.
     static let renameSelection = "{ id deleted }"
 
     /// The `delete` values of the patches on a live target after the rename: none. A merge into a live tag writes no
@@ -57,7 +57,7 @@ struct TagRenameToTombstoneTests {
     /// - Parameters:
     ///   - isDeleted: `true` to delete the target before the rename, `false` to keep it live.
     ///   - directory: The temporary repo directory.
-    /// - Returns: The session after the rename, the ULID of the fixture task, and the value of the `renameTag` field.
+    /// - Returns: The session after the rename, the ULID of the fixture task, and the value of the `updateTag` field.
     static func renamedSession(
         isDeleted: Bool,
         inRepoAt directory: TemporaryDirectory
@@ -82,19 +82,19 @@ struct TagRenameToTombstoneTests {
         #expect(try patches == targetPatches(deleting: deletes))
     }
 
-    /// Runs `renameTag` from ``TagMutationTests/bug`` to ``TagMutationTests/defect`` in its own call.
+    /// Runs `updateTag` that renames ``TagMutationTests/bug`` to ``TagMutationTests/defect`` in its own call.
     ///
     /// - Parameter session: The commit session.
-    /// - Returns: The value of the `renameTag` field, with ``renameSelection``.
+    /// - Returns: The value of the `updateTag` field, with ``renameSelection``.
     @discardableResult
     static func renameBugToDefect(in session: inout CommitSession) async throws -> Map {
-        let field = TagMutationTests.renameTag(
-            from: TagMutationTests.bug,
+        let field = TagMutationTests.updateTag(
+            renaming: TagMutationTests.bug,
             to: TagMutationTests.defect,
             selecting: renameSelection
         )
         let result = try await ChangeBuilderTests.run(AddUpdateTaskTests.mutation(of: field), in: &session)
-        return result.data?[MutationName.renameTag] ?? .null
+        return result.data?[MutationName.updateTag] ?? .null
     }
 
     /// Gives the patches of the log of the target: the patch of the `addTag` of the setup, then one `delete` patch for
@@ -110,17 +110,17 @@ struct TagRenameToTombstoneTests {
 
     // MARK: - Rename
 
-    @Test("renameTag to a deleted tag writes delete false on the target, and returns the live target")
+    @Test("A rename to a deleted tag writes delete false on the target, and returns the live target")
     func renameRevivesTarget() async throws {
         try await Self.expectRename(isDeleted: true, writing: Self.deletesAfterRename)
     }
 
-    @Test("renameTag to a live tag writes no patch on the target, and returns the live target")
+    @Test("A rename to a live tag writes no patch on the target, and returns the live target")
     func mergeIntoLiveTargetWritesNoTargetPatch() async throws {
         try await Self.expectRename(isDeleted: false, writing: Self.deletesAfterMerge)
     }
 
-    @Test("After renameTag to a deleted tag, the task with the old tag shows the target")
+    @Test("After a rename to a deleted tag, the task with the old tag shows the target")
     func renamedTaskShowsTarget() async throws {
         let directory = try TemporaryDirectory()
         let renamed = try await Self.renamedSession(isDeleted: true, inRepoAt: directory)
@@ -130,7 +130,7 @@ struct TagRenameToTombstoneTests {
 
     // MARK: - Undo
 
-    @Test("undo of renameTag to a deleted tag gives the projection before the rename, and deletes the target again")
+    @Test("undo of a rename to a deleted tag gives the projection before the rename, and deletes the target again")
     func undoRestoresDeletedTarget() async throws {
         let directory = try TemporaryDirectory()
         var session = try await Self.sessionWithTarget(isDeleted: true, inRepoAt: directory).session

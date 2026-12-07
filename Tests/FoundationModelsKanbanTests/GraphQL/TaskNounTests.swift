@@ -146,7 +146,9 @@ struct TaskNounTests {
         let table = KanbanNoun.task
         #expect(table.singular == "task")
         #expect(table.plural == "tasks")
-        #expect(table.parameters["title"] == ["name"])
+        #expect(table.parameters["title"] == KanbanFieldAliases.title)
+        #expect(table.parameters["title"]?.first == "name")
+        #expect(table.parameters["column"] == KanbanFieldAliases.column)
         #expect(!(table.parameters["id"] ?? []).contains("name"))
         #expect(table.rootFields["Query"]?["diagnostics"] == nil)
         #expect(table.rootFields["Mutation"]?["removeTask"] == ["deleteTask"])

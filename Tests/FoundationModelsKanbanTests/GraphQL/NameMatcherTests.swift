@@ -26,7 +26,7 @@ struct NameMatcherTests {
         "unassignTask", "tagTask", "untagTask", "removeTask", "undeleteTask", "undoChange", "redoChange",
         "addColumn",
         "updateColumn", "removeColumn", "undeleteColumn", "addActor", "updateActor", "removeActor", "undeleteActor",
-        "addTag", "updateTag", "removeTag", "undeleteTag", "renameTag", "addComment", "updateComment",
+        "addTag", "updateTag", "removeTag", "undeleteTag", "addComment", "updateComment",
         "removeComment", "undeleteComment",
     ].map { CanonicalName(field: $0, in: .selection(type: "Mutation")) }
 
@@ -145,7 +145,7 @@ struct NameMatcherTests {
             ("doneTask", "completeTask"), ("finishTask", "completeTask"), ("closeTask", "completeTask"),
             ("labelTask", "tagTask"), ("unlabelTask", "untagTask"), ("restoreTask", "undeleteTask"),
             ("unarchiveTask", "undeleteTask"), ("recoverTask", "undeleteTask"), ("boardInit", "initBoard"),
-            ("tag_rename", "renameTag"), ("createTasks", "addTask"),
+            ("tag_edit", "updateTag"), ("createTasks", "addTask"),
         ]
     )
     func wordOrderAndSynonymsGiveMutation(name: String, expected: String) {

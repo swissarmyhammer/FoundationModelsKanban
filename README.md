@@ -171,22 +171,29 @@ let nodeChanges = try await graph.execute(query: """
 
 ### 3. Give the tool to a model
 
-`KanbanTool` is a FoundationModels `Tool` with the name `kanban`. It takes one
-GraphQL document, and it runs the document on the engine that you give it:
+`KanbanOperationTool` is the FoundationModels `Tool` with the name `kanban` that
+a host gives to a model. It has the operations of a task (`list tasks`,
+`show task`, `search tasks`, `add task`, `edit task`, `remove task`,
+`tag task`, `untag task`) and `run kanban`, which runs one GraphQL document.
+Each operation runs one GraphQL document on the engine that you give it, so the
+tool and the endpoint give the same answers:
 
 ```swift
 import FoundationModels
 
 let session = LanguageModelSession(
-    tools: [KanbanTool(graph: graph)],
+    tools: [try KanbanOperationTool(graph: graph)],
     instructions: "Use the kanban tool to read and change the task board."
 )
 let answer = try await session.respond(to: "Which task is next?")
 ```
 
-The tool does not close the engine. The tool does not run a subscription.
+`KanbanTool` is the same tool with only one GraphQL document as its arguments,
+for a host that wants that form. The tools do not close the engine. The tools
+do not run a subscription.
 
-`KanbanTool` is also a `GraphQLEndpointTool` of FoundationModelsExtras. Its
+`KanbanOperationTool` and `KanbanTool` are `GraphQLEndpointTool`s of
+FoundationModelsExtras. Their
 `graphQLEndpoints` is a list of one: the engine of the tool, also for a copy of
 the tool. `KanbanGraph` is that `GraphQLEndpoint`, with the name `kanban`, the
 version `2`, and the scope `sessionFolder`. A host gives it to a client, with the
@@ -198,7 +205,7 @@ only the board of the folder of the engine: each other board gives the error
 ### 4. Code mode
 
 In code mode, the model writes one JavaScript script that calls more than one
-tool. Put `KanbanTool` in a `MultiTool` of
+tool. Put `KanbanOperationTool` in a `MultiTool` of
 [FoundationModelsMultitool](https://github.com/swissarmyhammer/FoundationModelsMultitool),
 and give the `MultiTool` to the session:
 
@@ -206,7 +213,7 @@ and give the `MultiTool` to the session:
 import FoundationModelsMultitool
 
 let registry = try MultiTool.Builder()
-    .addTool(KanbanTool(graph: graph))
+    .withOperationTool(noun: "kanban", tool: try KanbanOperationTool(graph: graph))
     .buildRegistry()
 let session = LanguageModelSession(
     tools: [MultiTool(registry: registry)],
@@ -214,19 +221,18 @@ let session = LanguageModelSession(
 )
 ```
 
-The script calls the tool as `tools.kanban({ query, variables })`. `variables`
-can be a JavaScript object or a JSON string. This script adds a task, reads the
+The tool has one function for each operation: `tools.kanban.listTasks`,
+`showTask`, `searchTasks`, `addTask`, `editTask`, `removeTask`, `tagTask`, and
+`untagTask`. `tools.kanban.runKanban` runs one GraphQL document for all other
+work; its `variables` can be a JavaScript object or a JSON string. This script adds a task, reads the
 next task with the tag `docs`, and moves it to the `doing` column:
 
 ```js
-await tools.kanban({
-  query: `mutation($title: String!) { addTask(input: { title: $title, tags: ["docs"] }) { id } }`,
-  variables: { title: "Write the docs" }
-});
-const r = await tools.kanban({ query: `{ board { nextTask(filter: "#docs") { id title } } }` });
+await tools.kanban.addTask({ title: "Write the docs", tags: ["docs"] });
+const r = await tools.kanban.runKanban({ query: `{ board { nextTask(filter: "#docs") { id title } } }` });
 const t = r.data.board.nextTask;
 if (!t) return "no task is ready";
-const moved = await tools.kanban({
+const moved = await tools.kanban.runKanban({
   query: `mutation($id: ID!) { moveTask(input: { id: $id, column: "doing" }) { title column { name } } }`,
   variables: JSON.stringify({ id: t.id })
 });

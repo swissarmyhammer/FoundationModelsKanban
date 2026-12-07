@@ -403,7 +403,7 @@ struct NodeQueryTests {
         let taskLists = Set(try SDLSignatures.ofPublicSchema().filter { field in field.hasPrefix("tasks(") })
         let expected: Set = [
             "tasks(filter: String, first: Int = \(ListPaging.defaultSize), after: String): TaskPage",
-            "tasks(board: String, filter: String, first: Int = \(ListPaging.defaultSize), after: String): TaskPage",
+            "tasks(board: String, filter: String, first: Int = \(ListPaging.defaultSize), after: String): TaskPage!",
         ]
         #expect(taskLists == expected)
         #expect(!lines.contains { line in line.contains("deleted: Boolean") })

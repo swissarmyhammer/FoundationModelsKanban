@@ -16,7 +16,7 @@ struct VirtualTagNameTests {
         (.addTagByName, "blocked", .blocked),
         (.addTagByID, "DONE", .done),
         (.addTagByURI, "Done", .done),
-        (.renameTag, "High", .high),
+        (.updateTagNameByURI, "High", .high),
         (.updateTagName, "Done", .done),
         (.addTaskTag, "done", .done),
         (.updateTaskTag, "Low", .low),

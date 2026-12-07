@@ -262,7 +262,11 @@ struct ChangeBuilderTests {
             running: { _ in CommentTests.nodeField("undeleteTag", naming: TagMutationTests.bug) },
             changing: [(.tag, .restored)]
         ),
-        MutationCase("renameTag", running: renameBugField, changing: [(.tag, .created), (.tag, .updated)]),
+        MutationCase(
+            "updateTag with a name of a new slug",
+            running: renameBugField,
+            changing: [(.tag, .created), (.tag, .updated)]
+        ),
     ]
 
     /// The comment mutations.
@@ -301,7 +305,7 @@ struct ChangeBuilderTests {
 
     /// The case that renames the tag `bug` of the fixture task.
     static let renameWithTaggedTask = MutationCase(
-        "renameTag with a tagged task",
+        "updateTag that renames the tag of a tagged task",
         after: [{ refs in tagField(of: refs) }],
         running: renameBugField,
         changing: [(.tag, .created), (.tag, .updated)]
@@ -386,14 +390,14 @@ struct ChangeBuilderTests {
         CommentTests.nodeField("removeTag", naming: TagMutationTests.bug)
     }
 
-    /// Makes the `renameTag` field that renames `bug` to `defect`.
+    /// Makes the `updateTag` field that renames `bug` to `defect`.
     ///
     /// The field does not read the refs of the case, so the parameter has no name.
     ///
     /// - Returns: The field.
     @Sendable
     static func renameBugField(_: CaseRefs) -> String {
-        TagMutationTests.renameTag(from: TagMutationTests.bug, to: TagMutationTests.defect)
+        TagMutationTests.updateTag(renaming: TagMutationTests.bug, to: TagMutationTests.defect)
     }
 
     /// Makes the `addComment` field on the fixture task.
@@ -778,7 +782,7 @@ struct ChangeBuilderTests {
         try await Self.expectFieldsEqualQueries(of: recorded)
     }
 
-    @Test("renameTag gives a tags update of a task that has the old tag")
+    @Test("A rename with updateTag gives a tags update of a task that has the old tag")
     func renameTagUpdatesTaskTags() async throws {
         let recorded = try await Self.record(Self.renameWithTaggedTask)
         let derived = Self.updates(of: recorded, ofPatchedNodes: false)

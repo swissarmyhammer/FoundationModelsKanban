@@ -1,4 +1,5 @@
 import Foundation
+import FoundationModelsExtras
 import FoundationModels
 import FoundationModelsMetadataRegistry
 import Testing
@@ -69,21 +70,22 @@ struct KanbanSkillTests {
         let result: String?
     }
 
-    /// The `kanban` tool of the examples. It runs each call on a ``KanbanTool`` and keeps each response.
-    private struct RecordingKanbanTool: Tool {
-        /// The name of the tool: the name of ``KanbanTool``, so that a script calls `tools.kanban(...)`.
+    /// The `kanban` tool of the examples. It runs each call on a ``KanbanOperationTool``, the tool that a host mounts,
+    /// and keeps each response.
+    private struct RecordingKanbanTool: Tool, OperationDescribing {
+        /// The name of the tool: the name of ``KanbanOperationTool``, so that a script calls `tools.kanban(...)`.
         let name: String
 
-        /// The description of ``KanbanTool``.
+        /// The description of ``KanbanOperationTool``.
         let description: String
 
         /// The tool that runs each call.
-        let tool: KanbanTool
+        let tool: KanbanOperationTool
 
         /// The responses of the calls, in call order.
         let responses: ResponseRecord
 
-        /// The arguments of ``KanbanTool``.
+        /// The arguments of ``KanbanOperationTool``.
         var parameters: GenerationSchema {
             tool.parameters
         }
@@ -93,8 +95,8 @@ struct KanbanSkillTests {
         /// - Parameters:
         ///   - graph: The engine.
         ///   - responses: The record that gets each response.
-        init(graph: KanbanGraph, responses: ResponseRecord) {
-            tool = KanbanTool(graph: graph)
+        init(graph: KanbanGraph, responses: ResponseRecord) throws {
+            tool = try KanbanOperationTool(graph: graph)
             name = tool.name
             description = tool.description
             self.responses = responses
@@ -103,12 +105,26 @@ struct KanbanSkillTests {
         /// Runs one call on ``tool``, and adds the response to ``responses``.
         ///
         /// - Parameter arguments: The arguments of the call.
-        /// - Returns: The response of ``KanbanTool``.
-        /// - Throws: The error of ``KanbanTool``.
-        func call(arguments: KanbanArguments) async throws -> String {
+        /// - Returns: The answer of ``KanbanOperationTool``.
+        /// - Throws: The error of ``KanbanOperationTool``.
+        func call(arguments: GeneratedContent) async throws -> String {
             let response = try await tool.call(arguments: arguments)
             await responses.add(response)
             return response
+        }
+
+        /// The operations of ``KanbanOperationTool``, so that the host mounts one function for each.
+        var operationDescriptors: [OperationDescriptor] {
+            tool.operationDescriptors
+        }
+
+        /// Runs one call of a function of the tool, as ``call(arguments:)`` does.
+        ///
+        /// - Parameter arguments: The payload, with its `op`.
+        /// - Returns: The answer of ``KanbanOperationTool``.
+        /// - Throws: The error of ``KanbanOperationTool``.
+        func perform(_ arguments: GeneratedContent) async throws -> String {
+            try await call(arguments: arguments)
         }
     }
 
@@ -213,10 +229,10 @@ struct KanbanSkillTests {
     private static func runExamples() async throws -> Run {
         let board = try await ReadmeExamplesTests.ExampleBoard()
         let responses = ResponseRecord()
-        let tool = RecordingKanbanTool(graph: board.graph, responses: responses)
+        let tool = try RecordingKanbanTool(graph: board.graph, responses: responses)
         var results: [String] = []
         for example in try examples() {
-            let output = try await CodeModeTests.run(example.script, with: tool)
+            let output = try await CodeModeTests.run(example.script, mounting: tool)
             results.append((try? ReadmeExamplesTests.sortedJSON(output)) ?? output)
         }
         await board.graph.close()
@@ -239,6 +255,22 @@ struct KanbanSkillTests {
     func hasNoOpStyleCall() throws {
         let calls = try Self.skillText().matches(of: #/\{\s*"op"\s*:/#).map { call in String(call.output) }
         #expect(calls == [])
+    }
+
+    @Test("Each call of the skill is a function of the mounted kanban tool")
+    func eachCallIsAFunctionOfTheTool() async throws {
+        let directory = try TemporaryDirectory()
+        _ = try KanbanGraphTests.writeFixture(inRepoAt: directory.url)
+        let tool = try KanbanOperationTool(graph: KanbanGraphTests.makeGraph(at: directory.url))
+        let functions = Set(tool.operationDescriptors.map { descriptor in
+            descriptor.verb + descriptor.noun.prefix(1).uppercased() + descriptor.noun.dropFirst()
+        })
+        let calls = try Self.skillText().matches(of: #/tools\.kanban(\.([a-zA-Z]+))?\(/#).map { call in
+            call.output.2.map(String.init) ?? ""
+        }
+        await tool.graph.close()
+        #expect(!calls.isEmpty)
+        #expect(calls.filter { call in !functions.contains(call) } == [], "\(functions)")
     }
 
     @Test("The virtual tag table of the skill names each virtual tag of the Swift kanban")

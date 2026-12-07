@@ -435,7 +435,9 @@ struct NameRewriteTests {
             to: #"{ tasks(filter: "\#(Self.invalidFilter)") { nextCursor } }"#
         )
         #expect(try Self.errors(of: response).first?["path"] as? [String] == ["tasks"])
-        #expect(try KanbanGraphTests.data(of: response) as? [String: NSNull] == ["tasks": NSNull()])
+        // The root field `tasks` is not null (catalog contract: `TaskPage!`), so its error makes `data` null. The
+        // response then has no `data` key, as each response with no data has.
+        #expect(try KanbanGraphTests.object(of: response)["data"] == nil, "\(response)")
     }
 
     // MARK: - Ties and no match

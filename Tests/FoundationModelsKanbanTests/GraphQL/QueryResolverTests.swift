@@ -108,7 +108,8 @@ struct QueryResolverTests {
     func pagingReturnsEachTaskOneTime() async throws {
         let fixture = try QueryFixture()
         let firstPage = try await Self.page(of: fixture, after: nil)
-        let secondPage = try await Self.page(of: fixture, after: try #require(firstPage.nextCursor))
+        let cursor: String = try #require(firstPage.nextCursor)
+        let secondPage = try await Self.page(of: fixture, after: cursor)
         let ids = (firstPage.items + secondPage.items).map(\.id)
         let expected = [ReadinessFixture.second, ReadinessFixture.first, ReadinessFixture.third].map { text in
             QueryFixture.id(ofTask: text)

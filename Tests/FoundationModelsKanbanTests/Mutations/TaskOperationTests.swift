@@ -844,7 +844,7 @@ struct TaskOperationTests {
         let task = try AddUpdateTaskTests.fixtureTask()
         let response = try await Self.respond(
             toFields: Self.taskField("tagTask", of: task, with: Self.tagsInput(Self.bug)),
-            #"renameTag(input: { from: "\#(Self.bug)", to: "\#(Self.defect)" }) { id }"#,
+            TagMutationTests.updateTag(renaming: Self.bug, to: Self.defect, selecting: AddUpdateTaskTests.idSelection),
             Self.taskField("untagTask", of: task, with: Self.tagsInput(Self.defect), selecting: Self.tagsSelection),
             in: directory
         )
@@ -853,7 +853,7 @@ struct TaskOperationTests {
         #expect(
             KanbanGraphTests.withoutTransaction(response)
                 == Self.dataResponse(
-                    of: #""renameTag":\#(renamed),"tagTask":\#(tagged),"untagTask":\#(Self.noTagsJSON)"#
+                    of: #""tagTask":\#(tagged),"untagTask":\#(Self.noTagsJSON),"updateTag":\#(renamed)"#
                 )
         )
         let removed = [PropertyName.tags: AddUpdateTaskTests.tagRefs(Self.bug)]

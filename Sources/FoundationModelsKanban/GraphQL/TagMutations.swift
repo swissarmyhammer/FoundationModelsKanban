@@ -8,8 +8,9 @@ extension MutationName {
     /// The mutation that makes a tag. It is idempotent on the slug.
     static let addTag = "addTag"
 
-    /// The mutation that changes the name, the color, or the body of a tag. A name of a new slug renames the tag, the
-    /// same as ``renameTag`` (divergence.md C4).
+    /// The mutation that changes the name, the color, or the body of a tag. A name of a new slug renames the tag with
+    /// a redirect from the old slug (divergence.md C4, plan.md §6.2). It is the one rename of a tag: the audit of the
+    /// operations (answer K1, 2026-12-07) removed `renameTag`, which did the same work.
     static let updateTag = "updateTag"
 
     /// The mutation that makes a tag a tombstone.
@@ -17,9 +18,6 @@ extension MutationName {
 
     /// The mutation that makes a tombstoned tag live again.
     static let undeleteTag = "undeleteTag"
-
-    /// The mutation that renames a tag with a redirect (plan.md §6.2).
-    static let renameTag = "renameTag"
 }
 
 // MARK: - Arguments
@@ -62,20 +60,6 @@ private struct UpdateTagInput: ChangedColorInput, ChangedBodyInput {
 
     /// The new Markdown body of the tag: the full text. The mutation writes the diff from the current body.
     let body: FieldUpdate<String>
-}
-
-/// The `input` object of `renameTag` (plan.md §4.2, §6.2).
-private struct RenameTagInput: TargetBoardInput {
-    /// The tag to rename: a full URI, the stored form `tag/<slug>`, the slug, or a tag name. A renamed slug names the
-    /// rename target.
-    let from: NodeID
-
-    /// The new tag name. Its slug is the slug of the redirect target, also when a rename redirects that slug.
-    let to: String
-
-    /// The board of the tag when `from` is not a full URI: a board key, a repo directory name, or a path, or `nil`
-    /// for the current board (plan.md §6.6). A full URI names the tag in its own board.
-    let board: String?
 }
 
 /// The `removeTag` mutation, for its `input` type `RemoveTagInput`.
@@ -132,8 +116,7 @@ extension KanbanResolver {
     /// (plan.md §6.2).
     ///
     /// A name whose slug is the slug of the tag changes only the display name. A name whose slug is different renames
-    /// the tag, the same as `renameTag` (divergence.md C4, E1): a redirect from the old slug, or a merge into a tag
-    /// that has the new slug, and the same errors. The color and the body then go to the tag at the end of the rename.
+    /// the tag (divergence.md C4, E1): a redirect from the old slug, or a merge into a tag that has the new slug. The color and the body then go to the tag at the end of the rename.
     ///
     /// - Parameters:
     ///   - context: The context of the call.
@@ -189,29 +172,6 @@ extension KanbanResolver {
         arguments: InputArguments<NodeReferenceInput<UndeleteTagMutation>>
     ) async throws -> TagObject? {
         try await changeDeleted(to: false, ofType: .tag, context: context, arguments)
-    }
-
-    /// Resolves `Mutation.renameTag`: renames a tag with a redirect (plan.md §6.2). No task changes.
-    ///
-    /// - Parameters:
-    ///   - context: The context of the call.
-    ///   - arguments: The tag and the new name.
-    /// - Returns: The live tag at the end of the rename chain of the renamed tag.
-    /// - Throws: ``KanbanError/notFound(type:reference:)`` when no live tag has the `from` ref.
-    ///   ``KanbanError/invalidTagName(name:)`` when the new name gives an empty slug.
-    ///   ``KanbanError/reservedTagName`` when the new tag would get the slug ``Slug/reservedForBoard``.
-    ///   ``KanbanError/virtualTagName(tag:)`` when the new tag would get the name of a virtual tag as its slug.
-    ///   ``KanbanError/tagRenameCycle(path:)`` when the redirect makes a rename cycle.
-    fileprivate func renameTag(
-        context: KanbanContext,
-        arguments: InputArguments<RenameTagInput>
-    ) async throws -> TagObject? {
-        let input = arguments.input
-        let board = MutationBoard.holding(input.from, orNamed: input.board)
-        return try await context.changeNode(named: MutationName.renameTag, on: board) { work, resolver, time in
-            let source = try resolver.nodeRef(for: input.from, ofType: .tag)
-            return try work.renameTag(source, to: TagName(normalizing: input.to), at: time)
-        }
     }
 }
 
@@ -403,12 +363,6 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
                 Self.makeChangedBodyField()
             }
             .description(SchemaDescription.updateTagInput)
-            Input(RenameTagInput.self) {
-                InputField("from", at: \.from).description(SchemaDescription.renameFrom)
-                InputField("to", at: \.to).description(SchemaDescription.renameTo)
-                Self.makeTargetBoardField()
-            }
-            .description(SchemaDescription.renameTagInput)
             Self.makeNodeReferenceInput(of: RemoveTagMutation.self)
             Self.makeNodeReferenceInput(of: UndeleteTagMutation.self)
         }
@@ -428,11 +382,6 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
                 MutationName.undeleteTag,
                 at: KanbanResolver.undeleteTag,
                 description: SchemaDescription.undeleteTag
-            )
-            Self.mutationField(
-                MutationName.renameTag,
-                at: KanbanResolver.renameTag,
-                description: SchemaDescription.renameTag
             )
         }
     }

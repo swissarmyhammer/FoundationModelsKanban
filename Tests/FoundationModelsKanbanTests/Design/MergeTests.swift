@@ -309,8 +309,9 @@ extension Design {
         @Test("One branch renames bug to defect while the other adds bug to a task, and the task shows defect")
         func renameAndAddMergeToNewTag() async throws {
             let task = try AddUpdateTaskTests.fixtureTask()
+            let rename = TagMutationTests.updateTag(renaming: TagMutationTests.bug, to: TagMutationTests.defect)
             let merged = try await Self.mergedBoard(
-                runningOnMain: [TagMutationTests.renameTag(from: TagMutationTests.bug, to: TagMutationTests.defect)],
+                runningOnMain: [rename],
                 runningOnOther: [Self.tagField(naming: TagMutationTests.bug, of: task)]
             )
             let tags = try await Self.task(task, selecting: Self.tagsSelection, in: merged)["tags"]
@@ -430,8 +431,8 @@ extension Design {
             let defect = TagMutationTests.defect
             return try await mergedBoard(
                 after: [TagMutationTests.addTag(named: defect), tagField(naming: bug, of: task)],
-                runningOnMain: [TagMutationTests.renameTag(from: bug, to: defect)],
-                runningOnOther: [TagMutationTests.renameTag(from: defect, to: bug)]
+                runningOnMain: [TagMutationTests.updateTag(renaming: bug, to: defect)],
+                runningOnOther: [TagMutationTests.updateTag(renaming: defect, to: bug)]
             )
         }
 

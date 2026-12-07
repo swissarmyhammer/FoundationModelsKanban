@@ -219,12 +219,12 @@ struct ErrorCoverageTests {
         let directory = try TemporaryDirectory()
         let graph = try ColumnActorTests.makeFixtureGraph(in: directory).graph
         _ = try await KanbanGraphTests.execute(TagMutationTests.renameBugToDefect, on: graph)
-        let rename = TagMutationTests.renameTag(from: TagMutationTests.defect, to: TagMutationTests.bug)
+        let rename = TagMutationTests.updateTag(renaming: TagMutationTests.defect, to: TagMutationTests.bug)
         let response = try await CommentTests.run(rename, on: graph)
         let expected = KanbanError.tagRenameCycle(
             path: [TagMutationTests.defect, TagMutationTests.bug, TagMutationTests.defect]
         )
-        try Self.expectFailure(of: "renameTag", in: response, giving: expected, coded: "TAG_RENAME_CYCLE")
+        try Self.expectFailure(of: MutationName.updateTag, in: response, giving: expected, coded: "TAG_RENAME_CYCLE")
     }
 
     @Test("INVALID_FILTER comes back with its message, the path, and extensions.code")
@@ -236,7 +236,15 @@ struct ErrorCoverageTests {
         let expected = try #require(throws: KanbanError.self) {
             try BoardQuery(parsing: NameRewriteTests.invalidFilter)
         }
-        try Self.expectFailure(of: "tasks", in: response, giving: expected, coded: "INVALID_FILTER")
+        // The root field `tasks` is not null (catalog contract: `TaskPage!`), so its error makes `data` null. The
+        // response then has no `data` key, as each response with no data has.
+        #expect(try KanbanGraphTests.object(of: response)["data"] == nil, "\(response)")
+        let errors = try NameRewriteTests.errors(of: response)
+        #expect(errors.count == 1)
+        let error = try #require(errors.first)
+        #expect(error["message"] as? String == expected.message)
+        #expect(error["path"] as? [String] == ["tasks"])
+        #expect(Self.code(of: error) == "INVALID_FILTER")
     }
 
     @Test(

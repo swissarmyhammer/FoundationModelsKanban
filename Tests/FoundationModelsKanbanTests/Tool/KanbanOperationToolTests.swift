@@ -1,0 +1,319 @@
+import Foundation
+import FoundationModels
+import FoundationModelsExtras
+import Operations
+import Testing
+
+@testable import FoundationModelsKanban
+
+/// Tests the model tool `kanban` in its operation form (catalog contract, the noun `task`): each operation gives the
+/// answer of its endpoint field, the tool and the endpoint conform to the catalog contract, each operation that
+/// changes something says what it changes, and a page fits the room of one tool result.
+///
+/// Each test uses the fixture board of ``TaskPageTests``: 11 tasks in the column `todo`.
+@Suite("The tool kanban: the operations of the noun task, and run kanban", .watcherBudget)
+struct KanbanOperationToolTests {
+    /// A sink that drops each event.
+    private struct NoSink: OperationEventSink {
+        func post(event: OperationEvent) async {}
+    }
+
+    /// Makes the tool over the fixture board.
+    ///
+    /// - Parameter directory: The repo directory.
+    /// - Returns: The tool.
+    static func makeTool(in directory: TemporaryDirectory) async throws -> KanbanOperationTool {
+        try KanbanOperationTool(graph: try await TaskPageTests.makeGraph(in: directory))
+    }
+
+    /// Gives the answer of the tool to a JSON payload.
+    ///
+    /// - Parameters:
+    ///   - json: The payload, for example `{"op": "list tasks"}`.
+    ///   - tool: The tool.
+    ///   - room: The room of the result in characters, or `nil` for no budget.
+    /// - Returns: The JSON text of the answer.
+    static func answer(_ json: String, of tool: KanbanOperationTool, room: Int? = nil) async throws -> String {
+        guard let room else {
+            return try await tool.call(arguments: GeneratedContent(json: json))
+        }
+        let budget = ModelTextBudget(tokensLeft: { room }, countTokens: { text in text.count })
+        let context = ToolContext(
+            sessionID: .init(), runPlane: RunPlane(), sink: NoSink(), tool: "kanban", op: "kanban",
+            completionToken: "token", isCancelled: { false }, modelTextBudget: budget)
+        return try await ToolContext.$current.withValue(context) {
+            try await tool.call(arguments: GeneratedContent(json: json))
+        }
+    }
+
+    /// Gives the value of one field of the `data` of an endpoint answer as JSON text, as the tool gives it.
+    ///
+    /// - Parameters:
+    ///   - field: The field.
+    ///   - document: The document.
+    ///   - tool: The tool, for its endpoint.
+    /// - Returns: The JSON text, with sorted keys.
+    static func endpointAnswer(_ field: String, of document: String, on tool: KanbanOperationTool) async throws
+        -> String
+    {
+        let response = try await KanbanGraphTests.execute(document, on: tool.graph)
+        let value = try #require(KanbanGraphTests.data(of: response)[field], "\(response)")
+        return try KanbanToolJSON.text(value)
+    }
+
+    /// Tells if two JSON texts hold the same value. The encoder of the tool writes `\/` where the endpoint writes `/`,
+    /// so the test compares the values, not the texts.
+    ///
+    /// - Parameters:
+    ///   - first: A JSON text.
+    ///   - second: A JSON text.
+    /// - Returns: `true` for the same value.
+    static func sameJSON(_ first: String, _ second: String) throws -> Bool {
+        let options: JSONSerialization.ReadingOptions = [.fragmentsAllowed]
+        let one = try JSONSerialization.jsonObject(with: Data(first.utf8), options: options)
+        let two = try JSONSerialization.jsonObject(with: Data(second.utf8), options: options)
+        return (one as AnyObject).isEqual(two)
+    }
+
+    /// Gives one value of a JSON object text.
+    ///
+    /// - Parameters:
+    ///   - key: The key.
+    ///   - json: The JSON text.
+    /// - Returns: The value.
+    static func value(_ key: String, in json: String) throws -> Any? {
+        try #require(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])[key]
+    }
+
+    // MARK: - The contract
+
+    /// The reason of the own access rule of each mutation of the `kanban` endpoint.
+    static let ownAccessReason = """
+        The kanban endpoint keeps its own access rules; an external client writes only to its own board (decision of \
+        the user, 2026-12-07).
+        """
+
+    @Test("The tool and the endpoint conform to the catalog contract of the noun task")
+    func conforms() async throws {
+        let directory = try TemporaryDirectory()
+        let tool = try await Self.makeTool(in: directory)
+        // The kanban endpoint keeps its own access rules (decision of the user, 2026-12-07: "Keep it as today"): each
+        // mutation accepts an external viewer, which writes only to its own board. `ViewerReachTests` holds the limit:
+        // a mutation of an external viewer on another board gives UNREACHABLE_BOARD and writes nothing.
+        let response = try await KanbanGraphTests.execute("{ __schema { mutationType { fields { name } } } }", on: tool.graph)
+        let schema = try #require(KanbanGraphTests.data(of: response)["__schema"] as? [String: Any])
+        let fields = try #require((schema["mutationType"] as? [String: Any])?["fields"] as? [[String: Any]])
+        let ownAccess = Set(fields.compactMap { field in field["name"] as? String }.map { name in
+            GraphQLCatalogOwnAccess(name, reason: Self.ownAccessReason)
+        })
+        let problems = await GraphQLCatalogConformance.problems(
+            tool: tool.operationTool, endpoint: tool.graph, rules: .kanban, noun: KanbanNoun.task, columns: [.search],
+            hostMakesKey: true, ownAccess: ownAccess)
+        await tool.graph.close()
+        #expect(problems == [])
+    }
+
+    @Test("Each operation that changes something has a first sentence, and no read-only operation has a write verb")
+    func marks() throws {
+        let descriptors = try KanbanOperationTool.descriptorsForCheck()
+        #expect(OperationMarkCheck.operationsWithNoFirstSentence(in: descriptors) == [])
+        #expect(OperationMarkCheck.readOnlyOperationsWithWriteVerb(in: descriptors) == [])
+    }
+
+    @Test(
+        "Each operation declares what it does",
+        arguments: [
+            ("list tasks", [OperationFact.read]), ("show task", [.read]), ("search tasks", [.read]),
+            ("add task", [.change]), ("edit task", [.change]), ("remove task", [.delete]), ("tag task", [.change]),
+            ("untag task", [.change]), ("run kanban", [.read, .change, .delete]),
+        ]
+    )
+    func facts(op: String, facts: [OperationFact]) throws {
+        let descriptor = try #require(try KanbanOperationTool.descriptorsForCheck().first { $0.opString == op })
+        #expect(descriptor.facts == facts)
+        #expect(descriptor.isReadOnly == (facts == [.read]))
+    }
+
+    // MARK: - Reads
+
+    @Test(
+        "A read of the tool gives the answer of its endpoint field",
+        arguments: [
+            (#"{"op": "list tasks"}"#, "tasks", "{ tasks \(KanbanToolSelection.taskPage) }"),
+            (#"{"op": "show tasks"}"#, "tasks", "{ tasks \(KanbanToolSelection.taskPage) }"),
+            (
+                ##"{"op": "list tasks", "limit": 3, "filter": "#paged"}"##, "tasks",
+                ##"{ tasks(first: 3, filter: "#paged") \##(KanbanToolSelection.taskPage) }"##
+            ),
+            (
+                #"{"op": "search tasks", "query": "parser", "limit": 2}"#, "searchTasks",
+                #"{ searchTasks(query: "parser", first: 2) \#(KanbanToolSelection.searchPage) }"#
+            ),
+            (
+                #"{"op": "find tasks", "query": "parser"}"#, "searchTasks",
+                #"{ searchTasks(query: "parser") \#(KanbanToolSelection.searchPage) }"#
+            ),
+        ]
+    )
+    func readsMirrorEndpoint(call: String, field: String, document: String) async throws {
+        let directory = try TemporaryDirectory()
+        let tool = try await Self.makeTool(in: directory)
+        let toolAnswer = try await Self.answer(call, of: tool)
+        let endpointAnswer = try await Self.endpointAnswer(field, of: document, on: tool)
+        await tool.graph.close()
+        #expect(try Self.sameJSON(toolAnswer, endpointAnswer), "\(toolAnswer)")
+    }
+
+    @Test("show task gives the task with its body, and an id that no task has gives NOT_FOUND")
+    func showTask() async throws {
+        let directory = try TemporaryDirectory()
+        let tool = try await Self.makeTool(in: directory)
+        let list = try await Self.answer(#"{"op": "list tasks", "limit": 1}"#, of: tool)
+        let items = try #require(try Self.value("items", in: list) as? [[String: Any]])
+        let id = try #require(items.first?["id"] as? String)
+        let shown = try await Self.answer(#"{"op": "show task", "id": "\#(id)"}"#, of: tool)
+        let expected = try await Self.endpointAnswer(
+            "task", of: #"{ task(id: "\#(id)") { \#(KanbanToolSelection.task) } }"#, on: tool)
+        await #expect(throws: KanbanToolError.self) {
+            _ = try await Self.answer(#"{"op": "show task", "id": "no-such-task"}"#, of: tool)
+        }
+        do {
+            _ = try await Self.answer(#"{"op": "show task", "id": "no-such-task"}"#, of: tool)
+        } catch let error as KanbanToolError {
+            #expect(error.code == "NOT_FOUND")
+        }
+        await tool.graph.close()
+        #expect(try Self.sameJSON(shown, expected), "\(shown)")
+    }
+
+    @Test("A cursor that is not a cursor of the list gives INVALID_CURSOR, and a limit below 1 gives INVALID_PAGE_SIZE")
+    func pageErrors() async throws {
+        let directory = try TemporaryDirectory()
+        let tool = try await Self.makeTool(in: directory)
+        var codes: [String] = []
+        for call in [#"{"op": "list tasks", "cursor": "no cursor"}"#, #"{"op": "list tasks", "limit": 0}"#] {
+            do {
+                _ = try await Self.answer(call, of: tool)
+            } catch let error as KanbanToolError {
+                codes.append(error.code)
+            }
+        }
+        await tool.graph.close()
+        #expect(codes == ["INVALID_CURSOR", "INVALID_PAGE_SIZE"])
+    }
+
+    // MARK: - The room of a result
+
+    @Test("A page with no room gives fewer tasks, and its nextCursor gives the tasks that the cut left out")
+    func pageFitsRoom() async throws {
+        let directory = try TemporaryDirectory()
+        let tool = try await Self.makeTool(in: directory)
+        let whole = try await Self.answer(#"{"op": "list tasks", "limit": 100}"#, of: tool)
+        let all = try #require(try Self.value("items", in: whole) as? [[String: Any]]).compactMap { $0["id"] as? String }
+        // Room for about 3 tasks: the size of the page of 3.
+        let three = try await Self.answer(#"{"op": "list tasks", "limit": 3}"#, of: tool)
+        var seen: [String] = []
+        var cursor: String?
+        for _ in 0...all.count {
+            let after = cursor.map { #", "cursor": "\#($0)""# } ?? ""
+            let page = try await Self.answer(#"{"op": "list tasks", "limit": 100\#(after)}"#, of: tool, room: three.count)
+            #expect(page.count <= three.count)
+            seen += try #require(try Self.value("items", in: page) as? [[String: Any]]).compactMap { $0["id"] as? String }
+            cursor = try Self.value("nextCursor", in: page) as? String
+            if cursor == nil {
+                break
+            }
+        }
+        await tool.graph.close()
+        #expect(seen == all)
+    }
+
+    @Test("A page whose one task has no room gives the task cut, with the mark that names show task")
+    func oneTaskCut() async throws {
+        let directory = try TemporaryDirectory()
+        let tool = try await Self.makeTool(in: directory)
+        let page = try await Self.answer(#"{"op": "list tasks", "limit": 3}"#, of: tool, room: 80)
+        await tool.graph.close()
+        #expect(page.contains("[cut:"), "\(page)")
+        #expect(page.contains("Call show task with the id"), "\(page)")
+    }
+
+    // MARK: - Writes
+
+    @Test("add task makes a task, and edit task changes only the given fields and tags")
+    func addAndEdit() async throws {
+        let directory = try TemporaryDirectory()
+        let tool = try await Self.makeTool(in: directory)
+        let added = try await Self.answer(
+            #"{"op": "add task", "title": "Write the tool", "tags": ["tool", "old"]}"#, of: tool)
+        let id = try #require(try Self.value("id", in: added) as? String)
+        let edited = try await Self.answer(
+            #"{"op": "edit task", "id": "\#(id)", "addTags": ["new"], "removeTags": ["old"]}"#, of: tool)
+        await tool.graph.close()
+        #expect(try Self.value("title", in: edited) as? String == "Write the tool")
+        let tags = try #require(try Self.value("tags", in: edited) as? [[String: Any]]).compactMap { $0["name"] as? String }
+        #expect(tags.sorted() == ["new", "tool"])
+    }
+
+    @Test("edit task with a column moves the task to the end of that column")
+    func editMovesToEnd() async throws {
+        let directory = try TemporaryDirectory()
+        let tool = try await Self.makeTool(in: directory)
+        let list = try await Self.answer(#"{"op": "list tasks", "limit": 100}"#, of: tool)
+        let ids = try #require(try Self.value("items", in: list) as? [[String: Any]]).compactMap { $0["id"] as? String }
+        _ = try await Self.answer(#"{"op": "edit task", "id": "\#(ids[0])", "column": "doing"}"#, of: tool)
+        _ = try await Self.answer(#"{"op": "edit task", "id": "\#(ids[1])", "column": "doing"}"#, of: tool)
+        let doing = try await Self.answer(#"{"op": "list tasks", "filter": "column:doing"}"#, of: tool)
+        await tool.graph.close()
+        let moved = try #require(try Self.value("items", in: doing) as? [[String: Any]]).compactMap { $0["id"] as? String }
+        #expect(moved == [ids[0], ids[1]])
+    }
+
+    @Test("remove task makes a tombstone, and tag task and untag task change only the given tags")
+    func removeAndTags() async throws {
+        let directory = try TemporaryDirectory()
+        let tool = try await Self.makeTool(in: directory)
+        let added = try await Self.answer(#"{"op": "add task", "title": "Tag me"}"#, of: tool)
+        let id = try #require(try Self.value("id", in: added) as? String)
+        _ = try await Self.answer(#"{"op": "tag task", "id": "\#(id)", "tags": ["a", "b"]}"#, of: tool)
+        let untagged = try await Self.answer(#"{"op": "untag task", "id": "\#(id)", "tags": ["a"]}"#, of: tool)
+        let removed = try await Self.answer(#"{"op": "rm task", "id": "\#(id)"}"#, of: tool)
+        await tool.graph.close()
+        let tags = try #require(try Self.value("tags", in: untagged) as? [[String: Any]]).compactMap { $0["name"] as? String }
+        #expect(tags == ["b"])
+        #expect(try Self.value("deleted", in: removed) is String)
+    }
+
+    // MARK: - run kanban
+
+    @Test("run kanban gives the answer of KanbanTool, with the variables as an object or as a text")
+    func runKanban() async throws {
+        let directory = try TemporaryDirectory()
+        let tool = try await Self.makeTool(in: directory)
+        let document = #"query($filter: String) { board { tasks(filter: $filter, first: 2) { items { title } } } }"#
+        let object = try await Self.answer(
+            ##"{"op": "run kanban", "query": "\##(document)", "variables": {"filter": "#paged"}}"##, of: tool)
+        let text = try await Self.answer(
+            ##"{"op": "run kanban", "query": "\##(document)", "variables": "{\"filter\": \"#paged\"}"}"##, of: tool)
+        let plain = try await KanbanTool(graph: tool.graph).call(
+            arguments: KanbanArguments(
+                GeneratedContent(json: ##"{"query": "\##(document)", "variables": {"filter": "#paged"}}"##)))
+        await tool.graph.close()
+        #expect(try Self.sameJSON(object, plain), "\(object)")
+        #expect(try Self.sameJSON(text, plain), "\(text)")
+        #expect(plain.contains("Parser"), "\(plain)")
+    }
+}
+
+extension KanbanOperationTool {
+    /// The descriptors of the operations of the tool, for the checks of the marks, over the fixture board of
+    /// ``KanbanGraphTests``.
+    ///
+    /// - Returns: The descriptors.
+    /// - Throws: The error of the schema of the operations.
+    static func descriptorsForCheck() throws -> [OperationDescriptor] {
+        let directory = try TemporaryDirectory()
+        _ = try KanbanGraphTests.writeFixture(inRepoAt: directory.url)
+        return try KanbanOperationTool(graph: KanbanGraphTests.makeGraph(at: directory.url)).operationDescriptors
+    }
+}

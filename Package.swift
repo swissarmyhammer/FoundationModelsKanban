@@ -60,6 +60,10 @@ let metadataRegistryPackage = "FoundationModelsMetadataRegistry"
 // package is already in the graph through FoundationModelsMetadataRegistry.
 let extrasPackage = "FoundationModelsExtras"
 
+// The product of FoundationModelsExtras with the operation form of a tool: `@Operation`, `OperationTool`, and
+// `OperationResolver`. The model tool `kanban` is an `OperationTool` (catalog contract, the noun `task`).
+let operationsProduct = "Operations"
+
 // The code mode host of the tests (plan.md §9). The tests register
 // `KanbanTool` in a `MultiTool` and run a `runCode` script against it. Only the
 // test target links this package. The library does not depend on it.
@@ -126,6 +130,9 @@ let package = Package(
                 .product(name: "ULID", package: ulidPackage),
                 .product(name: metadataRegistryPackage, package: metadataRegistryPackage),
                 .product(name: extrasPackage, package: extrasPackage),
+                // The operation form of the tool `kanban` (`KanbanOperationTool`): the `@Operation` types and
+                // `OperationTool` of FoundationModelsExtras.
+                .product(name: operationsProduct, package: extrasPackage),
                 // The C API of libgit2, for the read of the board key.
                 .product(name: "libgit2", package: libgit2Package),
             ],

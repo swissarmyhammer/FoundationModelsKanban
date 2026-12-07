@@ -17,7 +17,7 @@ enum KanbanFieldAliases {
     /// The aliases that are safe at each position of a document. The old names `description` (Board, Tag, Task) and
     /// `text` (Comment) are aliases of `body` (plan.md §12, item 19). `label` is an alias of `tags`, because no field,
     /// argument, or `input` field has the name `tag`.
-    private static let everywhere: [String: [String]] = [
+    static let everywhere: [String: [String]] = [
         "body": ["description", "desc", "text", "content"],
         "tags": ["labels", "label"],
         "created": ["createdAt"],
@@ -25,7 +25,7 @@ enum KanbanFieldAliases {
     ]
 
     /// The aliases that apply to the fields of each `input` object type.
-    private static let inEachInput: [String: [String]] = [
+    static let inEachInput: [String: [String]] = [
         "body": ["notes", "details", "message", "comment"],
     ]
 
@@ -34,7 +34,7 @@ enum KanbanFieldAliases {
     ///
     /// - Parameter type: The GraphQL name of the node type in lowercase, for example `task`.
     /// - Returns: The aliases of `id`.
-    private static func refAliases(ofType type: String) -> [String] {
+    static func refAliases(ofType type: String) -> [String] {
         [type, "\(type)Id", "ref", "uri", "key"]
     }
 
@@ -51,25 +51,25 @@ enum KanbanFieldAliases {
     private static let pageSize = ["limit"]
 
     /// The aliases of the column of a task.
-    private static let column = ["state", "status", "lane", "col", "columnId", "to", "toColumn"]
+    static let column = ["state", "status", "lane", "col", "columnId", "to", "toColumn"]
 
     /// The aliases of the title of a task.
-    private static let title = ["name", "subject", "summary"]
+    static let title = ["name", "subject", "summary"]
 
     /// The aliases of the assignees of a task.
-    private static let assignees = ["assignTo", "owner", "owners"]
+    static let assignees = ["assignTo", "owner", "owners"]
 
     /// The aliases of the dependencies of a task. `blockedBy` is a synonym here, because the agent means a
     /// dependency (divergence.md Q14).
-    private static let dependsOn = [
+    static let dependsOn = [
         "dependencies", "dependency", "depends", "deps", "blockers", "prerequisites", "blockedBy",
     ]
 
     /// The aliases of the priority value of a task input (divergence.md P2 and K15).
-    private static let priority = ["prio", "urgent"]
+    static let priority = ["prio", "urgent"]
 
     /// The aliases of the version check of `UpdateTaskInput` (divergence.md §18).
-    private static let ifVersion = ["version", "expectedVersion", "baseVersion", "ifMatch", "etag"]
+    static let ifVersion = ["version", "expectedVersion", "baseVersion", "ifMatch", "etag"]
 
     /// The aliases of the avatar of an actor input (divergence.md Q19).
     private static let avatar = ["avatarUrl", "image", "imageUrl", "icon", "picture", "photo", "emoji"]
@@ -84,7 +84,7 @@ enum KanbanFieldAliases {
     ]
 
     /// The aliases of the `id` of an input that names a task.
-    private static let taskID = refAliases(ofType: "task")
+    static let taskID = refAliases(ofType: "task")
 
     /// The aliases of the `id` of an input that names a comment.
     private static let commentID = refAliases(ofType: "comment")
@@ -273,7 +273,6 @@ enum KanbanFieldAliases {
         "UpdateTagInput": nodeReference(ofType: "tag"),
         "RemoveTagInput": nodeReference(ofType: "tag"),
         "UndeleteTagInput": nodeReference(ofType: "tag"),
-        "RenameTagInput": ["from": ["tag", "old", "oldName"], "to": ["name", "new", "newName"]],
         "UndoChangeInput": reverseInput,
         "RedoChangeInput": reverseInput,
         "RepairLinksInput": linkRepair,

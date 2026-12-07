@@ -1646,22 +1646,6 @@ input UpdateTagInput {
   body: String
 }
 
-"""The fields of renameTag."""
-input RenameTagInput {
-  """
-  The tag to rename: a full URI, the stored form tag/<slug>, the slug, or a tag name. A renamed slug names the tag that it redirects to. A full URI names the board, and the board field is then ignored.
-  """
-  from: ID!
-
-  """The new tag name."""
-  to: String!
-
-  """
-  The board to change. A board key, a repo directory name, a repo path, or a kanban://<board-key> URI. No value changes the current board. The short refs of the input name nodes of this board.
-  """
-  board: String
-}
-
 """The node of removeTag."""
 input RemoveTagInput {
   """The node: a full URI or a short form."""
@@ -1955,7 +1939,7 @@ type Query {
 
     """The nextCursor of the page before. Leave it out for the first page."""
     after: String
-  ): TaskPage
+  ): TaskPage!
 
   """One task of a board by its id, or null: Board.task of that board."""
   task(
@@ -1992,7 +1976,7 @@ type Query {
 
     """The nextCursor of the page before. Leave it out for the first page."""
     after: String
-  ): TaskSearchPage
+  ): TaskSearchPage!
 }
 
 type Mutation {
@@ -2303,7 +2287,7 @@ type Mutation {
   ): Tag
 
   """
-  Changes the name, the color, or the body of a tag. A name with a new slug renames the tag, the same as renameTag.
+  Changes the name, the color, or the body of a tag. A name with a new slug renames the tag: the old slug redirects to the new slug, so each task with the old tag shows the new tag. A new slug that a tag has already merges the two tags.
   """
   updateTag(
     """
@@ -2326,16 +2310,6 @@ type Mutation {
     The input object of the call. Its type tells what each field does. The input is required: a call that sets no field sends input: {}.
     """
     input: UndeleteTagInput!
-  ): Tag
-
-  """
-  Renames a tag. The old slug redirects to the new slug, so each task with the old tag shows the new tag. A new slug that a tag has already merges the two tags.
-  """
-  renameTag(
-    """
-    The input object of the call. Its type tells what each field does. The input is required: a call that sets no field sends input: {}.
-    """
-    input: RenameTagInput!
   ): Tag
 
   """

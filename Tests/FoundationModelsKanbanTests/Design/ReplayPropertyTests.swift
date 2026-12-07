@@ -269,8 +269,8 @@ extension Design.ReplayPropertyTests {
         /// `addComment` on a task.
         case addComment
 
-        /// `renameTag` from one tag to a different tag.
-        case renameTag
+        /// `updateTag` that renames one tag to a different tag.
+        case renameTagByUpdate
 
         /// `undoChange` of the newest transaction of the session actor.
         case undo
@@ -292,7 +292,7 @@ extension Design.ReplayPropertyTests {
             case .deleteTask: MutationName.removeTask
             case .undeleteTask: MutationName.undeleteTask
             case .addComment: MutationName.addComment
-            case .renameTag: MutationName.renameTag
+            case .renameTagByUpdate: MutationName.updateTag
             case .undo: MutationName.undoChange
             case .redo: MutationName.redoChange
             }
@@ -335,10 +335,10 @@ extension Design.ReplayPropertyTests {
                 return TaskOperationTests.taskField(mutationName, of: task, with: tag)
             case .addComment:
                 return CommentTests.addComment(to: AddUpdateTaskTests.sigilRef(of: task))
-            case .renameTag:
+            case .renameTagByUpdate:
                 let source = Tests.pick(from: Tests.tags, using: &generator)
                 let target = Tests.pick(from: Tests.tags.filter { tag in tag != source }, using: &generator)
-                return TagMutationTests.renameTag(from: source, to: target)
+                return TagMutationTests.updateTag(renaming: source, to: target)
             case .undo, .redo:
                 return UndoTests.reverseField(mutationName, with: "")
             }

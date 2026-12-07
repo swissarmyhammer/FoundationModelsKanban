@@ -65,8 +65,8 @@ struct ReservedSlugTests {
         /// `addTag` with a tag URI whose local id gives the reserved slug.
         case addTagByURI
 
-        /// `renameTag` to a name that gives the reserved slug.
-        case renameTag
+        /// `updateTag` that names the tag by its full URI, with a name that gives the reserved slug.
+        case updateTagNameByURI
 
         /// `updateTag` with a name that gives the reserved slug, which renames the tag (divergence.md C4, E1).
         case updateTagName
@@ -109,7 +109,8 @@ struct ReservedSlugTests {
             case .addTagByName: TagMutationTests.addTag(named: name)
             case .addTagByID: Self.idField(MutationName.addTag, id: id)
             case .addTagByURI: Self.idField(MutationName.addTag, id: Self.uri(of: LocalRef.tag, id: id))
-            case .renameTag: TagMutationTests.renameTag(from: TagMutationTests.bug, to: name)
+            case .updateTagNameByURI:
+                TagMutationTests.updateTag(renaming: ColumnActorTests.id(of: TagMutationTests.bugTag), to: name)
             case .updateTagName: TagMutationTests.updateTag(naming: name)
             case .addTaskTag: AddUpdateTaskTests.addTask(with: TaskOperationTests.tagsInput(name))
             case .addTaskMarker: AddUpdateTaskTests.addTask(with: Self.markerBody(naming: name))
@@ -157,7 +158,7 @@ struct ReservedSlugTests {
 
         /// The document that runs before the field, or `nil` for none. A field that renames a tag needs the tag.
         var setup: String? {
-            guard self == .renameTag || self == .updateTagName else {
+            guard self == .updateTagNameByURI || self == .updateTagName else {
                 return nil
             }
             return AddUpdateTaskTests.mutation(of: TagMutationTests.addTag(named: TagMutationTests.bug))
@@ -170,8 +171,8 @@ struct ReservedSlugTests {
                 .reservedSlug(type: .column)
             case .addActorByName, .addActorByID, .addActorByURI, .addActorEnsure, .addCommentByNewActor:
                 .reservedSlug(type: .actor)
-            case .addTagByName, .addTagByID, .addTagByURI, .renameTag, .updateTagName, .addTaskTag, .addTaskMarker,
-                .updateTaskTag, .updateTaskMarker, .tagTask:
+            case .addTagByName, .addTagByID, .addTagByURI, .updateTagNameByURI, .updateTagName, .addTaskTag,
+                .addTaskMarker, .updateTaskTag, .updateTaskMarker, .tagTask:
                 .reservedTagName
             }
         }
