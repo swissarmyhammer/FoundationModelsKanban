@@ -182,8 +182,8 @@ comments:
     - [x] 14 `SKILL.md:53`: it now says that `runKanban` gives `extensions.warnings`, that each other function gives `warnings`, and that an error text names the warnings.
     Evidence: full run, 2076 tests in 179 suites passed.
   timestamp: 2026-12-07T20:34:04.732104+00:00
-position_column: doing
-position_ordinal: '80'
+position_column: done
+position_ordinal: ffdf80
 title: 'Tool: one OperationTool with list, show, search, add, edit, remove task and run kanban'
 ---
 Card 5 of the accepted design of the task operations (coordinator, 2026-12-07). Audit facts: ^g9wkhsx. It waits for the third audit of the coordinator, which decides what stays in `run kanban` (for example `assignTask`, `tagTask`, `completeTask`, `rejectTask`, `copyTask`, `moveTask` and the bulk forms).
