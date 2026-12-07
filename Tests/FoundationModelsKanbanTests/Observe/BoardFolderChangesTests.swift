@@ -276,6 +276,103 @@ struct BoardFolderChangesTests {
         await host.close()
     }
 
+    // MARK: - Nodes that the reader never saw live
+
+    /// Loads the board of the test folder as the change stream does, with no watcher: the test gives each batch.
+    ///
+    /// - Returns: The reader.
+    /// - Throws: An error when the board cannot be read.
+    func makeReader() async throws -> BoardFolderReader {
+        try await BoardFolderReader(
+            readingFolder: directory.url,
+            reportingTo: nil,
+            readingVersionsWith: FakeFileVersionSource(conflicts: [:])
+        )
+    }
+
+    /// Adds a task with a second engine, and deletes it at once.
+    ///
+    /// - Returns: The ULID text of the task.
+    /// - Throws: An error when a mutation fails.
+    func addAndDeleteTask() async throws -> String {
+        let graph = try KanbanGraphTests.makeGraph(at: directory.url)
+        let added = try Self.taskID(ofURI: try await CrossRepoFixture.addTask(with: "", on: graph))
+        let ulid = try #require(ULID(ulidString: added))
+        _ = try await CommentTests.run(TaskOperationTests.taskField(MutationName.deleteTask, of: ulid), on: graph)
+        await graph.close()
+        return added
+    }
+
+    @Test("A task that is made and deleted before the first batch is in tasksRemoved")
+    func taskDeletedBeforeFirstBatchIsRemoved() async throws {
+        var reader = try await makeReader()
+        let added = try await addAndDeleteTask()
+        let kinds = await reader.changes(after: [log.directory]).map(\.kind)
+        #expect(kinds.contains(.tasksRemoved([added])))
+    }
+
+    @Test("A task that is made and deleted before the compare of the proof is in tasksRemoved")
+    func taskDeletedBeforeProofIsRemoved() async throws {
+        let events = GivenFolderEvents()
+        let host = HostFixture.makeHost(watchingWith: events)
+        let changes = try await host.boardChanges(inFolder: directory.url)
+        let added = try await addAndDeleteTask()
+        events.give(markerOf: directory.url)
+        #expect(try await Self.waitsForRemoval(of: changes, ofTask: added, at: log.directory))
+        await host.close()
+    }
+
+    @Test("A task whose file was made and went away before the first batch is in tasksRemoved")
+    mutating func fileGoneBeforeFirstBatchIsRemoved() async throws {
+        var reader = try await makeReader()
+        let added = try KanbanGraphTests.writeTask(titled: Self.addedTitle, mintingFrom: &ids, to: log)
+        let file = log.fileURL(for: .task(added))
+        try FileManager.default.removeItem(at: file)
+        #expect(await reader.changes(after: [file]).map(\.kind) == [.tasksRemoved([added.ulidString])])
+    }
+
+    @Test("A deleted task of a new .kanban is in tasksRemoved")
+    func deletedTaskOfNewBoardIsRemoved() async throws {
+        let moved = directory.url.appending(path: "moved", directoryHint: .isDirectory)
+        try FileManager.default.moveItem(at: log.directory, to: moved)
+        var reader = try await makeReader()
+        try FileManager.default.moveItem(at: moved, to: log.directory)
+        let added = try await addAndDeleteTask()
+        let kinds = await reader.changes(after: [log.directory]).map(\.kind)
+        #expect(kinds == [.boardChanged, .tasksChanged([taskID]), .tasksRemoved([added])])
+    }
+
+    @Test("A comment that is made and deleted before the first batch gives the id of its task in tasksChanged")
+    func commentDeletedBeforeFirstBatchGivesTaskID() async throws {
+        var reader = try await makeReader()
+        let graph = try KanbanGraphTests.makeGraph(at: directory.url)
+        let taskURI = ColumnActorTests.id(of: .task(task))
+        let add = #"addComment(input: { task: "\#(taskURI)", body: "\#(Self.commentBody)" }) { id }"#
+        _ = try await CommentTests.run(add, on: graph)
+        let files = try FileManager.default.contentsOfDirectory(atPath: log.directory.appending(path: "comments").path)
+        let comment = try #require(files.first { file in file.hasSuffix(".jsonl") }).dropLast(".jsonl".count)
+        let delete = CommentTests.nodeField("deleteComment", naming: String(comment))
+        #expect(!(try await CommentTests.run(delete, on: graph)).contains("errors"))
+        await graph.close()
+        #expect(await reader.changes(after: [log.directory]).map(\.kind).contains(.tasksChanged([taskID])))
+    }
+
+    @Test("A column and a tag that are made and deleted before the first batch give boardChanged", arguments: [
+        (ColumnActorTests.addQA, CommentTests.nodeField(MutationName.deleteColumn, naming: ColumnActorTests.qaSlug)),
+        (
+            TagMutationTests.addTag(named: TagMutationTests.bug),
+            CommentTests.nodeField(MutationName.deleteTag, naming: TagMutationTests.bug)
+        ),
+    ])
+    func boardNodeDeletedBeforeFirstBatchGivesBoardChanged(add: String, delete: String) async throws {
+        var reader = try await makeReader()
+        let graph = try KanbanGraphTests.makeGraph(at: directory.url)
+        _ = try await CommentTests.run(add, on: graph)
+        #expect(!(try await CommentTests.run(delete, on: graph)).contains("errors"))
+        await graph.close()
+        #expect(await reader.changes(after: [log.directory]).map(\.kind).contains(.boardChanged))
+    }
+
     // MARK: - The board directory
 
     @Test("A remove of .kanban gives boardRemoved")

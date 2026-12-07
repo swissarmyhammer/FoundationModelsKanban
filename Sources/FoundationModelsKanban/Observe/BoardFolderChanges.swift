@@ -30,7 +30,17 @@ public struct BoardFolderChange: Hashable, Sendable {
         /// its task. Read the board again to get the new values of these tasks.
         case tasksChanged(Set<String>)
 
-        /// The ids of the tasks whose log file went away, or that a `deleteTask` made a tombstone.
+        /// The ids of the tasks that changed and that are not on the board now: the log file went away, or a
+        /// `deleteTask` made the task a tombstone.
+        ///
+        /// The list can have the id of a task that the caller does not know, and the same id can come again. For
+        /// example, a task that is made and deleted in a short time gives only this change. The stream cannot know
+        /// which tasks the caller read by itself, so it gives each such id. Remove the id when you know it, and ignore
+        /// it when you do not.
+        ///
+        /// One removal gives no change: a tool made and removed the log file of a task before the stream read it, and
+        /// the system named only the folder of the change. Nothing on the disk tells of that task. `deleteTask` keeps
+        /// the log file, so it always gives this change.
         case tasksRemoved(Set<String>)
 
         /// A column, a tag, an actor, or the board node changed. Read the board again.
@@ -332,12 +342,22 @@ struct BoardFolderReader: Sendable {
         let before = current.graph
         let refs = paths.contains(where: isDirectory) ? try current.changedRefs() : try current.changedRefs(among: paths)
         guard !refs.isEmpty else {
-            return []
+            return BoardFolderDiff(before: before, after: before, naming: namedRefs(in: paths)).changes
         }
         _ = try await current.apply(changedPaths: refs.sorted().map(log.fileURL(for:)))
         _ = current.takeChanges()
         live = current
-        return BoardFolderDiff(before: before, after: current.graph).changes
+        return BoardFolderDiff(before: before, after: current.graph, naming: namedRefs(in: paths)).changes
+    }
+
+    /// Gives the refs whose log file a batch names and that is not there now. The file of a new task can go away before
+    /// the reader reads it, and then only the path of the event tells of the task. A batch that names only a directory
+    /// gives no such ref: nothing on the disk tells of that task.
+    ///
+    /// - Parameter paths: The changed paths of the board.
+    /// - Returns: The refs.
+    private func namedRefs(in paths: [URL]) -> Set<LocalRef> {
+        Set(paths.filter { path in !FileManager.default.fileExists(atPath: path.path) }.compactMap(log.ref(ofFileAt:)))
     }
 
     /// Forgets the board after its `.kanban/` folder went away.
@@ -353,8 +373,8 @@ struct BoardFolderReader: Sendable {
 
     /// Loads the board after a new `.kanban/` folder came.
     ///
-    /// - Returns: ``BoardFolderChange/Kind/boardChanged``, and ``BoardFolderChange/Kind/tasksChanged(_:)`` with the id of each
-    ///   live task when the board has a live task.
+    /// - Returns: ``BoardFolderChange/Kind/boardChanged``, ``BoardFolderChange/Kind/tasksChanged(_:)`` with the id of each
+    ///   live task, and ``BoardFolderChange/Kind/tasksRemoved(_:)`` with the id of each tombstone.
     /// - Throws: ``EventLogError`` when a folder or a file cannot be read, or when `.kanban/` is a board of the old Rust
     ///   kanban.
     private mutating func loadNewBoard() async throws(EventLogError) -> [BoardFolderChange.Kind] {
@@ -362,8 +382,7 @@ struct BoardFolderReader: Sendable {
             return []
         }
         live = loaded
-        let ids = BoardFolderDiff.liveTaskIDs(in: loaded.graph)
-        return [.boardChanged] + (ids.isEmpty ? [] : [.tasksChanged(ids)])
+        return BoardFolderDiff(before: Graph(), after: loaded.graph).changesOfEachNode
     }
 
     /// Tells if a changed path is a path of the board: a node log, or a directory whose files the reader compares.
@@ -395,6 +414,10 @@ struct BoardFolderDiff {
     /// The graph after the change.
     let after: Graph
 
+    /// The refs that the batch names and whose log file is not there. A task of them that no graph has was made and went
+    /// away before a read.
+    var naming: Set<LocalRef> = []
+
     /// The changes, in this order: ``BoardFolderChange/Kind/boardChanged``, ``BoardFolderChange/Kind/tasksChanged(_:)``, and
     /// ``BoardFolderChange/Kind/tasksRemoved(_:)``. Each one is in the list only when it has content.
     ///
@@ -403,20 +426,15 @@ struct BoardFolderDiff {
     /// task of the new graph is changed, and the board is changed.
     var changes: [BoardFolderChange.Kind] {
         guard let refs = after.changedRefs(since: before) else {
-            return kinds(boardChanged: true, changedRefs: allTaskRefs)
+            return changesOfEachNode
         }
         let boardChanged = refs.contains { ref in Self.isBoardRef(ref) }
-        return kinds(boardChanged: boardChanged, changedRefs: refs)
+        return kinds(boardChanged: boardChanged, changedRefs: refs.union(naming))
     }
 
-    /// Gives the ids of the live tasks of a graph.
-    ///
-    /// - Parameter graph: The graph.
-    /// - Returns: The ULID text of each task that is not a tombstone.
-    static func liveTaskIDs(in graph: Graph) -> Set<String> {
-        Set(graph.allSlots.compactMap { slot in
-            graph.node(at: slot, as: TaskNode.self).flatMap { task in task.fields.isDeleted ? nil : task.id.ulidString }
-        })
+    /// The changes when each node is changed: a new board, or a graph that a full reload built again.
+    var changesOfEachNode: [BoardFolderChange.Kind] {
+        kinds(boardChanged: true, changedRefs: allTaskRefs.union(naming))
     }
 
     /// Tells if a ref is a node of the board itself, and not a task or a comment: the board, a column, a tag, or an
@@ -470,15 +488,16 @@ struct BoardFolderDiff {
         return task.flatMap { id in after.isLive(TaskNode.self, for: .task(id)) ? id.ulidString : nil }
     }
 
-    /// Gives the id of a task ref whose task was live before the change and is not live after it: its file went away,
-    /// or it became a tombstone.
+    /// Gives the id of a task ref whose task is not live after the change: its file went away, or it is a tombstone.
+    ///
+    /// The task does not have to be live before the change. A task can be made and deleted before the reader reads the
+    /// first write, and a caller can know the task from a read of its own.
     ///
     /// - Parameter ref: The changed ref.
     /// - Returns: The ULID text of the task, or `nil` when the ref is not such a task.
     private func removedTaskID(of ref: LocalRef) -> String? {
         guard
             case .task(let id) = ref,
-            before.isLive(TaskNode.self, for: ref),
             !after.isLive(TaskNode.self, for: ref)
         else {
             return nil

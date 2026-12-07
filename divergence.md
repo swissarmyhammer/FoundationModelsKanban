@@ -1403,3 +1403,12 @@ A person can type English where a filter goes, for example "bugs that alice has 
 - **The API.** `KanbanHost.watchedFolders` gives the state of each watched folder, and `KanbanHost.watchedFolderChanges()` gives the states after each change. There is no GraphQL field.
 - **The files.** `Sources/FoundationModelsKanban/FolderWatch/` holds the stream, the router, the service, and the proof, with no type of a board, so that a different package can have them.
 - **Tests.** `FolderProofTests`, with events and pauses that the test gives. No test waits for the system.
+
+## 35. The stream of a board folder gives each task that is not on the board
+
+**DECIDED (2026-12-06, card ^031epas).** `KanbanHost.boardChanges(inFolder:)` gave `tasksRemoved` only for a task that its reader saw live before. A task that was made and deleted before the first batch gave no change, and a caller that knew the task from a read of its own kept it.
+
+- **The rule.** `tasksRemoved` has each changed task that is not live after the change, also when the reader never saw it live. A new `.kanban/` gives the id of each tombstone too.
+- **A file that went away.** When the log file of a new task goes away before a read, the path of the event tells of the task. When the batch names only the folder (lost events, or the compare of §34), nothing on the disk tells of that task, and the stream gives no change for it. `deleteTask` keeps the file, so this case comes only from a tool that removes files.
+- **The caller.** An id can be unknown to the caller, and it can come again. The caller ignores an id that it does not know.
+- **Other nodes.** A comment gives the id of its task in `tasksChanged`, and a column, a tag, and an actor give `boardChanged`, also when the node was made and deleted before the first batch. These cases were correct.
