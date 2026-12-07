@@ -134,6 +134,14 @@ struct KanbanOperationToolTests {
         #expect(descriptor.isReadOnly == (facts == [.read]))
     }
 
+    @Test("The function runKanban takes the shared GraphQL arguments, so its variables can be an object")
+    func runKanbanTakesSharedArguments() throws {
+        let descriptor = try #require(try KanbanOperationTool.descriptorsForCheck().first { $0.opString == "run kanban" })
+        #expect(descriptor.parameters == GraphQLArguments.parameterDescriptors)
+        #expect(descriptor.parameters.first { $0.name == "variables" }?.type == .object)
+        #expect(descriptor.facts == [.read, .change, .delete])
+    }
+
     // MARK: - Reads
 
     @Test(

@@ -62,7 +62,27 @@ public struct KanbanOperationTool: GraphQLEndpointTool, OperationDescribing {
     public var parameters: GenerationSchema { operationTool.parameters }
 
     /// The operations of the tool, for a registry that mounts it under a noun.
-    public var operationDescriptors: [OperationDescriptor] { operationTool.operationDescriptors }
+    ///
+    /// `run kanban` has the parameters of the shared GraphQL arguments (``GraphQLArguments/parameterDescriptors``), so
+    /// that its `variables` is an object or a JSON text, as for ``KanbanTool``. A script can then send
+    /// `variables: { … }` with no `JSON.stringify`. The parameter of the `@Operation` type is a text, because a
+    /// `@Generable` value cannot be a free JSON object, and ``call(arguments:)`` changes an object to its text.
+    public var operationDescriptors: [OperationDescriptor] {
+        operationTool.operationDescriptors.map { descriptor in
+            guard descriptor.opString == RunKanban.opString else {
+                return descriptor
+            }
+            return OperationDescriptor(
+                verb: descriptor.verb,
+                noun: descriptor.noun,
+                opString: descriptor.opString,
+                description: descriptor.description,
+                parameters: GraphQLArguments.parameterDescriptors,
+                isReadOnly: descriptor.isReadOnly,
+                facts: descriptor.declaredFacts
+            )
+        }
+    }
 
     /// Runs one operation.
     ///
