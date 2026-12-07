@@ -67,8 +67,19 @@ comments:
     - evidence: review sha 26d18d4~1..26d18d4; 1 open on this card: KanbanTool.swift:70 (with README.md:443)
     - next: the implementer corrects the finding; the card stays in `review`.
   timestamp: 2026-12-07T17:17:34.912709+00:00
-position_column: review
-position_ordinal: '8180'
+- actor: claude-code
+  id: 01m98rgwdwgngtp6hm9w6sm5z3
+  text: |-
+    ### review of 26d18d4 — the 1 finding fixed in 22d8c66
+    - [x] `KanbanTool.swift:70` and `README.md:443` said "a list of tasks gives a page", but `dependsOn` and `blockedBy` are plain lists of tasks. The tool text, README and SKILL.md now name the fields that give a page: the `tasks` fields (of the board, a column, an actor and a tag), `searchTasks`, `history` and `Task.timeline`. They say that each other list is a plain list, for example `columns`, `actors`, `tags`, and the `comments`, `tags`, `dependsOn` and `blockedBy` of a task.
+    - Evidence: full run, 2043 tests in 178 suites passed. Pushed 22d8c66.
+
+    ### commit — changed
+    - evidence: c208f01, caa1cf7, 26d18d4, 22d8c66 on origin/main
+    - next: done
+  timestamp: 2026-12-07T17:23:46.236684+00:00
+position_column: done
+position_ordinal: ffdd80
 title: 'Endpoint pages: searchTasks, Column/Actor/Tag.tasks, history and timeline in pages of 10'
 ---
 Card 4 of the accepted design of the task operations (coordinator, 2026-12-07). Audit facts: ^g9wkhsx. It waits for the Extras page type (see card 2).
