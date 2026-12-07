@@ -1,27 +1,24 @@
 import Foundation
 
-/// The time limit of each wait of a test for an FSEvents event: a batch of a file watcher, a change of a scan place or
-/// of a path ref, or an event of the change feed that a watcher batch sends.
+/// Each wait of a test for the effect of a file event: a batch of a file watcher, a change of a scan place or of a path
+/// ref, or an event of the change feed that a watcher batch sends.
 ///
-/// FSEvents can give an event late, and on some runs it gives no event at all (fseventsd keeps no history on the volume
-/// of the tests). With no time limit, such a test waits forever, and the full `swift test` run never ends. With this
-/// limit, the test fails with a message that names the path and the change that it waited for, and the run continues.
+/// The wait gives the event of the changed path itself (``GivenFolderEvents``), so no test waits for fseventsd. A test
+/// that needs the event of a second path gives that event before the wait.
 ///
-/// Only a wait for an FSEvents event gets this limit. A wait for a lock, for the search, or for a load has no time
-/// limit, because no system service can lose the signal of such a wait.
+/// The wait has a time limit. When a defect loses the event, the test fails with a message that names the path and the
+/// change that it waited for, and the run continues.
 enum FolderEventWait {
     /// The number of seconds of ``timeLimit``.
     ///
-    /// The value is 60 seconds. On the development machine, FSEvents gave the event of a write 0.2 to 15 seconds after
-    /// the write, while a background index build made about 1200 file events each second (task ^4p9q125). A probe that
-    /// waited 15 seconds got 4 of 5 events. 60 seconds is four times the longest delay that was measured, so a late
-    /// event still passes the test. A lost event stops only its own test, after 60 seconds.
+    /// The event comes at once, so only a defect reaches the limit. The value is the limit of the earlier waits for
+    /// fseventsd (task ^4p9q125).
     static let timeLimitSeconds = 60
 
-    /// The longest time that a test waits for one FSEvents event.
+    /// The longest time that a test waits for the effect of one file event.
     static let timeLimit = Duration.seconds(timeLimitSeconds)
 
-    /// Runs a wait for an FSEvents event, and stops it when the time limit ends first.
+    /// Gives the event of a changed path, runs a wait for its effect, and stops the wait when the time limit ends first.
     ///
     /// The wait runs in a child task. When the time limit ends first, the child task is cancelled, and a read of an
     /// `AsyncStream` or an `AsyncThrowingStream` ends at a cancel. When the wait ends first, no read of its stream is
@@ -40,7 +37,8 @@ enum FolderEventWait {
         within limit: Duration = timeLimit,
         of wait: @escaping @Sendable () async throws -> Value
     ) async throws -> Value {
-        try await withThrowingTaskGroup(of: Value.self) { group in
+        GivenFolderEvents.shared.give(changeAt: URL(filePath: path))
+        return try await withThrowingTaskGroup(of: Value.self) { group in
             group.addTask {
                 try await wait()
             }
@@ -57,7 +55,7 @@ enum FolderEventWait {
     /// time limit.
     ///
     /// The group of ``value(waitingFor:at:within:of:)`` has two child tasks, so it always gives a first result. A
-    /// group that gives no result is a defect of the wait, not a late FSEvents event, so the error is
+    /// group that gives no result is a defect of the wait, not a lost file event, so the error is
     /// ``FolderEventWaitDefect`` and not ``FolderEventTimeout``.
     ///
     /// - Parameters:
@@ -102,7 +100,7 @@ enum FolderEventWait {
 }
 
 /// The error of a wait whose task group gave no result. The group of a wait has two child tasks, so this is a defect of
-/// the wait, not a late FSEvents event.
+/// the wait, not a lost file event.
 struct FolderEventWaitDefect: Error, CustomStringConvertible {
     /// The change that the test waited for.
     let change: String
@@ -116,7 +114,7 @@ struct FolderEventWaitDefect: Error, CustomStringConvertible {
     }
 }
 
-/// The error of a wait for an FSEvents event that did not end before its time limit.
+/// The error of a wait for a file event that did not end before its time limit.
 struct FolderEventTimeout: Error, CustomStringConvertible {
     /// The change that the test waited for.
     let change: String
@@ -129,6 +127,6 @@ struct FolderEventTimeout: Error, CustomStringConvertible {
 
     /// The message of the test failure.
     var description: String {
-        "The FSEvents event did not come before the time limit (\(limit)). The test waited for \(change) at \(path)."
+        "The file event did not come before the time limit (\(limit)). The test waited for \(change) at \(path)."
     }
 }

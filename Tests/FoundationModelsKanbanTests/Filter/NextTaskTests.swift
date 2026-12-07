@@ -26,9 +26,6 @@ struct NextTaskTests {
     /// The slug of the test tag.
     static let bug = "bug"
 
-    /// The Rust `next task` project filters, each of which now gives `INVALID_FILTER`.
-    static let projectFilters = ["$myproj", "$other", "$task-card-field-polish"]
-
     /// The slug of a column that a test adds with the same order as the first column. It sorts before
     /// ``ReadinessFixture/todo`` by slug.
     static let alpha = "alpha"
@@ -89,14 +86,6 @@ struct NextTaskTests {
         #expect(try await fixture.nextTaskULID(withFilter: "#feature") == nil)
     }
 
-    @Test("A Rust project filter gives INVALID_FILTER", arguments: projectFilters)
-    func projectFilter(filter: String) async throws {
-        var fixture = TaskQueryFixture()
-        try fixture.board.addTask(withULID: Self.first)
-        let error = try await fixture.kanbanError(of: #"{ board { nextTask(filter: "\#(filter)") { id } } }"#)
-        #expect(error.code == "INVALID_FILTER")
-    }
-
     @Test("A done task is not next")
     func ignoresDone() async throws {
         var fixture = TaskQueryFixture()
@@ -144,14 +133,14 @@ struct NextTaskTests {
         #expect(try await fixture.nextTaskULID() == Self.second)
     }
 
-    /// Each filter that names `#DELETED`, with the next task when the first task is deleted and the second task is
+    /// Each filter that names `is:deleted`, with the next task when the first task is deleted and the second task is
     /// assigned to ``alice``.
     static let deletedFilterCases: [(filter: String, next: String?)] = [
-        ("#DELETED", nil),
-        ("#DELETED || @alice", second),
+        ("is:deleted", nil),
+        ("is:deleted || @alice", second),
     ]
 
-    @Test("A filter that names #DELETED gives no deleted task as next", arguments: deletedFilterCases)
+    @Test("A filter that names is:deleted gives no deleted task as next", arguments: deletedFilterCases)
     func deletedFilterGivesNoTombstone(filter: String, next: String?) async throws {
         var fixture = TaskQueryFixture()
         fixture.board.addActor(withSlug: Self.alice, named: "Alice")

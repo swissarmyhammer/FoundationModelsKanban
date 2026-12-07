@@ -222,6 +222,8 @@ struct ScanCacheTests {
         let names = try PatchInput(node: .board, add: [PropertyName.boardIDs: [StoredRef.board(named: libID)]])
         try KanbanGraphTests.append(names, mintingFrom: &ids, to: EventLog(repositoryAt: place.lib))
         let boardLog = EventLog.boardLogURL(inRepositoryAt: place.lib)
+        // FSEvents can give the event of the make of the repo folder after the write to the board log.
+        GivenFolderEvents.shared.give(changeAt: place.lib.appending(path: BoardKey.gitDirectoryName))
         try await recorder.waitForChange(waitingFor: "the new board ID of the related board", at: boardLog) {
             try await Self.hasBoard(of: libID, on: session)
         }

@@ -28,7 +28,7 @@ struct SubscriptionTests {
 
     /// The arguments of a subscription to the task updates only. A mutation also writes the session actor, and this
     /// filter leaves out that update.
-    static let taskArguments = #"(filter: "~task")"#
+    static let taskArguments = #"(filter: "type:task")"#
 
     /// The query of the newest transaction of the current board.
     static let latestTxnQuery = "{ board { history(first: 1) { txn } } }"
@@ -66,7 +66,7 @@ struct SubscriptionTests {
         TitleFilterCase(
             // The first mutation adds the session actor, so the `totalActors` of the board summary changes, and the
             // board also has an update. The filter leaves out the actor and the board.
-            filter: { _ in "!~actor && !~board" },
+            filter: { _ in "!type:actor && !type:board" },
             addsOtherTaskFirst: false,
             proves: "A subscription with a filter that does not name DONE sends the change of a done task"
         ),
@@ -77,7 +77,7 @@ struct SubscriptionTests {
     /// Makes a subscription document with ``selection``.
     ///
     /// - Parameters:
-    ///   - arguments: The arguments of the `changes` field, for example `(filter: "~task")`, or `""` for none.
+    ///   - arguments: The arguments of the `changes` field, for example `(filter: "type:task")`, or `""` for none.
     ///   - selection: The selection of each event. The default is ``selection``.
     /// - Returns: The document.
     static func subscription(_ arguments: String, selecting selection: String = selection) -> String {
@@ -314,7 +314,7 @@ struct SubscriptionTests {
         await graph.close()
     }
 
-    @Test("A #DELETED subscription sends the change of a deleteTask, and not the change of an undeleteTask")
+    @Test("An is:deleted subscription sends the change of a deleteTask, and not the change of an undeleteTask")
     func deletedFilterLeavesOutUndelete() async throws {
         let directory = try TemporaryDirectory()
         let task = try KanbanGraphTests.writeFixture(inRepoAt: directory.url).task

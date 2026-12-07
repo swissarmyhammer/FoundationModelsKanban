@@ -52,24 +52,14 @@ struct SystemFolderEvents: FolderEventService {
     }
 
     /// The start of each stream: "now", so that FSEvents reads no history.
-    private static let sinceNow = FSEventStreamEventId(kFSEventStreamEventIdSinceNow)
+    static let sinceNow = FSEventStreamEventId(kFSEventStreamEventIdSinceNow)
 
     func startStream(
         watching paths: [String],
         routingTo router: EventRouter,
         on queue: DispatchQueue
     ) -> (any FolderEventStream)? {
-        var context = router.makeContext()
-        let created = FSEventStreamCreate(
-            kCFAllocatorDefault,
-            EventRouter.receiveEvents,
-            &context,
-            paths as CFArray,
-            Self.sinceNow,
-            Self.groupingLatency,
-            Self.streamFlags
-        )
-        guard let stream = created else {
+        guard let stream = Self.makeStream(watching: paths, routingTo: router) else {
             return nil
         }
         FSEventStreamSetDispatchQueue(stream, queue)
@@ -79,6 +69,26 @@ struct SystemFolderEvents: FolderEventService {
             return nil
         }
         return SystemFolderEventStream(stream)
+    }
+
+    /// Makes a stream of some folders that starts at ``sinceNow``, and does not start it. A test reads the folders and
+    /// the start of the stream.
+    ///
+    /// - Parameters:
+    ///   - paths: The paths of the folders.
+    ///   - router: The router that gets each group of events. The stream retains it.
+    /// - Returns: The stream, or `nil` when FSEvents cannot make it. The caller releases it.
+    static func makeStream(watching paths: [String], routingTo router: EventRouter) -> FSEventStreamRef? {
+        var context = router.makeContext()
+        return FSEventStreamCreate(
+            kCFAllocatorDefault,
+            EventRouter.receiveEvents,
+            &context,
+            paths as CFArray,
+            sinceNow,
+            groupingLatency,
+            streamFlags
+        )
     }
 }
 

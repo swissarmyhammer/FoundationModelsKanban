@@ -106,6 +106,17 @@ struct ScanMarksTests {
         #expect(Self.copyPaths(of: result.index) == [place.app.canonicalPath])
     }
 
+    @Test("A late repo change after a write of the board log reads the board log again, and the index does not expire")
+    func lateRepoChangeAfterBoardWriteNeedsNoScan() async throws {
+        let place = try ScanPlace.make()
+        let index = try await Self.scan(of: place)
+        _ = try KanbanGraphTests.writeFixture(inRepoAt: place.lib)
+        let result = index.forgetting(expiredBy: [.repo(place.lib.canonicalPath)])
+        #expect(!result.isExpired)
+        let enabled = result.index.copies.filter(\.isEnabled).map(\.directory.canonicalPath).sorted()
+        #expect(enabled == [place.app.canonicalPath, place.lib.canonicalPath])
+    }
+
     // MARK: - Helpers
 
     /// Scans a place with a key reader that runs no git.

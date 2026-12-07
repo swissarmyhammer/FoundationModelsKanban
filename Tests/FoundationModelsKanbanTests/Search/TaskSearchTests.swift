@@ -37,7 +37,10 @@ struct TaskSearchTests {
     static let limitedHitCount = 1
 
     /// The selection of each hit of a `searchTasks` query.
-    static let hitSelection = "{ task { id } score signals { bm25 trigram cosine } }"
+    static let hitSelection = "{ items { task { id } } nextCursor unknownKeys }"
+
+    /// The page size of a search that must give each hit: more than the tasks of each fixture.
+    static let fullPageSize = 10
 
     // MARK: - Response
 
@@ -51,42 +54,36 @@ struct TaskSearchTests {
 
         /// The `board` object.
         struct BoardObject: Decodable {
-            /// The hits, or `nil` when the field has an error.
-            let searchTasks: [Hit]?
+            /// The page, or `nil` when the field has an error.
+            let searchTasks: Page?
         }
 
         /// The `data` object.
         let data: DataObject
     }
 
+    /// One page of a response.
+    struct Page: Decodable {
+        /// The hits, the best match first.
+        let items: [Hit]
+
+        /// The cursor of the next page, or `nil` on the last page.
+        let nextCursor: String?
+
+        /// The metadata keys of the query that no task has.
+        let unknownKeys: [String]
+    }
+
     /// One hit of a response.
     struct Hit: Decodable {
         /// The task of the hit.
         let task: TaskID
-
-        /// The fused score of the hit.
-        let score: Double
-
-        /// The scores of each signal.
-        let signals: Signals
     }
 
     /// A task in a response: its `id`.
     struct TaskID: Decodable {
         /// The full URI of the task.
         let id: String
-    }
-
-    /// The scores of each signal of a hit.
-    struct Signals: Decodable {
-        /// The BM25 score.
-        let bm25: Double
-
-        /// The trigram score.
-        let trigram: Double
-
-        /// The cosine score, or `nil` when the search has no embedder.
-        let cosine: Double?
     }
 
     // MARK: - Fake embedders
@@ -124,18 +121,20 @@ struct TaskSearchTests {
 
     /// Gives the `searchTasks` document with some arguments.
     ///
-    /// - Parameter arguments: The text of the arguments, for example `query: "tests"`.
+    /// - Parameters:
+    ///   - arguments: The text of the arguments, for example `query: "tests"`, with no `first`.
+    ///   - first: The page size.
     /// - Returns: The document.
-    static func document(searchingWith arguments: String) -> String {
-        "{ board { name searchTasks(\(arguments)) \(hitSelection) } }"
+    static func document(searchingWith arguments: String, first: Int = fullPageSize) -> String {
+        "{ board { name searchTasks(\(arguments), first: \(first)) \(hitSelection) } }"
     }
 
-    /// Reads the hits of a response.
+    /// Reads the page of a response.
     ///
     /// - Parameter response: The response JSON text.
-    /// - Returns: The hits, or `nil` when the field is `null`.
+    /// - Returns: The page, or `nil` when the field is `null`.
     /// - Throws: An error when the response is not the expected JSON.
-    static func hits(of response: String) throws -> [Hit]? {
+    static func page(of response: String) throws -> Page? {
         try JSONDecoder().decode(SearchResponse.self, from: Data(response.utf8)).data.board.searchTasks
     }
 
@@ -153,7 +152,7 @@ struct TaskSearchTests {
         using search: TaskSearch
     ) async throws -> [Hit] {
         let response = try await fixture.respond(to: document(searchingWith: arguments), searchingWith: search)
-        return try #require(try hits(of: response))
+        return try #require(try page(of: response)).items
     }
 
     /// Searches the board of ``QueryFixture`` with a search that indexes the same board.
@@ -181,7 +180,7 @@ struct TaskSearchTests {
     /// - Throws: An error when the response is not the expected JSON, or when the field is `null`.
     static func hits(searchingWith arguments: String, on graph: KanbanGraph) async throws -> [Hit] {
         let response = try await KanbanGraphTests.execute(document(searchingWith: arguments), on: graph)
-        return try #require(try hits(of: response))
+        return try #require(try page(of: response)).items
     }
 
     /// Gives the URI of a task of ``QueryFixture``.
@@ -202,19 +201,11 @@ struct TaskSearchTests {
 
     // MARK: - Ranking
 
-    @Test("With no embedder, a search for a word in the title ranks that task first, and cosine is null")
-    func titleWordRanksTaskFirst() async throws {
-        let hits = try await Self.hits(searchingWith: Self.query(Self.titleWord))
+    @Test("A search for a word in the title ranks that task first, with and with no embedder", arguments: [false, true])
+    func titleWordRanksTaskFirst(hasEmbedder: Bool) async throws {
+        let embedder = hasEmbedder ? FakeEmbedder() : nil
+        let hits = try await Self.hits(searchingWith: Self.query(Self.titleWord), embeddingWith: embedder)
         #expect(hits.first?.task.id == Self.id(ofTask: ReadinessFixture.second))
-        #expect(!hits.isEmpty)
-        #expect(hits.allSatisfy { hit in hit.signals.cosine == nil })
-    }
-
-    @Test("With a fake embedder, cosine is set on each hit")
-    func fakeEmbedderSetsCosine() async throws {
-        let hits = try await Self.hits(searchingWith: Self.query(Self.titleWord), embeddingWith: FakeEmbedder())
-        #expect(!hits.isEmpty)
-        #expect(hits.allSatisfy { hit in hit.signals.cosine != nil })
     }
 
     @Test("With a failing embedder, the search still returns results and gives no error")
@@ -246,7 +237,7 @@ struct TaskSearchTests {
 
     @Test("A filter that names the done column keeps the done task, the same as Board.tasks")
     func columnFilterKeepsDoneTask() async throws {
-        let arguments = #"\#(Self.query(Self.doneWord)), filter: "%\#(ReadinessFixture.done)""#
+        let arguments = #"\#(Self.query(Self.doneWord)), filter: "column:\#(ReadinessFixture.done)""#
         let hits = try await Self.hits(searchingWith: arguments)
         #expect(hits.map(\.task.id) == [Self.id(ofTask: ReadinessFixture.third)])
     }
@@ -266,7 +257,7 @@ struct TaskSearchTests {
         #expect(!after.map(\.task.id).contains(deleted))
     }
 
-    @Test("A deleted task is a hit only when the filter names #DELETED, and after an undelete only when it does not")
+    @Test("A deleted task is a hit only with is:deleted, and after an undelete only when it does not")
     func deletedTaskIsHitOnlyForDeletedFilter() async throws {
         var fixture = try QueryFixture()
         let ref = LocalRef.task(try DependencyMarkersTests.ulid(of: ReadinessFixture.second))
@@ -274,7 +265,7 @@ struct TaskSearchTests {
         let search = await fixture.makeSearch()
         let task = Self.id(ofTask: ReadinessFixture.second)
         let plain = Self.query(Self.titleWord)
-        let deletedFilter = ##"\##(plain), filter: "#DELETED""##
+        let deletedFilter = ##"\##(plain), filter: "is:deleted""##
         let live = try await Self.hits(searchingWith: plain, in: fixture, using: search)
         #expect(!live.map(\.task.id).contains(task))
         let tombstones = try await Self.hits(searchingWith: deletedFilter, in: fixture, using: search)
@@ -286,13 +277,96 @@ struct TaskSearchTests {
         #expect(noTombstones.isEmpty)
     }
 
-    @Test("The first argument keeps only the first hits")
-    func firstLimitsHits() async throws {
-        let all = try await Self.hits(searchingWith: Self.query(Self.sharedWord))
-        let arguments = "\(Self.query(Self.sharedWord)), first: \(Self.limitedHitCount)"
-        let limited = try await Self.hits(searchingWith: arguments)
-        #expect(all.count > limited.count)
-        #expect(limited.map(\.task.id) == Array(all.map(\.task.id).prefix(Self.limitedHitCount)))
+    @Test("The pages of nextCursor give each hit one time, in the order of one full page")
+    func cursorGivesNextPage() async throws {
+        let fixture = try QueryFixture()
+        let search = await fixture.makeSearch()
+        let query = Self.query(Self.sharedWord)
+        let all = try await Self.hits(searchingWith: query, in: fixture, using: search).map(\.task.id)
+        var paged: [String] = []
+        var arguments = query
+        for _ in all {
+            let document = Self.document(searchingWith: arguments, first: Self.limitedHitCount)
+            let page = try #require(try Self.page(of: await fixture.respond(to: document, searchingWith: search)))
+            paged += page.items.map(\.task.id)
+            guard let next = page.nextCursor else {
+                break
+            }
+            arguments = #"\#(query), after: "\#(next)""#
+        }
+        #expect(all.count > Self.limitedHitCount)
+        #expect(paged == all)
+    }
+
+    @Test("An after value that is not a cursor of the query gives INVALID_CURSOR")
+    func wrongCursorGivesError() async throws {
+        let fixture = try QueryFixture()
+        let search = await fixture.makeSearch()
+        let first = Self.document(searchingWith: Self.query(Self.sharedWord), first: Self.limitedHitCount)
+        let page = try #require(try Self.page(of: await fixture.respond(to: first, searchingWith: search)))
+        for cursor in ["nothing", try #require(page.nextCursor)] {
+            let arguments = #"\#(Self.query(Self.titleWord)), after: "\#(cursor)""#
+            let response = try await fixture.respond(
+                to: Self.document(searchingWith: arguments),
+                searchingWith: search
+            )
+            #expect(response.contains(#""code":"INVALID_CURSOR""#), "\(response)")
+        }
+    }
+
+    /// One query of the general syntax, and the tasks that it gives.
+    struct SyntaxCase: Sendable, CustomTestStringConvertible {
+        /// The query text, as a GraphQL string holds it.
+        let query: String
+
+        /// The ULID texts of the tasks that must be the result, in any order.
+        let tasks: Set<String>
+
+        /// The query, for the test output.
+        var testDescription: String { query }
+    }
+
+    /// The cases of ``searchAndListAgree(syntaxCase:)``. They have no plain word, which only ranks in a search.
+    static let syntaxCases = [
+        SyntaxCase(query: #"\"write the tests\""#, tasks: [ReadinessFixture.second]),
+        SyntaxCase(query: "#\(QueryFixture.tagSlug)", tasks: [ReadinessFixture.first]),
+        SyntaxCase(query: "-#\(QueryFixture.tagSlug)", tasks: [ReadinessFixture.second, ReadinessFixture.third]),
+        SyntaxCase(query: "column:\(ReadinessFixture.done)", tasks: [ReadinessFixture.third]),
+        SyntaxCase(query: "@\(ReadinessFixture.doing)", tasks: [ReadinessFixture.first]),
+        SyntaxCase(query: "^\(ReadinessFixture.second)", tasks: [ReadinessFixture.second]),
+        SyntaxCase(query: "created:1971-01-01..1972-01-01", tasks: []),
+        SyntaxCase(
+            query: "created:..1971-01-01",
+            tasks: [ReadinessFixture.first, ReadinessFixture.second, ReadinessFixture.third]
+        ),
+    ]
+
+    @Test("searchTasks and tasks(filter:) give the same tasks for a query with no plain word", arguments: syntaxCases)
+    func searchAndListAgree(syntaxCase: SyntaxCase) async throws {
+        let fixture = try QueryFixture()
+        let expected = Set(syntaxCase.tasks.map(Self.id(ofTask:)))
+        let hits = try await Self.hits(
+            searchingWith: Self.query(syntaxCase.query),
+            in: fixture,
+            using: await fixture.makeSearch()
+        )
+        #expect(Set(hits.map(\.task.id)) == expected)
+        let view = BoardView(of: fixture.graph, inBoard: DependencyMarkersTests.boardKey)
+        let filter = syntaxCase.query.replacing(#"\""#, with: #"""#)
+        let listed = try TaskSelection(filtering: filter).tasks(in: view)
+        #expect(Set(listed.map(\.id.text)) == expected)
+    }
+
+    @Test("A key that no task has is in unknownKeys")
+    func unknownKeyIsNamed() async throws {
+        let fixture = try QueryFixture()
+        let response = try await fixture.respond(
+            to: Self.document(searchingWith: Self.query("project:x")),
+            searchingWith: await fixture.makeSearch()
+        )
+        let page = try #require(try Self.page(of: response))
+        #expect(page.items.isEmpty)
+        #expect(page.unknownKeys == ["project"])
     }
 
     @Test("A filter that does not parse gives null for searchTasks, and the other fields keep their data")
@@ -305,6 +379,21 @@ struct TaskSearchTests {
         )
         #expect(response.hasPrefix(#"{"data":{"board":{"name":"\#(QueryFixture.boardName)","searchTasks":null}},"#))
         #expect(response.contains(#""path":["board","searchTasks"]"#))
+    }
+
+    @Test("A wrong input of searchTasks gives the code of the search contract", arguments: [
+        (#"query: "&&""#, fullPageSize, "INVALID_QUERY"),
+        (#"query: """#, fullPageSize, "INVALID_QUERY"),
+        (#"query: "x", filter: "&&""#, fullPageSize, "INVALID_FILTER"),
+        (#"query: "x""#, 0, "INVALID_TASK"),
+    ])
+    func wrongInputGivesContractCode(arguments: String, first: Int, code: String) async throws {
+        let fixture = try QueryFixture()
+        let response = try await fixture.respond(
+            to: Self.document(searchingWith: arguments, first: first),
+            searchingWith: fixture.makeSearch()
+        )
+        #expect(response.contains(#""code":"\#(code)""#), "\(response)")
     }
 
     // MARK: - Engine and commit

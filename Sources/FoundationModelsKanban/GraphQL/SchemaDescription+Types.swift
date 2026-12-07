@@ -1,3 +1,5 @@
+import FoundationModelsMetadataRegistry
+
 /// The descriptions of the query fields and of the object types of the public schema: the `Node` interface, the
 /// board types, the task types, and the `Priority` scalar (EXTRAS-9 rule 11). Each part of the schema has a
 /// description, because the agent learns the schema with introspection.
@@ -110,14 +112,21 @@ extension SchemaDescription {
 
     /// The `Board.searchTasks` field.
     static let boardSearchTasks = """
-        The tasks that best match the query, highest score first. The filter selects the tasks the same as in tasks.
+        One page of the tasks that match the query, the best match first. A plain word ranks the tasks. It is not a \
+        test, as it is in the filter of tasks, so the two can give different tasks.
         """
 
     /// The `query` argument of `Board.searchTasks`.
-    static let searchQuery = "The search text. The search ranks whole words, parts of words, and the meaning."
+    static let searchQuery = "\(SearchQuery.syntaxSummary) \(taskKeys)"
+
+    /// The `filter` argument of `Board.searchTasks`.
+    static let searchFilter = "\(SearchQuery.syntaxSummary) This is a second query: a task must match the query and the filter."
 
     /// The `first` argument of `Board.searchTasks`.
-    static let searchFirst = pageSize(of: "hits")
+    static let searchFirst = "The largest number of tasks of the page, 1 or more. It has no default value."
+
+    /// The `after` argument of `Board.searchTasks`.
+    static let searchAfter = "The nextCursor of the page before. No value gives the first page."
 
     /// The `Board.summary` field and the `BoardSummary` type.
     static let boardSummary = "The counts of the live tasks and of the live actors of the board."
@@ -338,29 +347,22 @@ extension SchemaDescription {
 
     // MARK: - Search
 
-    /// The `TaskHit` type.
-    static let taskHit = "One task that a search found, with its score."
+    /// The `TaskSearchPage` type.
+    static let taskSearchPage = "One page of a search."
 
-    /// The `TaskHit.score` field.
-    static let hitScore = "The score of the hit from all signals, from 0 to 1. A higher score is a better match."
+    /// The `TaskSearchPage.items` field.
+    static let searchItems = "The tasks of the page, the best match first."
 
-    /// The `TaskHit.signals` field.
-    static let hitSignals = "The score of each signal. Null when the search gives no signals."
+    /// The `TaskSearchPage.nextCursor` field.
+    static let searchNextCursor = "The cursor of the next page. Give it as after. Null on the last page."
 
-    /// The `SearchSignals` type.
-    static let searchSignals = "The score of each signal of one search hit."
-
-    /// The `SearchSignals.bm25` field.
-    static let signalBM25 = "The BM25 score: the match of whole words."
-
-    /// The `SearchSignals.trigram` field.
-    static let signalTrigram = "The trigram score: the match of parts of words, also with typing errors."
-
-    /// The `SearchSignals.cosine` field.
-    static let signalCosine = """
-        The embedding cosine score: the match of the meaning. Null when the keyword searcher ranked the hit: the \
-        search has no embedder, or the embeddings of the newest task list are not done yet.
+    /// The `TaskSearchPage.unknownKeys` field.
+    static let searchUnknownKeys = """
+        The metadata keys of the query that no task has. They tell why a page is empty.
         """
+
+    /// The `TaskHit` type.
+    static let taskHit = "One task that a search found."
 
     // MARK: - Scalars
 

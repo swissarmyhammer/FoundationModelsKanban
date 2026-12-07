@@ -16,7 +16,7 @@ struct BoardWatchTests {
     func watchSendsBatchToOwner() async throws {
         let directory = try TemporaryDirectory()
         let owner = BatchOwner()
-        let started = try await StartedWatcher(watching: directory.url, in: FolderStreams())
+        let started = try await StartedWatcher(watching: directory.url, in: FolderStreams(service: GivenFolderEvents.shared))
         let watch = BoardWatch(of: started, heldWeaklyBy: owner) { owner, paths in
             await owner.record(paths)
         }
@@ -33,7 +33,7 @@ struct BoardWatchTests {
         var owner: BatchOwner? = BatchOwner()
         weak let released = owner
         let watch = BoardWatch(
-            of: try await StartedWatcher(watching: directory.url, in: FolderStreams()),
+            of: try await StartedWatcher(watching: directory.url, in: FolderStreams(service: GivenFolderEvents.shared)),
             heldWeaklyBy: try #require(owner)
         ) { owner, paths in
             await owner.record(paths)

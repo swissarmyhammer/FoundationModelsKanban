@@ -1,3 +1,5 @@
+import FoundationModelsMetadataRegistry
+
 /// The descriptions of the public schema (divergence.md R17).
 ///
 /// The agent learns the schema with introspection (plan.md §12 item 10). Introspection and the SDL show these texts,
@@ -20,15 +22,6 @@ enum SchemaDescription {
         A task ref can also be the title slug of a task, for example fix-login-bug for the title Fix login bug. A \
         ULID or a short id wins over a title slug. When two tasks have the title slug, the call uses the first \
         (a live task, then the lowest id) and gives a \(RefResolver.sharedTitleSlugWarningCode) warning.
-        """
-
-    /// The grammar of a filter (plan.md §6.3, divergence.md Q25).
-    private static let filterSyntax = """
-        Atoms: #tag, @actor, ^id, %column, ~type, and a kanban:// URI. ^id takes a ULID, a short id (^short or \
-        ^^short), or the title slug of a task, for example ^fix-login-bug; it matches each task with that id or \
-        title slug, and the tasks of the board that depend on one of them. A virtual tag, for example \
-        #\(VirtualTag.ready.rawValue), is also a #tag atom. Join atoms with && (or a space), ||, and !, and group \
-        them with ( ).
         """
 
     // MARK: - Board refs
@@ -71,21 +64,31 @@ enum SchemaDescription {
 
     // MARK: - Filters
 
-    /// The `filter` argument of a task list: `Board.tasks`, `Board.searchTasks`, and the `tasks` field of `Column`,
-    /// `Actor`, and `Tag`.
+    /// The rule of a list or a feed, which tests each item. In a search, a plain word only ranks.
+    private static let wordTest = "Here each plain word is a test: the text of the item must have it."
+
+    /// The `filter` argument of a task list: `Board.tasks`, and the `tasks` field of `Column`, `Actor`, and `Tag`.
     static let taskFilter = """
-        The filter of the tasks. \(filterSyntax) No filter gives each live task, done or not. A deleted task shows \
-        only when the filter names #\(VirtualTag.deleted.rawValue), or has a ^id or a ~task atom.
+        \(SearchQuery.syntaxSummary) \(wordTest) \(taskKeys) No filter gives each live task, done or not. A deleted \
+        task shows only with is:deleted.
+        """
+
+    /// The metadata of a task that a query can name: facts of the board, not a part of the syntax.
+    static let taskKeys = """
+        A task refers to its column, its assignees, its tags, the tasks that it depends on, and its comments. \
+        Examples: column:todo, assignee:alice, dependsOn:<task>. A virtual tag, for example \
+        #\(VirtualTag.ready.rawValue), is also a tag.
         """
 
     /// The `filter` argument of `Board.nextTask`.
-    static let nextTaskFilter = "The filter that the next task must match. \(filterSyntax)"
+    static let nextTaskFilter = "\(SearchQuery.syntaxSummary) \(wordTest) \(taskKeys)"
 
     /// The `filter` argument of the change feed: `Board.history`, `Change.updates`, and `Subscription.changes`.
     static let updateFilter = """
-        The filter of the updates. An update stays when its node matches. \(filterSyntax) No filter in history and \
-        changes keeps each update, except the updates of a deleted task: of these, only its delete stays. No filter \
-        in Change.updates keeps each update of the change.
+        \(SearchQuery.syntaxSummary) \(wordTest) An update stays when its node matches. The key type is the node type: \
+        type:task, type:column, type:tag, type:actor, type:comment, or type:board. Of the updates of a deleted task, \
+        only its delete stays, unless the filter has is:deleted. No filter in Change.updates keeps each update of the \
+        change.
         """
 
     // MARK: - Task fields

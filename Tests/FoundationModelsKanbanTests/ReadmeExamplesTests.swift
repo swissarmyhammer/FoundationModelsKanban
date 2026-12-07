@@ -333,7 +333,7 @@ struct ReadmeExamplesTests {
         #expect(nodes.allSatisfy { node in (node["id"] as? String)?.hasPrefix(prefix) == true })
     }
 
-    @Test("The history filter ~column gives the column updates of the first mutation")
+    @Test("The history filter type:column gives the column updates of the first mutation")
     func columnHistoryHasDefaultColumns() async throws {
         let (example, board) = try await Self.boardAfterFirstTask(answering: DocumentationTests.columnHistoryQuery)
         let key = try await BoardKey.read(fromRepoAt: example.root)
@@ -427,13 +427,15 @@ struct ReadmeExamplesTests {
     func newTaskShowsInFolderStream() async throws {
         let directory = try TemporaryDirectory()
         _ = try KanbanGraphTests.writeFixture(inRepoAt: directory.url)
-        let changes = try await KanbanHost.shared.boardChanges(inFolder: directory.url)
+        let host = HostFixture.makeHost()
+        let changes = try await host.boardChanges(inFolder: directory.url)
         let graph = try KanbanGraphTests.makeGraph(at: directory.url)
         let uri = try await CrossRepoFixture.addTask(with: "", on: graph)
         let added = try BoardFolderChangesTests.taskID(ofURI: uri)
         let boardDirectory = EventLog(repositoryAt: directory.url).directory
         let shows = try await BoardFolderChangesTests.waitsForChange(of: changes, ofTask: added, at: boardDirectory)
         await graph.close()
+        await host.close()
         #expect(shows)
         try Self.expectReadmeContains(Self.boardChangesCall)
     }

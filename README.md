@@ -91,8 +91,8 @@ other session. To give the related boards more search roots, to give the
 search an embedder, or to give `translateFilter` a filter model, call
 `await KanbanHost.shared.configure(locator:embedder:filterModel:)` one time,
 before the first session. A session is ready before the embeddings of its
-board are done: until then, `searchTasks` ranks with BM25 and trigram only,
-and `cosine` is null. When a session ends, call `await graph.close()`.
+board are done: until then, `searchTasks` ranks with the keyword index
+only. When a session ends, call `await graph.close()`.
 
 ### 2. Add and list tasks
 
@@ -154,7 +154,7 @@ let bugsOfAlice = try await graph.execute(query: """
     """, variables: [:], operationName: nil)
 
 let columnChanges = try await graph.execute(query: """
-    { board { history(filter: "~column", first: 5) { txn ops updates { id kind } } } }
+    { board { history(filter: "type:column", first: 5) { txn ops updates { id kind } } } }
     """, variables: [:], operationName: nil)
 
 let nodeChanges = try await graph.execute(query: """
@@ -249,7 +249,7 @@ have the tag `bug`, and the updates of each comment:
 
 ```swift
 let changes = try await graph.subscribe(query: """
-    subscription { changes(filter: "#bug || ~comment") { txn ops updates { id type kind } } }
+    subscription { changes(filter: "#bug || type:comment") { txn ops updates { id type kind } } }
     """, variables: [:], operationName: nil)
 let watcher = Task {
     for try await change in changes {
@@ -417,7 +417,7 @@ The tasks that have the tag `bug` and the assignee `alice`:
 The five newest changes that have a column update:
 
 ```graphql
-{ board { history(filter: "~column", first: 5) { txn ops updates { id kind } } } }
+{ board { history(filter: "type:column", first: 5) { txn ops updates { id kind } } } }
 ```
 
 The changes that have an update of one node:
@@ -431,16 +431,34 @@ updates of each comment. `KanbanGraph.subscribe` runs a subscription. The
 `kanban` tool does not run a subscription.
 
 ```graphql
-subscription { changes(filter: "#bug || ~comment") { txn ops updates { id type kind } } }
+subscription { changes(filter: "#bug || type:comment") { txn ops updates { id type kind } } }
 ```
 
-- `~type` keeps the updates of one node type: `~task`, `~column`, `~tag`,
-  `~actor`, `~comment`, or `~board`.
-- `^id` keeps the updates of one node. On a task, it also keeps the updates of
-  the tasks that depend on it. The id can be a ULID, a short id (`^short` or
-  `^^short`), or the slug of a task title, for example `^fix-login-bug`. A
-  title slug matches each task with that slug.
-- A task atom (`#tag`, `@actor`, `%column`) matches only a task.
+A search takes the same syntax in `query`, and it needs a page size in `first`:
+
+```graphql
+{ board { searchTasks(query: "login #bug", first: 10) { items { task { id title } } nextCursor unknownKeys } } }
+```
+
+`FoundationModelsMetadataRegistry` reads each filter and each query. Its
+[`QUERY.md`](https://github.com/swissarmyhammer/FoundationModelsMetadataRegistry/blob/main/QUERY.md)
+is the one definition of the syntax. These are the facts of a board:
+
+- The key `type` is the node type: `type:task`, `type:column`, `type:tag`,
+  `type:actor`, `type:comment`, or `type:board`.
+- The id of a node is its URI, its ULID, its short id, or its slug. The slug of
+  a task title is also an id, for example `^fix-login-bug`. A title slug
+  matches each task with that slug.
+- A task refers to its column, its assignees, its tags, its comments, and the
+  tasks that it depends on. Thus `@alice` gives the tasks of `alice`, `@todo`
+  or `column:todo` the tasks of a column, and `@fix-login-bug` the tasks that
+  depend on that task.
+- A deleted task shows only with `is:deleted`. The change feed also shows the
+  delete of each task that the filter selects.
+- `tasks`, `nextTask`, `history`, and `changes` test each item, so the text of
+  an item must have each plain word. `searchTasks` ranks, and a plain word only
+  ranks there. Thus they can give different tasks for a query with a plain
+  word.
 - `history` and `changes` take no `type`, `node`, `actor`, or `derived`
   argument. To get the author of a change, read `actor` of the `Change`.
 

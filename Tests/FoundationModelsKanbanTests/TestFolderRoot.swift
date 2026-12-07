@@ -4,7 +4,7 @@ import Foundation
 ///
 /// The folders are not in the temporary folder of the user (`/var/folders/…/T`). In a probe with no package code,
 /// FSEvents gave the event of a write in that folder after 60 to 144 s, and the event of a write in `/private/tmp`
-/// after 2.5 to 2.9 s. A test that waits for an FSEvents event has a time limit of 60 s (``FolderEventWait``), thus
+/// after 2.5 to 2.9 s. A test that waited for an FSEvents event had a time limit of 60 s (``FolderEventWait``), thus
 /// the folders of the tests are in `/private/tmp`.
 ///
 /// The path of each folder starts with `/tmp`, the symbolic link to `/private/tmp`. This is the form of

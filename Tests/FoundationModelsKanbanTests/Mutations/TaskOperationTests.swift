@@ -119,7 +119,7 @@ struct TaskOperationTests {
     private static let conflictingPlacementCode = "CONFLICTING_PLACEMENT"
 
     /// A query that lists the tombstoned tasks of the board.
-    private static let deletedTasksQuery = tasksQuery(filtering: "#DELETED")
+    private static let deletedTasksQuery = tasksQuery(filtering: "is:deleted")
 
     /// A query that lists the done tasks of the board.
     private static let doneTasksQuery = tasksQuery(filtering: "#DONE")
@@ -868,7 +868,7 @@ struct TaskOperationTests {
 
     // MARK: - deleteTask and undeleteTask
 
-    @Test("deleteTask writes delete true, the board lists do not show the task, and the #DELETED filter does")
+    @Test("deleteTask writes delete true, the board lists do not show the task, and the is:deleted filter does")
     func deleteTaskHidesTask() async throws {
         let directory = try TemporaryDirectory()
         let fixture = try ColumnActorTests.makeFixtureGraph(in: directory)
@@ -883,7 +883,7 @@ struct TaskOperationTests {
         #expect(try await Self.listedTasks(by: Self.deletedTasksQuery, on: fixture.graph) == [fixture.task])
     }
 
-    @Test("undeleteTask on a tombstone writes delete false, the board lists the task again, and #DELETED does not")
+    @Test("undeleteTask on a tombstone writes delete false, the board lists the task again, and is:deleted does not")
     func undeleteTaskRestoresTask() async throws {
         let directory = try TemporaryDirectory()
         let fixture = try ColumnActorTests.makeFixtureGraph(in: directory)

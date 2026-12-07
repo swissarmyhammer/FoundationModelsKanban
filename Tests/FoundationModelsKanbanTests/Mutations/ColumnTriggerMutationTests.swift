@@ -201,7 +201,7 @@ struct ColumnTriggerMutationTests {
         let directory = try TemporaryDirectory()
         let graph = try await Self.todo(withBody: Self.text, in: directory)
         let stream = try await SubscriptionTests.subscribe(
-            SubscriptionTests.subscription(#"(filter: "~column")"#, selecting: Self.changeSelection),
+            SubscriptionTests.subscription(#"(filter: "type:column")"#, selecting: Self.changeSelection),
             on: graph
         )
         let response = try await CommentTests.run(Self.updateTodo(with: Self.triggerInput), on: graph)

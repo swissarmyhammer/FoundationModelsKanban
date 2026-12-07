@@ -226,12 +226,11 @@ struct KanbanToolTests {
         #expect(description.contains(KanbanTool.storedLocalRefExample))
     }
 
-    @Test("The description tells that a task ref can be a title slug, and that a filter takes ^^short (Q25, C3)")
-    func descriptionNamesTheTitleSlugAndDoubleSigil() throws {
+    @Test("The description tells that a task ref can be a title slug (Q25, C3)")
+    func descriptionNamesTheTitleSlug() throws {
         let description = try Self.makeTool(inRepoAt: TemporaryDirectory().url).description
         #expect(description.contains(KanbanTool.titleSlugRefExample))
         #expect(description.contains(SchemaDescriptionTests.titleSlugName))
-        #expect(description.contains("^^"))
     }
 
     @Test("The column trigger example of the description runs, and writes the trigger and next of the column (§22)")

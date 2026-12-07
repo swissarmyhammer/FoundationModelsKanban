@@ -336,18 +336,18 @@ struct TagMutationTests {
     @Test("addTag with the name blocking makes the tag, because blocking is not a reserved name")
     func addTagNamedBlocking() async throws {
         let directory = try TemporaryDirectory()
-        let mutation = AddUpdateTaskTests.mutation(of: Self.addTag(named: FilterEvaluatorTests.blockingTag))
+        let mutation = AddUpdateTaskTests.mutation(of: Self.addTag(named: BoardQueryTests.blockingTag))
         let response = try await ColumnActorTests.respond(to: mutation, onFixtureIn: directory)
         #expect(
             KanbanGraphTests.withoutTransaction(response)
-                == #"{"data":{"addTag":\#(Self.tagJSON(FilterEvaluatorTests.blockingTag))}}"#
+                == #"{"data":{"addTag":\#(Self.tagJSON(BoardQueryTests.blockingTag))}}"#
         )
     }
 
     @Test("#BLOCKING matches the task with the real tag blocking")
     func blockingFilterMatchesRealTag() async throws {
         let directory = try TemporaryDirectory()
-        let added = try await Self.addedTask(with: Self.tags(FilterEvaluatorTests.blockingTag), in: directory)
+        let added = try await Self.addedTask(with: Self.tags(BoardQueryTests.blockingTag), in: directory)
         #expect(try await Self.respond(toFilter: "#BLOCKING", on: added.graph) == Self.oneMatch)
     }
 

@@ -3,10 +3,11 @@ import Foundation
 /// The system prompt of the filter agent (divergence.md §17, "A smart prompt"): the resource `FilterAgentPrompt.md` of
 /// the package, not text in the code.
 ///
-/// The prompt holds the grammar of the filter language, a table of each virtual tag of ``VirtualTag/allCases``, the
+/// The prompt holds the rules of the answer, a table of each virtual tag of ``VirtualTag/allCases``, the
 /// rules of the default selection, and examples. An example is a line that starts with ``englishLabel``, with a line
 /// that starts with ``filterLabel`` directly after it. The unit tests parse each example statement and run the name
-/// check on it, so an example cannot go out of date. The engine adds the vocabulary of the board after the prompt.
+/// check on it, so an example cannot go out of date. The engine adds
+/// the syntax guide of the registry and the vocabulary of the board after the prompt.
 struct FilterAgentPrompt: Sendable {
     /// One example of the prompt: an English text, and the filter statement that the filter agent writes for it.
     struct Example: Sendable, Equatable {

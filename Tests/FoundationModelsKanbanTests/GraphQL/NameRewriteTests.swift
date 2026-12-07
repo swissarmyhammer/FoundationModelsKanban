@@ -269,7 +269,7 @@ struct NameRewriteTests {
                     ("description", "body", ""), ("colunns", "columns", " { name }"),
                     ("history", "history", " { txn }"), ("getTask", "task", #"(id: "\#(Self.taskRef)") { title }"#),
                     ("listTasks", "tasks", " { totalCount }"), ("listColumns", "columns", " { name }"),
-                    ("search", "searchTasks", #"(query: "x") { score }"#), ("next", "nextTask", " { id }")]
+                    ("search", "searchTasks", #"(query: "x", first: 1) { nextCursor }"#), ("next", "nextTask", " { id }")]
     )
     func rootFieldMovesIntoBoard(written: String, canonical: String, selection: String) throws {
         let rewritten = try Self.rewritten(from: "{ \(written)\(selection) }")
@@ -381,14 +381,15 @@ struct NameRewriteTests {
 
     @Test("{ search(query:) { … } } gives the hits of board { searchTasks }, under data.search")
     func searchGivesSearchTasks() async throws {
-        let arguments = #"(query: "\#(TaskSearchTests.titleWord)") { task { title } }"#
+        let arguments = #"(query: "\#(TaskSearchTests.titleWord)", first: 1) { items { task { title } } }"#
         let data = try await Self.expectSameData(
             of: "{ search\(arguments) }",
             as: "{ board { search: searchTasks\(arguments) } }",
             under: "board",
             searchingWith: QueryFixture().makeSearch()
         )
-        #expect(try !#require(data["search"] as? [Any]).isEmpty)
+        let page = try #require(data["search"] as? [String: Any])
+        #expect(try !#require(page["items"] as? [Any]).isEmpty)
     }
 
     @Test("{ next { id } } gives the result of board { nextTask }, under data.next")

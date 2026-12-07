@@ -35,7 +35,7 @@ struct HistoryTests {
     static let bugFilterArguments = ##"(filter: "#\##(TagMutationTests.bug)")"##
 
     /// The arguments of a `history` call that keeps the updates of the deleted tasks.
-    static let deletedFilterArguments = ##"(filter: "#DELETED")"##
+    static let deletedFilterArguments = ##"(filter: "is:deleted")"##
 
     /// The arguments of a `history` call that keeps the updates of the done tasks.
     static let doneFilterArguments = ##"(filter: "#DONE")"##
@@ -234,20 +234,20 @@ struct HistoryTests {
 
     // MARK: - Filters
 
-    @Test("history(filter: \"~column\") keeps only the updates of the node type, and leaves out a Change with none")
+    @Test("history(filter: \"type:column\") keeps only the updates of the node type, and leaves out a Change with none")
     func historyNodeTypeKeepsUpdatesOfType() async throws {
         let directory = try TemporaryDirectory()
         let session = try await ChangeBuilderTests.baseSession(inRepoAt: directory).session
-        let changes = try await Self.history(with: #"(filter: "~column")"#, in: session)
+        let changes = try await Self.history(with: #"(filter: "type:column")"#, in: session)
         #expect(changes.count == Self.columnTransactionCount)
         #expect(Self.values(named: "type", of: Self.updates(of: changes)) == [NodeType.column.rawValue])
     }
 
-    @Test("history(filter: \"~task\") keeps each update of a task, also the completion that makes the task done")
+    @Test("history(filter: \"type:task\") keeps each update of a task, also the completion that makes the task done")
     func historyTaskTypeKeepsDoneTask() async throws {
         let directory = try TemporaryDirectory()
         let completed = try await Self.completedSession(inRepoAt: directory)
-        let changes = try await Self.history(with: #"(filter: "~task")"#, in: completed.session)
+        let changes = try await Self.history(with: #"(filter: "type:task")"#, in: completed.session)
         let task = ColumnActorTests.id(of: .task(completed.task))
         #expect(Self.values(named: "type", of: Self.updates(of: changes)) == [NodeType.task.rawValue])
         #expect(Self.updateTexts(of: changes.first) == ["TASK UPDATED \(task)"])
@@ -286,7 +286,7 @@ struct HistoryTests {
         #expect(changes.count > byAliceChanges.count)
     }
 
-    @Test("history(filter:) with a tag keeps only the task updates; a comment update needs ~comment in the filter")
+    @Test("history(filter:) with a tag keeps only the task updates; a comment update needs type:comment in the filter")
     func historyFilterKeepsMatchingTasks() async throws {
         let directory = try TemporaryDirectory()
         let base = try await Self.taggedSession(inRepoAt: directory) { refs in
@@ -299,12 +299,12 @@ struct HistoryTests {
         let tagged = Self.updates(of: try await Self.history(with: Self.bugFilterArguments, in: base.session))
         #expect(Self.values(named: "type", of: tagged) == [NodeType.task.rawValue])
         #expect(Self.values(named: "id", of: tagged) == [task])
-        let withComments = try await Self.history(with: ##"(filter: "#bug || ~comment")"##, in: base.session)
+        let withComments = try await Self.history(with: ##"(filter: "#bug || type:comment")"##, in: base.session)
         let types = Self.values(named: "type", of: Self.updates(of: withComments))
         #expect(types == [NodeType.task.rawValue, NodeType.comment.rawValue])
     }
 
-    @Test("history(filter: \"#DELETED\") keeps the DELETED update of a deleted task")
+    @Test("history(filter: \"is:deleted\") keeps the DELETED update of a deleted task")
     func historyDeletedFilterKeepsDeletedUpdate() async throws {
         let directory = try TemporaryDirectory()
         let base = try await Self.session(inRepoAt: directory) { refs in [ChangeBuilderTests.deleteTaskField(refs)] }
@@ -313,17 +313,18 @@ struct HistoryTests {
         #expect(Self.updateTexts(of: changes.first) == ["TASK DELETED \(task)"])
     }
 
-    @Test("history(filter:) with a tag leaves out the updates of a deleted task, the same as a task list")
-    func historyTagFilterLeavesOutDeletedTask() async throws {
+    @Test("history(filter:) with a tag keeps the delete of a task with the tag, and no other update of the deleted task")
+    func historyTagFilterKeepsOnlyDelete() async throws {
         let directory = try TemporaryDirectory()
-        let session = try await Self.taggedSession(inRepoAt: directory) { refs in
+        let base = try await Self.taggedSession(inRepoAt: directory) { refs in
             [ChangeBuilderTests.deleteTaskField(refs)]
-        }.session
-        let changes = try await Self.history(with: Self.bugFilterArguments, in: session)
-        #expect(changes.isEmpty)
+        }
+        let changes = try await Self.history(with: Self.bugFilterArguments, in: base.session)
+        let task = ColumnActorTests.id(of: .task(base.task))
+        #expect(changes.map { change in Self.updateTexts(of: change) } == [["TASK DELETED \(task)"]])
     }
 
-    @Test("After undeleteTask, history(filter: \"#DELETED\") leaves out the task, and a tag filter keeps it again")
+    @Test("After undeleteTask, history(filter: \"is:deleted\") leaves out the task, and a tag filter keeps it again")
     func historyAfterUndeleteFollowsLiveTask() async throws {
         let directory = try TemporaryDirectory()
         let base = try await Self.taggedSession(inRepoAt: directory) { refs in

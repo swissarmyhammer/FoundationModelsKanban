@@ -129,6 +129,7 @@ public actor KanbanGraph: GraphQLEndpoint {
     ///   - logWriter: The writer of the appends of each commit. The default writes the log files.
     ///   - extend: Adds test fields to the public schema, for example a field that adds a warning. The default adds no
     ///     field.
+    ///   - folderEvents: The FSEvents calls of the file watchers. The default is the FSEvents service of the system.
     ///   - fileVersions: The store of the iCloud conflict versions of the board files. The default is the store of
     ///     iCloud Drive.
     /// - Throws: An error from Graphiti when a type of the public schema is not valid.
@@ -146,6 +147,7 @@ public actor KanbanGraph: GraphQLEndpoint {
         observingBatchesWith batchObserver: (any LiveGraphObserver)? = nil,
         writingLogsWith logWriter: any EventLogWriter = FileEventLogWriter(),
         extendingSchemaWith extend: SchemaExtension? = nil,
+        watchingWith folderEvents: any FolderEventService = SystemFolderEvents(),
         readingVersionsWith fileVersions: any FileVersionSource = ICloudFileVersions()
     ) throws {
         let configuration = HostConfiguration(
@@ -158,6 +160,7 @@ public actor KanbanGraph: GraphQLEndpoint {
             filterModel: filterModel,
             batchObserver: batchObserver,
             logWriter: logWriter,
+            folderEvents: folderEvents,
             fileVersions: fileVersions
         )
         try self.init(

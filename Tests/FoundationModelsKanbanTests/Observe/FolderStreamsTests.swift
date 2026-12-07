@@ -8,7 +8,8 @@ import Testing
 /// router gives each event only to the watchers whose folder holds the path of the event.
 ///
 /// The router tests give events to the router directly, so they need no FSEvents stream. The stream tests watch
-/// their own temporary folders, wait for the batch of their own write, and stop each watcher at the end.
+/// their own temporary folders, give the event of their own write (``GivenFolderEvents``), and stop each watcher at the
+/// end.
 @Suite("Folder streams: one FSEvents stream for the folders of a host", .watcherBudget)
 struct FolderStreamsTests {
     /// The id before each event of a router test: a sink that starts at it gets each event.
@@ -258,7 +259,7 @@ struct FolderStreamsTests {
     func eachFolderGetsItsOwnEvents() async throws {
         let first = try TemporaryDirectory()
         let second = try TemporaryDirectory()
-        let streams = FolderStreams()
+        let streams = FolderStreams(service: GivenFolderEvents.shared)
         let firstWatcher = try await BoardWatcher(watching: first.url, in: streams)
         let secondWatcher = try await BoardWatcher(watching: second.url, in: streams)
         let firstFile = try Self.writeMarker(in: first.url)
@@ -273,7 +274,7 @@ struct FolderStreamsTests {
     func twoFoldersUseOneStream() async throws {
         let first = try TemporaryDirectory()
         let second = try TemporaryDirectory()
-        let streams = FolderStreams()
+        let streams = FolderStreams(service: GivenFolderEvents.shared)
         let firstWatcher = try await BoardWatcher(watching: first.url, in: streams)
         let secondWatcher = try await BoardWatcher(watching: second.url, in: streams)
         #expect(streams.folderCount == 2)
@@ -286,37 +287,6 @@ struct FolderStreamsTests {
         #expect(await streams.streamCount == 0)
     }
 
-    @Test("A write before the add of a second folder reaches the first watcher as its event or as a compare batch")
-    func writeBeforeAddArrives() async throws {
-        let first = try TemporaryDirectory()
-        let second = try TemporaryDirectory()
-        let streams = FolderStreams()
-        let firstWatcher = try await BoardWatcher(watching: first.url, in: streams)
-        let file = try Self.writeMarker(in: first.url)
-        let secondWatcher = try await BoardWatcher(watching: second.url, in: streams)
-        let change = "a batch that holds the marker file, or the folder itself so that the receiver compares each file"
-        let (batches, folder) = (firstWatcher.batches, first.url)
-        let isReached = try await BoardWatcherTests.hasBatch(in: batches, waitingFor: change, at: file) { batch in
-            BoardWatcherTests.batch(batch, holds: file) || BoardWatcherTests.batch(batch, holds: folder)
-        }
-        #expect(isReached)
-        await firstWatcher.stop()
-        await secondWatcher.stop()
-    }
-
-    @Test("A write just after a second folder is added reaches the watcher of the second folder")
-    func writeAfterAddArrives() async throws {
-        let first = try TemporaryDirectory()
-        let second = try TemporaryDirectory()
-        let streams = FolderStreams()
-        let firstWatcher = try await BoardWatcher(watching: first.url, in: streams)
-        let secondWatcher = try await BoardWatcher(watching: second.url, in: streams)
-        let file = try Self.writeMarker(in: second.url)
-        #expect(try await BoardWatcherTests.hasBatch(in: secondWatcher.batches, holding: file))
-        await firstWatcher.stop()
-        await secondWatcher.stop()
-    }
-
     @Test("A folder named with other letter case gets the events of the folder")
     func otherLetterCaseGetsEvents() async throws {
         let directory = try TemporaryDirectory()
@@ -326,7 +296,7 @@ struct FolderStreamsTests {
             directoryHint: .isDirectory
         )
         try #require(renamed.lastPathComponent != name)
-        let watcher = try await BoardWatcher(watching: renamed, in: FolderStreams())
+        let watcher = try await BoardWatcher(watching: renamed, in: FolderStreams(service: GivenFolderEvents.shared))
         let file = try Self.writeMarker(in: directory.url)
         #expect(try await BoardWatcherTests.hasBatch(in: watcher.batches, holding: file))
         await watcher.stop()

@@ -9,7 +9,7 @@ import ULID
 /// Tests the file watcher of the live graph: the FSEvents stream, the batches through the serial gate, the filter of
 /// the file signatures, and `close()` (plan.md §5.6, §12 item 25).
 ///
-/// FSEvents gives a batch some milliseconds after a write. Each test waits for a definite signal: a batch that the
+/// Each test gives the event of its write (``GivenFolderEvents``), and waits for a definite signal: a batch that the
 /// engine applies, or a batch of a second watcher. The wait ends when the signal comes, or it fails at the time limit
 /// of ``FolderEventWait``. A test that expects no batch does not wait for one: it reads the watch state of the engine
 /// directly (the active watch, and if its watcher runs), because no wait can show that a batch does not come.
@@ -219,6 +219,7 @@ struct BoardWatcherTests {
         let graph = try KanbanGraphTests.makeGraph(at: directory.url, observingBatchesWith: recorder)
         let update = AddUpdateTaskTests.mutation(of: UndoTests.titleField(KanbanGraphTests.laterTitle, of: task))
         _ = try await KanbanGraphTests.execute(update, on: graph)
+        GivenFolderEvents.shared.give(changeAt: log.fileURL(for: .task(task)))
         let marker = try KanbanGraphTests.writeTask(titled: KanbanGraphTests.taskTitle, mintingFrom: &ids, to: log)
         let markerFile = log.fileURL(for: .task(marker))
         #expect(try await Self.hasBatch(in: recorder.batches, holding: markerFile))
@@ -268,7 +269,7 @@ struct BoardWatcherTests {
         try #require(await !watch.watcher.isRunning)
         #expect(watch.consumer.isCancelled)
         #expect(await graph.activeWatch == nil)
-        let probe = try await BoardWatcher(watching: log.directory, in: FolderStreams())
+        let probe = try await BoardWatcher(watching: log.directory, in: FolderStreams(service: GivenFolderEvents.shared))
         let task = try KanbanGraphTests.writeTask(titled: KanbanGraphTests.laterTitle, mintingFrom: &ids, to: log)
         let taskFile = log.fileURL(for: .task(task))
         #expect(try await Self.hasBatch(in: probe.batches, holding: taskFile))

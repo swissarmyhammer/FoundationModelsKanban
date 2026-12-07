@@ -3,14 +3,13 @@ import Testing
 
 @testable import FoundationModelsKanban
 
-/// Tests the evaluation of a parsed filter against the tasks of one board (plan.md §6.3).
+/// Tests the metadata and the cross references that a node gives to the general search (``NodeSearchItem``), with the
+/// queries that name them (``BoardQuery``).
 ///
-/// The tag, assignee, ref, AND, OR, NOT, and combined cases are a port of the evaluator tests in the Rust file
-/// `swissarmyhammer-filter-expr/src/lib.rs`, without the removed `$project` atom. The marker, virtual tag, keyword,
-/// slug-of-name, and "names nothing" cases are a port of the Rust kanban tests `tests/filter_integration.rs` and
-/// `src/task/list.rs`. The `%column` atom, the `kanban://` URLs, and the rename redirect are new.
-@Suite("Filter evaluator")
-struct FilterEvaluatorTests {
+/// The parser and the test of a query are in FoundationModelsMetadataRegistry, with their tests. These tests prove that
+/// the facts of a board are in the items.
+@Suite("Board query: the metadata and the cross references of a node")
+struct BoardQueryTests {
     /// The ULID text of the first task of the sample board.
     static let first = ReadinessFixture.first
 
@@ -116,10 +115,14 @@ struct FilterEvaluatorTests {
     ///   - filter: The parsed filter.
     ///   - board: The board.
     /// - Returns: The local refs of the nodes that match, in slot order.
-    static func matchingRefs(of filter: FilterExpr, in board: ReadinessFixture) -> [LocalRef] {
-        let evaluator = FilterEvaluator(evaluating: filter, over: board.readiness, inBoard: boardKey)
+    static func matchingRefs(of filter: BoardQuery, in board: ReadinessFixture) -> [LocalRef] {
+        let view = BoardView(of: board.graph, inBoard: boardKey)
         return board.graph.allSlots.compactMap { slot in
-            evaluator.matches(nodeAt: slot) ? board.graph.node(at: slot)?.ref : nil
+            guard let node = board.graph.node(at: slot) else {
+                return nil
+            }
+            let item = NodeSearchItem(of: node, at: slot, in: view)
+            return BoardQuery?.some(filter).matches(item, showingDeleted: true) ? node.ref : nil
         }
     }
 
@@ -133,7 +136,7 @@ struct FilterEvaluatorTests {
     /// - Returns: The local refs of the nodes that match, in slot order.
     /// - Throws: An error when the filter does not parse.
     static func matchingRefs(of filter: String, in board: ReadinessFixture) throws -> [LocalRef] {
-        matchingRefs(of: try FilterExpr(parsing: filter), in: board)
+        matchingRefs(of: try BoardQuery(parsing: filter), in: board)
     }
 
     /// Parses a filter and evaluates it against each node of a board, of each node type.
@@ -166,7 +169,7 @@ struct FilterEvaluatorTests {
     ///   - filter: The parsed filter.
     ///   - board: The board.
     /// - Returns: The ULID texts of the tasks that match, in slot order.
-    static func matches(of filter: FilterExpr, in board: ReadinessFixture) -> [String] {
+    static func matches(of filter: BoardQuery, in board: ReadinessFixture) -> [String] {
         taskULIDs(in: matchingRefs(of: filter, in: board))
     }
 
@@ -226,9 +229,11 @@ struct FilterEvaluatorTests {
         #expect(try Self.sampleMatches(of: "@will") == [Self.second])
     }
 
-    @Test("A ref atom matches the task and the tasks that depend on it")
+    @Test("^ gives the task itself, and @ gives the tasks that depend on it")
     func refMatch() throws {
-        #expect(try Self.sampleMatches(of: "^\(Self.first)") == [Self.first, Self.second])
+        #expect(try Self.sampleMatches(of: "^\(Self.first)") == [Self.first])
+        #expect(try Self.sampleMatches(of: "@\(Self.first)") == [Self.second])
+        #expect(try Self.sampleMatches(of: "dependsOn:\(Self.first)") == [Self.second])
     }
 
     @Test("AND needs the two sides")
@@ -356,7 +361,7 @@ struct FilterEvaluatorTests {
         #expect(try Self.matches(of: "#bug-fix", in: board) == [Self.second])
     }
 
-    @Test("A tag atom with _ matches a marker with _, and the text before the _ does not")
+    @Test("The slug of a marker with _ matches the marker, and the text before the _ does not")
     func markerWithUnderscore() throws {
         var board = ReadinessFixture()
         board.addTag(withSlug: TagMarkersTests.underscoreMarkerSlug)
@@ -364,14 +369,14 @@ struct FilterEvaluatorTests {
         let body = ReadinessFixture.fields(body: "#\(TagMarkersTests.underscoreMarker) found")
         try board.addTask(withULID: Self.first, fields: body)
         try board.addTask(withULID: Self.second)
-        #expect(try Self.matches(of: "#\(TagMarkersTests.underscoreMarker)", in: board) == [Self.first])
+        #expect(try Self.matches(of: "#\(TagMarkersTests.underscoreMarkerSlug)", in: board) == [Self.first])
         #expect(try Self.matches(of: "#\(TagMarkersTests.underscoreMarkerHead)", in: board) == [])
     }
 
     @Test("An assignee atom matches the slug of the actor name")
     func assigneeSlugOfName() throws {
         #expect(try Self.sampleMatches(of: "@alice-smith") == [Self.first])
-        #expect(try Self.sampleMatches(of: "@Alice_Smith") == [Self.first])
+        #expect(try Self.sampleMatches(of: #"assignee:"alice smith""#) == [Self.first])
     }
 
     @Test("An assignee atom ignores case")
@@ -394,7 +399,7 @@ struct FilterEvaluatorTests {
 
     // MARK: - Tags
 
-    @Test("A tag atom follows the rename redirect from an edge")
+    @Test("A task with an edge to a renamed tag has the new name and the old name")
     func renamedTagEdge() throws {
         #expect(try Self.sampleMatches(of: "#defect") == [Self.fourth])
         #expect(try Self.sampleMatches(of: "#old") == [Self.fourth])
@@ -413,63 +418,55 @@ struct FilterEvaluatorTests {
 
     @Test("A column atom matches the tasks in the column")
     func columnMatch() throws {
-        #expect(try Self.sampleMatches(of: "%todo") == [Self.first, Self.fourth])
-        #expect(try Self.sampleMatches(of: "%done") == [Self.third])
+        #expect(try Self.sampleMatches(of: "column:todo") == [Self.first, Self.fourth])
+        #expect(try Self.sampleMatches(of: "column:done") == [Self.third])
     }
 
     @Test("A column atom matches the slug of the column name")
     func columnSlugOfName() throws {
-        #expect(try Self.sampleMatches(of: "%in-progress") == [Self.second])
-        #expect(try Self.sampleMatches(of: "%In_Progress") == [Self.second])
+        #expect(try Self.sampleMatches(of: "column:in-progress") == [Self.second])
+        #expect(try Self.sampleMatches(of: #"@"In Progress""#) == [Self.second])
     }
 
     @Test("A column atom ignores case")
     func columnCaseInsensitive() throws {
-        #expect(try Self.sampleMatches(of: "%DOING") == [Self.second])
+        #expect(try Self.sampleMatches(of: "column:DOING") == [Self.second])
     }
 
     @Test("A task with no column shows in the first column")
     func taskWithNoColumn() throws {
         var board = ReadinessFixture()
         try board.addTask(withULID: Self.first, inColumn: nil)
-        #expect(try Self.matches(of: "%todo", in: board) == [Self.first])
+        #expect(try Self.matches(of: "column:todo", in: board) == [Self.first])
     }
 
     @Test("A column atom that names nothing matches nothing")
     func unknownColumn() throws {
-        #expect(try Self.sampleMatches(of: "%nowhere").isEmpty)
+        #expect(try Self.sampleMatches(of: "column:nowhere").isEmpty)
     }
 
     @Test("A column atom with a column and a tag")
     func columnWithReady() throws {
-        #expect(try Self.sampleMatches(of: "%doing || (%todo && #READY)") == [Self.first, Self.second])
+        #expect(try Self.sampleMatches(of: "column:doing || (column:todo && #READY)") == [Self.first, Self.second])
     }
 
     // MARK: - Refs
 
     @Test("A ref atom matches a dependency from a body marker")
     func refMarker() throws {
-        #expect(try Self.sampleMatches(of: "^\(Self.second)") == [Self.second, Self.third])
+        #expect(try Self.sampleMatches(of: "@\(Self.second)") == [Self.third])
     }
 
     @Test("A ref atom accepts the short id in each case")
     func refShortID() throws {
         let shortID = ShortID(ofULIDString: Self.first).value
-        #expect(try Self.sampleMatches(of: "^\(shortID)") == [Self.first, Self.second])
-        #expect(try Self.sampleMatches(of: "^\(shortID.uppercased())") == [Self.first, Self.second])
+        #expect(try Self.sampleMatches(of: "^\(shortID)") == [Self.first])
+        #expect(try Self.sampleMatches(of: "@\(shortID.uppercased())") == [Self.second])
     }
 
     @Test("A ref atom accepts the full ULID in lowercase")
     func refLowercaseULID() throws {
-        #expect(try Self.sampleMatches(of: "^\(Self.first.lowercased())") == [Self.first, Self.second])
-    }
-
-    @Test("A ULID prefix resolves among the task and its dependencies, as in Rust")
-    func refPrefix() throws {
-        // `01KT6R` starts the first and the second ULID. For the second task, its two candidates make the prefix
-        // ambiguous, so it does not match. For the third task, the one candidate is the second task.
-        #expect(try Self.sampleMatches(of: "^01KT6R") == [Self.first, Self.third])
-        #expect(try Self.sampleMatches(of: "^01KT6R6") == [Self.first, Self.second])
+        #expect(try Self.sampleMatches(of: "^\(Self.first.lowercased())") == [Self.first])
     }
 
     @Test("A ref atom that names nothing matches nothing")
@@ -479,69 +476,56 @@ struct FilterEvaluatorTests {
 
     // MARK: - URLs
 
-    /// Each short form of the sample board, with the URL of the same node.
+    /// Each query with a short name, and the same query with the URL of the node.
     static let urlForms: [(String, String)] = [
-        ("#bug", url(ofType: .tag, withID: "bug")),
-        ("@alice", url(ofType: .actor, withID: alice)),
-        ("%doing", url(ofType: .column, withID: ReadinessFixture.doing)),
-        ("^\(first)", url(ofType: .task, withID: first)),
+        ("tag:bug", "tag:\(url(ofType: .tag, withID: "bug"))"),
+        ("@alice", "@\(url(ofType: .actor, withID: alice))"),
+        ("column:doing", "column:\(url(ofType: .column, withID: ReadinessFixture.doing))"),
+        ("^\(first)", "^\(url(ofType: .task, withID: first))"),
+        ("@\(first)", "@\(url(ofType: .task, withID: first))"),
     ]
 
-    @Test("A URL after its sigil matches the same tasks as the short form", arguments: urlForms)
-    func urlAfterSigil(shortForm: String, url: String) throws {
-        let expected = try Self.sampleMatches(of: shortForm)
-        let sigil = try #require(shortForm.first)
-        #expect(!expected.isEmpty)
-        #expect(try Self.sampleMatches(of: "\(sigil)\(url)") == expected)
-    }
-
-    @Test("A bare URL matches the same tasks as the short form", arguments: urlForms)
-    func bareURL(shortForm: String, url: String) throws {
+    @Test("The URL of a node gives the same tasks as its short name", arguments: urlForms)
+    func urlForm(shortForm: String, urlForm: String) throws {
         let expected = try Self.sampleMatches(of: shortForm)
         #expect(!expected.isEmpty)
-        #expect(try Self.sampleMatches(of: url) == expected)
+        #expect(try Self.sampleMatches(of: urlForm) == expected)
     }
 
-    @Test(
-        "A tag, actor, or column URL of a different board matches nothing",
-        arguments: [
-            url(ofType: .tag, withID: "bug", inBoard: otherBoardKey),
-            url(ofType: .actor, withID: alice, inBoard: otherBoardKey),
-            url(ofType: .column, withID: ReadinessFixture.doing, inBoard: otherBoardKey),
-        ]
-    )
-    func otherBoardURL(url: String) throws {
-        #expect(try Self.sampleMatches(of: url).isEmpty)
-    }
-
-    @Test("A task URL of a different board matches the tasks that depend on that task")
+    @Test("@ and the URL of a task of a different board give the tasks that depend on that task")
     func otherBoardTaskURL() throws {
         let url = Self.url(ofType: .task, withID: Self.ghost, inBoard: Self.otherBoardKey)
-        #expect(try Self.sampleMatches(of: "^\(url)") == [Self.fourth])
-        #expect(try Self.sampleMatches(of: url) == [Self.fourth])
+        #expect(try Self.sampleMatches(of: "@\(url)") == [Self.fourth])
+        #expect(try Self.sampleMatches(of: "^\(url)").isEmpty)
     }
 
-    /// Each URL after a sigil of a different kind, with the atom that has the correct sigil.
-    static let wrongTypeURLs: [(String, String)] = [
-        ("#\(url(ofType: .task, withID: first))", "^\(url(ofType: .task, withID: first))"),
-        ("~\(url(ofType: .tag, withID: "bug"))", "#\(url(ofType: .tag, withID: "bug"))"),
-        ("%\(url(ofType: .actor, withID: alice))", "@\(url(ofType: .actor, withID: alice))"),
-        ("@\(url(ofType: .column, withID: "doing"))", "%\(url(ofType: .column, withID: "doing"))"),
-    ]
+    // MARK: - Errors
 
-    @Test("A URL of the wrong type gives INVALID_FILTER with the correct form", arguments: wrongTypeURLs)
-    func wrongTypeURL(filter: String, correctForm: String) throws {
-        let error = try #require(throws: KanbanError.self) {
-            try FilterExpr(parsing: filter)
+    @Test("A query that does not parse gives INVALID_FILTER with the position of the problem", arguments: [
+        ("", 0..<0), ("#bug &&", 5..<7), ("(#bug", 0..<1),
+    ])
+    func invalidQuery(text: String, position: Range<Int>) throws {
+        let error = try #require(throws: KanbanError.self) { try BoardQuery(parsing: text) }
+        guard case .invalidFilter(text, let found, _, _) = error else {
+            Issue.record("\(error)")
+            return
         }
-        #expect(error.code == "INVALID_FILTER")
-        #expect(error.message.contains(correctForm))
+        #expect(found == position)
     }
 
-    @Test("An atom whose URL has a different node type matches nothing")
-    func mismatchedAtomMatchesNothing() throws {
-        let uri = try DependencyMarkersTests.uri(ofTask: Self.first)
-        #expect(try Self.matches(of: .atom(.tag, .uri(uri)), in: try Self.sampleBoard()).isEmpty)
+    // MARK: - Deleted tasks
+
+    @Test("A deleted task is hidden, and a query that names the key deleted shows it", arguments: [
+        (nil, [second]), ("is:deleted", [first]), ("is:deleted || not:deleted", [first, second]), ("#DELETED", []),
+        ("^\(first)", []), ("^\(first) is:deleted", [first]),
+    ] as [(String?, [String])])
+    func deletedTasks(filter: String?, expected: [String]) throws {
+        var board = ReadinessFixture()
+        try board.addTask(withULID: Self.first, fields: ReadinessFixture.fields(isDeleted: true))
+        try board.addTask(withULID: Self.second)
+        let view = BoardView(of: board.graph, inBoard: Self.boardKey)
+        let tasks = try TaskSelection(filtering: filter).tasks(in: view)
+        #expect(Set(tasks.map(\.state.id.ulidString)) == Set(expected))
     }
 
     // MARK: - Nodes of each type
@@ -590,33 +574,33 @@ struct FilterEvaluatorTests {
         return board
     }
 
-    @Test("A node type atom matches each node of the type, in any case", arguments: ["~column", "~COLUMN", "~Column"])
+    @Test("A node type atom matches each node of the type, in any case", arguments: ["type:column", "TYPE:COLUMN", "type:Column"])
     func nodeTypeAtomMatchesNodesOfType(filter: String) throws {
         #expect(try Self.nodeMatches(of: filter, in: try Self.sampleBoard()) == Self.sampleColumns)
     }
 
-    @Test("~task matches the tasks and no other node, and ~actor the actors")
+    @Test("type:task matches the tasks and no other node, and type:actor the actors")
     func nodeTypeAtomOfTasksAndActors() throws {
         let board = try Self.sampleBoard()
         let tasks = try [Self.first, Self.second, Self.third, Self.fourth].map(Self.taskRef)
-        #expect(try Self.nodeMatches(of: "~task", in: board) == tasks)
+        #expect(try Self.nodeMatches(of: "type:task", in: board) == tasks)
         let actors = Self.refTexts(ofSlugs: [Self.alice, Self.will], as: LocalRef.actor(slug:))
-        #expect(try Self.nodeMatches(of: "~actor", in: board) == actors)
+        #expect(try Self.nodeMatches(of: "type:actor", in: board) == actors)
     }
 
     @Test("A node type atom that names no node type matches nothing")
     func unknownNodeTypeMatchesNothing() throws {
-        #expect(try Self.nodeMatches(of: "~project", in: try Self.sampleBoard()).isEmpty)
+        #expect(try Self.nodeMatches(of: "type:project", in: try Self.sampleBoard()).isEmpty)
     }
 
     @Test("A task atom does not match a node of a different type, so its NOT matches each such node")
     func taskAtomOnOtherNode() throws {
         let board = try Self.sampleBoard()
         #expect(try Self.nodeMatches(of: "#bug", in: board) == [try Self.taskRef(Self.first)])
-        #expect(try Self.nodeMatches(of: "%todo || @alice || #READY", in: board) == [
+        #expect(try Self.nodeMatches(of: "column:todo || @alice || #READY", in: board) == [
             try Self.taskRef(Self.first), try Self.taskRef(Self.fourth),
         ])
-        #expect(try Self.nodeMatches(of: "!#bug && ~column", in: board) == Self.sampleColumns)
+        #expect(try Self.nodeMatches(of: "!#bug && type:column", in: board) == Self.sampleColumns)
     }
 
     @Test("A ref atom matches a node of a different type by its slug or its URL, and only that node", arguments: [
@@ -634,57 +618,5 @@ struct FilterEvaluatorTests {
         let commentShortID = ShortID(ofULIDString: ReadinessFixture.firstComment).value
         #expect(try Self.nodeMatches(of: "^\(commentShortID)", in: board) == [comment.description])
         #expect(try Self.nodeMatches(of: "^\(Self.first)", in: board) == [try Self.taskRef(Self.first)])
-    }
-
-    // MARK: - Names a virtual tag
-
-    /// Each filter of the "names DONE" test, with `true` when it has a `#DONE` atom at some depth. `DONE` is not a
-    /// hidden state, so a column atom, a ref atom, and a `~task` atom do not name it.
-    static let doneNamings: [(String, Bool)] = [
-        ("#DONE", true),
-        ("@alice && !#done", true),
-        (url(ofType: .tag, withID: "DONE"), true),
-        ("%doing", false),
-        ("#bug && !%done", false),
-        (url(ofType: .column, withID: "done"), false),
-        ("^\(first) || #READY", false),
-        ("#bug && ~Task", false),
-        ("#bug", false),
-        ("#DELETED", false),
-        ("@done", false),
-        ("~column", false),
-        (url(ofType: .tag, withID: "bug"), false),
-    ]
-
-    @Test(
-        "A filter names the virtual tag DONE only with a #DONE atom, at any depth and in any case",
-        arguments: doneNamings
-    )
-    func namesDone(filter: String, isNamed: Bool) throws {
-        #expect(try FilterExpr(parsing: filter).names(.done) == isNamed)
-    }
-
-    /// Each filter of the "names DELETED" test, with `true` when it has a `#DELETED` atom, a ref atom, or a `~task`
-    /// atom at some depth.
-    static let deletedNamings: [(String, Bool)] = [
-        ("#DELETED", true),
-        ("!#deleted", true),
-        ("#bug || (@alice && #Deleted)", true),
-        (url(ofType: .tag, withID: "DELETED"), true),
-        ("^\(first)", true),
-        ("!~TASK", true),
-        ("#bug", false),
-        ("#READY", false),
-        ("%deleted", false),
-        ("@deleted", false),
-        ("~comment", false),
-    ]
-
-    @Test(
-        "A filter names the virtual tag DELETED with a #DELETED, ref, or ~task atom, at any depth and in any case",
-        arguments: deletedNamings
-    )
-    func namesDeleted(filter: String, isNamed: Bool) throws {
-        #expect(try FilterExpr(parsing: filter).names(.deleted) == isNamed)
     }
 }

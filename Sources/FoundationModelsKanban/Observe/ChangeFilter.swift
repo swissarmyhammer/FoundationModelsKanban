@@ -3,28 +3,26 @@ import Foundation
 /// The filter of the change feed: the `filter` argument of `Board.history`, `Subscription.changes`, and
 /// `Change.updates` (plan.md §6.7, filters).
 ///
-/// The filter keeps the updates whose node matches it. The test of a node is the test of a task list (``TaskFilter``),
-/// with the same parser, the same evaluator, and the same "hidden unless named" rule. A task atom (`#`, `@`, `%`, or a
-/// virtual tag) matches only a task. `^id` matches the node with the id, and `~type` matches each node of the type. A
-/// change with no update after the filter is left out, so a change is in the result when one update or more matches.
+/// The filter keeps the updates whose node passes the ``BoardQuery``. A node of each type has a ``NodeSearchItem``, so
+/// `type:column` keeps the updates of the columns. A change with no update after the filter is left out.
 ///
-/// No filter also goes through ``TaskFilter``. It keeps each update, except the updates of a tombstoned task: of these,
-/// it keeps only the `DELETED` update (``TaskFilter/matches(updateOfNodeAt:isDelete:)``). `Change.updates` with no
-/// filter gives each update of its change, because `history` or `changes` already filtered that change.
+/// A deleted task is hidden, as in a task list. The update that deletes a task is the exception: the default query does
+/// not apply to it, so the feed shows the delete of each task that the filter selects. `is:deleted` also keeps the
+/// other updates of a deleted task.
 ///
 /// The filter reads the graph that ``applied(to:readingNodesOf:)`` gets, so a subscription tests each node as the node
 /// is after the change.
 struct ChangeFilter: Sendable {
-    /// The parsed filter, or `nil` for no filter.
-    private let expression: FilterExpr?
+    /// The query of the filter, or `nil` for no filter.
+    private let query: BoardQuery?
 
     /// Parses the filter of a call.
     ///
-    /// - Parameter filter: The filter text, for example `#bug || ~column`, or `nil` for no filter.
+    /// - Parameter filter: The filter text, for example `#bug || type:column`, or `nil` for no filter.
     /// - Throws: ``KanbanError/invalidFilter(filter:position:detail:example:)`` when the filter is empty or does not
     ///   parse.
     init(parsing filter: String?) throws(KanbanError) {
-        expression = try filter.map { text throws(KanbanError) in try FilterExpr(parsing: text) }
+        query = try filter.map { text throws(KanbanError) in try BoardQuery(parsing: text) }
     }
 
     /// Applies the filter to some changes.
@@ -54,18 +52,18 @@ struct ChangeFilter: Sendable {
 
     /// Makes the test of the updates against the graph of a read view.
     ///
-    /// No filter goes through the same ``TaskFilter`` as a filter, so the "hidden unless named" rule applies to both.
-    ///
     /// - Parameter view: The read view of the graph whose nodes the filter tests.
-    /// - Returns: The test. It keeps an update when the graph has the node of the update and the update passes
-    ///   ``TaskFilter/matches(updateOfNodeAt:isDelete:)``.
+    /// - Returns: The test. It keeps an update when the graph has the node of the update and the node passes the query.
     private func test(over view: BoardView) -> (NodeUpdate) -> Bool {
-        let nodeFilter = TaskFilter(filtering: expression, over: view.readiness, inBoard: view.boardKey)
         let graph = view.graph
         return { update in
-            graph.slot(for: update.ref).map { slot in
-                nodeFilter.matches(updateOfNodeAt: slot, isDelete: update.kind == .deleted)
-            } ?? false
+            guard let slot = graph.slot(for: update.ref), let node = graph.node(at: slot) else {
+                return false
+            }
+            return query.matches(
+                NodeSearchItem(of: node, at: slot, in: view),
+                showingDeleted: update.kind == .deleted
+            )
         }
     }
 }

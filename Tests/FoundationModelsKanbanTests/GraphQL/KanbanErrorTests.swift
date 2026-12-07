@@ -42,6 +42,14 @@ struct KanbanErrorTests {
     /// The reason of the `FILTER_AGENT_FAILED` tests: the text of an error of the filter model.
     static let filterAgentFailure = "The model is not available."
 
+    /// The error of a search query that does not parse.
+    static let queryError = KanbanError.invalidQuery(
+        query: "#bug &&",
+        position: filterFailureStart..<filterFailureEnd,
+        detail: "an operand must follow &&",
+        example: "#bug @alice"
+    )
+
     /// One error of each case, with the code that the case must give.
     static let codes: [(KanbanError, String)] = [
         (.notFound(type: .task, reference: "^zzzzzzz"), "NOT_FOUND"),
@@ -54,6 +62,9 @@ struct KanbanErrorTests {
         (.nothingToUndo, "NOTHING_TO_UNDO"),
         (.undoConflict(transaction: "01KTXN0001", laterTransactions: ["01KTXN0002"]), "UNDO_CONFLICT"),
         (filterError, "INVALID_FILTER"),
+        (queryError, "INVALID_QUERY"),
+        (.invalidSearchPageSize(first: 0), "INVALID_TASK"),
+        (.invalidSearchCursor(cursor: "x"), "INVALID_CURSOR"),
         (.filterModelMissing(filterError: filterError), "FILTER_MODEL_MISSING"),
         (.filterAgentFailed(reason: filterAgentFailure), "FILTER_AGENT_FAILED"),
         (.invalidTagName(name: "!!!"), "INVALID_TAG_NAME"),
@@ -138,7 +149,7 @@ struct KanbanErrorTests {
     // MARK: - Extension fields
 
     /// The codes of the errors that give the span of a filter error in `extensions`.
-    static let spanCodes: Set = ["INVALID_FILTER", "FILTER_MODEL_MISSING"]
+    static let spanCodes: Set = ["INVALID_FILTER", "INVALID_QUERY", "FILTER_MODEL_MISSING"]
 
     /// The `extensions` keys of the span of ``filterError``: its start and its end, in characters.
     static let filterErrorSpan: [String: Map] = [
@@ -146,9 +157,10 @@ struct KanbanErrorTests {
         "end": .number(Number(filterFailureEnd)),
     ]
 
-    @Test("INVALID_FILTER gives the start and the end of its position in extensions")
+    @Test("INVALID_FILTER and INVALID_QUERY give the start and the end of its position in extensions")
     func invalidFilterGivesTheSpan() {
         #expect(Self.filterError.extensionFields == Self.filterErrorSpan)
+        #expect(Self.queryError.extensionFields == Self.filterErrorSpan)
     }
 
     @Test("FILTER_MODEL_MISSING gives the start and the end of the position of its filter error in extensions")

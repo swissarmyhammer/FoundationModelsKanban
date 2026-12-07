@@ -283,7 +283,7 @@ enum KanbanFieldAliases {
         "Board.actor": ["id": itemAliases(ofType: "actor")],
         "Board.tag": ["id": itemAliases(ofType: "tag")],
         "Board.tasks": ["first": pageSize, "after": ["cursor"]],
-        "Board.searchTasks": ["first": pageSize],
+        "Board.searchTasks": ["query": ["text", "q"], "first": pageSize, "after": ["cursor"]],
         "Board.history": ["first": pageSize],
         "Task.timeline": ["first": pageSize, "after": ["cursor"]],
     ]

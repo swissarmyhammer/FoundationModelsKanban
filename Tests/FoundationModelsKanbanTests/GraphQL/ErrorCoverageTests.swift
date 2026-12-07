@@ -234,7 +234,7 @@ struct ErrorCoverageTests {
             onFixtureIn: TemporaryDirectory()
         )
         let expected = try #require(throws: KanbanError.self) {
-            try FilterExpr(parsing: NameRewriteTests.invalidFilter)
+            try BoardQuery(parsing: NameRewriteTests.invalidFilter)
         }
         try Self.expectFailure(of: "tasks", in: response, giving: expected, coded: "INVALID_FILTER")
     }
@@ -247,7 +247,7 @@ struct ErrorCoverageTests {
         let document = #"{ board { tasks(filter: "\#(filter)") { totalCount } } }"#
         let response = try await ColumnActorTests.respond(to: document, onFixtureIn: TemporaryDirectory())
         let expected = try #require(throws: KanbanError.self) {
-            try FilterExpr(parsing: filter)
+            try BoardQuery(parsing: filter)
         }
         let error = try Self.errorJSON(
             of: expected,

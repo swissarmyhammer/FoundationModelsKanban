@@ -20,9 +20,8 @@ struct SharedShortIDTests {
     /// The new title that the update tests give.
     static let newTitle = "Port the lexer"
 
-    /// The number of tasks that the filter of the shared short id lists when the unique task depends on the second
-    /// task: the two tasks with the shared short id, and the unique task.
-    static let ownersAndDependentCount = 3
+    /// The number of tasks that depend on a task with the shared short id, after the link of the test.
+    static let dependentCount = 1
 
     /// The number of tasks with the shared short id.
     static let ownerCount = 2
@@ -141,7 +140,7 @@ struct SharedShortIDTests {
         await graph.close()
     }
 
-    @Test("A filter with the shared short id lists each task with it, and each task that depends on one of them")
+    @Test("A filter with the shared short id lists each task with it, and @ lists each task that depends on one of them")
     func filterWithSharedShortIDMatchesAll() async throws {
         let graph = try KanbanGraphTests.makeGraph(at: directory.url)
         let query = #"{ board { tasks(filter: "\#(sharedReference)") { totalCount } } }"#
@@ -150,8 +149,9 @@ struct SharedShortIDTests {
         let dependsOn = #"dependsOn: ["\#(second.ulidString)"]"#
         let link = CommentTests.nodeField("updateTask", naming: unique.ulidString, with: dependsOn)
         _ = try await KanbanGraphTests.execute(AddUpdateTaskTests.mutation(of: link), on: graph)
-        let withDependent = try await KanbanGraphTests.execute(query, on: graph)
-        #expect(withDependent == Self.totalCountResponse(Self.ownersAndDependentCount))
+        let reference = sharedReference.replacing("^", with: "@")
+        let dependents = try await KanbanGraphTests.execute(TitleSlugRefTests.countQuery(filter: reference), on: graph)
+        #expect(dependents == Self.totalCountResponse(Self.dependentCount))
         await graph.close()
     }
 

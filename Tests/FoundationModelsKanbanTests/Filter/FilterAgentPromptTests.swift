@@ -7,7 +7,7 @@ import Testing
 /// `FilterAgentPrompt.md` of the package.
 ///
 /// Each example of the prompt is also a test, so it cannot go out of date: the English text is text that a person
-/// types, the statement parses, and it passes the name check on the sample board of ``FilterEvaluatorTests``, which
+/// types, the statement parses, and it passes the name check on the sample board of ``BoardQueryTests``, which
 /// has each name of the examples.
 @Suite("Filter agent prompt")
 struct FilterAgentPromptTests {
@@ -76,16 +76,11 @@ struct FilterAgentPromptTests {
         #expect(example.english == example.english.trimmingCharacters(in: .whitespaces))
     }
 
-    @Test("The statement of the example parses with the filter parser", arguments: try examples())
-    func exampleParses(_ example: FilterAgentPrompt.Example) {
-        #expect(throws: Never.self) { try FilterExpr(parsing: example.filter) }
-    }
-
     @Test(
-        "The statement of the example passes the name check on the sample board, with the parsed filter",
+        "The statement of the example parses, and passes the name check on the sample board",
         arguments: try examples()
     )
     func examplePassesNameCheck(_ example: FilterAgentPrompt.Example) throws {
-        #expect(try FilterNameCheckTests.sampleCheck(example.filter) == FilterExpr(parsing: example.filter))
+        #expect(throws: Never.self) { try FilterNameCheckTests.sampleCheck(example.filter) }
     }
 }

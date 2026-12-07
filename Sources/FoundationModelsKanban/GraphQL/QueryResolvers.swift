@@ -176,7 +176,7 @@ extension BoardView {
     }
 
     /// The tasks of the board, live and tombstoned, in board order. A task list selects from them with a
-    /// ``TaskFilter``, which leaves out the tombstones unless the filter names `#DELETED` (plan.md §3.3, rule 3).
+    /// ``TaskSelection``, which leaves out the tombstones unless the filter names `deleted` (plan.md §3.3, rule 3).
     var allTasks: [TaskObject] {
         readiness.taskOrder.compactMap { slot in object(at: slot) }
     }
@@ -422,7 +422,7 @@ extension BoardObject {
     }
 
     /// Resolves `Board.nextTask` (plan.md §6): the first task in board order that has the virtual tag `READY` and
-    /// matches the filter. `READY` is live, not done, and ready, so a filter that names `#DELETED` or `#DONE` gives
+    /// matches the filter. `READY` is live, not done, and ready, so a filter with `is:deleted` or `#DONE` gives
     /// no tombstone and no done task.
     ///
     /// - Parameters:
@@ -436,32 +436,37 @@ extension BoardObject {
         return try TaskSelection(filtering: arguments.filter).tasks(in: view, where: isReady).first
     }
 
-    /// Resolves `Board.searchTasks` (plan.md §6.4): the tasks that the search ranks for the query, highest score
-    /// first. The selection is the same as in `Board.tasks`: the filter applies, a done task is a hit as each other
-    /// live task, and a tombstone is a hit only when the filter names `#DELETED`.
+    /// Resolves `Board.searchTasks` (plan.md §6.4): one page of the tasks that the query selects and ranks. The query
+    /// and the filter are one query (``BoardQuery/all(of:)``), so the filter applies inside the search.
     ///
     /// The GraphQL field is nullable: an error gives `null` for the field and one item in `errors`, and the other
     /// fields of the board keep their data.
     ///
     /// - Parameters:
     ///   - context: The context of the call. It holds the search of the current board, for a view with no source.
-    ///   - arguments: The query, the filter, and the largest number of hits.
-    /// - Returns: The hits. The value is never `nil`. The optional type makes the GraphQL field nullable.
-    /// - Throws: ``KanbanError/invalidFilter(filter:position:detail:example:)`` when the filter is empty or does not
-    ///   parse.
-    func searchTasks(context: KanbanContext, arguments: SearchTasksArguments) async throws -> [TaskHit]? {
-        let tasks = try TaskSelection(filtering: arguments.filter).tasks(in: view)
-        return try await (view.source?.search ?? context.search).hits(
-            for: arguments.query,
+    ///   - arguments: The query, the filter, the page size, and the cursor.
+    /// - Returns: The page. The value is never `nil`. The optional type makes the GraphQL field nullable.
+    /// - Throws: ``KanbanError/invalidQuery(query:position:detail:example:)`` when the query is empty or does not parse,
+    ///   and ``KanbanError/invalidFilter(filter:position:detail:example:)`` for the filter.
+    ///   ``KanbanError/invalidSearchPageSize(first:)`` when `first` is less than 1.
+    ///   ``KanbanError/invalidSearchCursor(cursor:)`` when the cursor is not of this query.
+    func searchTasks(context: KanbanContext, arguments: SearchTasksArguments) async throws -> TaskSearchPage? {
+        guard arguments.first >= 1 else {
+            throw KanbanError.invalidSearchPageSize(first: arguments.first)
+        }
+        let text = try BoardQuery(parsingSearch: arguments.query)
+        let filter = try arguments.filter.map { filter in try BoardQuery(parsing: filter) }
+        return try await (view.source?.search ?? context.search).page(
+            for: BoardQuery.all(of: text, filter) ?? text,
             in: view,
-            among: tasks,
-            first: arguments.first ?? TasksArguments.defaultPageSize
+            first: arguments.first,
+            after: arguments.after
         )
     }
 
     /// Resolves `Board.tasks`: one page of the tasks that the filter selects, in board order (plan.md §3.3 rule 3,
     /// §6.3). With no filter, the list has each live task, done or not. The list has a tombstone only when the filter
-    /// names `#DELETED`.
+    /// names `deleted`.
     ///
     /// The GraphQL field is nullable: an error gives `null` for the field and one item in `errors`, and the other
     /// fields of the board keep their data.
@@ -478,7 +483,7 @@ extension BoardObject {
         let tasks = try TaskSelection(filtering: arguments.filter).tasks(in: view)
         var start = tasks.startIndex
         if let cursor = arguments.after {
-            // The cursor can name a tombstone of a `#DELETED` list. A task that the list does not hold is not found.
+            // The cursor can name a tombstone of an `is:deleted` list. A task that the list does not hold is not found.
             let after = try view.task(for: cursor, includingTombstones: true)
             guard let position = tasks.firstIndex(where: { task in task.slot == after.slot }) else {
                 throw .notFound(type: .task, reference: cursor)
@@ -502,23 +507,19 @@ extension BoardObject {
 
 /// A GraphQL object of a node that lists the tasks that it holds in a `tasks(filter:)` field: a column, an actor, or
 /// a tag.
-protocol TaskHolderObject: GraphNodeObject {
-    /// The kind of the filter atom that names a node of this type: `%` for a column, `@` for an actor, and `#` for a
-    /// tag.
-    static var scopeKind: FilterAtomKind { get }
-}
+protocol TaskHolderObject: GraphNodeObject {}
 
 extension TaskHolderObject {
-    /// The filter atom that names the node by its URL, for example `%kanban://<board-key>/column/doing`.
-    private var scope: FilterExpr {
-        .atom(Self.scopeKind, .uri(NodeURI(boardKey: view.boardKey, ref: state.ref)))
+    /// The query of the tasks that refer to the node, for example `column:kanban://<board-key>/column/doing`.
+    private var scope: BoardQuery {
+        BoardQuery(referringTo: NodeURI(boardKey: view.boardKey, ref: state.ref))
     }
 
     /// Resolves the `tasks` field: the tasks that the node holds and that match the filter, in board order.
     ///
-    /// The list is the same as `Board.tasks` with the filter `<scope> && (<filter>)`, where the scope is the atom of
-    /// the node. Thus the defaults are the same: with no filter, the node lists each live task that it holds, done or
-    /// not, and a tombstone only when the filter names `#DELETED` (``TaskFilter``).
+    /// The list is the same as `Board.tasks` with the filter `<scope> && (<filter>)`, where the scope is the cross
+    /// reference to the node. Thus the defaults are the same: with no filter, the node lists each live task that it holds, done or
+    /// not, and a tombstone only when the filter names `deleted`.
     ///
     /// The GraphQL field is nullable: an error gives `null` for the field and one item in `errors`, and the other
     /// fields keep their data.
@@ -580,9 +581,6 @@ extension ColumnObject: TaskHolderObject {
     var readyCount: Int {
         view.readiness.readyCount(inColumnAt: slot)
     }
-
-    /// The `%` atom names a column.
-    static let scopeKind = FilterAtomKind.column
 }
 
 extension ActorObject {
@@ -606,9 +604,6 @@ extension ActorObject {
     var aliases: [String] {
         state.aliases
     }
-
-    /// The `@` atom names the assignee of a task.
-    static let scopeKind = FilterAtomKind.assignee
 }
 
 extension TagObject {
@@ -621,9 +616,6 @@ extension TagObject {
     var color: String {
         state.resolvedColor
     }
-
-    /// The `#` atom names a tag, from an edge or a marker (plan.md §6.1).
-    static let scopeKind = FilterAtomKind.tag
 }
 
 // MARK: - Task

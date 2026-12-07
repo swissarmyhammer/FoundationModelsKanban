@@ -697,7 +697,7 @@ struct TasksArguments: Codable, Sendable {
     static let defaultPageSize = 10
 
     /// The filter, for example `#bug && @alice`, or `nil` for no filter. No filter gives each live task, done or not.
-    /// The list leaves out the tombstoned tasks unless the filter names `#DELETED` (plan.md §3.3 rule 3, §6.3).
+    /// The list leaves out the tombstoned tasks unless the filter names `deleted` (plan.md §3.3 rule 3, §6.3).
     let filter: String?
 
     /// The maximum number of tasks of the page. A negative value gives no task. An explicit `null` gives
@@ -711,15 +711,17 @@ struct TasksArguments: Codable, Sendable {
 
 /// The arguments of `Board.searchTasks` (plan.md §6.4).
 struct SearchTasksArguments: Codable, Sendable {
-    /// The search text.
+    /// The query, in the syntax of `QUERY.md` of FoundationModelsMetadataRegistry.
     let query: String
 
-    /// The filter, for example `#bug && @alice`, or `nil` for no filter.
+    /// A second query that each task must also pass, or `nil` for none.
     let filter: String?
 
-    /// The largest number of hits. A negative value gives no hit. An explicit `null` gives
-    /// ``TasksArguments/defaultPageSize``.
-    let first: Int?
+    /// The largest number of tasks of the page. It has no default, because no page size of a search has a source.
+    let first: Int
+
+    /// The `nextCursor` of the page before, or `nil` for the first page.
+    let after: String?
 }
 
 /// The arguments of `Board.history`: the filter of the change feed, the start, and the page size (plan.md §4.1,
@@ -728,7 +730,7 @@ struct HistoryArguments: Codable, Sendable {
     /// The number of changes when the call does not give `first`.
     static let defaultPageSize = 20
 
-    /// The filter of the updates to keep, for example `#bug || ~column`, or `nil` for no filter.
+    /// The filter of the updates to keep, for example `#bug || type:column`, or `nil` for no filter.
     let filter: String?
 
     /// The transaction after which the list starts, or `nil` for all transactions.
@@ -749,7 +751,7 @@ struct ChangesArguments: Codable, Sendable {
     /// value observes the current board.
     let board: String?
 
-    /// The filter of the updates to keep, for example `#bug || ~column`, or `nil` for no filter.
+    /// The filter of the updates to keep, for example `#bug || type:column`, or `nil` for no filter.
     let filter: String?
 }
 
@@ -1098,9 +1100,9 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
                 .description(SchemaDescription.nextTask)
                 Field("searchTasks", at: BoardObject.searchTasks) {
                     Argument("query", at: \.query).description(SchemaDescription.searchQuery)
-                    Argument("filter", at: \.filter).description(SchemaDescription.taskFilter)
-                    Argument("first", at: \.first).defaultValue(TasksArguments.defaultPageSize)
-                        .description(SchemaDescription.searchFirst)
+                    Argument("filter", at: \.filter).description(SchemaDescription.searchFilter)
+                    Argument("first", at: \.first).description(SchemaDescription.searchFirst)
+                    Argument("after", at: \.after).description(SchemaDescription.searchAfter)
                 }
                 .description(SchemaDescription.boardSearchTasks)
                 Field("summary", at: \.summary).description(SchemaDescription.boardSummary)
@@ -1156,7 +1158,7 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
     }
 
     /// Adds the `Task`, `Comment`, `Progress`, `TaskConnection`, `TaskEdge`, `PageInfo`, `TaskHit`, and
-    /// `SearchSignals` types.
+    /// `TaskSearchPage` types.
     ///
     /// - Returns: This builder, for method chaining.
     private func addTaskTypes() -> Self {
@@ -1218,16 +1220,14 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
             .description(SchemaDescription.pageInfo)
             Type(TaskHit.self) {
                 Field("task", at: \.task).description(SchemaDescription.theTask)
-                Field("score", at: \.score).description(SchemaDescription.hitScore)
-                Field("signals", at: \.signals).description(SchemaDescription.hitSignals)
             }
             .description(SchemaDescription.taskHit)
-            Type(SearchSignals.self) {
-                Field("bm25", at: \.bm25).description(SchemaDescription.signalBM25)
-                Field("trigram", at: \.trigram).description(SchemaDescription.signalTrigram)
-                Field("cosine", at: \.cosine).description(SchemaDescription.signalCosine)
+            Type(TaskSearchPage.self) {
+                Field("items", at: \.items).description(SchemaDescription.searchItems)
+                Field("nextCursor", at: \.nextCursor).description(SchemaDescription.searchNextCursor)
+                Field("unknownKeys", at: \.unknownKeys).description(SchemaDescription.searchUnknownKeys)
             }
-            .description(SchemaDescription.searchSignals)
+            .description(SchemaDescription.taskSearchPage)
         }
     }
 

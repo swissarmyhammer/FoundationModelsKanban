@@ -9,7 +9,7 @@ import ULID
 ///
 /// Each test writes the fixture board of ``KanbanGraphTests`` to a temporary folder, and starts the stream on a host
 /// of its own. A change comes from a session view with its own host (a second engine on the same folder), or from a
-/// direct write to the log files. A wait for a change that FSEvents gives has the time limit of ``FolderEventWait``.
+/// direct write to the log files. A wait for a change gives the event of the write, and has the time limit of ``FolderEventWait``.
 /// A test that needs no FSEvents event uses ``QuietFolderEvents``, so that it is deterministic. No test opens a session
 /// on the host of the stream, so each test also proves that the stream works for a folder with no open session.
 @Suite("Board folder changes: the change stream of a board with no session", .watcherBudget)
@@ -195,6 +195,7 @@ struct BoardFolderChangesTests {
         let changes = try await host.boardChanges(inFolder: directory.url)
         let lock = try await log.lock()
         lock.unlock()
+        GivenFolderEvents.shared.give(changeAt: log.lockFileURL)
         try BoardWatcherTests.writeLaterTitle(to: task, mintingFrom: &ids, in: log)
         let file = log.fileURL(for: .task(task))
         let first = try await Self.firstChange(of: changes, waitingFor: "the title write", at: file) { _ in true }
@@ -242,7 +243,8 @@ struct BoardFolderChangesTests {
         let changes = try await host.boardChanges(inFolder: directory.url)
         let graph = try KanbanGraphTests.makeGraph(at: directory.url)
         _ = try await CommentTests.run(TaskOperationTests.taskField(MutationName.deleteTask, of: task), on: graph)
-        #expect(try await Self.waitsForRemoval(of: changes, ofTask: taskID, at: log.fileURL(for: .task(task))))
+        // The transaction writes more than one file, and it applies only with each of its files.
+        #expect(try await Self.waitsForRemoval(of: changes, ofTask: taskID, at: log.directory))
         await graph.close()
         await host.close()
     }
@@ -268,7 +270,8 @@ struct BoardFolderChangesTests {
         let slug = try #require(KanbanGraphTests.todoColumn.localID)
         let field = #"updateColumn(input: { id: "\#(slug)", name: "\#(Self.renamedColumn)" }) { name }"#
         _ = try await CommentTests.run(field, on: graph)
-        #expect(try await Self.waits(for: .boardChanged, in: changes, at: log.fileURL(for: KanbanGraphTests.todoColumn)))
+        // The transaction writes more than one file, and it applies only with each of its files.
+        #expect(try await Self.waits(for: .boardChanged, in: changes, at: log.directory))
         await graph.close()
         await host.close()
     }

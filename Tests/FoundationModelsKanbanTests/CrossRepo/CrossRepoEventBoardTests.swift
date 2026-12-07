@@ -35,7 +35,7 @@ struct CrossRepoEventBoardTests {
         _ = try await CrossRepoFixture.addTask(dependingOn: target, on: lib)
         await lib.close()
         let libKey = try CrossRepoFixture.keyText(of: BoardLocatorTests.libOrigin)
-        let document = #"subscription { changes(board: "\#(libKey)", filter: "~task") \#(selection) }"#
+        let document = #"subscription { changes(board: "\#(libKey)", filter: "type:task") \#(selection) }"#
         let stream = try await SubscriptionTests.subscribe(document, on: app)
         _ = try await CommentTests.run(CommentTests.nodeField(MutationName.completeTask, naming: target), on: app)
         let events = try await SubscriptionTests.events(
@@ -67,7 +67,7 @@ struct CrossRepoEventBoardTests {
         await lib.close()
         let app = try GitGraphFixture.makeGraph(at: repos.app)
         let libKey = try CrossRepoFixture.keyText(of: BoardLocatorTests.libOrigin)
-        let query = #"{ board(id: "\#(libKey)") { history(first: 1) { updates(filter: "~task") { node { id } } } } }"#
+        let query = #"{ board(id: "\#(libKey)") { history(first: 1) { updates(filter: "type:task") { node { id } } } } }"#
         let response = try await KanbanGraphTests.execute(query, on: app)
         #expect(response == #"{"data":{"board":{"history":[{"updates":[{"node":{"id":"\#(target)"}}]}]}}}"#)
         await app.close()

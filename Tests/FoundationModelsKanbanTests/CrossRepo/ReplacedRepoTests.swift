@@ -29,7 +29,7 @@ struct ReplacedRepoTests {
     /// - Parameter folder: The folder that the path ref names.
     /// - Returns: The subscription document.
     static func taskChanges(ofBoardAt folder: URL) -> String {
-        SubscriptionTests.subscription(#"(board: "\#(folder.path)", filter: "~task")"#, selecting: updateSelection)
+        SubscriptionTests.subscription(#"(board: "\#(folder.path)", filter: "type:task")"#, selecting: updateSelection)
     }
 
     /// Gives the response of one change event with the update of one task.

@@ -146,6 +146,7 @@ struct KanbanGraphTests {
             observingBatchesWith: batchObserver,
             writingLogsWith: writer,
             extendingSchemaWith: extend,
+            watchingWith: GivenFolderEvents.shared,
             readingVersionsWith: fileVersions
         )
     }

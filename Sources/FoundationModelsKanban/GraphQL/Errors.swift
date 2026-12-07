@@ -65,6 +65,16 @@ enum KanbanError: CodedError, Hashable {
     /// `extensions.start` and `extensions.end` (``extensionFields``).
     case invalidFilter(filter: String, position: Range<Int>, detail: String, example: String)
 
+    /// `INVALID_QUERY`: the `query` of `searchTasks` does not parse. The values are the values of `INVALID_FILTER`, and the
+    /// error gives the position in the same `extensions` keys.
+    case invalidQuery(query: String, position: Range<Int>, detail: String, example: String)
+
+    /// `INVALID_TASK`: the `first` value of `searchTasks` is less than 1.
+    case invalidSearchPageSize(first: Int)
+
+    /// `INVALID_CURSOR`: the `after` value of `searchTasks` is not a cursor of the same query.
+    case invalidSearchCursor(cursor: String)
+
     /// `FILTER_MODEL_MISSING`: the text of `translateFilter` is not a filter of the board, and the engine has no filter
     /// model to write a filter from it (divergence.md §17). The filter error is the `INVALID_FILTER` error of the text:
     /// the parse error, or the first name that names nothing. The error gives the span of the filter error in
@@ -209,6 +219,9 @@ extension KanbanError {
         case .nothingToUndo: "NOTHING_TO_UNDO"
         case .undoConflict: "UNDO_CONFLICT"
         case .invalidFilter: "INVALID_FILTER"
+        case .invalidQuery: "INVALID_QUERY"
+        case .invalidSearchPageSize: "INVALID_TASK"
+        case .invalidSearchCursor: "INVALID_CURSOR"
         case .filterModelMissing: "FILTER_MODEL_MISSING"
         case .filterAgentFailed: "FILTER_AGENT_FAILED"
         case .invalidTagName, .reservedTagName, .virtualTagName: "INVALID_TAG_NAME"
@@ -279,6 +292,14 @@ extension KanbanError {
         case .invalidFilter(let filter, let position, let detail, let example):
             "The filter \"\(filter)\" is not valid at \(position.lowerBound)..\(position.upperBound): \(detail). "
                 + "Correct the filter, for example: \(example)"
+        case .invalidQuery(let query, let position, let detail, let example):
+            "The query \"\(query)\" is not valid at \(position.lowerBound)..\(position.upperBound): \(detail). "
+                + "Correct the query, for example: \(example)"
+        case .invalidSearchPageSize(let first):
+            "The page size \(first) is not valid. Send a first of 1 or more."
+        case .invalidSearchCursor(let cursor):
+            "The cursor \"\(cursor)\" is not a cursor of this search. Send the nextCursor of a page of the same query and "
+                + "filter, or send no after for the first page."
         case .filterModelMissing(let filterError):
             "The engine has no filter model, so it cannot write a filter from English text. Send the text in the "
                 + "filter language. \(filterError.message)"
@@ -291,7 +312,7 @@ extension KanbanError {
             "\(Self.reservedSlugProblem(for: .tag)) \(Self.tagNameCorrection)"
         case .virtualTagName(let tag):
             "The slug \"\(tag.rawValue.lowercased())\" is the name of the virtual tag \(tag.rawValue), and the filter "
-                + "\(FilterAtomKind.tag.sigil)\(tag.rawValue) matches only the virtual tag, so a tag cannot have it. "
+                + "#\(tag.rawValue) matches only the virtual tag, so a tag cannot have it. "
                 + Self.tagNameCorrection
         case .invalidSlug(let name):
             "The name \"\(name)\" gives an empty slug. \(Self.emptySlugCorrection)"
@@ -423,7 +444,7 @@ extension KanbanError {
     /// key.
     var extensionFields: [String: Map] {
         switch self {
-        case .invalidFilter(_, let position, _, _):
+        case .invalidFilter(_, let position, _, _), .invalidQuery(_, let position, _, _):
             [
                 Self.spanStartKey: .number(Number(position.lowerBound)),
                 Self.spanEndKey: .number(Number(position.upperBound)),
@@ -432,8 +453,8 @@ extension KanbanError {
             filterError.extensionFields
         case .notFound, .nodesNotFound, .boardNotFound, .transactionBoardNotLoaded, .incompatibleBoard, .ambiguousID,
             .actorNotFound, .duplicateID, .columnNotEmpty, .dependencyCycle, .tagRenameCycle, .nothingToUndo,
-            .undoConflict, .filterAgentFailed, .invalidTagName, .reservedTagName, .virtualTagName, .invalidSlug,
-            .reservedSlug, .invalidOrdinal, .conflictingPlacement, .conflictingColumnPlacement, .missingColumnPlacement,
+            .undoConflict, .invalidSearchPageSize, .invalidSearchCursor, .filterAgentFailed, .invalidTagName,
+            .reservedTagName, .virtualTagName, .invalidSlug, .reservedSlug, .invalidOrdinal, .conflictingPlacement, .conflictingColumnPlacement, .missingColumnPlacement,
             .staleWrite, .emptyComment, .noPreviousColumn, .boardBusy, .unreachableBoard, .unreachableBoards,
             .checklistItemNotFound, .ambiguousChecklistItem, .emptyChecklistItemText, .multilineChecklistItemText,
             .conflictingChecklistItemState, .conflictingChecklistPlacement:

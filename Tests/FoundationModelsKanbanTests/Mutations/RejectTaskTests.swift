@@ -29,7 +29,7 @@ struct RejectTaskTests {
     private static let emptyComments = ["", "   "]
 
     /// The filter of the subscription of the changes test: it leaves out the session actor and the board summary.
-    private static let taskAndCommentFilter = #"(filter: "!~actor && !~board")"#
+    private static let taskAndCommentFilter = #"(filter: "!type:actor && !type:board")"#
 
     // MARK: - Helpers
 

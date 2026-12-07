@@ -20,9 +20,9 @@ public struct KanbanTool: GraphQLEndpointTool {
         """
 
     /// The history example of the description: the newest changes of the tasks. The filter keeps the updates whose
-    /// node matches it: `~task` keeps the task updates, and `^id` keeps the updates of one node. A test runs it.
+    /// node matches it: `type:task` keeps the task updates, and `^id` keeps the updates of one node. A test runs it.
     static let historyExample = """
-        { board { history(filter: "~task", first: 5) { txn ops updates { id type kind } } } }
+        { board { history(filter: "type:task", first: 5) { txn ops updates { id type kind } } } }
         """
 
     /// The timeline example of the description (divergence.md §23): the newest entries of the history of one task,
@@ -69,7 +69,7 @@ public struct KanbanTool: GraphQLEndpointTool {
         example initBoard(input: {}) or undoChange(input: { txn: <id> }). To learn the schema, query __schema or \
         __type. Send the variables as a JSON object, or as a string that holds a JSON object. Example: \
         \(KanbanTool.exampleQuery) \
-        To see the changes, query board history. Its filter keeps the updates whose node matches: ~task for a node \
+        To see the changes, query board history. Its filter keeps the updates whose node matches: type:task for a node \
         type, ^id for one node. Example: \(KanbanTool.historyExample) \
         To see the history of one task, query Task.timeline: each column move, field change, and comment change, \
         newest first, with the actor and the txn. Page with first and after. Example: \
@@ -80,8 +80,8 @@ public struct KanbanTool: GraphQLEndpointTool {
         changes: the current board, or the board that the board field or a full id URI names. A task ref can also \
         be the title slug of a task, for example \(KanbanTool.titleSlugRefExample); a ULID or a short id wins over \
         a title slug, and in node(id:) each other slug wins over it. When two tasks share a short id or a title \
-        slug, the call uses the first and gives a warning. A filter takes ^id, ^^short, or ^<title slug>, and \
-        matches each task that has it. Task.unresolvedDependsOn shows each dependency that no loaded board has. \
+        slug, the call uses the first and gives a warning. In a filter, ^id names each node with \
+        the id, and @id names the tasks that refer to it. Task.unresolvedDependsOn shows each dependency that no loaded board has. \
         checkLinks gives the class of each stored link: \
         \(LinkStatus.allCases.map(\.rawValue).joined(separator: ", ")). A link with an old board name still works, \
         and the response gives the warning \(OldBoardName.warningCode). The repairLinks mutation rewrites each \

@@ -288,7 +288,7 @@ The tool calculates these tags. A filter uses them as `#READY`, `#DONE`, and so 
 | `READY` | is live and not done, and no dependency blocks it. |
 | `BLOCKED` | is live, and a dependency that is not deleted is not done or leads back to the task. |
 | `CONFLICT` | has a conflict block in its body, from a merge of two body changes. |
-| `DELETED` | is deleted. A list shows a deleted task only when the filter names `#DELETED`, or has a `^id` or `~task` atom. |
+| `DELETED` | is deleted. A list shows a deleted task only with `is:deleted` in the filter. |
 | `DONE` | is live, and it is in the terminal column: the last column. |
 | `HIGH` | is in the first third of the open tasks, in board order. |
 | `MEDIUM` | is in the second third of the open tasks. |
@@ -298,22 +298,42 @@ BLOCKING is not a virtual tag: `#BLOCKING` is an ordinary tag filter. To find th
 
 ## Filters
 
-`tasks`, `nextTask`, `searchTasks`, `history`, and the `tasks` field of a column, an actor, or a tag take one `filter`. There is no `column`, `tag`, or `assignee` argument: write the atom.
+`tasks`, `nextTask`, `history`, and the `tasks` field of a column, an actor, or a tag take one `filter`. `searchTasks` takes the same syntax in `query`, and it needs `first`. There is no `column`, `tag`, or `assignee` argument: write the term.
 
-| Atom | Matches |
-|---|---|
-| `#tag` | the tasks with this tag, also a virtual tag |
-| `@actor` | the tasks that this actor is assigned to |
-| `%column` | the tasks in this column |
-| `^id` | the task with this ref, and the tasks that depend on it. `id` is a ULID, a short id, a short id with `^` (`^^rc9rb4g`), or a title slug (`^fix-the-login-bug`). A shared short id or title slug matches each task that has it. |
-| `~type` | each node of this type: `task`, `column`, `tag`, `actor`, `comment`, or `board`. Use it with `history`. |
-| a `kanban://` URL | the same as the atom of its node type, for example `@kanban://<board-key>/actor/<slug>` |
-| `&&` or `and` | both sides |
-| `\|\|` or `or` | one side or the two sides |
-| `!` or `not` | the opposite |
-| `( )` | a group |
-| two atoms next to each other | both atoms: `#bug @alice` is `#bug && @alice` |
+The terms of a query:
+- `word`: A plain word. It goes into the ranking. Inside an "or" or a "not", it is also a test of the text.
+- `"two words"`: A phrase. The text of a match must have these words one after the other. It also goes into the ranking.
+- `#<tag>`: The items with this tag. The same as `tags:<tag>`.
+- `^<id>`: The item with this id. The same as `id:<id>`.
+- `@<moniker or id>`: A cross reference. The items that refer to the item with this moniker or this id. The other item can be of any noun.
+- `<key>:<value>`: The items whose metadata `key` has this value.
+- `after:<date>`, `before:<date>`: A range on `updated`. `after:` includes its day, and `before:` does not.
+- `created:<date>`, `updated:<date>`: A date, or a range with `..`. The two days are in the range. One of them can be absent: `updated:2026-12-01..`.
+- `is:<key>`: The key is true. The same as `<key>:true`.
+- `not:<key>`: The key is false, or the item does not have the key.
 
+The operators of a query:
+- `a b`: And. A space between two terms is "and".
+- `a && b`: And.
+- `a || b`: Or.
+- `!a`, `-a`: Not.
+- `( a b )`: A group.
+
+The rules of a query:
+- "Not" binds before "and", and "and" binds before "or": `a b || !c` is `(a b) || (!c)`.
+- A `-` must touch its term. A `-` alone is ignored, and `follow-up` is one word.
+- A value can be in quotes, directly after its sigil or its `:`. Example: `@"Fix login"`, `#"two words"`, `folder:"/Users/me/my app"`.
+- A term with a sigil (`#x`, `^x`, `@x`) is never a plain word, and its meaning does not depend on the items of the catalog. When no item has the tag, the id or the cross reference, the term matches no item, and its exclusion excludes no item. To search for the word, write it in quotes: `"@Test"`, `"#include"`.
+- The date form is `YYYY-MM-DD`. A day starts at midnight of the time zone of the caller.
+
+On a board:
+
+- A task refers to its column, its assignees, its tags, its comments, and the tasks that it depends on. `column:todo` or `@todo` gives the tasks of a column, `@alice` the tasks of an actor, and `@fix-the-login-bug` the tasks that depend on that task.
+- An id is a URI, a ULID, a short id, or a slug. The slug of a task title is also an id, for example `^fix-the-login-bug`. A shared short id or title slug matches each task that has it.
+- A virtual tag is a tag: `#READY`.
+- A tag matches as it is: `#needs_review` and `#needs-review` are different tags. The slug of a tag has `-`, so write `#needs-review`.
+- `type` is the node type: `type:task`, `type:column`, `type:tag`, `type:actor`, `type:comment`, or `type:board`. Use it with `history`.
+- `searchTasks` ranks, and a plain word only ranks there. A `filter` tests each item, so the text must have each plain word. Thus the two can give different tasks.
 - A list with no filter gives each task that is not deleted, also the done tasks. Use `!#DONE` for the open tasks.
 - A filter that does not parse gives `INVALID_FILTER`, with the position and a correct example.
 
@@ -322,8 +342,8 @@ const login = (await tools.kanban({ query: `{ board { task(id: "fix-the-login-bu
 const filters = {
   ready: "#READY",
   done: "#DONE",
-  bugsInReview: "#bug && %review",
-  afterDocs: "^write-the-docs && !#DONE",
+  bugsInReview: "#bug && column:review",
+  afterDocs: "@write-the-docs && !#DONE",
   high: "#HIGH",
   mine: "@" + login.assignees[0].id
 };
@@ -361,7 +381,7 @@ const r = await tools.kanban({
     addTask(input: { title: "Fix the crash", tags: ["bug"], priority: "urgent" }) { title }
   }`
 });
-const todo = await tools.kanban({ query: `{ board { tasks(filter: "%todo") { nodes { title virtualTags } } } }` });
+const todo = await tools.kanban({ query: `{ board { tasks(filter: "column:todo") { nodes { title virtualTags } } } }` });
 return { warnings: r.extensions.warnings.map(w => w.code), todo: todo.data.board.tasks.nodes };
 ```
 
@@ -400,7 +420,7 @@ return r.data;
 await tools.kanban({ query: `mutation { addTask(input: { title: "A wrong task" }) { title } }` });
 const undo = await tools.kanban({ query: `mutation { undoChange(input: {}) { ops } }` });
 const history = await tools.kanban({ query: `{ board { history(first: 2) { ops undone } } }` });
-const deleted = await tools.kanban({ query: `{ board { tasks(filter: "#DELETED") { nodes { title } } } }` });
+const deleted = await tools.kanban({ query: `{ board { tasks(filter: "is:deleted") { nodes { title } } } }` });
 const redo = await tools.kanban({ query: `mutation { redoChange(input: {}) { ops } }` });
 const back = await tools.kanban({ query: `{ board { task(id: "a-wrong-task") { title } } }` });
 return {

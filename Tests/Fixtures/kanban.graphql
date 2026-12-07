@@ -135,7 +135,7 @@ type Board implements Node {
   """One page of the tasks that the filter selects, in board order."""
   tasks(
     """
-    The filter of the tasks. Atoms: #tag, @actor, ^id, %column, ~type, and a kanban:// URI. ^id takes a ULID, a short id (^short or ^^short), or the title slug of a task, for example ^fix-login-bug; it matches each task with that id or title slug, and the tasks of the board that depend on one of them. A virtual tag, for example #READY, is also a #tag atom. Join atoms with && (or a space), ||, and !, and group them with ( ). No filter gives each live task, done or not. A deleted task shows only when the filter names #DELETED, or has a ^id or a ~task atom.
+    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. Here each plain word is a test: the text of the item must have it. A task refers to its column, its assignees, its tags, the tasks that it depends on, and its comments. Examples: column:todo, assignee:alice, dependsOn:<task>. A virtual tag, for example #READY, is also a tag. No filter gives each live task, done or not. A deleted task shows only with is:deleted.
     """
     filter: String
 
@@ -155,30 +155,33 @@ type Board implements Node {
   """
   nextTask(
     """
-    The filter that the next task must match. Atoms: #tag, @actor, ^id, %column, ~type, and a kanban:// URI. ^id takes a ULID, a short id (^short or ^^short), or the title slug of a task, for example ^fix-login-bug; it matches each task with that id or title slug, and the tasks of the board that depend on one of them. A virtual tag, for example #READY, is also a #tag atom. Join atoms with && (or a space), ||, and !, and group them with ( ).
+    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. Here each plain word is a test: the text of the item must have it. A task refers to its column, its assignees, its tags, the tasks that it depends on, and its comments. Examples: column:todo, assignee:alice, dependsOn:<task>. A virtual tag, for example #READY, is also a tag.
     """
     filter: String
   ): Task
 
   """
-  The tasks that best match the query, highest score first. The filter selects the tasks the same as in tasks.
+  One page of the tasks that match the query, the best match first. A plain word ranks the tasks. It is not a test, as it is in the filter of tasks, so the two can give different tasks.
   """
   searchTasks(
     """
-    The search text. The search ranks whole words, parts of words, and the meaning.
+    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. A task refers to its column, its assignees, its tags, the tasks that it depends on, and its comments. Examples: column:todo, assignee:alice, dependsOn:<task>. A virtual tag, for example #READY, is also a tag.
     """
     query: String!
 
     """
-    The filter of the tasks. Atoms: #tag, @actor, ^id, %column, ~type, and a kanban:// URI. ^id takes a ULID, a short id (^short or ^^short), or the title slug of a task, for example ^fix-login-bug; it matches each task with that id or title slug, and the tasks of the board that depend on one of them. A virtual tag, for example #READY, is also a #tag atom. Join atoms with && (or a space), ||, and !, and group them with ( ). No filter gives each live task, done or not. A deleted task shows only when the filter names #DELETED, or has a ^id or a ~task atom.
+    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. This is a second query: a task must match the query and the filter.
     """
     filter: String
 
     """
-    The largest number of hits in the list. A negative value gives no hits.
+    The largest number of tasks of the page, 1 or more. It has no default value.
     """
-    first: Int = 10
-  ): [TaskHit!]
+    first: Int!
+
+    """The nextCursor of the page before. No value gives the first page."""
+    after: String
+  ): TaskSearchPage
 
   """The counts of the live tasks and of the live actors of the board."""
   summary: BoardSummary!
@@ -198,7 +201,7 @@ type Board implements Node {
   """
   history(
     """
-    The filter of the updates. An update stays when its node matches. Atoms: #tag, @actor, ^id, %column, ~type, and a kanban:// URI. ^id takes a ULID, a short id (^short or ^^short), or the title slug of a task, for example ^fix-login-bug; it matches each task with that id or title slug, and the tasks of the board that depend on one of them. A virtual tag, for example #READY, is also a #tag atom. Join atoms with && (or a space), ||, and !, and group them with ( ). No filter in history and changes keeps each update, except the updates of a deleted task: of these, only its delete stays. No filter in Change.updates keeps each update of the change.
+    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. Here each plain word is a test: the text of the item must have it. An update stays when its node matches. The key type is the node type: type:task, type:column, type:tag, type:actor, type:comment, or type:board. Of the updates of a deleted task, only its delete stays, unless the filter has is:deleted. No filter in Change.updates keeps each update of the change.
     """
     filter: String
 
@@ -276,7 +279,7 @@ type Column implements Node {
   """The tasks of this node that match the filter, in board order."""
   tasks(
     """
-    The filter of the tasks. Atoms: #tag, @actor, ^id, %column, ~type, and a kanban:// URI. ^id takes a ULID, a short id (^short or ^^short), or the title slug of a task, for example ^fix-login-bug; it matches each task with that id or title slug, and the tasks of the board that depend on one of them. A virtual tag, for example #READY, is also a #tag atom. Join atoms with && (or a space), ||, and !, and group them with ( ). No filter gives each live task, done or not. A deleted task shows only when the filter names #DELETED, or has a ^id or a ~task atom.
+    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. Here each plain word is a test: the text of the item must have it. A task refers to its column, its assignees, its tags, the tasks that it depends on, and its comments. Examples: column:todo, assignee:alice, dependsOn:<task>. A virtual tag, for example #READY, is also a tag. No filter gives each live task, done or not. A deleted task shows only with is:deleted.
     """
     filter: String
   ): [Task!]
@@ -319,7 +322,7 @@ type Actor implements Node {
   """The tasks of this node that match the filter, in board order."""
   tasks(
     """
-    The filter of the tasks. Atoms: #tag, @actor, ^id, %column, ~type, and a kanban:// URI. ^id takes a ULID, a short id (^short or ^^short), or the title slug of a task, for example ^fix-login-bug; it matches each task with that id or title slug, and the tasks of the board that depend on one of them. A virtual tag, for example #READY, is also a #tag atom. Join atoms with && (or a space), ||, and !, and group them with ( ). No filter gives each live task, done or not. A deleted task shows only when the filter names #DELETED, or has a ^id or a ~task atom.
+    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. Here each plain word is a test: the text of the item must have it. A task refers to its column, its assignees, its tags, the tasks that it depends on, and its comments. Examples: column:todo, assignee:alice, dependsOn:<task>. A virtual tag, for example #READY, is also a tag. No filter gives each live task, done or not. A deleted task shows only with is:deleted.
     """
     filter: String
   ): [Task!]
@@ -372,7 +375,7 @@ type Tag implements Node {
   """The tasks of this node that match the filter, in board order."""
   tasks(
     """
-    The filter of the tasks. Atoms: #tag, @actor, ^id, %column, ~type, and a kanban:// URI. ^id takes a ULID, a short id (^short or ^^short), or the title slug of a task, for example ^fix-login-bug; it matches each task with that id or title slug, and the tasks of the board that depend on one of them. A virtual tag, for example #READY, is also a #tag atom. Join atoms with && (or a space), ||, and !, and group them with ( ). No filter gives each live task, done or not. A deleted task shows only when the filter names #DELETED, or has a ^id or a ~task atom.
+    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. Here each plain word is a test: the text of the item must have it. A task refers to its column, its assignees, its tags, the tasks that it depends on, and its comments. Examples: column:todo, assignee:alice, dependsOn:<task>. A virtual tag, for example #READY, is also a tag. No filter gives each live task, done or not. A deleted task shows only with is:deleted.
     """
     filter: String
   ): [Task!]
@@ -630,34 +633,24 @@ type PageInfo {
   endCursor: String
 }
 
-"""One task that a search found, with its score."""
+"""One task that a search found."""
 type TaskHit {
   """The task."""
   task: Task!
-
-  """
-  The score of the hit from all signals, from 0 to 1. A higher score is a better match.
-  """
-  score: Float!
-
-  """The score of each signal. Null when the search gives no signals."""
-  signals: SearchSignals
 }
 
-"""The score of each signal of one search hit."""
-type SearchSignals {
-  """The BM25 score: the match of whole words."""
-  bm25: Float!
+"""One page of a search."""
+type TaskSearchPage {
+  """The tasks of the page, the best match first."""
+  items: [TaskHit!]!
+
+  """The cursor of the next page. Give it as after. Null on the last page."""
+  nextCursor: String
 
   """
-  The trigram score: the match of parts of words, also with typing errors.
+  The metadata keys of the query that no task has. They tell why a page is empty.
   """
-  trigram: Float!
-
-  """
-  The embedding cosine score: the match of the meaning. Null when the keyword searcher ranked the hit: the search has no embedder, or the embeddings of the newest task list are not done yet.
-  """
-  cosine: Float
+  unknownKeys: [String!]!
 }
 
 """The type of a node."""
@@ -748,7 +741,7 @@ type Change {
   """The updates of the change that the filter keeps."""
   updates(
     """
-    The filter of the updates. An update stays when its node matches. Atoms: #tag, @actor, ^id, %column, ~type, and a kanban:// URI. ^id takes a ULID, a short id (^short or ^^short), or the title slug of a task, for example ^fix-login-bug; it matches each task with that id or title slug, and the tasks of the board that depend on one of them. A virtual tag, for example #READY, is also a #tag atom. Join atoms with && (or a space), ||, and !, and group them with ( ). No filter in history and changes keeps each update, except the updates of a deleted task: of these, only its delete stays. No filter in Change.updates keeps each update of the change.
+    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. Here each plain word is a test: the text of the item must have it. An update stays when its node matches. The key type is the node type: type:task, type:column, type:tag, type:actor, type:comment, or type:board. Of the updates of a deleted task, only its delete stays, unless the filter has is:deleted. No filter in Change.updates keeps each update of the change.
     """
     filter: String
   ): [NodeUpdate!]
@@ -1944,7 +1937,7 @@ type Query {
   ): String!
 
   """
-  Gives a filter statement of the board for a text. A text that is already a filter of the board comes back with attempts 0, and the filter model gets no call. Each other text, for example English, goes to the filter model of the host. The engine checks each statement of the model and sends each error back to the model, for at most 3 attempts. After 3 failed attempts, filter is null and message gives the last error. With no filter model, the call gives FILTER_MODEL_MISSING. An error of the filter model gives FILTER_AGENT_FAILED. The call writes nothing.
+  Gives a filter statement of the board for a text. A text that is already a filter of the board comes back with attempts 0, and the filter model gets no call. A text with a plain word, for example English, goes to the filter model of the host. To search for words with no model, write a phrase in quotes. The engine checks each statement of the model and sends each error back to the model, for at most 3 attempts. After 3 failed attempts, filter is null and message gives the last error. With no filter model, the call gives FILTER_MODEL_MISSING. An error of the filter model gives FILTER_AGENT_FAILED. The call writes nothing.
   """
   translateFilter(
     """
@@ -1953,7 +1946,7 @@ type Query {
     board: ID
 
     """
-    The text: a filter statement, or English, for example bugs that alice has not finished.
+    The text: a filter statement, or English, for example bugs that alice has not finished. A phrase in quotes is a filter term, and needs no model.
     """
     text: String!
   ): FilterTranslation!
@@ -2364,7 +2357,7 @@ type Subscription {
     board: String
 
     """
-    The filter of the updates. An update stays when its node matches. Atoms: #tag, @actor, ^id, %column, ~type, and a kanban:// URI. ^id takes a ULID, a short id (^short or ^^short), or the title slug of a task, for example ^fix-login-bug; it matches each task with that id or title slug, and the tasks of the board that depend on one of them. A virtual tag, for example #READY, is also a #tag atom. Join atoms with && (or a space), ||, and !, and group them with ( ). No filter in history and changes keeps each update, except the updates of a deleted task: of these, only its delete stays. No filter in Change.updates keeps each update of the change.
+    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. Here each plain word is a test: the text of the item must have it. An update stays when its node matches. The key type is the node type: type:task, type:column, type:tag, type:actor, type:comment, or type:board. Of the updates of a deleted task, only its delete stays, unless the filter has is:deleted. No filter in Change.updates keeps each update of the change.
     """
     filter: String
   ): Change!

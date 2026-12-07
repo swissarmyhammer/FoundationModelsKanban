@@ -564,7 +564,7 @@ enum HostFixture {
     ///   - embedder: The embedder of the search of each board, or `nil` for BM25 and trigram only.
     ///   - scanObserver: Gets a call when each scan starts and when a scan place changes, or `nil` for no calls.
     ///   - batchObserver: Gets a call when a file watcher applies a batch, or `nil` for no calls.
-    ///   - folderEvents: The FSEvents calls of the file watchers. The default is the FSEvents service of the system.
+    ///   - folderEvents: The FSEvents calls of the file watchers. The default gives the events that the test gives.
     ///   - changeLogCapacity: The number of the newest changes that the change log of each board keeps. The default is
     ///     the capacity of the process.
     ///   - fileVersions: The store of the iCloud conflict versions of the board files. The default is a fake store with
@@ -579,7 +579,7 @@ enum HostFixture {
         embeddingWith embedder: (any PooledEmbedding)? = nil,
         observingScansWith scanObserver: (any BoardScanObserver)? = nil,
         observingBatchesWith batchObserver: (any LiveGraphObserver)? = nil,
-        watchingWith folderEvents: any FolderEventService = SystemFolderEvents(),
+        watchingWith folderEvents: any FolderEventService = GivenFolderEvents.shared,
         keepingChanges changeLogCapacity: Int = HostConfiguration.defaultChangeLogCapacity,
         readingVersionsWith fileVersions: any FileVersionSource = FakeFileVersionSource(conflicts: [:])
     ) -> KanbanHost {

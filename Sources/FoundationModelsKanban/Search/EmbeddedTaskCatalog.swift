@@ -7,7 +7,7 @@ import FoundationModelsMetadataRegistry
 /// it in a background task, and ``TaskSearch`` does not wait for it. The loop updates the searcher with the newest
 /// catalog only: a catalog that a newer catalog replaced before the loop took it is never embedded.
 ///
-/// The searcher answers a search only when it holds the newest catalog (``matchesOfNewestCatalog(for:limit:)``).
+/// The searcher answers a search only when it holds the newest catalog (``pageOfNewestCatalog(for:limit:after:)``).
 /// Until then, ``TaskSearch`` answers with its keyword searcher.
 actor EmbeddedTaskCatalog {
     /// The state of the update loop.
@@ -23,26 +23,40 @@ actor EmbeddedTaskCatalog {
     }
 
     /// The searcher with the embedder: BM25, trigram, and cosine.
-    private let searcher: MetadataSearcher<TaskSearchItem>
+    private let searcher: MetadataSearcher<NodeSearchItem>
 
     /// The state of the update loop.
     private var loop = UpdateLoop.idle
 
+    /// The newest catalog that ``submit(_:)`` got. The same catalog again starts no loop, so that the searcher with the
+    /// embedder stays ready.
+    private var submittedItems: [NodeSearchItem] = []
+
     /// The newest catalog that the loop did not take yet, or `nil` when no catalog waits.
-    private var newestItems: [TaskSearchItem]?
+    private var newestItems: [NodeSearchItem]?
 
     /// Makes a catalog with no task. The searcher embeds nothing until the first catalog.
     ///
     /// - Parameter embedder: The embedder of the tasks and of the queries.
     init(embeddingWith embedder: any PooledEmbedding) {
-        searcher = MetadataSearcher(items: [], mode: .retrieval, embedder: embedder)
+        searcher = MetadataSearcher(
+            items: [],
+            mode: .retrieval,
+            embedder: embedder,
+            defaultQuery: BoardQuery.defaultQuery
+        )
     }
 
     /// Gives a new catalog to the loop, and starts the loop when it does not run. The call does not wait for the
-    /// embeddings. A stopped catalog ignores the call.
+    /// embeddings. A stopped catalog ignores the call, and so does a catalog that already
+    /// has the same items.
     ///
     /// - Parameter items: The tasks of the board, live and tombstoned.
-    func submit(_ items: [TaskSearchItem]) {
+    func submit(_ items: [NodeSearchItem]) {
+        guard items != submittedItems else {
+            return
+        }
+        submittedItems = items
         switch loop {
         case .stopped:
             return
@@ -54,18 +68,23 @@ actor EmbeddedTaskCatalog {
         }
     }
 
-    /// Ranks the tasks for a query with the searcher, when the searcher holds the newest catalog.
+    /// Searches with the searcher, when the searcher holds the newest catalog.
     ///
     /// - Parameters:
-    ///   - query: The search text.
-    ///   - limit: The largest number of matches.
-    /// - Returns: The matches, highest score first, or `nil` when the embeddings of the newest catalog are not done.
-    /// - Throws: An error of the searcher. The `.retrieval` mode gives none.
-    func matchesOfNewestCatalog(for query: String, limit: Int) async throws -> [Match<TaskSearchItem>]? {
+    ///   - query: The query.
+    ///   - limit: The largest number of hits.
+    ///   - cursor: The cursor of the page before, or `nil` for the first page.
+    /// - Returns: The page, or `nil` when the embeddings of the newest catalog are not done.
+    /// - Throws: `SearchCursorMismatch` for a cursor of a different query.
+    func pageOfNewestCatalog(
+        for query: SearchQuery,
+        limit: Int,
+        after cursor: SearchCursor?
+    ) async throws -> SearchPage<NodeSearchItem>? {
         guard case .idle = loop else {
             return nil
         }
-        return try await searcher.search(intent: query, limit: limit)
+        return try await searcher.search(query: query, limit: limit, snippetLength: nil, cursor: cursor)
     }
 
     /// Waits until the loop ends: the searcher then holds the newest catalog, or the catalog is stopped.
@@ -104,7 +123,7 @@ actor EmbeddedTaskCatalog {
     /// Takes the newest catalog that waits, while the loop runs.
     ///
     /// - Returns: The catalog, or `nil` when no catalog waits or the catalog is stopped.
-    private func takeNewestItems() -> [TaskSearchItem]? {
+    private func takeNewestItems() -> [NodeSearchItem]? {
         guard case .running = loop else {
             return nil
         }

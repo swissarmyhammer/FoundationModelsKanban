@@ -8,7 +8,7 @@ import Testing
 /// Each filter example of the Rust kanban tool description
 /// (`swissarmyhammer-tools/src/mcp/tools/kanban/description.md`) and of the `kanban` and `finish` skills
 /// (`../skills/skills/`) is one test case. Each gives the tasks that the Rust `list tasks` gives on the same board with
-/// `excludeDone: false`, except a `$project` example, which gives `INVALID_FILTER`. The Rust arguments `tag`,
+/// `excludeDone: false`. A `$project` example is not a case: that form does not exist (`QUERY.md` of the registry). The Rust arguments `tag`,
 /// `assignee`, `column`, and `excludeDone` are not in the schema: the filter selects the tasks, and a list with no
 /// filter gives each live task, done or not. `!#DONE` gives the open tasks. The name rewrite ignores `excludeDone`
 /// with a warning, because it is a removed Rust parameter (divergence.md Q12 as P4 changed it).
@@ -98,17 +98,8 @@ struct FilterCompatibilityTests {
         ("#bug && @alice", fixLogin),
     ]
 
-    /// The `$project` examples of the `kanban` skill, each with the name after its first `$`.
-    static let projectExamples: [(filter: String, name: String)] = [
-        ("$auth-migration", "auth-migration"),
-        ("$auth-migration && @alice", "auth-migration"),
-        ("$auth-migration && #bug", "auth-migration"),
-        ("$auth-migration || $frontend", "auth-migration"),
-        ("!$auth-migration", "auth-migration"),
-    ]
-
-    /// The `finish` skill scoped-batch calls, as filters: `%review && (<scope>)`, and
-    /// `%todo && #READY && (<scope>)`. Each has the scope and the tasks of the two calls.
+    /// The `finish` skill scoped-batch calls, as filters: `column:review && (<scope>)`, and
+    /// `column:todo && #READY && (<scope>)`. Each has the scope and the tasks of the two calls.
     static let finishExamples: [(scope: String, review: [String], todo: [String])] = [
         ("#feature", [polishUI], [addSearch]),
         ("#bug", [], [fixLogin]),
@@ -126,7 +117,7 @@ struct FilterCompatibilityTests {
         ("#DONE || #feature", [addSearch, polishUI, oldBug]),
         ("!#DONE", openTasks),
         ("#bug && !#DONE", openBugs),
-        ("%done && !#DONE", []),
+        ("column:done && !#DONE", []),
     ]
 
     /// The test board: the default columns with names, two actors, three tags, and seven tasks.
@@ -185,38 +176,24 @@ struct FilterCompatibilityTests {
         #expect(try await fixture.nextTaskULID(withFilter: filter) == task)
     }
 
-    @Test("Each $project example gives INVALID_FILTER that names # and %", arguments: projectExamples)
-    func projectExample(filter: String, name: String) async throws {
-        let error = try await fixture.kanbanError(of: #"{ board { tasks(filter: "\#(filter)") { totalCount } } }"#)
-        #expect(error.code == "INVALID_FILTER")
-        #expect(error.message.contains("#\(name)"))
-        #expect(error.message.contains("%\(name)"))
-    }
-
-    @Test("A $project example in nextTask gives INVALID_FILTER", arguments: projectExamples)
-    func projectExampleInNextTask(filter: String, name _: String) async throws {
-        let error = try await fixture.kanbanError(of: #"{ board { nextTask(filter: "\#(filter)") { id } } }"#)
-        #expect(error.code == "INVALID_FILTER")
-    }
-
-    @Test("%todo lists the tasks of todo, as column: \"todo\" in the kanban skill")
+    @Test("column:todo lists the tasks of todo, as column: \"todo\" in the kanban skill")
     func columnExample() async throws {
-        #expect(try await fixture.taskULIDs(selectedBy: #"filter: "%todo""#) == Self.todoTasks)
+        #expect(try await fixture.taskULIDs(selectedBy: #"filter: "column:todo""#) == Self.todoTasks)
     }
 
     @Test("The finish skill calls give the review and the ready todo tasks of the scope", arguments: finishExamples)
     func finishExample(scope: String, review: [String], todo: [String]) async throws {
-        let reviewArguments = #"filter: "%review && (\#(scope))""#
-        let todoArguments = ##"filter: "%todo && #READY && (\##(scope))""##
+        let reviewArguments = #"filter: "column:review && (\#(scope))""#
+        let todoArguments = ##"filter: "column:todo && #READY && (\##(scope))""##
         #expect(try await fixture.taskULIDs(selectedBy: reviewArguments) == review)
         #expect(try await fixture.taskULIDs(selectedBy: todoArguments) == todo)
     }
 
     @Test("The finish skill call with no scope gives the ready todo tasks")
     func finishExampleWithNoScope() async throws {
-        let ready = try await fixture.taskULIDs(selectedBy: ##"filter: "%todo && #READY""##)
+        let ready = try await fixture.taskULIDs(selectedBy: ##"filter: "column:todo && #READY""##)
         #expect(ready == [Self.fixLogin, Self.addSearch, Self.slowQuery])
-        #expect(try await fixture.taskULIDs(selectedBy: #"filter: "%review""#) == [Self.polishUI])
+        #expect(try await fixture.taskULIDs(selectedBy: #"filter: "column:review""#) == [Self.polishUI])
     }
 
     // MARK: - Only the filter
@@ -232,19 +209,6 @@ struct FilterCompatibilityTests {
     func orFilterAndsAsOneGroup() async throws {
         let tasks = try await fixture.taskULIDs(selectedBy: ##"filter: "(#bug || #feature) && @alice""##)
         #expect(tasks == [Self.fixLogin, Self.blockedBug, Self.polishUI, Self.oldBug])
-    }
-
-    @Test("An empty atom gives INVALID_FILTER", arguments: ["#", "@", "%"])
-    func emptyAtom(sigil: String) async throws {
-        let error = try await fixture.kanbanError(of: #"{ board { tasks(filter: "\#(sigil)  ") { totalCount } } }"#)
-        #expect(error.code == "INVALID_FILTER")
-    }
-
-    @Test("A tag URL of the wrong type gives INVALID_FILTER")
-    func tagURLOfWrongType() async throws {
-        let url = QueryFixture.id(ofTask: Self.fixLogin)
-        let error = try await fixture.kanbanError(of: ##"{ board { tasks(filter: "#\##(url)") { totalCount } } }"##)
-        #expect(error.code == "INVALID_FILTER")
     }
 
     // MARK: - DONE
@@ -273,24 +237,24 @@ struct FilterCompatibilityTests {
 
     // MARK: - Column atom
 
-    @Test("%done lists the tasks of the done column")
+    @Test("column:done lists the tasks of the done column")
     func doneColumnAtomListsDoneTasks() async throws {
-        #expect(try await fixture.taskULIDs(selectedBy: #"filter: "%done""#) == [Self.oldBug])
+        #expect(try await fixture.taskULIDs(selectedBy: #"filter: "column:done""#) == [Self.oldBug])
     }
 
     @Test("A column URL in the filter lists the tasks of the column")
     func columnURLNamesColumn() async throws {
         let url = QueryFixture.id(of: "column/\(ReadinessFixture.done)")
-        #expect(try await fixture.taskULIDs(selectedBy: #"filter: "\#(url)""#) == [Self.oldBug])
+        #expect(try await fixture.taskULIDs(selectedBy: #"filter: "@\#(url)""#) == [Self.oldBug])
     }
 
-    @Test("%review || (%todo && #READY) gives the tasks of both parts")
+    @Test("column:review || (column:todo && #READY) gives the tasks of both parts")
     func columnAtomsInOneFilter() async throws {
-        let tasks = try await fixture.taskULIDs(selectedBy: #"filter: "%review || (%todo && #READY)""#)
+        let tasks = try await fixture.taskULIDs(selectedBy: #"filter: "column:review || (column:todo && #READY)""#)
         #expect(tasks == [Self.fixLogin, Self.addSearch, Self.slowQuery, Self.polishUI])
     }
 
-    @Test("A % atom matches the column by slug and by name, in any case", arguments: ["%doing", "%DOING", "%Doing"])
+    @Test("The key column matches the column by slug and by name, in any case", arguments: ["column:doing", "column:DOING", "@Doing"])
     func columnAtomIgnoresCase(filter: String) async throws {
         #expect(try await fixture.taskULIDs(selectedBy: #"filter: "\#(filter)""#) == [Self.crashOnSave])
     }
@@ -348,7 +312,7 @@ struct FilterCompatibilityTests {
 
     @Test("A filter that does not parse gives null for Board.tasks, and the board keeps its other fields")
     func invalidFilterKeepsBoard() async throws {
-        let response = try await fixture.respond(to: ##"{ board { name tasks(filter: "#") { totalCount } } }"##)
+        let response = try await fixture.respond(to: #"{ board { name tasks(filter: "&&") { totalCount } } }"#)
         #expect(response.hasPrefix(#"{"data":{"board":{"name":"\#(QueryFixture.boardName)","tasks":null}},"#))
         #expect(response.contains(#""path":["board","tasks"]"#))
     }

@@ -49,13 +49,6 @@ let collectionsPackage = "swift-collections"
 // comment, each event and each transaction has a ULID (plan.md §3.2, §5.1).
 let ulidPackage = "ULID.swift"
 
-// The parser-combinator library of the filter language (plan.md §6.3, §12 item
-// 24). It is the Swift library that is most like `chumsky`, which the Rust
-// filter parser uses. The filter parser does not use the `CasePaths` trait,
-// which the package turns on by default, so the dependency turns off all traits.
-// Thus the build does not compile swift-syntax for the CasePaths macros.
-let parsingPackage = "swift-parsing"
-
 // The ranked search of `searchTasks` (plan.md §6.4, §12 item 6). The package
 // also brings FoundationModelsRanker (BM25, trigram, cosine, and RRF), which it
 // re-exports.
@@ -116,7 +109,6 @@ let package = Package(
         .package(url: "\(graphQLSwiftOrg)\(graphitiPackage).git", from: graphitiVersionFloor),
         .package(url: "https://github.com/apple/\(collectionsPackage).git", from: "1.0.0"),
         .package(url: "https://github.com/yaslab/\(ulidPackage).git", from: "1.3.1"),
-        .package(url: "https://github.com/pointfreeco/\(parsingPackage).git", from: "0.15.2", traits: []),
         .package(url: "https://github.com/danielctull-forks/\(libgit2Package).git", exact: libgit2Version),
         .package(url: "\(swissArmyHammerOrg)\(metadataRegistryPackage).git", branch: "main"),
         .package(url: "\(swissArmyHammerOrg)\(extrasPackage).git", branch: "main"),
@@ -132,7 +124,6 @@ let package = Package(
                 .product(name: "OrderedCollections", package: collectionsPackage),
                 .product(name: "HeapModule", package: collectionsPackage),
                 .product(name: "ULID", package: ulidPackage),
-                .product(name: "Parsing", package: parsingPackage),
                 .product(name: metadataRegistryPackage, package: metadataRegistryPackage),
                 .product(name: extrasPackage, package: extrasPackage),
                 // The C API of libgit2, for the read of the board key.

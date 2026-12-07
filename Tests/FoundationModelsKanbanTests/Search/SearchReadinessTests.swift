@@ -9,7 +9,7 @@ import Testing
 ///
 /// The search update starts when the task nodes exist, at the same time as the merge of the event lists.
 /// `host.session` waits for the keyword index (BM25 and trigram), and not for the embeddings. Until the embeddings
-/// finish, `searchTasks` gives keyword hits with no cosine score. Each test uses a board in a temporary directory.
+/// finish, `searchTasks` gives keyword hits. Each test uses a board in a temporary directory.
 @Suite("Search: the session is ready before the embeddings finish", .watcherBudget)
 struct SearchReadinessTests {
     /// Gives the `query` argument of a word of the title of the fixture task.
@@ -47,11 +47,10 @@ struct SearchReadinessTests {
         embedder.release()
         #expect(finishedEmbeds == 0)
         #expect(hits.map(\.task.id) == [ColumnActorTests.id(of: .task(task))])
-        #expect(hits.allSatisfy { hit in hit.signals.cosine == nil })
         await host.close()
     }
 
-    @Test("When the embeddings finish, searchTasks gives cosine scores, and the board does not load again")
+    @Test("When the embeddings finish, searchTasks embeds the query, and the board does not load again")
     func searchUsesEmbeddingsWhenTheyFinish() async throws {
         let directory = try TemporaryDirectory()
         let task = try TaskSearchTests.writeFixture(inRepoAt: directory.url)
@@ -64,11 +63,11 @@ struct SearchReadinessTests {
         embedder.release()
         let engine = try await host.engine(ofBoardAt: directory.url)
         await engine.session.source.search.waitForEmbeddings()
+        let embedsBeforeSearch = embedder.startCount
         let hits = try await TaskSearchTests.hits(searchingWith: Self.titleQuery(), on: session)
         #expect(!keywordHits.isEmpty)
-        #expect(keywordHits.allSatisfy { hit in hit.signals.cosine == nil })
         #expect(hits.first?.task.id == ColumnActorTests.id(of: .task(task)))
-        #expect(!hits.isEmpty && hits.allSatisfy { hit in hit.signals.cosine != nil })
+        #expect(embedder.startCount > embedsBeforeSearch)
         #expect(recorder.loadStarts == [directory.url])
         await host.close()
     }

@@ -197,15 +197,21 @@ extension BoardIndex {
     /// Gives the changes that one change stands for in the index. A change of a place itself, or a batch of lost events
     /// of a place, stands for the change of each repo of the place whose files are not the same as the scan saw them
     /// (``ScanMarks/changes(inPlaceAt:)``): a compare of each file gives the same changes as the events of the files.
-    /// Each other change, and a change of a place that the scan did not read, stands for itself.
+    /// A change of a repo stands for the files of the repo that are not the same as the scan saw them
+    /// (``ScanMarks/changes(ofRepoAt:)``). FSEvents can give the event of the make of a repo folder after a write to the
+    /// board log of the repo: then only the board log is different, and the index needs no new scan. A change of a place
+    /// that the scan did not read, and each change of an index with no marks, stands for itself.
     ///
     /// - Parameter change: The change of a scan place of the index.
     /// - Returns: The changes.
     func resolving(_ change: ScanChange) -> [ScanChange] {
-        guard case .place(let place) = change, let changes = marks?.changes(inPlaceAt: place) else {
+        guard let marks else {
             return [change]
         }
-        return changes
+        return switch change {
+        case .repo(let repo), .board(inRepo: let repo), .commits(inRepo: let repo): marks.changes(ofRepoAt: repo)
+        case .place(let place): marks.changes(inPlaceAt: place) ?? [change]
+        }
     }
 
     /// Gives the index without the keys that a list of changes makes unknown. Each change is resolved

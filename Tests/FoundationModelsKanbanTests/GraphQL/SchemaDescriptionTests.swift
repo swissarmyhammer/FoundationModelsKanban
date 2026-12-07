@@ -1,4 +1,5 @@
 import GraphQL
+import FoundationModelsMetadataRegistry
 import Testing
 
 @testable import FoundationModelsKanban
@@ -10,15 +11,8 @@ struct SchemaDescriptionTests {
     /// The start of the full URI of a node. A dependency on a task of a different board must use this form.
     static let uriScheme = "kanban://"
 
-    /// The sigils of the filter atoms that each `filter` description names (plan.md §6.3).
-    static let filterSigils = ["#", "@", "^", "%", "~"]
-
     /// The name of the title slug ref form in the descriptions (divergence.md Q25, C3).
     static let titleSlugName = "title slug"
-
-    /// The forms of a `^` atom that each `filter` description names (divergence.md Q25): `^^short`, and the title
-    /// slug of a task.
-    static let filterRefForms = ["^^", titleSlugName]
 
     /// The `Task` fields that must have a description.
     static let describedTaskFields = ["dependsOn", "blockedBy", "unresolvedDependsOn", "ready", "virtualTags"]
@@ -211,14 +205,9 @@ struct SchemaDescriptionTests {
         #expect(description.contains(VirtualTag.ready.rawValue))
     }
 
-    @Test("Each filter argument has a description that names each sigil of the filter atoms")
-    func filterArgumentsNameTheSigils() throws {
-        #expect(try Self.places(ofInputsNamed: "filter", notNaming: Self.filterSigils) == [])
-    }
-
-    @Test("Each filter argument has a description that names the ^^short form and the title slug form")
-    func filterArgumentsNameTheRefForms() throws {
-        #expect(try Self.places(ofInputsNamed: "filter", notNaming: Self.filterRefForms) == [])
+    @Test("Each filter argument has the syntax text of the registry")
+    func filterArgumentsHaveRegistrySyntax() throws {
+        #expect(try Self.places(ofInputsNamed: "filter", notNaming: [SearchQuery.syntaxSummary]) == [])
     }
 
     @Test("Each dependsOn input field has a description that names the title slug of a task")

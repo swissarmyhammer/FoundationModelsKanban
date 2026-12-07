@@ -63,9 +63,15 @@ struct ScanMarks: Sendable {
             return nil
         }
         let current = BoardLocator.repos(in: Self.folder(at: path)).map(\.canonicalPath)
-        return OrderedSet(scanned + current).flatMap { repo in
-            RepoMark.changes(ofRepoAt: repo, from: repos[repo], to: RepoMark(ofRepoAt: Self.folder(at: repo)))
-        }
+        return OrderedSet(scanned + current).flatMap(changes(ofRepoAt:))
+    }
+
+    /// Gives the changes of one repo from the scan to now (``RepoMark/changes(ofRepoAt:from:to:)``).
+    ///
+    /// - Parameter path: The canonical path of the repo folder.
+    /// - Returns: The changes, or no change when the files are the same as the scan saw them.
+    func changes(ofRepoAt path: String) -> [ScanChange] {
+        RepoMark.changes(ofRepoAt: path, from: repos[path], to: RepoMark(ofRepoAt: Self.folder(at: path)))
     }
 
     /// Tells if the files of a repo folder are not the same as the scan saw them. A folder that was no repo at the

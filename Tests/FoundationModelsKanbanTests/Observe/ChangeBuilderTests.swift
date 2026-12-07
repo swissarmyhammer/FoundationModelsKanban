@@ -1026,14 +1026,14 @@ struct ChangeBuilderTests {
         return try #require(updates).map(\.ref)
     }
 
-    @Test("Change.updates(filter: \"~board\") keeps only the updates of the node type, and no filter keeps each one")
+    @Test("Change.updates(filter: \"type:board\") keeps only the updates of the node type, and no filter keeps each one")
     func updatesFilterByNodeType() async throws {
         let recorded = try await Self.record(Self.completeWithDependent)
-        #expect(try await Self.updateRefs(filteredBy: "~board", of: recorded) == [.board])
+        #expect(try await Self.updateRefs(filteredBy: "type:board", of: recorded) == [.board])
         #expect(try await Self.updateRefs(filteredBy: nil, of: recorded) == recorded.change.nodeUpdates.map(\.ref))
     }
 
-    @Test("Change.updates(filter: \"^id\") keeps the update of the node, and on a task also of its dependent tasks")
+    @Test("Change.updates(filter: \"^id\") keeps the update of the node, and @id adds its dependent tasks")
     func updatesFilterByRef() async throws {
         let recorded = try await Self.record(Self.completeWithDependent)
         let board = "^\(ColumnActorTests.id(of: .board))"
@@ -1041,7 +1041,10 @@ struct ChangeBuilderTests {
         let task = AddUpdateTaskTests.sigilRef(of: try AddUpdateTaskTests.fixtureTask())
         let tasks = recorded.change.nodeUpdates.filter { update in update.type == .task }.map(\.ref)
         #expect(tasks.count > 1)
-        #expect(try await Self.updateRefs(filteredBy: task, of: recorded) == tasks)
+        let fixtureTask = LocalRef.task(try AddUpdateTaskTests.fixtureTask())
+        #expect(try await Self.updateRefs(filteredBy: task, of: recorded) == [fixtureTask])
+        let withDependents = "\(task) || \(task.replacing("^", with: "@"))"
+        #expect(try await Self.updateRefs(filteredBy: withDependents, of: recorded) == tasks)
     }
 
     // MARK: - Schema

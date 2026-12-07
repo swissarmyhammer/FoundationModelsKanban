@@ -1,5 +1,5 @@
 ---
-position_column: todo
+position_column: review
 position_ordinal: '80'
 title: Task search uses the one search of the registry
 ---

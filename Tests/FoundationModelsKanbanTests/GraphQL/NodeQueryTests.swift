@@ -30,7 +30,7 @@ struct NodeQueryTests {
         }
     }
 
-    /// One filter that names `#DELETED`, the task that the test deletes first, and the titles that the list gives.
+    /// One filter that names `is:deleted`, the task that the test deletes first, and the titles that the list gives.
     struct DeletedFilterCase: Sendable, CustomTestStringConvertible {
         /// The filter.
         let filter: String
@@ -320,12 +320,12 @@ struct NodeQueryTests {
         #expect(response == Self.titlesResponse([QueryFixture.secondTitle, QueryFixture.thirdTitle]))
     }
 
-    @Test("tasks(filter: \"#DELETED\") lists only the deleted tasks, also a deleted task in the done column")
+    @Test("tasks(filter: \"is:deleted\") lists only the deleted tasks, also a deleted task in the done column")
     func deletedFilterListsOnlyTombstones() async throws {
         var fixture = try QueryFixture()
         try fixture.delete(nodeAt: .task(DependencyMarkersTests.ulid(of: ReadinessFixture.third)))
         let response = try await fixture.respond(
-            to: ##"{ board { tasks(filter: "#DELETED") { totalCount edges { node { title deleted } } } } }"##
+            to: ##"{ board { tasks(filter: "is:deleted") { totalCount edges { node { title deleted } } } } }"##
         )
         let expected = #"{"data":{"board":{"tasks":{"totalCount":1,"edges":[{"node":"#
             + #"{"title":"\#(QueryFixture.thirdTitle)","deleted":"\#(Self.deletedTime)"}}]}}}}"#
@@ -333,15 +333,15 @@ struct NodeQueryTests {
     }
 
     @Test(
-        "A filter that names #DELETED selects from the live and the deleted tasks, and the filter decides",
+        "A filter that names is:deleted selects from the live and the deleted tasks, and the filter decides",
         arguments: [
             DeletedFilterCase(
-                filter: "#DELETED || #\(QueryFixture.tagSlug)",
+                filter: "is:deleted || #\(QueryFixture.tagSlug)",
                 deleting: ReadinessFixture.third,
                 titles: [QueryFixture.firstTitle, QueryFixture.thirdTitle]
             ),
             DeletedFilterCase(
-                filter: "!#DELETED",
+                filter: "!is:deleted",
                 deleting: ReadinessFixture.first,
                 titles: [QueryFixture.secondTitle, QueryFixture.thirdTitle]
             ),

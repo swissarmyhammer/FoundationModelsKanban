@@ -15,19 +15,19 @@ import Testing
 @Suite("translateFilter: the engine part of the filter agent", .watcherBudget)
 struct TranslateFilterTests {
     /// A filter of the fixture board: the tasks in `todo` that are not done.
-    private static let fixtureFilter = "%todo !#DONE"
+    private static let fixtureFilter = "column:todo !#DONE"
 
     /// English text, which is not a filter.
     private static let englishText = "bugs that alice has not finished"
 
-    /// The first word of ``englishText``: the parser stops there.
+    /// The first word of ``englishText``: the first plain word.
     private static let englishFirstWord = "bugs"
 
     /// A column atom with a name one letter from the column `todo` of the fixture board.
-    private static let misspelledColumn = "%todoo"
+    private static let misspelledColumn = "column:todoo"
 
     /// The span of the name error of ``misspelledColumn``: the full atom, in characters, with the end exclusive.
-    private static let misspelledColumnSpan = 0..<6
+    private static let misspelledColumnSpan = 0..<12
 
     // MARK: - Helpers
 
@@ -49,7 +49,7 @@ struct TranslateFilterTests {
             in: misspelledColumn,
             at: misspelledColumn,
             detail: "no column named `todoo`; the nearest column is `todo`",
-            example: "%todo"
+            example: "column:todo"
         )
     }
 
@@ -69,19 +69,28 @@ struct TranslateFilterTests {
         #expect(model.calls.count == 0)
     }
 
+    @Test("A phrase in quotes is a filter with no model, and the result works in tasks(filter:)")
+    func phraseNeedsNoModel() async throws {
+        let directory = try TemporaryDirectory()
+        _ = try KanbanGraphTests.writeFixture(inRepoAt: directory.url)
+        let graph = try KanbanGraphTests.makeGraph(at: directory.url)
+        let phrase = #"\"\#(KanbanGraphTests.taskTitle)\" column:todo"#
+        let response = try await KanbanGraphTests.execute(Self.translation(of: phrase), on: graph)
+        let translation = #"{"attempts":0,"filter":"\#(phrase)","message":null}"#
+        #expect(response == #"{"data":{"translateFilter":\#(translation)}}"#)
+        let tasks = try await KanbanGraphTests.execute(TitleSlugRefTests.countQuery(filter: phrase), on: graph)
+        #expect(tasks == SharedShortIDTests.totalCountResponse(TitleSlugRefTests.oneTask))
+        await graph.close()
+    }
+
     // MARK: - A text that is not a filter
 
-    @Test("English text with no filter model gives FILTER_MODEL_MISSING with the parse error, and writes nothing")
+    @Test("English text with no filter model gives FILTER_MODEL_MISSING with the first plain word, and writes nothing")
     func englishWithNoModelGivesModelMissing() async throws {
         let directory = try TemporaryDirectory()
-        let parseError = KanbanError.invalidFilter(
-            filter: Self.englishText,
-            position: try FilterParserTests.position(of: Self.englishFirstWord, in: Self.englishText),
-            detail: FilterParserTests.notATermDetail(for: Self.englishFirstWord),
-            example: FilterParserTests.operatorExample
-        )
+        let wordError = try FilterNameCheckTests.plainWord(Self.englishFirstWord, in: Self.englishText)
         let error = try await ColumnActorTests.failure(of: Self.translation(of: Self.englishText), in: directory)
-        #expect(error == .filterModelMissing(filterError: parseError))
+        #expect(error == .filterModelMissing(filterError: wordError))
     }
 
     @Test("A name that names nothing, with no filter model, gives FILTER_MODEL_MISSING with the name error")

@@ -9,7 +9,7 @@ import ULID
 ///
 /// Each case runs its steps on an engine with a subscription, reads the events of the subscription, and then reads
 /// `history` with the same filter. The two lists must be equal, and each must give the expected updates.
-@Suite("Change feed: tombstones with no filter and with #DELETED", .watcherBudget)
+@Suite("Change feed: tombstones with no filter and with is:deleted", .watcherBudget)
 struct ChangeFilterTests {
     /// One step of a case.
     enum Step: Sendable {
@@ -93,7 +93,7 @@ struct ChangeFilterTests {
     static let selection = "{ txn updates { type kind id } }"
 
     /// The filter that names the tombstones.
-    static let deletedFilter = "#DELETED"
+    static let deletedFilter = "is:deleted"
 
     /// The steps that delete the fixture task, write a later title to the tombstone, and add the column `qa`.
     static let tombstoneSteps: [Step] = [
@@ -122,7 +122,7 @@ struct ChangeFilterTests {
             }
         ),
         FeedCase(
-            testDescription: "#DELETED keeps the delete of a task and each later update of the tombstone",
+            testDescription: "is:deleted keeps the delete of a task and each later update of the tombstone",
             filter: deletedFilter,
             steps: tombstoneSteps,
             expected: { task in

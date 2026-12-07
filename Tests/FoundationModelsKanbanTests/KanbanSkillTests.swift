@@ -1,5 +1,6 @@
 import Foundation
 import FoundationModels
+import FoundationModelsMetadataRegistry
 import Testing
 
 @testable import FoundationModelsKanban
@@ -251,6 +252,11 @@ struct KanbanSkillTests {
         let lines = try RepositoryFile.lines(at: Self.skillPath).filter { line in line.contains(Self.blockingName) }
         #expect(!lines.isEmpty, "the skill must say that \(Self.blockingName) is an ordinary tag")
         #expect(lines.allSatisfy { line in line.contains(Self.ordinaryTagWords) }, "\(lines)")
+    }
+
+    @Test("The skill has the syntax guide of the registry as it is")
+    func hasSyntaxGuide() throws {
+        #expect(try Self.skillText().contains(SearchQuery.syntaxGuide))
     }
 
     @Test("No code block of the skill has the start of a Stencil tag")

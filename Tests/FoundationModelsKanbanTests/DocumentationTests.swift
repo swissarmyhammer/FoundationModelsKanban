@@ -22,7 +22,7 @@ struct DocumentationTests {
 
     /// The filter example of the five newest changes that have a column update.
     static let columnHistoryQuery =
-        ##"{ board { history(filter: "~column", first: 5) { txn ops updates { id kind } } } }"##
+        ##"{ board { history(filter: "type:column", first: 5) { txn ops updates { id kind } } } }"##
 
     /// The filter example of the changes that have an update of one node.
     static let nodeHistoryQuery =
@@ -30,7 +30,7 @@ struct DocumentationTests {
 
     /// The filter example of a subscription to the updates of the tasks with the tag `bug` and of each comment.
     static let bugOrCommentSubscription =
-        ##"subscription { changes(filter: "#bug || ~comment") { txn ops updates { id type kind } } }"##
+        ##"subscription { changes(filter: "#bug || type:comment") { txn ops updates { id type kind } } }"##
 
     /// The four filter examples of the README, each as the full text of its ```` ```graphql ```` code block.
     private static let filterExamples = [

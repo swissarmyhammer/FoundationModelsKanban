@@ -6,8 +6,9 @@ extension SchemaDescription {
     /// The `Query.translateFilter` field (``KanbanResolver/translateFilter(context:arguments:)``).
     static let queryTranslateFilter = """
         Gives a filter statement of the board for a text. A text that is already a filter of the board comes back \
-        with attempts \(FilterTranslation.attemptsOfFilter), and the filter model gets no call. Each other text, for \
-        example English, goes to the filter model of the host. The engine checks each statement of the model and \
+        with attempts \(FilterTranslation.attemptsOfFilter), and the filter model gets no call. A text with a plain word, \
+        for example English, goes to the filter model of the host. To search for words with no model, write a phrase \
+        in quotes. The engine checks each statement of the model and \
         sends each error back to the model, for at most \(FilterAgentLoop.attemptLimit) attempts. After \
         \(FilterAgentLoop.attemptLimit) failed attempts, filter is null and message gives the last error. With no \
         filter model, the call gives FILTER_MODEL_MISSING. An error of the filter model gives FILTER_AGENT_FAILED. \
@@ -16,7 +17,8 @@ extension SchemaDescription {
 
     /// The `text` argument of `Query.translateFilter`.
     static let translationText = """
-        The text: a filter statement, or English, for example bugs that alice has not finished.
+        The text: a filter statement, or English, for example bugs that alice has not finished. A phrase in quotes is \
+        a filter term, and needs no model.
         """
 
     // MARK: - FilterTranslation

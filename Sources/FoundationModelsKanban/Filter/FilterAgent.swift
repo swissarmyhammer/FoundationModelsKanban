@@ -28,8 +28,8 @@ struct FilterTranslation: Codable, Sendable, Equatable {
 /// The filter agent of the engine (divergence.md §17): it gives a filter statement of the board for a text, which is a
 /// filter or English.
 ///
-/// A text that parses and names only nodes of the board (``FilterNameCheck``) comes back as it is, and the filter
-/// model gets no call. Each other text goes to the loop of the filter agent (``FilterAgentLoop``) with the filter
+/// A text with no plain word that parses and names only nodes of the board (``FilterNameCheck``) comes back as it is,
+/// and the filter model gets no call. English is plain words, so a text with a plain word goes to the model. Each other text goes to the loop of the filter agent (``FilterAgentLoop``) with the filter
 /// model. With no filter model, the agent gives `FILTER_MODEL_MISSING`. The agent writes nothing to the board.
 struct FilterAgent: Sendable {
     /// The filter model that the host gave, or `nil` for no model.
@@ -58,7 +58,7 @@ struct FilterAgent: Sendable {
         on view: BoardView,
         for caller: SessionActor
     ) async throws -> FilterTranslation {
-        let check = FilterNameCheck(over: view.readiness, inBoard: view.boardKey, for: caller)
+        let check = FilterNameCheck(over: view, for: caller)
         let filterError: KanbanError
         do throws(KanbanError) {
             try check.check(text)

@@ -1,13 +1,22 @@
 {
-  "originHash" : "908f215e83386d7f3d315e0b72ccea675309fc99040f4b0761b82c3da448aa88",
+  "originHash" : "bf8a43c56ac7f10079c8f6fefd77e96b360c61dfca3f38b1e93bb0dbe2b02d91",
   "pins" : [
     {
       "identity" : "eventsource",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/mattt/eventsource.git",
       "state" : {
-        "revision" : "bb4b61273b5a976bb571859c17f903ebc3439df1",
-        "version" : "1.6.0"
+        "revision" : "c3c9534a38895f13a6fd929ea18619c97f889631",
+        "version" : "1.6.1"
+      }
+    },
+    {
+      "identity" : "foundationmodelscluster",
+      "kind" : "remoteSourceControl",
+      "location" : "git@github.com:swissarmyhammer/FoundationModelsCluster.git",
+      "state" : {
+        "branch" : "main",
+        "revision" : "aa4c0bf7f5c6777b5abd08a9909e9b31b3597f26"
       }
     },
     {
@@ -16,7 +25,7 @@
       "location" : "git@github.com:swissarmyhammer/FoundationModelsCodeContext.git",
       "state" : {
         "branch" : "main",
-        "revision" : "ade2774c1b642ad63f45e5668b489adc3f4dc030"
+        "revision" : "a2e2ca61ff082d628cc5a8fd11ed9a4f2c7acd5c"
       }
     },
     {
@@ -25,7 +34,7 @@
       "location" : "git@github.com:swissarmyhammer/FoundationModelsDecision.git",
       "state" : {
         "branch" : "main",
-        "revision" : "20c0f8039021ce497042efa385c672058f39cd6a"
+        "revision" : "cf9add9c4459cd0ba44444a7746087b2775dbf4c"
       }
     },
     {
@@ -34,7 +43,7 @@
       "location" : "git@github.com:swissarmyhammer/FoundationModelsExtras.git",
       "state" : {
         "branch" : "main",
-        "revision" : "5914a800165f8421ef625ef07d66dd38c1ac7e22"
+        "revision" : "f223d8b4710fbe0a1e143e4cf30a49c9c3ced0ce"
       }
     },
     {
@@ -52,7 +61,7 @@
       "location" : "git@github.com:swissarmyhammer/FoundationModelsLlamaCpp.git",
       "state" : {
         "branch" : "main",
-        "revision" : "be74448431d2ab05100590fb29a8158910f78a9e"
+        "revision" : "1f80d6c81fa89c08945326787892abc29be9e574"
       }
     },
     {
@@ -61,7 +70,7 @@
       "location" : "git@github.com:swissarmyhammer/FoundationModelsMetadataRegistry.git",
       "state" : {
         "branch" : "main",
-        "revision" : "60451d08e3098beaed984e2ea59e8dc7c7428357"
+        "revision" : "dab9a8215b5f30f857d9a2634615c43e27868ed1"
       }
     },
     {
@@ -70,7 +79,7 @@
       "location" : "git@github.com:swissarmyhammer/FoundationModelsMultitool.git",
       "state" : {
         "branch" : "main",
-        "revision" : "8ab15aad9c2d412ad27ff41e2c983ed59a098ecb"
+        "revision" : "d077d012de1f7e7278a0f915b35de4c916a297e4"
       }
     },
     {
@@ -88,7 +97,7 @@
       "location" : "git@github.com:swissarmyhammer/FoundationModelsRouter.git",
       "state" : {
         "branch" : "main",
-        "revision" : "d643950a9e824254727b4c23a4ee58a478f17658"
+        "revision" : "f5c836e1f4341ac0d881257300787c9ca1ae0465"
       }
     },
     {
@@ -105,8 +114,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/GraphQLSwift/GraphQL.git",
       "state" : {
-        "revision" : "a83766b34139a855476166b1dc44d9ae9d8ecff4",
-        "version" : "4.3.0"
+        "revision" : "d45529c29041638915c6efc0bc5f9a832ebbb34b",
+        "version" : "4.4.0"
       }
     },
     {
@@ -114,8 +123,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/groue/GRDB.swift",
       "state" : {
-        "revision" : "92a554cd0d5e8d67cb18993c6054e73fe42c066c",
-        "version" : "7.12.0"
+        "revision" : "ba709ef3c4976c5bde0eea7e997d6a7e31ac1c8d",
+        "version" : "7.12.1"
       }
     },
     {
@@ -124,16 +133,16 @@
       "location" : "git@github.com:swissarmyhammer/llama-cpp-swift.git",
       "state" : {
         "branch" : "main",
-        "revision" : "6b273d6ea2a40806bc26fb1ab7c46a930c541873"
+        "revision" : "6705fda92923771820e607729a2811f4504f0949"
       }
     },
     {
       "identity" : "mlx-swift",
       "kind" : "remoteSourceControl",
-      "location" : "https://github.com/ml-explore/mlx-swift",
+      "location" : "https://github.com/swissarmyhammer/mlx-swift",
       "state" : {
-        "revision" : "7ede4fd6d05f63305c1c0ebf4f8c1909a637c574",
-        "version" : "0.33.0"
+        "branch" : "stable",
+        "revision" : "4256565239f1fa86bf8fb96b216d9245d2ee5eae"
       }
     },
     {
@@ -142,7 +151,7 @@
       "location" : "https://github.com/swissarmyhammer/mlx-swift-lm",
       "state" : {
         "branch" : "stable",
-        "revision" : "e7e3ed8407ed78341b8fad9d1d39d9cd83e75a1d"
+        "revision" : "fe79df96933450714fbb41b4b191e81406cc19de"
       }
     },
     {
@@ -186,8 +195,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/apple/swift-asn1.git",
       "state" : {
-        "revision" : "917b472dbe53ba699cbb0495f9a95a084bc6364d",
-        "version" : "1.7.4"
+        "revision" : "811e7af3a1829600a9bc34e03ff70d2e849c28c7",
+        "version" : "1.7.6"
       }
     },
     {
@@ -204,8 +213,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/apple/swift-collections.git",
       "state" : {
-        "revision" : "88754449ab766a739610b660e117762115fabc9c",
-        "version" : "1.7.6"
+        "revision" : "1fafba0208bc3daf47ecd707fc41d2f40c4337e7",
+        "version" : "1.7.7"
       }
     },
     {
@@ -240,8 +249,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/huggingface/swift-jinja.git",
       "state" : {
-        "revision" : "66042420a9225c98ea9382d705e2285769dfdbe5",
-        "version" : "3.1.0"
+        "revision" : "cf4b7a9ede19e5475c211986c03fe0ac5a5b2abb",
+        "version" : "3.3.0"
       }
     },
     {
@@ -258,8 +267,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/apple/swift-log.git",
       "state" : {
-        "revision" : "e3da04078777e6a1b72ce19981fbd6539b0847d8",
-        "version" : "1.17.0"
+        "revision" : "c7413d967b97aae67c46452bf7645bdb7b200e8e",
+        "version" : "1.17.2"
       }
     },
     {
@@ -267,8 +276,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/apple/swift-metrics.git",
       "state" : {
-        "revision" : "2c13e7385089ea705ee3009ea6cbe41db843930e",
-        "version" : "2.13.0"
+        "revision" : "5da0b6ea2a89dcce222eec559289e298d357d0a5",
+        "version" : "2.13.1"
       }
     },
     {
@@ -276,8 +285,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/apple/swift-nio.git",
       "state" : {
-        "revision" : "2f58d8ef84438d6517fc78bcea2f8527e3c72936",
-        "version" : "2.105.0"
+        "revision" : "7b21dca05cdb80b9806b3000ccc375d3306544e5",
+        "version" : "2.105.3"
       }
     },
     {
@@ -287,15 +296,6 @@
       "state" : {
         "revision" : "0c0290ff6b24942dadb83a929ffaaa1481df04a2",
         "version" : "1.1.1"
-      }
-    },
-    {
-      "identity" : "swift-parsing",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/pointfreeco/swift-parsing.git",
-      "state" : {
-        "revision" : "d3ca6f0f049606124d0f6a414e7fdb7b77f45452",
-        "version" : "0.15.2"
       }
     },
     {
@@ -348,8 +348,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/scinfu/SwiftSoup.git",
       "state" : {
-        "revision" : "8397a860c6955924b584c50c5265c6aac0970015",
-        "version" : "2.14.4"
+        "revision" : "83ccafb50878ed7ea8886f4a3b107fa4caece252",
+        "version" : "2.14.5"
       }
     },
     {

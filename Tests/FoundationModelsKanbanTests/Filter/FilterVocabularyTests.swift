@@ -6,7 +6,7 @@ import Testing
 /// Tests the vocabulary of the board that the filter agent adds after its system prompt (divergence.md §17, "The
 /// vocabulary of the board").
 ///
-/// The board of the tests is the sample board of ``FilterEvaluatorTests``, with a name and a description on the tag
+/// The board of the tests is the sample board of ``BoardQueryTests``, with a name and a description on the tag
 /// `bug`, and the column `backlog`. Each test compares the full text.
 @Suite("Filter vocabulary")
 struct FilterVocabularyTests {
@@ -27,8 +27,8 @@ struct FilterVocabularyTests {
 
     /// The caller actor of the tests: the actor `alice` of the sample board.
     static let alice = SessionActor(
-        ref: .actor(slug: FilterEvaluatorTests.alice),
-        name: FilterEvaluatorTests.aliceName
+        ref: .actor(slug: BoardQueryTests.alice),
+        name: BoardQueryTests.aliceName
     )
 
     /// The tags, the actors, and the columns of the board of the tests.
@@ -70,16 +70,16 @@ struct FilterVocabularyTests {
     static let noCaller = """
         ### The caller
 
-        There is no caller actor. "Me", "my", "I", and "my tasks" have no meaning: do not write an `@` atom for them.
+        There is no caller actor. "Me", "my", "I", and "my tasks" have no meaning: do not write an `@` term for them.
         """
 
     /// Makes the board of the tests.
     ///
-    /// - Returns: The sample board of ``FilterEvaluatorTests``, with a name and a description on the tag `bug`, and
+    /// - Returns: The sample board of ``BoardQueryTests``, with a name and a description on the tag `bug`, and
     ///   the column `backlog`.
     /// - Throws: An error when a test ULID is not valid.
     static func board() throws -> ReadinessFixture {
-        var board = try FilterEvaluatorTests.sampleBoard()
+        var board = try BoardQueryTests.sampleBoard()
         board.addTag(withSlug: bugTag, named: bugName, describedAs: bugDescription)
         board.addColumn(withSlug: backlogColumn, order: backlogOrder)
         return board
@@ -92,7 +92,7 @@ struct FilterVocabularyTests {
     ///   - caller: The caller actor, or `nil` for no caller actor.
     /// - Returns: The text of the vocabulary.
     static func vocabulary(of board: ReadinessFixture, for caller: SessionActor?) -> String {
-        FilterVocabulary.text(of: BoardView(of: board.graph, inBoard: FilterEvaluatorTests.boardKey), for: caller)
+        FilterVocabulary.text(of: BoardView(of: board.graph, inBoard: BoardQueryTests.boardKey), for: caller)
     }
 
     /// Gives the full vocabulary of the board of the tests with one caller part.

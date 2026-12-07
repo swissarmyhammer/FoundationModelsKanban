@@ -3,13 +3,13 @@ import Testing
 
 @testable import FoundationModelsKanban
 
-/// Tests the filter atom `^<task of a different board>` on `history` and on the change feed (plan.md §6.3, §6.5,
-/// §6.7, divergence.md R14): the atom keeps the updates of the tasks of the current board that depend on that task,
+/// Tests the filter atom `@<task of a different board>` on `history` and on the change feed (plan.md §6.3, §6.5,
+/// §6.7, divergence.md R14): the term keeps the updates of the tasks of the current board that depend on that task,
 /// and leaves out the updates of the other tasks.
 ///
 /// Each test makes real git repos side by side in a ``GitSandbox``. No test reads or changes the `.kanban/` directory
 /// of this repo.
-@Suite("Cross-repo: a ^ filter with a task of a different board", .watcherBudget)
+@Suite("Cross-repo: an @ filter with a task of a different board", .watcherBudget)
 struct CrossRepoRefFilterTests {
     /// The `input` field of the title change that a test writes.
     static let titleInput = #"title: "Later""#
@@ -26,9 +26,9 @@ struct CrossRepoRefFilterTests {
         /// The full URI of the task of the current board with no dependency.
         let other: String
 
-        /// The arguments of a field whose filter is the `^` atom with the URI of ``target``.
+        /// The arguments of a field whose filter is the `@` term with the URI of ``target``.
         var filterArguments: String {
-            #"(filter: "^\#(target)")"#
+            #"(filter: "@\#(target)")"#
         }
     }
 
@@ -62,7 +62,7 @@ struct CrossRepoRefFilterTests {
 
     // MARK: - Tests
 
-    @Test("history with ^ and a task of a related board keeps only the updates of the tasks that depend on it")
+    @Test("history with @ and a task of a related board keeps only the updates of the tasks that depend on it")
     func historyKeepsDependentsOfRelatedTask() async throws {
         let repos = try await CrossRepoFixture.SideBySide.make()
         let app = try GitGraphFixture.makeGraph(at: repos.app)
@@ -78,7 +78,7 @@ struct CrossRepoRefFilterTests {
         await app.close()
     }
 
-    @Test("changes with ^ and a task of a related board sends the change of a dependent task, not of another task")
+    @Test("changes with @ and a task of a related board sends the change of a dependent task, not of another task")
     func changesSendsChangeOfDependent() async throws {
         let repos = try await CrossRepoFixture.SideBySide.make()
         let app = try GitGraphFixture.makeGraph(at: repos.app)

@@ -33,10 +33,6 @@ struct TitleSlugRefTests {
     /// The number of tasks with the shared title slug.
     static let ownerCount = 2
 
-    /// The number of tasks that the filter of the shared title slug lists when the dependent task depends on the
-    /// second task: the two tasks with the shared title slug, and the dependent task.
-    static let ownersAndDependentCount = 3
-
     /// The number of tasks that a filter of one task with no dependent task lists.
     static let oneTask = 1
 
@@ -137,27 +133,21 @@ struct TitleSlugRefTests {
 
     // MARK: - Filter
 
-    @Test("A filter ^<title-slug> lists each task with that title slug, and each task that depends on one of them")
+    @Test("A filter ^<title-slug> lists each task with that title slug, and @ lists each task that depends on one of them")
     func filterWithSharedTitleSlugMatchesAll() async throws {
         let graph = try KanbanGraphTests.makeGraph(at: directory.url)
         let query = Self.countQuery(filter: "^\(Self.sharedSlug)")
         let owners = try await KanbanGraphTests.execute(query, on: graph)
         #expect(owners == SharedShortIDTests.totalCountResponse(Self.ownerCount))
         try await linkDependent(on: graph)
-        let withDependent = try await KanbanGraphTests.execute(query, on: graph)
-        #expect(withDependent == SharedShortIDTests.totalCountResponse(Self.ownersAndDependentCount))
+        let dependents = try await KanbanGraphTests.execute(Self.countQuery(filter: "@\(Self.sharedSlug)"), on: graph)
+        #expect(dependents == SharedShortIDTests.totalCountResponse(SharedShortIDTests.dependentCount))
         await graph.close()
     }
 
     @Test("A filter ^<title-slug> of one task lists only that task")
     func filterWithTitleSlugMatchesTask() async throws {
         let response = try await countResponse(filter: "^\(Self.fixtureSlug)")
-        #expect(response == SharedShortIDTests.totalCountResponse(Self.oneTask))
-    }
-
-    @Test("A filter ^^<short> lists the task with that short id")
-    func filterWithDoubleSigilMatchesTask() async throws {
-        let response = try await countResponse(filter: "^\(AddUpdateTaskTests.sigilRef(of: fixtureTask))")
         #expect(response == SharedShortIDTests.totalCountResponse(Self.oneTask))
     }
 

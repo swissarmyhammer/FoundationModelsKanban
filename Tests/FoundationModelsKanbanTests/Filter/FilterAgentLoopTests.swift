@@ -1,4 +1,5 @@
 import Foundation
+import FoundationModelsMetadataRegistry
 import Testing
 
 @testable import FoundationModelsKanban
@@ -26,19 +27,19 @@ struct FilterAgentLoopTests {
     private static let correctStatement = "#bug @alice !#DONE"
 
     /// A different statement that parses and names only nodes of the board.
-    private static let otherCorrectStatement = "#feature %todo"
+    private static let otherCorrectStatement = "#feature column:todo"
 
-    /// An answer that does not parse.
-    private static let unparsedAnswer = "bugs of alice"
+    /// An answer with plain words.
+    private static let plainAnswer = "bugs of alice"
 
-    /// The first word of ``unparsedAnswer``: the parser stops there.
-    private static let unparsedFirstWord = "bugs"
+    /// The first word of ``plainAnswer``: the first plain word.
+    private static let plainFirstWord = "bugs"
 
     /// An answer with a tag name that names nothing.
     private static let unknownTagAnswer = "#featur"
 
     /// An answer with a column name that names nothing.
-    private static let unknownColumnAnswer = "%todoo"
+    private static let unknownColumnAnswer = "column:todoo"
 
     /// The answers that the forgiving read of an answer gives as ``correctStatement``: white space around it, the
     /// filter label of the prompt examples, a code span, a code span of two backticks, a code span around the label, a
@@ -66,17 +67,12 @@ struct FilterAgentLoopTests {
 
     // MARK: - Helpers
 
-    /// The `INVALID_FILTER` error of ``unparsedAnswer``.
+    /// The `INVALID_FILTER` error of ``plainAnswer``.
     ///
     /// - Returns: The error.
     /// - Throws: An error when the first word is not in the answer.
-    private static func unparsedError() throws -> KanbanError {
-        .invalidFilter(
-            filter: unparsedAnswer,
-            position: try FilterParserTests.position(of: unparsedFirstWord, in: unparsedAnswer),
-            detail: FilterParserTests.notATermDetail(for: unparsedFirstWord),
-            example: FilterParserTests.operatorExample
-        )
+    private static func plainWordError() throws -> KanbanError {
+        try FilterNameCheckTests.plainWord(plainFirstWord, in: plainAnswer)
     }
 
     /// The `INVALID_FILTER` error of ``unknownTagAnswer``.
@@ -101,7 +97,7 @@ struct FilterAgentLoopTests {
             in: unknownColumnAnswer,
             at: unknownColumnAnswer,
             detail: "no column named `todoo`; the nearest column is `todo`",
-            example: "%todo"
+            example: "column:todo"
         )
     }
 
@@ -110,11 +106,11 @@ struct FilterAgentLoopTests {
     /// - Returns: The view.
     /// - Throws: An error when a test ULID is not valid.
     private static func view() throws -> BoardView {
-        BoardView(of: try FilterVocabularyTests.board().graph, inBoard: FilterEvaluatorTests.boardKey)
+        BoardView(of: try FilterVocabularyTests.board().graph, inBoard: BoardQueryTests.boardKey)
     }
 
-    /// The instructions of each session: the system prompt, a line break, and the vocabulary of the board for a
-    /// caller.
+    /// The instructions of each session: the system prompt, the syntax guide of the registry, and the vocabulary
+    /// of the board for a caller.
     ///
     /// - Parameter caller: The caller actor.
     /// - Returns: The instructions.
@@ -122,7 +118,8 @@ struct FilterAgentLoopTests {
     private static func instructions(for caller: SessionActor) throws -> String {
         let board = try FilterVocabularyTests.board()
         let vocabulary = FilterVocabularyTests.vocabulary(of: board, for: caller)
-        return try FilterAgentPrompt.load().text + "\n" + vocabulary
+        let guide = "\(FilterAgentLoop.syntaxHeading)\n\n\(SearchQuery.syntaxGuide)\n\n"
+        return try FilterAgentPrompt.load().text + "\n" + guide + vocabulary
     }
 
     /// The record of one call of a session with the instructions of the board.
@@ -165,14 +162,14 @@ struct FilterAgentLoopTests {
         #expect(model.calls.recorded == [try Self.call(prompts: [Self.english])])
     }
 
-    @Test("A parse error and then a correction give attempts 2, and the second prompt is the INVALID_FILTER message")
-    func parseErrorThenCorrectionGivesTwoAttempts() async throws {
-        let model = SpyLanguageModel(answers: [.text(Self.unparsedAnswer), .text(Self.correctStatement)])
+    @Test("A plain word and then a correction give attempts 2, and the second prompt is the INVALID_FILTER message")
+    func plainWordThenCorrectionGivesTwoAttempts() async throws {
+        let model = SpyLanguageModel(answers: [.text(Self.plainAnswer), .text(Self.correctStatement)])
         let translation = try await Self.translate(with: model)
         #expect(translation == FilterTranslation(filter: Self.correctStatement, message: nil, attempts: 2))
         let expectedCalls = [
             try Self.call(prompts: [Self.english]),
-            try Self.call(prompts: [Self.english, try Self.unparsedError().message]),
+            try Self.call(prompts: [Self.english, try Self.plainWordError().message]),
         ]
         #expect(model.calls.recorded == expectedCalls)
     }
@@ -192,7 +189,7 @@ struct FilterAgentLoopTests {
     @Test("Three failed attempts give no filter, the last error as the message, attempts 3, and no fourth call")
     func threeFailedAttemptsGiveNoFilter() async throws {
         let answers: [SpyModelAnswer] = [
-            .text(Self.unparsedAnswer), .text(Self.unknownTagAnswer), .text(Self.unknownColumnAnswer),
+            .text(Self.plainAnswer), .text(Self.unknownTagAnswer), .text(Self.unknownColumnAnswer),
             .text(Self.correctStatement),
         ]
         let model = SpyLanguageModel(answers: answers)
@@ -201,7 +198,7 @@ struct FilterAgentLoopTests {
         #expect(
             translation == FilterTranslation(filter: nil, message: lastError, attempts: FilterAgentLoop.attemptLimit)
         )
-        let firstError = try Self.unparsedError().message
+        let firstError = try Self.plainWordError().message
         let secondError = try Self.unknownTagError().message
         let expectedCalls = [
             try Self.call(prompts: [Self.english]),
@@ -219,7 +216,7 @@ struct FilterAgentLoopTests {
         let translation = try await Self.translate(Self.myTasks, with: model, for: caller)
         #expect(translation == FilterTranslation(filter: statement, message: nil, attempts: 1))
         #expect(model.calls.recorded == [try Self.call(prompts: [Self.myTasks], for: caller)])
-        #expect(try FilterEvaluatorTests.matches(of: statement, in: try FilterVocabularyTests.board()) == [])
+        #expect(try BoardQueryTests.matches(of: statement, in: try FilterVocabularyTests.board()) == [])
     }
 
     @Test("Two calls of the agent do not share a session: the second call sees only its own text")

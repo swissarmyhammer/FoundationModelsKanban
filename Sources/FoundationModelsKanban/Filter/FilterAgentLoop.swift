@@ -1,11 +1,13 @@
 import Foundation
 import FoundationModels
+import FoundationModelsMetadataRegistry
 
 /// The loop of the filter agent (divergence.md §17, "The loop" and "No memory"): the filter model writes a statement,
 /// and the engine checks it, for at most ``attemptLimit`` attempts.
 ///
 /// Each call makes a new `LanguageModelSession`, so a call does not see the earlier calls. The instructions of the
-/// session are the system prompt (``FilterAgentPrompt``) and the vocabulary of the board (``FilterVocabulary``). The
+/// session are the system prompt (``FilterAgentPrompt``), the syntax guide of the registry
+/// (`SearchQuery.syntaxGuide`), and the vocabulary of the board (``FilterVocabulary``). The
 /// first prompt is the text of the caller. The engine parses each answer and runs the name check
 /// (``FilterNameCheck``). A parse error or a name that names nothing goes back to the model, in the same session, as
 /// the `INVALID_FILTER` message: the position, the specific message, and the corrected example. The first statement
@@ -19,9 +21,8 @@ struct FilterAgentLoop {
     /// The largest number of statements that the filter model writes for one call.
     static let attemptLimit = 3
 
-    /// The text between the system prompt and the vocabulary of the board in the instructions. The prompt ends with a
-    /// line break, so the two parts have a blank line between them.
-    private static let instructionsSeparator = "\n"
+    /// The heading of the syntax guide in the instructions.
+    static let syntaxHeading = "## The syntax of a filter statement"
 
     /// The filter model.
     private let model: any LanguageModel
@@ -57,7 +58,7 @@ struct FilterAgentLoop {
     ) async throws -> FilterTranslation {
         let systemPrompt = try await Self.stoppingTheAgent { try FilterAgentPrompt.load() }
         let vocabulary = FilterVocabulary.text(of: view, for: caller)
-        let instructions = systemPrompt.text + Self.instructionsSeparator + vocabulary
+        let instructions = Self.instructions(prompt: systemPrompt, vocabulary: vocabulary)
         let session = LanguageModelSession(model: model, instructions: instructions)
         var prompt = text
         for attempt in 1...Self.attemptLimit {
@@ -71,6 +72,17 @@ struct FilterAgentLoop {
             }
         }
         return FilterTranslation(filter: nil, message: prompt, attempts: Self.attemptLimit)
+    }
+
+    /// Joins the parts of the instructions of a session. The prompt ends with a line break, so there is a blank line
+    /// between two parts.
+    ///
+    /// - Parameters:
+    ///   - prompt: The system prompt.
+    ///   - vocabulary: The vocabulary of the board.
+    /// - Returns: The prompt, the syntax guide of the registry as it is, and the vocabulary.
+    static func instructions(prompt: FilterAgentPrompt, vocabulary: String) -> String {
+        "\(prompt.text)\n\(syntaxHeading)\n\n\(SearchQuery.syntaxGuide)\n\n\(vocabulary)"
     }
 
     /// Runs one step of the agent that is not a check of a statement, and gives its error as the error of the agent.

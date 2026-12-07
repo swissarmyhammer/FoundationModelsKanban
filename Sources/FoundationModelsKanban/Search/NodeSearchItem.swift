@@ -1,0 +1,300 @@
+import Foundation
+import FoundationModelsMetadataRegistry
+import ULID
+
+/// One node of a board as an item of the general search of FoundationModelsMetadataRegistry.
+///
+/// The item only gives the metadata and the cross references of the node. The syntax of a query, and the test of a
+/// query against an item, are in the registry (`QUERY.md`). The search catalog of a board has one item for each task.
+/// A filter of the change feed also tests an item of each other node type.
+///
+/// The metadata of each node:
+///
+/// - `id`: the full URI, which is the id of the item, the local ref, the local id, and the other ids of the node: the
+///   short id of a ULID, the slug of a task title, and the name of a column, an actor, or a tag.
+/// - `type`: the node type, for example `task`.
+/// - `name`, `description` (the body), `created`, and `updated`.
+///
+/// A task also has `tags` (its real tags and its virtual tags), `deleted`, `started`, and `completed`. Only a task has
+/// `deleted`, because only a deleted task is hidden by default (``BoardQuery/defaultQuery``).
+struct NodeSearchItem: SearchableMetadata, Hashable {
+    /// The metadata keys that the board adds to the general keys of the registry.
+    enum Key {
+        /// The node type, for example `task`.
+        static let type = "type"
+
+        /// `true` for a deleted task, and `false` for a live task.
+        static let deleted = "deleted"
+
+        /// The time when a task left the first column.
+        static let started = "started"
+
+        /// The time when a task became done.
+        static let completed = "completed"
+    }
+
+    /// The roles of the cross references. The noun of a reference is the node type of its target.
+    enum Role {
+        /// An actor that a task is assigned to.
+        static let assignee = "assignee"
+
+        /// A task that a task depends on.
+        static let dependency = "dependsOn"
+
+        /// The actor that wrote a comment.
+        static let author = "author"
+    }
+
+    /// The text between two parts of the rendered block.
+    private static let partSeparator = "\n"
+
+    /// The text between two tag names in the rendered block.
+    private static let tagSeparator = " "
+
+    /// The full URI of the node: the join key of the catalog.
+    let id: String
+
+    /// The metadata and the cross references of the node.
+    let searchMetadata: SearchMetadata
+
+    /// The text that the search ranks.
+    private let block: String
+
+    /// Makes the item of a node.
+    ///
+    /// - Parameters:
+    ///   - node: The node, live or tombstoned.
+    ///   - slot: The slot of the node in the graph of the view.
+    ///   - view: The read view of the board.
+    init(of node: Node, at slot: Int, in view: BoardView) {
+        id = view.id(of: node.ref).text
+        let names = NodeNames(of: node)
+        let fields = node.state.fields
+        var values: [String: MetadataValue] = [
+            SearchMetadata.Key.id: .list(([node.ref.description] + names.ids).map(MetadataValue.text)),
+            SearchMetadata.Key.name: .text(names.name),
+            SearchMetadata.Key.description: .text(fields.body),
+            SearchMetadata.Key.created: .date(fields.created.date),
+            SearchMetadata.Key.updated: .date(fields.updated.date),
+            Key.type: .text(node.ref.nodeType.pathSegment),
+        ]
+        var references: [MetadataReference] = []
+        var blockParts = [names.name]
+        switch node {
+        case .task(let state):
+            let task = TaskObject(view: view, slot: slot, state: state)
+            values.merge(Self.values(of: task)) { _, new in new }
+            references = Self.references(of: task)
+            blockParts.append(task.tags.map(\.name).joined(separator: Self.tagSeparator))
+        case .comment(let state):
+            references = Self.references(of: CommentObject(view: view, slot: slot, state: state))
+        case .board, .column, .actor, .tag:
+            break
+        }
+        searchMetadata = SearchMetadata(values, references: references)
+        block = (blockParts + [fields.body]).joined(separator: Self.partSeparator)
+    }
+
+    /// Makes the catalog item of a task.
+    ///
+    /// - Parameter task: A task of a board, live or tombstoned.
+    init(of task: TaskObject) {
+        self.init(of: .task(task.state), at: task.slot, in: task.view)
+    }
+
+    /// Renders the node to the text of its search surface: the name, the tag names of a task, and the body.
+    ///
+    /// - Returns: The rendered block.
+    func renderBlock() -> String {
+        block
+    }
+}
+
+// MARK: - Task and comment
+
+extension NodeSearchItem {
+    /// Gives the metadata that only a task has.
+    ///
+    /// A real tag of an old log that has the name of a virtual tag is not in `tags`, so that `#READY` gives only the
+    /// tasks that are ready (plan.md §6). A task that has the old name of a renamed tag, as an edge or a marker, has the
+    /// new name and the old name (plan.md §6.2).
+    ///
+    /// - Parameter task: The task.
+    /// - Returns: The values by key.
+    private static func values(of task: TaskObject) -> [String: MetadataValue] {
+        let graph = task.view.graph
+        let tagSlots = graph.tagSlots(of: task.state)
+        let writtenSlots = task.state.tags.compactMap(\.resolvedSlot)
+            + TagMarkers.slugs(in: task.state.fields.body).compactMap { slug in graph.slot(for: .tag(slug: slug.value)) }
+        let renamedSlots = writtenSlots.filter { slot in
+            !tagSlots.contains(slot) && graph.renameTarget(ofTagAt: slot).map(tagSlots.contains) ?? false
+        }
+        let realTags = (tagSlots + renamedSlots).compactMap { slot in graph.node(at: slot, as: TagNode.self) }
+            .filter { tag in VirtualTag(named: tag.slug) == nil }
+            .flatMap { tag in NodeNames(of: .tag(tag)).ids }
+        return [
+            SearchMetadata.Key.tags: .list((realTags + task.virtualTags).map(MetadataValue.text)),
+            Key.deleted: .bool(task.state.fields.isDeleted),
+            Key.started: task.started.map { time in .date(time.date) } ?? .null,
+            Key.completed: task.completed.map { time in .date(time.date) } ?? .null,
+        ]
+    }
+
+    /// Gives the cross references of a task: its column, its assignees, its tags, the tasks that it depends on, and
+    /// its comments.
+    ///
+    /// - Parameter task: The task.
+    /// - Returns: The references.
+    private static func references(of task: TaskObject) -> [MetadataReference] {
+        let view = task.view
+        let column = view.readiness.column(ofTaskAt: task.slot).map(EdgeTarget.slot)
+        let tags = view.graph.tagSlots(of: task.state).map(EdgeTarget.slot)
+        let comments = view.graph.comments(ofTaskAt: task.slot).map(EdgeTarget.slot)
+        return [column].compactMap(\.self).flatMap { target in references(to: target, in: view) }
+            + task.state.assignees.flatMap { target in references(to: target, as: Role.assignee, in: view) }
+            + tags.flatMap { target in references(to: target, in: view) }
+            + view.readiness.dependencies(ofTaskAt: task.slot).flatMap { target in
+                references(to: target, as: Role.dependency, in: view)
+            }
+            + comments.flatMap { target in references(to: target, in: view) }
+    }
+
+    /// Gives the cross references of a comment: its task, which is its parent, and its author.
+    ///
+    /// - Parameter comment: The comment.
+    /// - Returns: The references.
+    private static func references(of comment: CommentObject) -> [MetadataReference] {
+        let task = comment.state.task.map { target in
+            references(to: target, as: MetadataReference.Role.parent, in: comment.view)
+        }
+        let author = comment.authorSlot.map { slot in
+            references(to: .slot(slot), as: Role.author, in: comment.view)
+        }
+        return (task ?? []) + (author ?? [])
+    }
+
+    /// Gives the cross references to the target of one edge: one reference for each name of the target, because a
+    /// reference of the registry has one moniker.
+    ///
+    /// - Parameters:
+    ///   - target: The target: a node of this board, or the ref of a node that this graph does not have.
+    ///   - role: What the target is for the item, or `nil` when the node type says it.
+    ///   - view: The read view of the board.
+    /// - Returns: The references. A deleted column, actor, or tag gives none. A target that no loaded board has gives
+    ///   the names that its URI has.
+    private static func references(
+        to target: EdgeTarget,
+        as role: String? = nil,
+        in view: BoardView
+    ) -> [MetadataReference] {
+        let uri: NodeURI
+        let node: Node?
+        switch target {
+        case .slot(let slot):
+            guard let found = view.graph.node(at: slot) else {
+                return []
+            }
+            uri = NodeURI(boardKey: view.boardKey, ref: found.ref)
+            node = found
+        case .unresolved(let ref):
+            uri = ref.uri(inBoard: view.boardKey)
+            node = relatedNode(for: ref, ofType: uri.ref.nodeType, in: view)
+        }
+        if let node, node.state.fields.isDeleted, node.state is any SlugNamedState {
+            return []
+        }
+        let monikers = node.map { node in NodeNames(of: node).ids } ?? NodeNames.ids(of: uri.ref)
+        return monikers.map { moniker in
+            MetadataReference(
+                noun: uri.ref.nodeType.pathSegment,
+                id: uri.description,
+                moniker: moniker,
+                role: role
+            )
+        }
+    }
+
+    /// Finds an actor or a task of a related board: the two node types that an edge to a different board can have.
+    ///
+    /// - Parameters:
+    ///   - ref: The stored ref of the node.
+    ///   - type: The node type of the ref.
+    ///   - view: The read view of the board.
+    /// - Returns: The node, or `nil` when no loaded board has it.
+    private static func relatedNode(for ref: StoredRef, ofType type: PatchNodeType, in view: BoardView) -> Node? {
+        switch type {
+        case .actor: view.related.node(for: ref, as: ActorNode.self)?.state.node
+        case .task: view.related.node(for: ref, as: TaskNode.self)?.state.node
+        case .board, .column, .tag, .comment: nil
+        }
+    }
+}
+
+// MARK: - Names
+
+/// The state of a node that has a slug and a name: a tag, an actor, or a column.
+protocol SlugNamedState: NodeState {
+    /// The slug of the node: its local id.
+    var slug: String { get }
+
+    /// The name of the node.
+    var name: String { get }
+}
+
+extension TagNode: SlugNamedState {}
+
+extension ActorNode: SlugNamedState {}
+
+extension ColumnNode: SlugNamedState {}
+
+/// The names that a person writes for a node.
+private struct NodeNames {
+    /// The display name: the title of a task, or the name of a board, a column, an actor, or a tag. A comment has none.
+    let name: String
+
+    /// The short ids and the names of the node, with no URI, each one time.
+    let ids: [String]
+
+    /// Gives the names of a node.
+    ///
+    /// - Parameter node: The node.
+    init(of node: Node) {
+        let ids = Self.ids(of: node.ref)
+        switch node {
+        case .board(let board):
+            name = board.name
+            self.ids = ids
+        case .task(let task):
+            name = task.title
+            self.ids = Self.unique(ids + [Slug.normalizedText(of: task.title)])
+        case .column(let named as any SlugNamedState),
+            .actor(let named as any SlugNamedState),
+            .tag(let named as any SlugNamedState):
+            name = named.name
+            self.ids = Self.unique(ids + [named.name, Slug.normalizedText(of: named.name)])
+        case .comment:
+            name = ""
+            self.ids = ids
+        }
+    }
+
+    /// Gives the names that the local ref of a node has: the ULID and its short id, or the slug.
+    ///
+    /// - Parameter ref: The local ref.
+    /// - Returns: The names.
+    static func ids(of ref: LocalRef) -> [String] {
+        switch ref {
+        case .task(let ulid), .comment(let ulid): [ulid.ulidString, ShortID(of: ulid).value]
+        default: ref.localID.map { slug in [slug] } ?? []
+        }
+    }
+
+    /// Removes the empty names and the repeated names.
+    ///
+    /// - Parameter names: The names.
+    /// - Returns: Each other name one time, in order.
+    private static func unique(_ names: [String]) -> [String] {
+        var seen: Set<String> = [""]
+        return names.filter { name in seen.insert(name).inserted }
+    }
+}

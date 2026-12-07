@@ -30,7 +30,7 @@ enum FilterVocabulary {
 
     /// The text of the caller part when there is no caller actor.
     private static let noCallerText = """
-        There is no caller actor. "Me", "my", "I", and "my tasks" have no meaning: do not write an `@` atom for them.
+        There is no caller actor. "Me", "my", "I", and "my tasks" have no meaning: do not write an `@` term for them.
         """
 
     /// The line of a list that has no item.
@@ -80,8 +80,8 @@ enum FilterVocabulary {
     /// - Parameter view: The read view of the board.
     /// - Returns: The states of the actors.
     private static func actors(of view: BoardView) -> [ActorNode] {
-        FilterNames(readiness: view.readiness, boardKey: view.boardKey)
-            .liveNodes(of: ActorNode.self)
+        view.graph.allSlots.compactMap { slot in view.graph.node(at: slot, as: ActorNode.self) }
+            .filter { actor in !actor.fields.isDeleted }
             .sorted(by: isInSlugOrder)
     }
 

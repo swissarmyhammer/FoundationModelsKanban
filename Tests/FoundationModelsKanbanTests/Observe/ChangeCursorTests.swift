@@ -47,7 +47,7 @@ struct ChangeCursorTests {
     ///
     /// - Parameters:
     ///   - cursor: The cursor to resume after, or `nil` for the live changes only.
-    ///   - arguments: The other arguments of the field, for example `filter: "~task"`, or `""` for none.
+    ///   - arguments: The other arguments of the field, for example `filter: "type:task"`, or `""` for none.
     ///   - selection: The selection of each event. The default is ``cursorSelection``.
     ///   - field: The name of the subscription field. The default is `changes`.
     /// - Returns: The document.
@@ -348,7 +348,7 @@ struct ChangeCursorTests {
         let added = try await Self.commit(AddUpdateTaskTests.addTask(with: ""), on: graph)
         _ = try await Self.commit(TagMutationTests.addTag(named: TagMutationTests.bug), on: graph)
         let retitled = try await Self.retitle(task, to: KanbanGraphTests.laterTitle, on: graph)
-        let stream = try await Self.subscribe(after: cursor, #"filter: "~task""#, on: graph)
+        let stream = try await Self.subscribe(after: cursor, #"filter: "type:task""#, on: graph)
         let later = try await Self.retitle(task, to: KanbanGraphTests.taskTitle, on: graph)
         let events = try await SubscriptionTests.events(3, of: stream, afterChangeAt: directory.url)
         #expect(try events.map { event in try Self.text("txn", of: event) } == [added, retitled, later])
