@@ -76,8 +76,24 @@ comments:
     - evidence: full run `/tmp/sah-build swift test`: "Test run with 2079 tests in 177 suites passed after 60.397 seconds with 1 known issue." All 4 review findings ticked.
     - next: commit on lane/F and push.
   timestamp: 2026-12-08T03:43:59.813674+00:00
-position_column: review
-position_ordinal: '80'
+- actor: claude-code
+  id: 01m99w0vfwk94v653ywha30bgn
+  text: |-
+    ### commit — changed
+    - evidence: 9b7b4c8 on lane/F (on top of 7d53876), pushed.
+    - next: /review.
+  timestamp: 2026-12-08T03:44:09.724979+00:00
+- actor: claude-code
+  id: 01m99w1nxcvs0c7h10mc213acs
+  text: |-
+    ### commit — changed
+    - evidence: on main at 9b7b4c8, a fast-forward from 694d1d0: 7d53876 (the noun table and the page aliases of Extras K1, with no list key of Kanban's own; Extras pin 97e4e5f) + 9b7b4c8 (the 4 findings of its review, all ticked).
+    - full run at 9b7b4c8: 2079 tests in 177 suites passed, 1 known issue: the `searchTasks` cursor of another board, until the registry adds `search(list:)`.
+    - This lane also did lane E's code part (Extras `PageList`); `lane/pages-8` is dropped.
+    - next: done.
+  timestamp: 2026-12-08T03:44:36.780823+00:00
+position_column: done
+position_ordinal: ffe280
 title: The verb aliases into the noun table, and the shared page aliases
 ---
 Lane F (coordinator, 2026-12-07), after Trash T1 (on main at 1bf7c36).

@@ -30,6 +30,10 @@ comments:
 
     **The load on the machine.** The times are from a shared machine with 30 cores. The load averages during the runs were 19 to 30 (at 18:54: 19.4 / 29.6 / 30.8), and three build slots were in use. Use the counts (round trips, engine calls, bytes) as the result. The times are only a scale.
   timestamp: 2026-12-08T00:54:59.707911+00:00
+- actor: claude-code
+  id: 01m99tc6akcexppte2bhe01gy8
+  text: '2026-12-08: the measurement for this card is in the comment above, and the coordinator has it. Lane E''s code part (Extras `PageList` in place of our own list key) is now in lane F (^k2df97n): the Extras pin 97e4e5f made `list:` required, so lane F did it. The branch `lane/pages-8` is dropped. The search cursor defect that the shared check found is marked as a known issue in lane F, until the registry adds `search(list:)`. This card waits for the coordinator''s decision on the pages of these lists.'
+  timestamp: 2026-12-08T03:15:24.115479+00:00
 position_column: todo
 position_ordinal: '8780'
 title: Pages for Board.columns, actors, tags, virtualTags, Query.boards and checkLinks
