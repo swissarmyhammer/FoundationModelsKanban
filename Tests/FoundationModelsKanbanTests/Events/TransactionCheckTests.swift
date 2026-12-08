@@ -6,9 +6,8 @@ import ULID
 @testable import FoundationModelsKanban
 
 /// Tests the read side of the crash safety of a transaction on many files (divergence.md Q23, S5): the load and
-/// `LiveGraph.reload` do not apply a transaction that is not complete in all the files that its lines name, apply a
-/// complete transaction, check an old line with a file count by the count, and apply an old line with no file field.
-/// A transaction that is not complete applies when its missing file arrives later.
+/// `LiveGraph.reload` do not apply a transaction that is not complete in all the files that its lines name, and apply a
+/// complete transaction. A transaction that is not complete applies when its missing file arrives later.
 ///
 /// Each test writes the board fixture of the loader tests to a temporary folder, and then writes the lines of one
 /// transaction directly to the log files. No test reads the `.kanban/` folder of this repo.
@@ -26,35 +25,6 @@ struct TransactionCheckTests {
     /// The count of the fixture tasks that the stray-line test uses: the two tasks of the transaction, and one task
     /// that the list of the transaction does not name.
     static let strayTestTaskCount = transactionFileCount + 1
-
-    // MARK: - Files values
-
-    /// The `files` value of each line of a transaction on some tasks.
-    typealias FilesRecord = ([LocalRef]) -> TransactionFiles?
-
-    /// The `files` value of a current line: the sorted refs of the log files of the tasks.
-    ///
-    /// - Parameter tasks: The local refs of the tasks.
-    /// - Returns: The list of refs.
-    static func namedFiles(of tasks: [LocalRef]) -> TransactionFiles? {
-        .named(tasks)
-    }
-
-    /// The `files` value of an old line with a file count: the count of the tasks.
-    ///
-    /// - Parameter tasks: The local refs of the tasks.
-    /// - Returns: The count.
-    static func fileCount(of tasks: [LocalRef]) -> TransactionFiles? {
-        .count(tasks.count)
-    }
-
-    /// The `files` value of an old line with no file field.
-    ///
-    /// - Parameter tasks: The local refs of the tasks. The value does not use them.
-    /// - Returns: `nil`.
-    static func noFiles(of tasks: [LocalRef]) -> TransactionFiles? {
-        nil
-    }
 
     // MARK: - Fixture
 
@@ -91,14 +61,13 @@ struct TransactionCheckTests {
         return (directory, log, tasks)
     }
 
-    /// Writes the board fixture, and makes the events of one transaction on two of its tasks.
+    /// Writes the board fixture, and makes the events of one transaction on two of its tasks. Each event names the log
+    /// files of the two tasks.
     ///
-    /// - Parameter files: The `files` value of each event of the transaction, made from the two tasks. The default
-    ///   is the list of the refs of the two tasks.
     /// - Returns: The fixture, with no missing task.
-    static func makeFixture(recording files: FilesRecord = namedFiles(of:)) throws -> Fixture {
+    static func makeFixture() throws -> Fixture {
         let board = try makeBoard(taskCount: transactionFileCount)
-        let events = try transactionEvents(settingTitleOf: board.tasks, recording: files(board.tasks))
+        let events = try transactionEvents(settingTitleOf: board.tasks, recording: board.tasks)
         return Fixture(directory: board.directory, log: board.log, tasks: board.tasks, missing: nil, events: events)
     }
 
@@ -106,11 +75,11 @@ struct TransactionCheckTests {
     ///
     /// - Parameters:
     ///   - tasks: The local refs of the tasks.
-    ///   - files: The `files` value of each event, or `nil` for an old line with no file field.
+    ///   - files: The local refs of the log files that each event names.
     /// - Returns: The events, one for each task, in the order of the tasks. Their ids increase.
     static func transactionEvents(
         settingTitleOf tasks: [LocalRef],
-        recording files: TransactionFiles?
+        recording files: [LocalRef]
     ) throws -> [Event] {
         let date = ReplayTests.date(atStep: transactionStep)
         let txn = ULID(timestamp: date)
@@ -198,7 +167,7 @@ struct TransactionCheckTests {
     static func makeStrayFixture() throws -> Fixture {
         let board = try makeBoard(taskCount: strayTestTaskCount)
         let named = Array(board.tasks.prefix(transactionFileCount))
-        let events = try transactionEvents(settingTitleOf: board.tasks, recording: .named(named))
+        let events = try transactionEvents(settingTitleOf: board.tasks, recording: named)
         return Fixture(
             directory: board.directory,
             log: board.log,
@@ -230,39 +199,11 @@ struct TransactionCheckTests {
         #expect(loaded.heldEvents.isEmpty)
     }
 
-    @Test("At load, an old transaction with a file count and one file cut off is held by the count")
-    func loadHoldsCutOffOldCountTransaction() async throws {
-        let fixture = try Self.makeFixture(recording: Self.fileCount(of:))
-        try Self.write(fixture.events.prefix(1), to: fixture.log)
-        let loaded = try await BoardLoader(reading: fixture.log).load()
-        try Self.expectFixtureTitle(on: fixture.tasks, in: loaded.graph)
-        #expect(loaded.heldEvents == [fixture.events[0]])
-    }
-
-    @Test("At load, an old transaction with a file count in all its files is applied")
-    func loadAppliesCompleteOldCountTransaction() async throws {
-        let fixture = try Self.makeFixture(recording: Self.fileCount(of:))
-        try Self.write(fixture.events, to: fixture.log)
-        let loaded = try await BoardLoader(reading: fixture.log).load()
-        try Self.expectTransactionTitle(on: fixture.tasks, in: loaded.graph)
-        #expect(loaded.heldEvents.isEmpty)
-    }
-
-    @Test("At load, an old line with no file field is applied")
-    func loadAppliesOldLine() async throws {
-        let fixture = try Self.makeFixture(recording: Self.noFiles(of:))
-        try Self.write(fixture.events.prefix(1), to: fixture.log)
-        let loaded = try await BoardLoader(reading: fixture.log).load()
-        try Self.expectTransactionTitle(on: [fixture.tasks[0]], in: loaded.graph)
-        #expect(loaded.events.contains(fixture.events[0]))
-        #expect(loaded.heldEvents.isEmpty)
-    }
-
     @Test("At load, a node that only a cut-off transaction makes is not in the graph")
     func loadHoldsNodeOfCutOffTransaction() async throws {
         let board = try Self.makeBoard(taskCount: 0)
         let newTasks = [LocalRef.task(ULID()), LocalRef.task(ULID())]
-        let events = try Self.transactionEvents(settingTitleOf: newTasks, recording: .named(newTasks))
+        let events = try Self.transactionEvents(settingTitleOf: newTasks, recording: newTasks)
         try Self.write(events.prefix(1), to: board.log)
         let loaded = try await BoardLoader(reading: board.log).load()
         #expect(loaded.graph.slot(for: newTasks[0]).flatMap(loaded.graph.node(at:)) == nil)
@@ -322,35 +263,13 @@ struct TransactionCheckTests {
         try await LiveGraphApplyTests.expectEqualToFreshLoad(live, of: fixture.log)
     }
 
-    @Test("LiveGraph.reload holds an old transaction with a file count and one file cut off")
-    func reloadHoldsCutOffOldCountTransaction() async throws {
-        let fixture = try Self.makeFixture(recording: Self.fileCount(of:))
-        var live = try await LiveGraphApplyTests.load(fixture.log)
-        try Self.write(fixture.events.prefix(1), to: fixture.log)
-        let newIDs = try await live.apply(changedPaths: [fixture.log.fileURL(for: fixture.tasks[0])])
-        #expect(newIDs.isEmpty)
-        #expect(live.heldEvents == [fixture.events[0]])
-        try await LiveGraphApplyTests.expectEqualToFreshLoad(live, of: fixture.log)
-    }
-
-    @Test("LiveGraph.reload applies an old line with no file field")
-    func reloadAppliesOldLine() async throws {
-        let fixture = try Self.makeFixture(recording: Self.noFiles(of:))
-        var live = try await LiveGraphApplyTests.load(fixture.log)
-        try Self.write(fixture.events.prefix(1), to: fixture.log)
-        let newIDs = try await live.apply(changedPaths: [fixture.log.fileURL(for: fixture.tasks[0])])
-        #expect(newIDs == [fixture.events[0].id])
-        try Self.expectTransactionTitle(on: [fixture.tasks[0]], in: live.graph)
-        try await LiveGraphApplyTests.expectEqualToFreshLoad(live, of: fixture.log)
-    }
-
     @Test("LiveGraph.reload holds a transaction again on all its nodes when one of its files is removed")
     func reloadHoldsTransactionWhenFileIsRemoved() async throws {
         let board = try Self.makeBoard(taskCount: 1)
         let log = board.log
         let task = try #require(board.tasks.first)
         let newTask = LocalRef.task(ULID())
-        let events = try Self.transactionEvents(settingTitleOf: [task, newTask], recording: .named([task, newTask]))
+        let events = try Self.transactionEvents(settingTitleOf: [task, newTask], recording: [task, newTask])
         try Self.write(events, to: log)
         var live = try await LiveGraphApplyTests.load(log)
         try Self.expectTransactionTitle(on: [task, newTask], in: live.graph)

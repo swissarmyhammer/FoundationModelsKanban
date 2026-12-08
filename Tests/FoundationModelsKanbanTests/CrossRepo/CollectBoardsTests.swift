@@ -472,7 +472,7 @@ struct CollectBoardsTests {
         let merged = events.filter { event in event.ops != [MutationName.collectBoards] }
         let txn = try #require(collected.first?.txn)
         #expect(collected.allSatisfy { event in event.txn == txn })
-        #expect(collected.allSatisfy { event in event.files == .named(collected.map(\.patch.node)) }, "\(collected)")
+        #expect(collected.allSatisfy { event in event.files == Event.sortedFiles(collected.map(\.patch.node)) }, "\(collected)")
         #expect(!merged.isEmpty)
         #expect(merged.allSatisfy { event in event.txn != txn && event.files != collected[0].files })
         let loaded = try await BoardLoader(reading: EventLog(repositoryAt: fixture.target)).load()

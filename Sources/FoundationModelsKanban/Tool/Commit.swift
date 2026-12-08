@@ -57,7 +57,8 @@ struct EventStamp: Sendable {
         lastID = largest
     }
 
-    /// Makes the event of one patch. The event has no `ops` yet: the commit writes the `ops` of the full call.
+    /// Makes the event of one patch. The event has no `ops` and no `files` yet: the commit writes the `ops` of the full
+    /// call and the `files` of the transaction (``Event/recording(files:)``).
     ///
     /// - Parameters:
     ///   - patch: The patch.
@@ -65,7 +66,7 @@ struct EventStamp: Sendable {
     ///   - target: The transaction that the patch reverses, for a patch of `undo` and `redo`, else `nil`.
     /// - Returns: The event, with an id larger than each id that the stamp gave before.
     mutating func makeEvent(of patch: PatchInput, at time: DateTime, undoing target: ULID?) -> Event {
-        Event(id: nextID(), txn: txn, ops: [], at: time, actor: actor, undoes: target, patch: patch)
+        Event(id: nextID(), txn: txn, ops: [], at: time, actor: actor, undoes: target, files: [], patch: patch)
     }
 
     /// Starts a transaction of its own for the rest of one field, with a new transaction ULID after each id that the

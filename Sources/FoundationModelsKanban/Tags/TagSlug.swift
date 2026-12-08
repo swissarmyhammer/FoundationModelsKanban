@@ -83,8 +83,7 @@ struct Slug: Hashable, Sendable, CustomStringConvertible {
 extension LocalRef {
     /// Checks that a mutation can make a node with this ref: a column, an actor, or a tag must not have the local id
     /// ``Slug/reservedForBoard`` (plan.md §3.2), and the id of a tag must not be the name of a virtual tag by the tag
-    /// rule (plan.md §6, ``VirtualTag/init(named:)``). Replay does not use this check, so a log that already has such
-    /// a node still loads.
+    /// rule (plan.md §6, ``VirtualTag/init(named:)``). Replay does not use this check.
     ///
     /// - Throws: ``KanbanError/virtualTagName(tag:)`` for a tag whose id is the name of a virtual tag.
     ///   ``KanbanError/reservedTagName`` for a tag, and ``KanbanError/reservedSlug(type:)`` for a column or an actor,

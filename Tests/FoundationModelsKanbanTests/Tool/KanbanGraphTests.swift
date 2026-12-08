@@ -205,7 +205,8 @@ struct KanbanGraphTests {
         try await response(to: AddUpdateTaskTests.mutation(of: field), inRepoAt: root)
     }
 
-    /// Writes one patch as an event to the log of its node. The event ids come from the ULID source.
+    /// Writes one patch as an event to the log of its node. The event ids come from the ULID source. The transaction of
+    /// the event writes only that log file.
     ///
     /// - Parameters:
     ///   - patch: The patch.
@@ -218,6 +219,7 @@ struct KanbanGraphTests {
             ops: [fixtureOperation],
             at: time,
             actor: ReplayTests.actor,
+            files: [patch.node],
             patch: patch
         )
         try log.append(contentsOf: [event], toLogOf: patch.node)

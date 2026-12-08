@@ -6,7 +6,7 @@ import ULID
 
 /// Tests the rule of the reserved slug `board` (plan.md §3.2): no mutation makes a column, an actor, or a tag with the
 /// slug ``Slug/reservedForBoard``, because the URI `kanban://<board-key>/column/board` parses as the board URI of the
-/// key `<board-key>/column`. A log that already has such a node still loads.
+/// key `<board-key>/column`.
 @Suite("The reserved slug board", .watcherBudget)
 struct ReservedSlugTests {
     /// A name whose slug is the reserved slug. The name is in mixed case, because the rule ignores case.
@@ -17,9 +17,6 @@ struct ReservedSlugTests {
 
     /// A name whose slug is not reserved, for a node that the input gives an id.
     static let legalName = "Main"
-
-    /// The order of the column with the reserved slug in the old log: after the fixture column `todo`.
-    static let oldColumnOrder = 1
 
     /// The text that a URI id adds after the id. The parse reads a URI whose last segment is `board` as the board
     /// URI, so this text keeps the URI a URI of a column, an actor, or a tag. The slug rule removes a
@@ -201,36 +198,5 @@ struct ReservedSlugTests {
         #expect(throws: KanbanError.reservedSlug(type: .actor)) {
             try KanbanGraph.sessionActor(named: Self.reservedName)
         }
-    }
-
-    // MARK: - Old logs
-
-    @Test("A log that has a column, an actor, and a tag with the slug board still loads")
-    func oldLogWithReservedSlugLoads() async throws {
-        let directory = try TemporaryDirectory()
-        var ids = try KanbanGraphTests.writeFixture(inRepoAt: directory.url).ids
-        let log = EventLog(repositoryAt: directory.url)
-        let name: [String: PatchValue] = [PropertyName.name: .string(Self.legalName)]
-        let order: [String: PatchValue] = [PropertyName.order: .integer(Self.oldColumnOrder)]
-        let patches = try [
-            PatchInput(node: .column(slug: Slug.reservedForBoard), set: name.merging(order) { first, _ in first }),
-            PatchInput(node: .actor(slug: Slug.reservedForBoard), set: name),
-            PatchInput(node: .tag(slug: Slug.reservedForBoard), set: name),
-        ]
-        for patch in patches {
-            try KanbanGraphTests.append(patch, mintingFrom: &ids, to: log)
-        }
-        let graph = try KanbanGraphTests.makeGraph(at: directory.url)
-        let response = try await KanbanGraphTests.execute(
-            "{ board { columns { items { name } } actors { items { name } } tags { items { name } } } }",
-            on: graph
-        )
-        let todo = KanbanGraphTests.todoName
-        let main = Self.legalName
-        #expect(
-            response == #"{"data":{"board":{"actors":{"items":[{"name":"\#(main)"}]},"#
-                + #""columns":{"items":[{"name":"\#(todo)"},{"name":"\#(main)"}]},"#
-                + #""tags":{"items":[{"name":"\#(main)"}]}}}}"#
-        )
     }
 }

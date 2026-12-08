@@ -537,7 +537,7 @@ struct EmptyTrashTests {
     static func append(
         _ patch: PatchInput,
         in txn: ULID,
-        recording files: TransactionFiles?,
+        recording files: [LocalRef],
         mintingFrom ids: inout FixedULIDSource,
         to log: EventLog,
         writing isWritten: Bool = true
@@ -560,7 +560,7 @@ struct EmptyTrashTests {
         let node = try #require(PurgedNode(purging: events))
         let record = try PatchInput(node: .board, set: [PropertyName.purged: PurgeRecord.value(of: [.task(task): node])])
         let missing = LocalRef.actor(slug: Self.actorSlug)
-        try Self.append(record, in: ids.makeULID(), recording: .named([.board, missing]), mintingFrom: &ids, to: log)
+        try Self.append(record, in: ids.makeULID(), recording: [.board, missing], mintingFrom: &ids, to: log)
         let loaded = try await BoardLoader(reading: log).load()
         #expect(loaded.graph.slot(for: .task(task)).flatMap(loaded.graph.node(at:)) != nil)
     }
@@ -664,21 +664,17 @@ struct EmptyTrashTests {
     /// The step of the time of an event that a second Mac writes after each event of the tests.
     private static let laterMacStep = 100_000
 
-    /// Makes an event of one patch with ids from a source.
+    /// Makes an event of one patch with ids from a source. Its transaction writes only the log file of the node of the
+    /// patch.
     ///
     /// - Parameters:
     ///   - patch: The patch.
     ///   - ids: The source of the event id and of the transaction.
-    ///   - files: The files of the transaction that the line records.
     /// - Returns: The event.
-    static func event(
-        of patch: PatchInput,
-        mintingFrom ids: inout FixedULIDSource,
-        recording files: TransactionFiles? = nil
-    ) -> Event {
+    static func event(of patch: PatchInput, mintingFrom ids: inout FixedULIDSource) -> Event {
         Event(
             id: ids.makeULID(), txn: ids.makeULID(), ops: [KanbanGraphTests.fixtureOperation], at: KanbanGraphTests.time,
-            actor: ReplayTests.actor, files: files, patch: patch)
+            actor: ReplayTests.actor, files: [patch.node], patch: patch)
     }
 
     @Test("A late edit of a purged task from a second Mac comes back by a merge, and the task stays purged")
@@ -709,7 +705,7 @@ struct EmptyTrashTests {
         let trash = Self.event(of: try PatchInput(node: .task(task), delete: true), mintingFrom: &ids)
         try log.append(contentsOf: [trash], toLogOf: .task(task))
         let missing = LocalRef.task(ids.makeULID())
-        let files = TransactionFiles.named([.task(task), stays, missing])
+        let files = [LocalRef.task(task), stays, missing]
         let txn = ids.makeULID()
         var lateLine: Event?
         for ref in [LocalRef.task(task), stays, missing] {

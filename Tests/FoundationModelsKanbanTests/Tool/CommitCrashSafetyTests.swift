@@ -37,7 +37,7 @@ struct CommitCrashSafetyTests {
         try await Self.setCallTitle(of: written, in: &session)
         let events = try written.flatMap { task in try CommitTests.callEvents(of: task, in: log) }
         #expect(events.count == written.count)
-        #expect(events.map(\.files) == Array(repeating: .named(written), count: events.count))
+        #expect(events.map(\.files) == Array(repeating: Event.sortedFiles(written), count: events.count))
     }
 
     @Test("Each line of a call that writes one file records the ref of the one file")
@@ -56,7 +56,7 @@ struct CommitCrashSafetyTests {
         }
         let events = try CommitTests.callEvents(of: tasks[0], in: log)
         #expect(events.map(\.patch) == (try CommitTests.callTitlePatches(of: tasks[0])))
-        #expect(events.map(\.files) == Array(repeating: .named([tasks[0]]), count: events.count))
+        #expect(events.map(\.files) == Array(repeating: [tasks[0]], count: events.count))
     }
 
     @Test("The live graph after a commit holds the events with their file refs, the same as a fresh load")
@@ -67,7 +67,7 @@ struct CommitCrashSafetyTests {
         let written = [tasks[0], tasks[1]]
         try await Self.setCallTitle(of: written, in: &session)
         let liveCallEvents = session.live.events.filter { event in event.at == CommitTests.callTime }
-        #expect(liveCallEvents.map(\.files) == Array(repeating: .named(written), count: written.count))
+        #expect(liveCallEvents.map(\.files) == Array(repeating: Event.sortedFiles(written), count: written.count))
         try await LiveGraphApplyTests.expectEqualToFreshLoad(session.live, of: log)
     }
 

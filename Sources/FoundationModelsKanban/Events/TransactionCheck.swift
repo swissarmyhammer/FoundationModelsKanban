@@ -6,15 +6,11 @@ import ULID
 /// (``Event/files``). A crash between the appends of two files, or a copy of the board that misses a file, leaves a
 /// transaction with no line in a named file. The load and the reload of a live graph do not apply the events of such
 /// a transaction: they hold them. A line in a file that the list does not name cannot make the transaction complete.
-///
-/// A line of an older version can record the count of the files in place of the list. A transaction whose lines hold
-/// only counts is complete when its lines are in at least that count of files. When the lines of one transaction hold
-/// both forms, the list applies. A line with no field is complete. A held transaction applies when its missing lines
-/// arrive, for example when git brings the missing file, at the next load or reload.
+/// A held transaction applies when its missing lines arrive, for example when git brings the missing file, at the
+/// next load or reload.
 struct IncompleteTransactions: Sendable {
     /// The local refs of the missing log files of each transaction that is not complete, sorted by their text, by the
-    /// ULID of the transaction. A transaction that the count check holds has an empty list, because a count cannot
-    /// tell which file is missing.
+    /// ULID of the transaction.
     let missingFiles: [ULID: [LocalRef]]
 
     /// Finds the transactions that are not complete among the events of a board.
@@ -36,36 +32,21 @@ struct IncompleteTransactions: Sendable {
     /// Gives the missing log files of one transaction.
     ///
     /// The named files are the union of the lists of all lines of the transaction, so that a line that names more
-    /// files than a different line cannot make the transaction complete. With no list, the largest count applies.
+    /// files than a different line cannot make the transaction complete.
     ///
     /// - Parameters:
     ///   - transaction: The events of the transaction.
     ///   - purged: The `purged` record of the board.
-    /// - Returns: The sorted local refs of the named files with no line of the transaction, an empty list when the
-    ///   count check finds fewer files than the count, or `nil` when the transaction is complete.
+    /// - Returns: The sorted local refs of the named files with no line of the transaction, or `nil` when the
+    ///   transaction is complete.
     private static func missingFiles(of transaction: [Event], besides purged: [LocalRef: PurgedNode]) -> [LocalRef]? {
         guard let txn = transaction.first?.txn else {
             return nil
         }
         let purgedFiles = Set(purged.filter { _, node in node.transactions.contains(txn) }.keys)
         let written = Set(transaction.map(\.patch.node))
-        var named = Set<LocalRef>()
-        var expected: Int?
-        for event in transaction {
-            switch event.files {
-            case .refs(let refs)?: named.formUnion(refs)
-            case .count(let count)?: expected = max(expected ?? count, count)
-            case nil: break
-            }
-        }
-        guard named.isEmpty else {
-            let missing = named.subtracting(written).subtracting(purgedFiles).sorted()
-            return missing.isEmpty ? nil : missing
-        }
-        guard let expected else {
-            return nil
-        }
-        return written.count >= expected ? nil : []
+        let missing = Set(transaction.flatMap(\.files)).subtracting(written).subtracting(purgedFiles).sorted()
+        return missing.isEmpty ? nil : missing
     }
 
     /// Tells if the load holds an event: its transaction is not complete.
@@ -77,7 +58,7 @@ struct IncompleteTransactions: Sendable {
     }
 
     /// The detail of the hold warning: each transaction that is not complete, with the local refs of its missing log
-    /// files, in the order of the transaction ULIDs. A transaction that the count check holds names no file.
+    /// files, in the order of the transaction ULIDs.
     var holdDetail: String {
         missingFiles.sorted { lhs, rhs in lhs.key < rhs.key }
             .map { txn, refs in "\(txn.ulidString): [\(refs.map(\.description).joined(separator: ", "))]" }

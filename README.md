@@ -597,13 +597,6 @@ is the one definition of the syntax. These are the facts of a board:
 - When two tags have one key, a lookup of the key takes a live tag first, then
   the tag whose id is the encoded key, then the lowest id in byte order. The
   order of the log has no effect on the result.
-- There is no migration of an old board. A `#marker` in a body and a `#tag` in
-  a filter find a tag only by its key. So an old marker or filter whose key
-  changed no longer finds its tag, and the task loses that tag at read time:
-  `#c` for the tag `C#`, `#bug` for a tag `Defect` with the id `bug`,
-  `#area-backend` for `area/backend`, and `#v2` for a body with `#v2.0` (now
-  the tag `v2.0`). The same is true for `#emoji🎉` (it was `emoji`) and
-  `#a_#b` (it was `a`).
 - A task refers to its column, its assignees, its tags, its comments, and the
   tasks that it depends on. Thus `@alice` gives the tasks of `alice`, `@todo`
   or `column:todo` the tasks of a column, and `@fix-login-bug` the tasks that

@@ -37,7 +37,7 @@ struct EventTests {
     /// The example line of plan.md §5.1, with full ULIDs in place of the elided ids. The keys are in the order of
     /// the plan, not in sorted order.
     static let planLine = #"{"id":"\#(eventULID)","txn":"\#(txnULID)","ops":["addTask"],"#
-        + #""at":"\#(atText)","actor":"actor/claude-code","#
+        + #""at":"\#(atText)","actor":"actor/claude-code","files":["task/\#(taskULID)"],"#
         + #""query":"mutation($p: PatchInput!) { patch(input: $p) }","#
         + #""variables":{"p":{"node":"task/\#(taskULID)","type":"Task","#
         + #""set":{"title":"Port the filter DSL","column":"column/todo","ordinal":"80"},"#
@@ -46,14 +46,11 @@ struct EventTests {
 
     /// A line in the canonical form, with sorted keys, that uses each optional part of the envelope and the patch.
     static let canonicalLine = #"{"actor":"actor/claude-code","at":"\#(atText)","boards":["\#(otherKey)"],"#
-        + #""id":"\#(eventULID)","ops":["undoChange"],"query":"mutation($p: PatchInput!) { patch(input: $p) }","#
+        + #""files":["task/\#(taskULID)"],"id":"\#(eventULID)","ops":["undoChange"],"query":"mutation($p: PatchInput!) { patch(input: $p) }","#
         + #""txn":"\#(txnULID)","undoes":"\#(taskULID)","#
         + #""variables":{"p":{"delete":false,"edit":{"body":"@@ -1,1 +1,1 @@\n-old\n+new\n"},"#
         + #""node":"task/\#(taskULID)","remove":{"tags":["tag/bug"]},"#
         + #""set":{"column":"column/doing","open":true,"points":3},"type":"Task","unset":["ordinal"]}}}"#
-
-    /// The file count of the file count tests: a transaction that writes two log files of the board.
-    static let fileCount = 2
 
     /// The names of the time values, which no patch can set (plan.md §5.3, §12 item 20).
     static let timeNames = ["created", "updated", "deleted", "started", "completed"]
@@ -68,7 +65,8 @@ struct EventTests {
         .task(try ulid(taskULID))
     }
 
-    /// Makes the test event with a patch: the test ids, the test time, and the actor `claude-code`.
+    /// Makes the test event with a patch: the test ids, the test time, the actor `claude-code`, and the log file of
+    /// the node of the patch as the one file of the transaction.
     static func makeEvent(ops: [String], patch: PatchInput) throws -> Event {
         Event(
             id: try ulid(eventULID),
@@ -76,6 +74,7 @@ struct EventTests {
             ops: ops,
             at: try DateTime(rfc3339: atText),
             actor: .actor(slug: "claude-code"),
+            files: [patch.node],
             patch: patch
         )
     }
@@ -119,7 +118,8 @@ struct EventTests {
     @Test("A line uses sorted keys, no escaped slashes, and the query of the patch mutation")
     func lineIsCanonical() throws {
         let event = try Self.makeEvent(ops: ["deleteTask"], patch: PatchInput(node: Self.taskRef(), delete: true))
-        let expected = #"{"actor":"actor/claude-code","at":"\#(Self.atText)","id":"\#(Self.eventULID)","#
+        let expected = #"{"actor":"actor/claude-code","at":"\#(Self.atText)","#
+            + #""files":["task/\#(Self.taskULID)"],"id":"\#(Self.eventULID)","#
             + #""ops":["deleteTask"],"query":"mutation($p: PatchInput!) { patch(input: $p) }","#
             + #""txn":"\#(Self.txnULID)","variables":{"p":{"delete":true,"node":"task/\#(Self.taskULID)","#
             + #""type":"Task"}}}"#
@@ -142,19 +142,17 @@ struct EventTests {
             + #""variables":{"p":{"delete":true,"node":"task/\#(taskULID)","type":"Task"}}}"#
     }
 
-    @Test("An old line with a file count gives the count, and round-trips with the same bytes")
-    func fileCountRoundTrips() throws {
-        let line = Self.line(withFiles: "\(Self.fileCount)")
-        let event = try Event(parsing: line)
-        #expect(event.files == .count(Self.fileCount))
-        #expect(try event.encodedLine() == line)
+    @Test("A line whose files value is a number gives a malformed-line error")
+    func fileCountIsMalformed() {
+        let error = #expect(throws: EventError.self) { try Event(parsing: Self.line(withFiles: "2")) }
+        #expect(Self.isMalformed(error))
     }
 
     @Test("A line with a list of file refs gives the refs, and round-trips with the same bytes")
     func fileRefsRoundTrip() throws {
         let line = Self.line(withFiles: #"["\#(Self.todoColumn)","task/\#(Self.taskULID)"]"#)
         let event = try Event(parsing: line)
-        #expect(event.files == .refs([Self.todoColumn, try Self.taskRef()]))
+        #expect(event.files == [Self.todoColumn, try Self.taskRef()])
         #expect(try event.encodedLine() == line)
     }
 
@@ -164,9 +162,11 @@ struct EventTests {
         #expect(throws: EventError.self) { try Event(parsing: line) }
     }
 
-    @Test("An old line with no file field gives no files")
-    func oldLineHasNoFiles() throws {
-        #expect(try Event(parsing: Self.planLine).files == nil)
+    @Test("A line with no files field gives a malformed-line error")
+    func missingFilesIsMalformed() {
+        let line = Self.line(withFiles: "[]").replacingOccurrences(of: #""files":[],"#, with: "")
+        let error = #expect(throws: EventError.self) { try Event(parsing: line) }
+        #expect(Self.isMalformed(error))
     }
 
     @Test("An event with recorded file refs writes them in its line, sorted")
@@ -174,7 +174,7 @@ struct EventTests {
         let event = try Self.makeEvent(ops: ["deleteTask"], patch: PatchInput(node: Self.taskRef(), delete: true))
         let recorded = event.recording(files: [try Self.taskRef(), Self.todoColumn])
         #expect(try recorded.encodedLine().contains(#""files":["\#(Self.todoColumn)","task/\#(Self.taskULID)"]"#))
-        #expect(try Event(parsing: recorded.encodedLine()).files == .refs([Self.todoColumn, try Self.taskRef()]))
+        #expect(try Event(parsing: recorded.encodedLine()).files == [Self.todoColumn, try Self.taskRef()])
         #expect(recorded.id == event.id)
         #expect(recorded.patch == event.patch)
     }

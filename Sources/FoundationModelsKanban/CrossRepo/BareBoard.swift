@@ -60,9 +60,9 @@ enum BareBoard {
 /// The board ID keys of the boards outside git that a host gave, for the boards whose log has no board ID yet
 /// (divergence.md M9).
 ///
-/// The key of a board outside git is its primary board ID. A board with no ID yet (a new board, or an old board) gets
-/// a new ID, and its next write records that ID in its log. Until then, each reader of the host gets the same ID for
-/// the folder, so the engine, the scan, and a path ref agree on the key.
+/// The key of a board outside git is its primary board ID. A board with no ID yet (a new board) gets a new ID, and
+/// its next write records that ID in its log. Until then, each reader of the host gets the same ID for the folder, so
+/// the engine, the scan, and a path ref agree on the key.
 final class BareBoardIDs: Sendable {
     /// The new IDs that the record gave, and the source of the next one. A lock keeps them, because each reader of
     /// the host calls the record from its own task.

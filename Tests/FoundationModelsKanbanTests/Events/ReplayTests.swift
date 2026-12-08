@@ -79,7 +79,7 @@ struct ReplayTests {
     }
 
     /// Makes the log line of one patch. The event id and the time grow with the step, so the line of a larger step
-    /// sorts later.
+    /// sorts later. The transaction of the line writes only the log file of the node of the patch.
     ///
     /// - Parameters:
     ///   - step: The step of the event.
@@ -93,6 +93,7 @@ struct ReplayTests {
             ops: ["updateTask"],
             at: DateTime(date),
             actor: actor,
+            files: [patch.node],
             patch: patch
         )
         return try event.encodedLine()

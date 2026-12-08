@@ -389,6 +389,7 @@ Each line of a log is one **property patch** on one node. The patch is a GraphQL
 
 ```json
 {"id":"01K6Z4...","txn":"01K6Z4...","ops":["addTask"],"at":"2026-10-06T14:49:10.690Z","actor":"actor/claude-code",
+ "files":["task/01K6Z3..."],
  "query":"mutation($p: PatchInput!) { patch(input: $p) }",
  "variables":{"p":{"node":"task/01K6Z3...","type":"Task",
    "set":{"title":"Port the filter DSL","column":"column/todo","ordinal":"80"},
@@ -407,6 +408,7 @@ All refs are in the stored form of §3.2. The first `dependsOn` target is in the
 | `ops` | The names of the public mutations in the tool call, for example `["moveTask"]`. Only for `history`. Replay does not use it. |
 | `boards` | Only when the transaction changes more than one board: the keys of the **other** boards that it changes. The board of this log is implied, so its own key is not stored. `undo` uses it (§6.5). |
 | `undoes` | Only on the patches of `undoChange` and `redoChange`: the `txn` that this transaction reverses. |
+| `files` | On each line: the sorted local refs of the log files of this board that the transaction writes. The load applies a transaction only when each named file has a line of the transaction (divergence.md Q23). A line with no `files` list does not decode. |
 | `copiedBy` | Only on a line that `collectBoards` copied from a source board into the target: the `txn` of the collect. The line keeps its own `txn` (divergence.md Q23). The abort record of the collect drops the line (§5.3 step 1). The read removes the field from each line that it keeps, so a copy is the same event as the line that it copies, and the event dedup is unchanged. |
 | `query`, `variables` | A GraphQL request to the internal `patch` mutation. |
 
@@ -501,7 +503,6 @@ Steps 1 to 3 are done by a worker, for one node. Steps 4 and 5 are done on the j
 
 - A new property: old nodes do not have it. The resolver gives its default value.
 - A removed property: the projection keeps the old value, but no resolver reads it.
-- A renamed property: the resolver reads the new name first, then the old name.
 - The public mutations can change freely, because they are not in the log.
 
 ### 5.4 Call path

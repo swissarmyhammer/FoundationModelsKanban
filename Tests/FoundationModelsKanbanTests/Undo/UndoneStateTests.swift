@@ -41,7 +41,8 @@ struct UndoneStateTests {
         case branchRedo
     }
 
-    /// Makes the one event of a transaction: by default, a patch that changes the name of the board.
+    /// Makes the one event of a transaction: by default, a patch that changes the name of the board. The transaction
+    /// writes only the log file of the node of the patch.
     ///
     /// - Parameters:
     ///   - step: The step of the transaction. A larger step gives a later transaction ULID and a later event id.
@@ -59,6 +60,7 @@ struct UndoneStateTests {
         var ids = FixedULIDSource(at: date)
         let txn = ids.makeULID()
         let name = "\(KanbanGraphTests.boardName) \(step)"
+        let patch = try patch ?? PatchInput(node: .board, set: ["name": .json(.string(name))])
         return Event(
             id: ids.makeULID(),
             txn: txn,
@@ -66,7 +68,8 @@ struct UndoneStateTests {
             at: DateTime(date),
             actor: actor,
             undoes: target,
-            patch: try patch ?? PatchInput(node: .board, set: ["name": .json(.string(name))])
+            files: [patch.node],
+            patch: patch
         )
     }
 
