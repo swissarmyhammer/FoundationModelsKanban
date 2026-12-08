@@ -43,6 +43,8 @@ struct BoardFolderProofTests {
     ///   - sentinel: The task whose change ends the read.
     ///   - path: The path of the sentinel, for the failure message at the time limit.
     /// - Returns: The changes before the change of the sentinel, in order.
+    /// - Throws: When the stream ends before the change of the sentinel comes, because the changes before it are then
+    ///   not all of the changes of the batches before the sentinel.
     static func changes(
         in changes: AsyncStream<BoardFolderChange>,
         before sentinel: ULID,
@@ -50,7 +52,7 @@ struct BoardFolderProofTests {
     ) async throws -> [BoardFolderChange] {
         let seen = Mutex<[BoardFolderChange]>([])
         let id = sentinel.ulidString
-        _ = try await BoardFolderChangesTests.firstChange(
+        let sentinelChange = try await BoardFolderChangesTests.firstChange(
             of: changes, waitingFor: "a change of the sentinel task \(id)", at: path
         ) { change in
             if case .tasksChanged(let ids) = change.kind, ids.contains(where: { changed in changed.hasSuffix(id) }) {
@@ -59,6 +61,7 @@ struct BoardFolderProofTests {
             seen.withLock { seen in seen.append(change) }
             return false
         }
+        try #require(sentinelChange != nil, "The stream ended before the change of the sentinel task \(id)")
         return seen.withLock { seen in seen }
     }
 
