@@ -27,7 +27,8 @@ struct KanbanOperationToolTests {
         try KanbanOperationTool(graph: try await TaskPageTests.makeGraph(in: directory))
     }
 
-    /// Gives the answer of the tool to a JSON payload.
+    /// Gives the answer of the tool to a JSON payload, through ``KanbanOperationTool/perform(_:)``: each operation has
+    /// the exposure `.graphQL`, so only the full list of operations runs it, as the resolver of a group field does.
     ///
     /// - Parameters:
     ///   - json: The payload, for example `{"op": "list tasks"}`.
@@ -42,14 +43,14 @@ struct KanbanOperationToolTests {
         sink: (any OperationEventSink)? = nil
     ) async throws -> String {
         guard room != nil || sink != nil else {
-            return try await tool.call(arguments: GeneratedContent(json: json))
+            return try await tool.perform(GeneratedContent(json: json))
         }
         let budget = room.map { room in ModelTextBudget(tokensLeft: { room }, countTokens: { text in count(text) }) }
         let context = ToolContext(
             sessionID: .init(), runPlane: RunPlane(), sink: sink ?? NoSink(), tool: "kanban", op: "kanban",
             completionToken: "token", isCancelled: { false }, modelTextBudget: budget)
         return try await ToolContext.$current.withValue(context) {
-            try await tool.call(arguments: GeneratedContent(json: json))
+            try await tool.perform(GeneratedContent(json: json))
         }
     }
 
@@ -114,13 +115,6 @@ struct KanbanOperationToolTests {
     /// of `Task` is an output field only.
     static let noTrashIDReason = "A node has one copy in the Trash, so a trash id selects nothing."
 
-    /// The `op` choices that a model sees (`ModelOperationName` of Extras): the noun of the tool is `kanban`, so only
-    /// `run kanban` drops its noun, and each operation of the noun `task` keeps it.
-    static let modelOps = [
-        "list tasks", "show task", "search tasks", "add task", "edit task", "trash task", "restore task", "tag task",
-        "untag task", "run",
-    ]
-
     @Test("The tool and the endpoint conform to the catalog contract of the noun task")
     func conforms() async throws {
         let directory = try TemporaryDirectory()
@@ -147,14 +141,38 @@ struct KanbanOperationToolTests {
         #expect(problems == [])
     }
 
-    @Test("The op choices of the tool are the model forms: run for run kanban, and the task operations with their noun")
-    func modelOpChoices() async throws {
+    @Test("Each operation of the tool states the exposure graphQL: the board is GraphQL only")
+    func eachOperationIsGraphQLOnly() throws {
+        let descriptors = try KanbanOperationTool.descriptorsForCheck()
+        #expect(descriptors.allSatisfy { descriptor in descriptor.statesExposure && descriptor.exposure == .graphQL })
+    }
+
+    @Test("The tool has no model operation, so a host gives a model no kanban tool")
+    func noModelOperation() async throws {
         let directory = try TemporaryDirectory()
         let tool = try await Self.makeTool(in: directory)
-        let schema = String(decoding: try JSONEncoder().encode(tool.parameters), as: UTF8.self)
+        let hasModelOperations = tool.operationTool.hasModelOperations
         await tool.graph.close()
-        let choices = Self.modelOps.map { op in #""\#(op)""# }
-        #expect(choices.allSatisfy(schema.contains) && !schema.contains(#""run kanban""#))
+        #expect(!hasModelOperations)
+    }
+
+    @Test("The group check gives no diagnostic: each operation states its exposure")
+    func groupDiagnostics() async throws {
+        let directory = try TemporaryDirectory()
+        let tool = try await Self.makeTool(in: directory)
+        let lines = GraphQLCatalogGroupConformance.diagnostics(
+            group: tool.graph.catalogGroup, tool: tool, noun: KanbanNoun.task)
+        await tool.graph.close()
+        #expect(lines == [])
+    }
+
+    @Test("A model call of an operation gives the corrective that names the group kanban and the graphql tool")
+    func modelCallGivesGraphQLCorrective() async throws {
+        let directory = try TemporaryDirectory()
+        let tool = try await Self.makeTool(in: directory)
+        let answer = try await tool.call(arguments: GeneratedContent(json: #"{"op": "list tasks"}"#))
+        await tool.graph.close()
+        #expect(answer.contains("group `kanban`") && answer.contains("`graphql` tool"), "\(answer)")
     }
 
     @Test("The input of emptyTrash is EmptyTrashTasksInput!, and the SDL has no type EmptyTrashInput")

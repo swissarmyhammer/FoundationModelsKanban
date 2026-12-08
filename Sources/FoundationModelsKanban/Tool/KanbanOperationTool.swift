@@ -9,7 +9,11 @@ import Operations
 /// give the same answer and obey the same rules (catalog contract, rule 1). `run kanban` runs the document of the
 /// caller, for the work that the catalog operations do not have, for example `moveTask` or `undoChange`.
 ///
-/// ``KanbanTool`` stays the library type that takes one GraphQL document. A host mounts this type.
+/// Each operation states the exposure `.graphQL` (the board is GraphQL only), so the model view of the tool is empty
+/// and a host gives a model no `kanban` tool. ``perform(_:)`` runs each operation of the full list, for the resolver
+/// of a field of the group `kanban`.
+///
+/// ``KanbanTool`` stays the library type that takes one GraphQL document.
 public struct KanbanOperationTool: GraphQLEndpointTool, OperationDescribing {
     /// The arguments: one operation and its parameters.
     public typealias Arguments = GeneratedContent
@@ -52,7 +56,10 @@ public struct KanbanOperationTool: GraphQLEndpointTool, OperationDescribing {
                 AnyOperation(RestoreTask.self), AnyOperation(TagTask.self), AnyOperation(UntagTask.self),
                 AnyOperation(RunKanban.self),
             ],
-            resolver: OperationResolver(nouns: [KanbanNoun.task])
+            resolver: OperationResolver(nouns: [KanbanNoun.task]),
+            // The group of the board is `kanban`, the name of the endpoint, not `tasks`, the plural of the noun. The
+            // corrective of a model call names it.
+            graphQLGroup: graph.name
         )
     }
 
@@ -83,7 +90,9 @@ public struct KanbanOperationTool: GraphQLEndpointTool, OperationDescribing {
                 description: descriptor.description,
                 parameters: GraphQLArguments.parameterDescriptors,
                 isReadOnly: descriptor.isReadOnly,
-                facts: descriptor.declaredFacts
+                facts: descriptor.declaredFacts,
+                exposure: descriptor.exposure,
+                statesExposure: descriptor.statesExposure
             )
         }
     }
@@ -102,13 +111,19 @@ public struct KanbanOperationTool: GraphQLEndpointTool, OperationDescribing {
         }
     }
 
-    /// Runs the operation of one `op` payload, as ``call(arguments:)`` does.
+    /// Runs the operation of one `op` payload of the full list of operations (``operationDescriptors``), also an
+    /// operation with the exposure `.graphQL`, which ``call(arguments:)`` does not run.
     ///
     /// - Parameter arguments: The payload.
     /// - Returns: The JSON answer.
-    /// - Throws: The error of ``call(arguments:)``.
+    /// - Throws: A ``KanbanToolError`` with the code of the endpoint, or the error of the operation tool for a payload
+    ///   that names no operation.
     public func perform(_ arguments: GeneratedContent) async throws -> String {
-        try await call(arguments: arguments)
+        do {
+            return try await operationTool.perform(RunKanban.normalized(arguments))
+        } catch OperationError.executionFailed(let cause as KanbanToolError) {
+            throw cause
+        }
     }
 
     /// The `kanban` endpoint of the tool.

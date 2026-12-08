@@ -175,28 +175,29 @@ let nodeChanges = try await graph.execute(query: """
 
 ### 3. Give the tool to a model
 
-`KanbanOperationTool` is the FoundationModels `Tool` with the name `kanban` that
-a host gives to a model. It has the operations of a task (`list tasks`,
-`show task`, `search tasks`, `add task`, `edit task`, `trash task`,
-`restore task`, `tag task`, `untag task`) and `run kanban`, which runs one
-GraphQL document. The noun of the tool is `kanban`, so the model sees the `op`
-choice `run` for `run kanban`, and the tool accepts the two forms. The tool has
-no operation that empties the Trash: a model runs `emptyTrash` with `run`. `trash task` moves a task to the Trash, and `remove task`,
-`delete task`, `rm task`, and `del task` are its other names. `untrash task`,
-`putBack task`, `undelete task`, `unarchive task`, and `recover task` are other
-names of `restore task`, and `label task` and `unlabel task` are other names of
-`tag task` and `untag task`.
+`KanbanOperationTool` is the FoundationModels `Tool` with the name `kanban`. It
+has the operations of a task (`list tasks`, `show task`, `search tasks`,
+`add task`, `edit task`, `trash task`, `restore task`, `tag task`, `untag task`)
+and `run kanban`, which runs one GraphQL document. Each operation states the
+exposure `.graphQL`: the board is GraphQL only. So the model view of the tool is
+empty, `operationTool.hasModelOperations` is `false`, and a host gives a model
+no `kanban` tool. A model reaches the board through the group `kanban` of the
+one GraphQL endpoint of the host. A model call of the tool gives the corrective
+that names the `graphql` tool. `perform(_:)` runs each operation of the full
+list, as the resolver of a group field does. `trash task` moves a task to the
+Trash, and `remove task`, `delete task`, `rm task`, and `del task` are its other
+names. `untrash task`, `putBack task`, `undelete task`, `unarchive task`, and
+`recover task` are other names of `restore task`, and `label task` and
+`unlabel task` are other names of `tag task` and `untag task`. The tool has no
+operation that empties the Trash: `emptyTrash` is a GraphQL mutation.
 Each operation runs one GraphQL document on the engine that you give it, so the
 tool and the endpoint give the same answers:
 
 ```swift
 import FoundationModels
 
-let session = LanguageModelSession(
-    tools: [try KanbanOperationTool(graph: graph)],
-    instructions: "Use the kanban tool to read and change the task board."
-)
-let answer = try await session.respond(to: "Which task is next?")
+let tool = try KanbanOperationTool(graph: graph)
+let page = try await tool.perform(GeneratedContent(json: #"{"op": "list tasks"}"#))
 ```
 
 `KanbanTool` is the same tool with only one GraphQL document as its arguments,
