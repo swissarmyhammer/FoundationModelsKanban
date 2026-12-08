@@ -55,10 +55,12 @@ struct TaskSearch: Sendable {
     /// the view of the call has. The searcher indexes only the tasks that changed.
     ///
     /// The page is the standard page of the registry (`MetadataSearcher.searchPage`), the one form of the standard
-    /// `search` field of a catalog group. It also gives the row of the unified search of each item, and the total. The filter only tests: each task must pass it, also each plain word in it,
-    /// and it does not rank. The registry applies it before the rank and the limit, so the page is full when enough
-    /// tasks pass. The cursor holds the two queries and the list of the board (``list(of:)``), so a cursor of another
-    /// board gives `INVALID_CURSOR`. `unknownKeys` has the keys of the two queries.
+    /// `search` field of a catalog group. It also gives the row of the unified search of each item, and the total. The
+    /// search asks for no snippet, so the `snippet` of each row is `nil`. The filter only tests: each task must pass
+    /// it, also each plain word in it, and it does not rank. The registry applies it before the rank and the limit, so
+    /// the page is full when enough tasks pass. The cursor holds the two queries and the list of the board
+    /// (``list(of:)``), so a cursor of another board gives `INVALID_CURSOR`. `unknownKeys` has the keys of the two
+    /// queries.
     ///
     /// - Parameters:
     ///   - query: The query of the call.

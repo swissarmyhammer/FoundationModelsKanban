@@ -272,6 +272,7 @@ struct TaskPageTests {
         let items = try #require(page[GraphQLPage.itemsField] as? [[String: Any]], "\(response)")
         let rows = try #require(page["rows"] as? [[String: Any]], "\(response)")
         let itemIDs = items.compactMap { item in (item["task"] as? [String: Any])?["id"] as? String }
+        try #require(!itemIDs.isEmpty, "\(response)")
         #expect(rows.map { row in [row["id"] as? String, row["noun"] as? String] } == itemIDs.map { id in [id, "tasks"] })
     }
 

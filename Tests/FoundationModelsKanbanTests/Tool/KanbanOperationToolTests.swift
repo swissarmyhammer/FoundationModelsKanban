@@ -1,6 +1,7 @@
 import Foundation
 import FoundationModels
 import FoundationModelsExtras
+import GraphQL
 import Operations
 import Testing
 
@@ -156,14 +157,17 @@ struct KanbanOperationToolTests {
         #expect(choices.allSatisfy(schema.contains) && !schema.contains(#""run kanban""#))
     }
 
-    @Test("The input of emptyTrash has the name of the unified namespace, EmptyTrashTasksInput")
-    func emptyTrashInputName() async throws {
-        let directory = try TemporaryDirectory()
-        let tool = try await Self.makeTool(in: directory)
-        let lines = GraphQLCatalogGroupConformance.diagnostics(
-            group: tool.graph.catalogGroup, tool: tool, noun: KanbanNoun.task)
-        await tool.graph.close()
-        #expect(lines.filter { line in line.contains("EmptyTrashInput") } == [])
+    @Test("The input of emptyTrash is EmptyTrashTasksInput!, and the SDL has no type EmptyTrashInput")
+    func emptyTrashInputName() throws {
+        let definitions = try parse(source: KanbanGraph.schemaSDL).definitions
+        let objects = definitions.compactMap { definition in definition as? ObjectTypeDefinition }
+        let mutation = try #require(objects.first { object in object.name.value == "Mutation" })
+        let emptyTrash = try #require(mutation.fields.first { field in field.name.value == "emptyTrash" })
+        let input = try #require(emptyTrash.arguments.first { argument in argument.name.value == "input" })
+        let names = definitions.compactMap { definition in (definition as? any TypeDefinition)?.name.value }
+        // The GraphQL printer gives the text of an AST node; it writes nothing to standard out.
+        // swiftlint:disable:next no_direct_standard_out_logs
+        #expect(GraphQL.print(ast: input.type) == "EmptyTrashTasksInput!" && !names.contains("EmptyTrashInput"))
     }
 
     @Test("Each operation that changes something has a first sentence, and no read-only operation has a write verb")

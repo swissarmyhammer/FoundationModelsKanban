@@ -360,7 +360,8 @@ extension SchemaDescription {
     /// The `TaskSearchPage.rows` field.
     static let searchRows = """
         The row of the unified search of each item, in the order of items: the id of the task, the noun tasks, the \
-        title, and the matched keys. A host shows these rows in the section tasks of its one search.
+        title, and the matched keys. The snippet is always null. A host shows these rows in the section tasks of its \
+        one search.
         """
 
     /// The `TaskSearchPage.total` field.
