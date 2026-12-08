@@ -88,7 +88,7 @@ struct NodeSnapshot: Sendable {
         }
         properties = fold.properties
         body = fold.body
-        isDeleted = fold.deleted != nil
+        isDeleted = fold.trashed != nil
     }
 }
 
@@ -253,8 +253,8 @@ private struct NodeFold {
     /// The id of the last event so far: the version of the node (divergence.md §18).
     var version: ULID
 
-    /// The time of the last `delete: true`, only while the node is a tombstone.
-    var deleted: DateTime?
+    /// The time and the id of the event of the last `delete: true`, only while the node is a tombstone.
+    var trashed: NodeTrash?
 
     /// The body after the `edit` patches so far.
     var body = ""
@@ -302,7 +302,7 @@ private struct NodeFold {
         recordColumnMove(of: patch, at: event.at)
         purged.merge(event.purgedNodes) { first, second in first.merging(second) }
         if let delete = patch.delete {
-            deleted = delete ? event.at : nil
+            trashed = delete ? NodeTrash(time: event.at, id: event.id) : nil
         }
         if let edit = patch.edit {
             applyEdit(edit, ofEvent: event.id)
@@ -361,7 +361,7 @@ extension NodeFold {
             body: body,
             created: created,
             updated: updated,
-            deleted: deleted,
+            trashed: trashed,
             hasConflict: hasConflict,
             version: version
         )
@@ -464,7 +464,7 @@ extension PatchInput {
         after.update(with: self)
         let values = before.valueChanges(to: after, named: Set(set.keys).union(unset))
         let members = before.memberChanges(to: after, named: Set(add.keys).union(remove.keys))
-        let isDeleted = fold?.deleted != nil
+        let isDeleted = fold?.trashed != nil
         let deleteChange = delete.flatMap { delete in delete == isDeleted ? nil : delete }
         let editChange = edit.flatMap { edit in edit.body.isEmpty ? nil : edit }
         let hasChange = !values.set.isEmpty || !values.unset.isEmpty || !members.add.isEmpty

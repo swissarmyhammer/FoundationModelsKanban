@@ -318,7 +318,7 @@ BLOCKING is not a virtual tag: `#BLOCKING` is an ordinary tag filter. To find th
 
 ## Pages
 
-`tasks` (also the `tasks` of a column, an actor, or a tag), `searchTasks`, `history`, `Task.timeline`, the `columns`, `actors`, `tags`, and `virtualTags` of a board, `boards`, and `checkLinks` give a page of 10 items: `items`, and `nextCursor` while more items follow. The lists of a task are plain lists, for example `comments`, `tags`, `dependsOn`, and `blockedBy`. Give `first` for another page size; there is no maximum. A `first` larger than the list gives the whole list in one call, for example `{ board { columns(first: 100) { items { name } nextCursor } } }`; a `nextCursor` that is not null tells that more items follow. Give the `nextCursor` of a page as `after` to get the next page. A cursor that is not a cursor of the list, also a cursor of another list or of another filter, gives `INVALID_CURSOR`, and a `first` below 1 gives `INVALID_PAGE_SIZE`. One known issue: a `searchTasks` cursor of one board still opens the same search on another board, until the registry adds a list identity to its search cursor. Send a cursor only to the board that gave it.
+`tasks` (also the `tasks` of a column, an actor, or a tag), `searchTasks`, `history`, `Task.timeline`, the `columns`, `actors`, `tags`, and `virtualTags` of a board, `boards`, and `checkLinks` give a page of 10 items: `items`, and `nextCursor` while more items follow. The lists of a task are plain lists, for example `comments`, `tags`, `dependsOn`, and `blockedBy`. Give `first` for another page size; there is no maximum. A `first` larger than the list gives the whole list in one call, for example `{ board { columns(first: 100) { items { name } nextCursor } } }`; a `nextCursor` that is not null tells that more items follow. Give the `nextCursor` of a page as `after` to get the next page. A cursor that is not a cursor of the list, also a cursor of another list, of another filter, or of another board, gives `INVALID_CURSOR`, and a `first` below 1 gives `INVALID_PAGE_SIZE`.
 
 ## Filters
 
@@ -360,8 +360,10 @@ On a board:
 - An old board is not migrated. An old `#marker` or filter whose key changed no longer finds its tag, and the task loses that tag: `#c` for the tag `C#`, `#area-backend` for `area/backend`, and `#v2` for a body with `#v2.0`.
 - `type` is the node type: `type:task`, `type:column`, `type:tag`, `type:actor`, `type:comment`, or `type:board`. Use it with `history`.
 - `searchTasks` ranks, and a plain word of its `query` only ranks there. A `filter` tests each item, so the text must have each plain word; this is also true for the `filter` of `searchTasks`. Thus `tasks` and `searchTasks` can give different tasks for the same words.
-- A list with no filter gives each task that is not in the Trash, also the done tasks. Use `!#DONE` for the open tasks. `is:trashed` lists the Trash.
-- A filter that does not parse gives `INVALID_FILTER`, with the position and a correct example.
+- A list with no filter gives each task that is not in the Trash, also the done tasks, in board order. Use `!#DONE` for the open tasks. `is:trashed` lists the Trash, the newest trash id first; the cursor keeps that order. A task in the Trash has `trashedAt` and `trashID`.
+- `searchTasks` never gives a task in the Trash. A query or a filter of `searchTasks` that names `trashed` gives `INVALID_QUERY`: "The Trash is a list: use list tasks with is:trashed."
+- The column, the assignees, and the tags of a task also give `<noun>.id` (the full id) and `<noun>.name` (the name), for example `column.name:"In Progress"` and `tag.name:bug`.
+- A query or a filter that does not parse gives `INVALID_QUERY`, with the place of the problem in `start` and `end`.
 
 ```js
 const login = (await tools.kanban.runKanban({ query: `{ board { task(id: "fix-the-login-bug") { assignees { id } } } }` })).data.board.task;

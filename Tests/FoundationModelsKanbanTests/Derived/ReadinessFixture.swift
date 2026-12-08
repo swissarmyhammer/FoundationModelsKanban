@@ -85,7 +85,7 @@ struct ReadinessFixture {
             body: body,
             created: time,
             updated: time,
-            deleted: isDeleted ? time : nil,
+            trashed: isDeleted ? DependencyMarkersTests.trashed : nil,
             hasConflict: hasConflict
         )
     }

@@ -96,15 +96,15 @@ struct KanbanOperationToolTests {
     /// The problems of the column `.trash` of the catalog contract that later steps of the Trash correct, each with
     /// its reason (card ^36r4bnk). The test fails when one of them goes away, so that the list then gets shorter.
     ///
-    /// - `trashID`: the trash id of a task, its parameter of `restore task`, and its input field of `restoreTask` come
-    ///   with the newest-first order of the Trash, in the registry step.
+    /// - `trashID` of `restore task` and of `restoreTask`: a task has one copy in the Trash, the tombstone, so the
+    ///   parameter has no copy to select, and no error is decided for a trash id that is not the trash id of the task.
+    ///   The field `Task.trashID` is there.
     /// - `uncovered`: the board has no layers, so no lower copy of a task can show after a trash. The field waits for
     ///   a decision of the coordinator.
     /// - `empty trash`: the tool gets no new operation until the coordinator decides (hold of 2026-12-08). The
     ///   operation is kept on the branch `lane/T2-tool`. A model empties the Trash with `emptyTrash` in `run kanban`.
     static let pendingTrashProblems = [
         "The field Mutation.restoreTask has no input field trashID.",
-        "The item type Task has no field trashID.",
         "The item type Task has no field uncovered.",
         "The operation restore task has no parameter trashID.",
         "The tool has no operation empty trash.",

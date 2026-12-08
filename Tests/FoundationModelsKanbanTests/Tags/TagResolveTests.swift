@@ -19,7 +19,7 @@ struct TagResolveTests {
     static let liveFields = NodeFields(created: time, updated: time)
 
     /// The body and the time values of a tombstoned test node.
-    static let deletedFields = NodeFields(created: time, updated: time, deleted: time)
+    static let deletedFields = NodeFields(created: time, updated: time, trashed: DependencyMarkersTests.trashed)
 
     /// The tags of a rename cycle from a merge: `bug` → `defect` → `issue` → `defect`.
     static let cycleTags = [

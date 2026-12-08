@@ -6,8 +6,8 @@ import Foundation
 /// The filter keeps the updates whose node passes the ``BoardQuery``. A node of each type has a ``NodeSearchItem``, so
 /// `type:column` keeps the updates of the columns. A change with no update after the filter is left out.
 ///
-/// A task in the Trash is hidden, as in a task list. The update that moves a task to the Trash is the exception: the
-/// default query does not apply to it, so the feed shows the move to the Trash of each task that the filter selects.
+/// A task in the Trash is hidden, as in a task list: the registry gives that default. The update that moves a task to
+/// the Trash is the exception: the default does not apply to it, so the feed shows the move to the Trash of each task that the filter selects.
 /// `is:trashed` also keeps the other updates of a task in the Trash.
 ///
 /// A node that `emptyTrash` removed for good (``Change/purged``) has no update and no node in the graph. The filter
@@ -23,8 +23,7 @@ struct ChangeFilter: Sendable {
     /// Parses the filter of a call.
     ///
     /// - Parameter filter: The filter text, for example `#bug || type:column`, or `nil` for no filter.
-    /// - Throws: ``KanbanError/invalidFilter(filter:position:detail:example:)`` when the filter is empty or does not
-    ///   parse.
+    /// - Throws: ``KanbanError/query(_:)`` (`INVALID_QUERY`) when the filter is empty or does not parse.
     init(parsing filter: String?) throws(KanbanError) {
         query = try filter.map { text throws(KanbanError) in try BoardQuery(parsing: text) }
     }

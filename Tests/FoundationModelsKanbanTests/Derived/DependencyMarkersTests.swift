@@ -12,6 +12,9 @@ struct DependencyMarkersTests {
     /// The time of each test node.
     static let time = DateTime(Date(timeIntervalSince1970: .zero))
 
+    /// The move to the Trash of a test node: at ``time``, with a trash id of that time.
+    static let trashed = NodeTrash(time: time, id: ULID(timestamp: time.date))
+
     /// The key of the current board.
     static let boardKey = "github.com/swissarmyhammer/FoundationModelsKanban"
 

@@ -432,7 +432,7 @@ struct SubscriptionTests {
 
     // MARK: - Errors and close
 
-    @Test("A subscription with a filter that does not parse gives one response with INVALID_FILTER, and ends")
+    @Test("A subscription with a filter that does not parse gives one response with INVALID_QUERY, and ends")
     func invalidFilterGivesOneErrorAndEnds() async throws {
         let directory = try TemporaryDirectory()
         _ = try KanbanGraphTests.writeFixture(inRepoAt: directory.url)
@@ -440,7 +440,7 @@ struct SubscriptionTests {
         let stream = try await Self.subscribe(Self.subscription(#"(filter: "&&")"#), on: graph)
         let (eventCount, code) = try await Self.errorCode(of: stream)
         #expect(eventCount == Self.oneEvent)
-        #expect(code == "INVALID_FILTER")
+        #expect(code == "INVALID_QUERY")
         await graph.close()
     }
 

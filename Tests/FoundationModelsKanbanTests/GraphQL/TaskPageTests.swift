@@ -129,13 +129,6 @@ struct TaskPageTests {
         #expect(problems == [])
     }
 
-    /// The words of a problem of the page check about the cursor of the list on another board.
-    static let otherBoardProblemWords = "with another board"
-
-    /// Checks the pages of `searchTasks`. The part of the check that sends the cursor to another board is a known
-    /// issue: the search cursor of the registry holds no list identity, so a cursor of one board runs on another board.
-    /// The registry adds `search(list:)`, and then this mark goes. `withKnownIssue` fails the test when that part
-    /// passes, so the mark cannot stay after the fix with no notice.
     @Test("The root field searchTasks passes the page check of the toolkit, with the id of the task of each hit")
     func rootSearchConforms() async throws {
         let directory = try TemporaryDirectory()
@@ -145,13 +138,7 @@ struct TaskPageTests {
             ofList: "searchTasks", on: graph, id: "task.id", arguments: Self.searchArguments,
             otherValues: try Self.otherValues(otherBoard: otherBoard))
         await graph.close()
-        let otherBoardProblems = problems.filter { problem in problem.contains(Self.otherBoardProblemWords) }
-        #expect(problems.filter { problem in !otherBoardProblems.contains(problem) } == [])
-        withKnownIssue(
-            "The registry search cursor holds no list identity; the registry adds `search(list:)`, then this mark goes"
-        ) {
-            #expect(otherBoardProblems == [])
-        }
+        #expect(problems == [])
     }
 
     // MARK: - The lists of a node
@@ -481,7 +468,7 @@ struct TaskPageTests {
 
     // MARK: - Search
 
-    @Test("searchTasks reads the query before the page size, as tasks reads the filter first")
+    @Test("searchTasks reads the query before the page size, and tasks reads the page size first (SearchQuery.listPage)")
     func searchReadsQueryFirst() async throws {
         let directory = try TemporaryDirectory()
         let graph = try await Self.makeGraph(in: directory)
@@ -490,7 +477,7 @@ struct TaskPageTests {
         let list = try await Self.codes(of: #"{ board { tasks(filter: "&&", first: 0) { items { id } } } }"#, on: graph)
         await graph.close()
         #expect(search == ["INVALID_QUERY"])
-        #expect(list == ["INVALID_FILTER"])
+        #expect(list == ["INVALID_PAGE_SIZE"])
     }
 
     @Test("findTasks is an alias of searchTasks, on the board and at the root", arguments: [

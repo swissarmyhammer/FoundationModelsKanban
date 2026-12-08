@@ -293,30 +293,43 @@ struct TaskSearchTests {
         #expect(before.map(\.task.id).contains(deleted))
         let ref = LocalRef.task(try DependencyMarkersTests.ulid(of: ReadinessFixture.second))
         var task = try LiveGraphApplyTests.task(ref, in: fixture.graph)
-        task.fields.deleted = DependencyMarkersTests.time
+        task.fields.trashed = DependencyMarkersTests.trashed
         fixture.graph.update(with: .task(task))
         let after = try await Self.hits(searchingWith: Self.query(Self.titleWord), in: fixture, using: search)
         #expect(!after.map(\.task.id).contains(deleted))
     }
 
-    @Test("A deleted task is a hit only with is:trashed, and after an undelete only when it does not")
-    func deletedTaskIsHitOnlyForDeletedFilter() async throws {
+    @Test("A task in the Trash is not a hit, and after a restore it is a hit again")
+    func restoredTaskIsHitAgain() async throws {
         var fixture = try QueryFixture()
         let ref = LocalRef.task(try DependencyMarkersTests.ulid(of: ReadinessFixture.second))
         try fixture.delete(nodeAt: ref)
         let search = await fixture.makeSearch()
         let task = Self.id(ofTask: ReadinessFixture.second)
         let plain = Self.query(Self.titleWord)
-        let deletedFilter = ##"\##(plain), filter: "is:trashed""##
-        let live = try await Self.hits(searchingWith: plain, in: fixture, using: search)
-        #expect(!live.map(\.task.id).contains(task))
-        let tombstones = try await Self.hits(searchingWith: deletedFilter, in: fixture, using: search)
-        #expect(tombstones.map(\.task.id) == [task])
+        let trashed = try await Self.hits(searchingWith: plain, in: fixture, using: search)
+        #expect(!trashed.map(\.task.id).contains(task))
         try fixture.undelete(nodeAt: ref)
         let restored = try await Self.hits(searchingWith: plain, in: fixture, using: search)
         #expect(restored.first?.task.id == task)
-        let noTombstones = try await Self.hits(searchingWith: deletedFilter, in: fixture, using: search)
-        #expect(noTombstones.isEmpty)
+    }
+
+    /// The arguments of a search that asks for the Trash: the query or the filter names the key `trashed`.
+    static let trashSearches = [
+        #"query: "is:trashed""#,
+        #"query: "tests", filter: "is:trashed""#,
+        #"query: "tests", filter: "is:trashed || not:trashed""#,
+    ]
+
+    @Test("A search that asks for the Trash gives INVALID_QUERY with the corrective of the Trash", arguments: trashSearches)
+    func trashSearchGivesInvalidQuery(arguments: String) async throws {
+        let fixture = try QueryFixture()
+        let response = try await fixture.respond(
+            to: Self.document(searchingWith: arguments),
+            searchingWith: fixture.makeSearch()
+        )
+        #expect(response.contains(#""code":"INVALID_QUERY""#), "\(response)")
+        #expect(response.contains(Trash.searchCorrective(nouns: "tasks")), "\(response)")
     }
 
     @Test("The pages of nextCursor give each hit one time, in the order of one full page")
@@ -454,7 +467,7 @@ struct TaskSearchTests {
     @Test("A wrong input of searchTasks gives the code of the search contract", arguments: [
         (#"query: "&&""#, fullPageSize, "INVALID_QUERY"),
         (#"query: """#, fullPageSize, "INVALID_QUERY"),
-        (#"query: "x", filter: "&&""#, fullPageSize, "INVALID_FILTER"),
+        (#"query: "x", filter: "&&""#, fullPageSize, "INVALID_QUERY"),
         (#"query: "x""#, 0, "INVALID_PAGE_SIZE"),
     ])
     func wrongInputGivesContractCode(arguments: String, first: Int, code: String) async throws {

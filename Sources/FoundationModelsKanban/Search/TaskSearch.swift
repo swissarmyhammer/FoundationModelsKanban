@@ -14,10 +14,14 @@ import FoundationModelsMetadataRegistry
 /// ``KanbanGraph`` keeps one search for each board for its life. The commit session calls ``update(from:)`` after
 /// the first load and after each change of the live graph.
 struct TaskSearch: Sendable {
-    /// The searcher over the catalog of the tasks, live and tombstoned.
+    /// The searcher over the catalog of the live tasks.
     private let searcher: MetadataSearcher<NodeSearchItem>
 
     /// Makes a search with an empty catalog. The search embeds nothing until the first update.
+    ///
+    /// The searcher gets the plural `tasks`, so the registry refuses a search whose query or filter asks for the
+    /// Trash (`is:trashed`): it throws `SearchQueryError` with the corrective of `Trash.searchCorrective(nouns:)`.
+    /// The Trash is a list: `tasks(filter: "is:trashed")`.
     ///
     /// - Parameter embedder: The embedder of the tasks and the queries, or `nil` for BM25 and trigram only.
     init(embeddingWith embedder: (any PooledEmbedding)?) {
@@ -25,19 +29,18 @@ struct TaskSearch: Sendable {
             items: [],
             mode: .retrieval,
             embedder: embedder,
-            defaultQuery: BoardQuery.defaultQuery
+            nouns: KanbanNoun.taskNouns
         )
     }
 
-    /// Replaces the catalog with the tasks of a board, live and in the Trash, so that `is:trashed` can find
-    /// a task in the Trash.
+    /// Replaces the catalog with the live tasks of a board. A task in the Trash is not in the index.
     ///
     /// Each search that starts after the call returns uses the new catalog. The embeddings of the tasks that changed
     /// are done in the background (``waitForEmbeddings()``).
     ///
     /// - Parameter view: The read view of the board.
     func update(from view: BoardView) async {
-        await searcher.update(items: view.allTasks.map(NodeSearchItem.init(of:)))
+        await searcher.update(items: view.liveTasks.map(NodeSearchItem.init(of:)))
     }
 
     /// Waits until the embeddings of the newest catalog are done. A search with no embedder returns at once. Only a
@@ -52,9 +55,9 @@ struct TaskSearch: Sendable {
     /// the view of the call has. The searcher indexes only the tasks that changed.
     ///
     /// The filter only tests: each task must pass it, also each plain word in it, and it does not rank. The registry
-    /// applies it before the rank and the limit, so the page is full when enough tasks pass. The default query
-    /// (``BoardQuery/defaultQuery``) applies unless the query or the filter names its key. The cursor holds the two
-    /// queries, and `unknownKeys` has the keys of the two.
+    /// applies it before the rank and the limit, so the page is full when enough tasks pass. The cursor holds the two
+    /// queries and the list of the board (``list(of:)``), so a cursor of another board gives `INVALID_CURSOR`.
+    /// `unknownKeys` has the keys of the two queries.
     ///
     /// - Parameters:
     ///   - query: The query of the call.
@@ -63,7 +66,8 @@ struct TaskSearch: Sendable {
     ///   - first: The largest number of tasks of the page, 1 or more.
     ///   - after: The `nextCursor` of the page before, or `nil` for the first page.
     /// - Returns: The page.
-    /// - Throws: ``KanbanError/page(_:)`` with ``PageError/invalidCursor`` when the cursor is not a cursor of this query.
+    /// - Throws: ``KanbanError/page(_:)`` with ``PageError/invalidCursor`` when the cursor is not a cursor of this query
+    ///   and this board. ``KanbanError/query(_:)`` (`INVALID_QUERY`) when the query or the filter asks for the Trash.
     func page(
         for query: BoardQuery,
         filteredBy filter: BoardQuery?,
@@ -82,9 +86,10 @@ struct TaskSearch: Sendable {
                 filter: filter?.query,
                 limit: first,
                 snippet: nil,
-                cursor: cursor
+                cursor: cursor,
+                list: Self.list(of: view)
             )
-            let tasks = Dictionary(uniqueKeysWithValues: view.allTasks.map { task in (task.id.text, task) })
+            let tasks = Dictionary(uniqueKeysWithValues: view.liveTasks.map { task in (task.id.text, task) })
             return TaskSearchPage(
                 items: page.hits.compactMap { hit in tasks[hit.id].map(TaskHit.init(task:)) },
                 nextCursor: page.next?.description,
@@ -92,7 +97,18 @@ struct TaskSearch: Sendable {
             )
         } catch is SearchCursorMismatch {
             throw KanbanError.page(.invalidCursor)
+        } catch let error as SearchQueryError {
+            throw KanbanError.query(error)
         }
+    }
+
+    /// Gives the identity of the search of a board: `Board.searchTasks` of that board. `Query.searchTasks` is the
+    /// same list, because it gives `Board.searchTasks` of the board that it names.
+    ///
+    /// - Parameter view: The read view of the board.
+    /// - Returns: The list, with the key of the board as its one part.
+    private static func list(of view: BoardView) -> PageList {
+        PageList(KanbanNoun.searchField, parts: [view.boardKey])
     }
 }
 

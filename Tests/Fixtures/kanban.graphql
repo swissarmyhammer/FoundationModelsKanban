@@ -33,6 +33,11 @@ interface Node {
   trashedAt: DateTime
 
   """
+  The trash id of the node: the ULID of the event that moved the node to the Trash. Null for a live node. The list tasks(filter: "is:trashed") gives the newest trash id first.
+  """
+  trashID: ID
+
+  """
   The version of the node: the ULID of its last change. Each change of the node gives a new version. Give it as ifVersion to updateTask, so that the call writes only when no other change came first. Null only for a board that no change wrote yet.
   """
   version: ID
@@ -58,6 +63,11 @@ type Board implements Node {
   The time when the node went to the Trash, in ISO 8601 and UTC. Null for a live node; a value means that the node is in the Trash.
   """
   trashedAt: DateTime
+
+  """
+  The trash id of the node: the ULID of the event that moved the node to the Trash. Null for a live node. The list tasks(filter: "is:trashed") gives the newest trash id first.
+  """
+  trashID: ID
 
   """
   The version of the node: the ULID of its last change. Each change of the node gives a new version. Give it as ifVersion to updateTask, so that the call writes only when no other change came first. Null only for a board that no change wrote yet.
@@ -150,10 +160,12 @@ type Board implements Node {
     id: ID!
   ): Tag
 
-  """One page of the tasks that the filter selects, in board order."""
+  """
+  One page of the tasks that the filter selects. The live tasks come in board order. With is:trashed in the filter, the tasks in the Trash come first, the newest trash id first, and then the live tasks that the filter keeps. The cursor keeps the order.
+  """
   tasks(
     """
-    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. In a tag, letter case does not count, and a space, - and _ are the same. Here each plain word is a test: the text of the item must have it. A task refers to its column, its assignees, its tags, the tasks that it depends on, and its comments. Examples: column:todo, assignee:alice, dependsOn:<task>. A virtual tag, for example #READY, is also a tag. No filter gives each live task, done or not. A task in the Trash shows only with is:trashed.
+    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. In a tag, letter case does not count, and a space, - and _ are the same. Here each plain word is a test: the text of the item must have it. A task refers to its column, its assignees, its tags, the tasks that it depends on, and its comments. Examples: column:todo, assignee:alice, dependsOn:<task>. The column, the assignees, and the tags also give the keys <noun>.id (the full id) and <noun>.name (the name): column.name:"In Progress", actor.id:<id>, tag.name:bug. A virtual tag, for example #READY, is also a tag. No filter gives each live task, done or not. A task in the Trash shows only with is:trashed, the newest trash id first.
     """
     filter: String
 
@@ -169,22 +181,22 @@ type Board implements Node {
   """
   nextTask(
     """
-    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. In a tag, letter case does not count, and a space, - and _ are the same. Here each plain word is a test: the text of the item must have it. A task refers to its column, its assignees, its tags, the tasks that it depends on, and its comments. Examples: column:todo, assignee:alice, dependsOn:<task>. A virtual tag, for example #READY, is also a tag.
+    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. In a tag, letter case does not count, and a space, - and _ are the same. Here each plain word is a test: the text of the item must have it. A task refers to its column, its assignees, its tags, the tasks that it depends on, and its comments. Examples: column:todo, assignee:alice, dependsOn:<task>. The column, the assignees, and the tags also give the keys <noun>.id (the full id) and <noun>.name (the name): column.name:"In Progress", actor.id:<id>, tag.name:bug. A virtual tag, for example #READY, is also a tag.
     """
     filter: String
   ): Task
 
   """
-  One page of the tasks that match the query, the best match first. A plain word ranks the tasks. It is not a test, as it is in the filter of tasks, so the two can give different tasks.
+  One page of the live tasks that match the query, the best match first. A plain word ranks the tasks. It is not a test, as it is in the filter of tasks, so the two can give different tasks. The Trash is a list, not a search: a query or a filter that names trashed gives INVALID_QUERY. A cursor opens only the search of the board, the query, and the filter that made it.
   """
   searchTasks(
     """
-    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. In a tag, letter case does not count, and a space, - and _ are the same. A task refers to its column, its assignees, its tags, the tasks that it depends on, and its comments. Examples: column:todo, assignee:alice, dependsOn:<task>. A virtual tag, for example #READY, is also a tag.
+    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. In a tag, letter case does not count, and a space, - and _ are the same. A task refers to its column, its assignees, its tags, the tasks that it depends on, and its comments. Examples: column:todo, assignee:alice, dependsOn:<task>. The column, the assignees, and the tags also give the keys <noun>.id (the full id) and <noun>.name (the name): column.name:"In Progress", actor.id:<id>, tag.name:bug. A virtual tag, for example #READY, is also a tag.
     """
     query: String!
 
     """
-    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. In a tag, letter case does not count, and a space, - and _ are the same. Each task must pass the filter, also each plain word of it. The filter does not rank: only the query ranks.
+    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. In a tag, letter case does not count, and a space, - and _ are the same. Each task must pass the filter, also each plain word of it. The filter does not rank: only the query ranks. The search has no task in the Trash: a query or a filter that names trashed gives INVALID_QUERY. Use tasks(filter: "is:trashed") for the Trash.
     """
     filter: String
 
@@ -263,6 +275,11 @@ type Column implements Node {
   trashedAt: DateTime
 
   """
+  The trash id of the node: the ULID of the event that moved the node to the Trash. Null for a live node. The list tasks(filter: "is:trashed") gives the newest trash id first.
+  """
+  trashID: ID
+
+  """
   The version of the node: the ULID of its last change. Each change of the node gives a new version. Give it as ifVersion to updateTask, so that the call writes only when no other change came first. Null only for a board that no change wrote yet.
   """
   version: ID
@@ -296,11 +313,11 @@ type Column implements Node {
   readyCount: Int!
 
   """
-  One page of the tasks of this node that match the filter, in board order.
+  One page of the tasks of this node that match the filter. The live tasks come in board order. With is:trashed in the filter, the tasks in the Trash come first, the newest trash id first, and then the live tasks that the filter keeps. The cursor keeps the order.
   """
   tasks(
     """
-    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. In a tag, letter case does not count, and a space, - and _ are the same. Here each plain word is a test: the text of the item must have it. A task refers to its column, its assignees, its tags, the tasks that it depends on, and its comments. Examples: column:todo, assignee:alice, dependsOn:<task>. A virtual tag, for example #READY, is also a tag. No filter gives each live task, done or not. A task in the Trash shows only with is:trashed.
+    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. In a tag, letter case does not count, and a space, - and _ are the same. Here each plain word is a test: the text of the item must have it. A task refers to its column, its assignees, its tags, the tasks that it depends on, and its comments. Examples: column:todo, assignee:alice, dependsOn:<task>. The column, the assignees, and the tags also give the keys <noun>.id (the full id) and <noun>.name (the name): column.name:"In Progress", actor.id:<id>, tag.name:bug. A virtual tag, for example #READY, is also a tag. No filter gives each live task, done or not. A task in the Trash shows only with is:trashed, the newest trash id first.
     """
     filter: String
 
@@ -334,6 +351,11 @@ type Actor implements Node {
   trashedAt: DateTime
 
   """
+  The trash id of the node: the ULID of the event that moved the node to the Trash. Null for a live node. The list tasks(filter: "is:trashed") gives the newest trash id first.
+  """
+  trashID: ID
+
+  """
   The version of the node: the ULID of its last change. Each change of the node gives a new version. Give it as ifVersion to updateTask, so that the call writes only when no other change came first. Null only for a board that no change wrote yet.
   """
   version: ID
@@ -347,11 +369,11 @@ type Actor implements Node {
   color: String
 
   """
-  One page of the tasks of this node that match the filter, in board order.
+  One page of the tasks of this node that match the filter. The live tasks come in board order. With is:trashed in the filter, the tasks in the Trash come first, the newest trash id first, and then the live tasks that the filter keeps. The cursor keeps the order.
   """
   tasks(
     """
-    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. In a tag, letter case does not count, and a space, - and _ are the same. Here each plain word is a test: the text of the item must have it. A task refers to its column, its assignees, its tags, the tasks that it depends on, and its comments. Examples: column:todo, assignee:alice, dependsOn:<task>. A virtual tag, for example #READY, is also a tag. No filter gives each live task, done or not. A task in the Trash shows only with is:trashed.
+    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. In a tag, letter case does not count, and a space, - and _ are the same. Here each plain word is a test: the text of the item must have it. A task refers to its column, its assignees, its tags, the tasks that it depends on, and its comments. Examples: column:todo, assignee:alice, dependsOn:<task>. The column, the assignees, and the tags also give the keys <noun>.id (the full id) and <noun>.name (the name): column.name:"In Progress", actor.id:<id>, tag.name:bug. A virtual tag, for example #READY, is also a tag. No filter gives each live task, done or not. A task in the Trash shows only with is:trashed, the newest trash id first.
     """
     filter: String
 
@@ -395,6 +417,11 @@ type Tag implements Node {
   trashedAt: DateTime
 
   """
+  The trash id of the node: the ULID of the event that moved the node to the Trash. Null for a live node. The list tasks(filter: "is:trashed") gives the newest trash id first.
+  """
+  trashID: ID
+
+  """
   The version of the node: the ULID of its last change. Each change of the node gives a new version. Give it as ifVersion to updateTask, so that the call writes only when no other change came first. Null only for a board that no change wrote yet.
   """
   version: ID
@@ -408,11 +435,11 @@ type Tag implements Node {
   color: String!
 
   """
-  One page of the tasks of this node that match the filter, in board order.
+  One page of the tasks of this node that match the filter. The live tasks come in board order. With is:trashed in the filter, the tasks in the Trash come first, the newest trash id first, and then the live tasks that the filter keeps. The cursor keeps the order.
   """
   tasks(
     """
-    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. In a tag, letter case does not count, and a space, - and _ are the same. Here each plain word is a test: the text of the item must have it. A task refers to its column, its assignees, its tags, the tasks that it depends on, and its comments. Examples: column:todo, assignee:alice, dependsOn:<task>. A virtual tag, for example #READY, is also a tag. No filter gives each live task, done or not. A task in the Trash shows only with is:trashed.
+    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. In a tag, letter case does not count, and a space, - and _ are the same. Here each plain word is a test: the text of the item must have it. A task refers to its column, its assignees, its tags, the tasks that it depends on, and its comments. Examples: column:todo, assignee:alice, dependsOn:<task>. The column, the assignees, and the tags also give the keys <noun>.id (the full id) and <noun>.name (the name): column.name:"In Progress", actor.id:<id>, tag.name:bug. A virtual tag, for example #READY, is also a tag. No filter gives each live task, done or not. A task in the Trash shows only with is:trashed, the newest trash id first.
     """
     filter: String
 
@@ -544,6 +571,11 @@ type Task implements Node {
   trashedAt: DateTime
 
   """
+  The trash id of the node: the ULID of the event that moved the node to the Trash. Null for a live node. The list tasks(filter: "is:trashed") gives the newest trash id first.
+  """
+  trashID: ID
+
+  """
   The version of the node: the ULID of its last change. Each change of the node gives a new version. Give it as ifVersion to updateTask, so that the call writes only when no other change came first. Null only for a board that no change wrote yet.
   """
   version: ID
@@ -651,6 +683,11 @@ type Comment implements Node {
   trashedAt: DateTime
 
   """
+  The trash id of the node: the ULID of the event that moved the node to the Trash. Null for a live node. The list tasks(filter: "is:trashed") gives the newest trash id first.
+  """
+  trashID: ID
+
+  """
   The version of the node: the ULID of its last change. Each change of the node gives a new version. Give it as ifVersion to updateTask, so that the call writes only when no other change came first. Null only for a board that no change wrote yet.
   """
   version: ID
@@ -688,7 +725,9 @@ type Progress {
   percent: Float!
 }
 
-"""One page of a list of tasks, in board order."""
+"""
+One page of a list of tasks: in board order, or the Trash newest first.
+"""
 type TaskPage {
   """The items of the page, in the order of the list."""
   items: [Task!]!
@@ -699,7 +738,7 @@ type TaskPage {
   nextCursor: String
 
   """
-  The metadata keys of the filter that no task has. They tell why a page is empty. Empty with no filter.
+  The metadata keys of the filter that no task of the list has. They tell why a page is empty, so only an empty first page with a filter has them.
   """
   unknownKeys: [String!]!
 }
@@ -2068,7 +2107,7 @@ type Query {
   viewer: Viewer!
 
   """
-  One page of the tasks of a board that the filter selects, in board order: Board.tasks of that board.
+  One page of the tasks of a board that the filter selects: Board.tasks of that board. The live tasks come in board order. With is:trashed in the filter, the tasks in the Trash come first, the newest trash id first, and then the live tasks that the filter keeps. The cursor keeps the order.
   """
   tasks(
     """
@@ -2077,7 +2116,7 @@ type Query {
     board: String
 
     """
-    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. In a tag, letter case does not count, and a space, - and _ are the same. Here each plain word is a test: the text of the item must have it. A task refers to its column, its assignees, its tags, the tasks that it depends on, and its comments. Examples: column:todo, assignee:alice, dependsOn:<task>. A virtual tag, for example #READY, is also a tag. No filter gives each live task, done or not. A task in the Trash shows only with is:trashed.
+    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. In a tag, letter case does not count, and a space, - and _ are the same. Here each plain word is a test: the text of the item must have it. A task refers to its column, its assignees, its tags, the tasks that it depends on, and its comments. Examples: column:todo, assignee:alice, dependsOn:<task>. The column, the assignees, and the tags also give the keys <noun>.id (the full id) and <noun>.name (the name): column.name:"In Progress", actor.id:<id>, tag.name:bug. A virtual tag, for example #READY, is also a tag. No filter gives each live task, done or not. A task in the Trash shows only with is:trashed, the newest trash id first.
     """
     filter: String
 
@@ -2109,12 +2148,12 @@ type Query {
     board: String
 
     """
-    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. In a tag, letter case does not count, and a space, - and _ are the same. A task refers to its column, its assignees, its tags, the tasks that it depends on, and its comments. Examples: column:todo, assignee:alice, dependsOn:<task>. A virtual tag, for example #READY, is also a tag.
+    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. In a tag, letter case does not count, and a space, - and _ are the same. A task refers to its column, its assignees, its tags, the tasks that it depends on, and its comments. Examples: column:todo, assignee:alice, dependsOn:<task>. The column, the assignees, and the tags also give the keys <noun>.id (the full id) and <noun>.name (the name): column.name:"In Progress", actor.id:<id>, tag.name:bug. A virtual tag, for example #READY, is also a tag.
     """
     query: String!
 
     """
-    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. In a tag, letter case does not count, and a space, - and _ are the same. Each task must pass the filter, also each plain word of it. The filter does not rank: only the query ranks.
+    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. In a tag, letter case does not count, and a space, - and _ are the same. Each task must pass the filter, also each plain word of it. The filter does not rank: only the query ranks. The search has no task in the Trash: a query or a filter that names trashed gives INVALID_QUERY. Use tasks(filter: "is:trashed") for the Trash.
     """
     filter: String
 

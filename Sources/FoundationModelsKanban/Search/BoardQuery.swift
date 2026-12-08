@@ -9,18 +9,6 @@ import FoundationModelsMetadataRegistry
 /// one node at a time, so each plain word is a test of the text. `Board.searchTasks` ranks, so a plain word of its query only
 /// ranks; a plain word of its filter is a test. Thus the two can give different tasks for a query with a plain word.
 struct BoardQuery: Sendable {
-    /// The default query of a board: a task in the Trash is hidden. A query that names the key `trashed`, for example
-    /// `is:trashed`, turns it off.
-    static let defaultQuery = SearchQuery(
-        expression: .term(
-            SearchQuery.Term(text: "not:trashed", test: .isNotTrue(key: NodeSearchItem.Key.trashed))
-        ),
-        timeZone: .current
-    )
-
-    /// A correct query, for the error of a query that does not parse.
-    static let example = "#bug @alice"
-
     /// The parsed query.
     let query: SearchQuery
 
@@ -31,48 +19,16 @@ struct BoardQuery: Sendable {
         self.query = query
     }
 
-    /// Parses the text of a call.
+    /// Parses the text of a `filter` or a `query` argument.
     ///
     /// - Parameter text: The text, for example `#bug @alice`.
-    /// - Throws: ``KanbanError/invalidFilter(filter:position:detail:example:)`` when the text is empty or does not
-    ///   parse.
+    /// - Throws: ``KanbanError/query(_:)`` (`INVALID_QUERY`) when the text is empty or does not parse.
     init(parsing text: String) throws(KanbanError) {
         do {
             query = try SearchQuery(parsing: text, timeZone: .current)
         } catch {
-            throw .invalidFilter(
-                filter: text,
-                position: error.position,
-                detail: Self.detail(of: error),
-                example: Self.example
-            )
+            throw .query(error)
         }
-    }
-
-    /// Parses the `query` argument of a search.
-    ///
-    /// - Parameter text: The text, for example `login #bug`.
-    /// - Throws: ``KanbanError/invalidQuery(query:position:detail:example:)`` when the text is empty or does not parse.
-    init(parsingSearch text: String) throws(KanbanError) {
-        do {
-            query = try SearchQuery(parsing: text, timeZone: .current)
-        } catch {
-            throw .invalidQuery(
-                query: text,
-                position: error.position,
-                detail: Self.detail(of: error),
-                example: Self.example
-            )
-        }
-    }
-
-    /// Gives the text of a parse error with no period at its end, because the message of the error adds one.
-    ///
-    /// - Parameter error: The parse error.
-    /// - Returns: The text.
-    private static func detail(of error: SearchQueryError) -> String {
-        let text = error.localizedDescription
-        return text.hasSuffix(".") ? String(text.dropLast()) : text
     }
 
     /// Makes the query that gives the nodes with a cross reference to one node.
@@ -104,16 +60,16 @@ struct BoardQuery: Sendable {
 extension BoardQuery? {
     /// Tells if a node passes the query of a call, with no index and no ranking.
     ///
+    /// The registry gives the default of each catalog: a task in the Trash is hidden unless the query names the key
+    /// `trashed` (`QUERY.md`). So this package writes no default query.
+    ///
     /// - Parameters:
     ///   - item: The item of the node.
-    ///   - showsTrash: `true` when no default applies, so a task in the Trash can pass. The query then uses
-    ///     `SearchQuery.matches(_:)`, the one test of the registry with no Trash default. With a default query, the
-    ///     registry also hides an item in the Trash.
-    /// - Returns: `true` when the node passes. With no query, only the default query applies.
+    ///   - showsTrash: `true` when the default does not apply, so a task in the Trash can pass. The query then uses
+    ///     `SearchQuery.matches(_:)`, the test of the registry with no default, as the change feed needs it.
+    /// - Returns: `true` when the node passes. With no query, only the default applies.
     func matches(_ item: NodeSearchItem, showingTrash showsTrash: Bool = false) -> Bool {
-        guard let query = self?.query else {
-            return showsTrash || BoardQuery.defaultQuery.matches(item)
-        }
-        return showsTrash ? query.matches(item) : query.matches(item, defaultQuery: BoardQuery.defaultQuery)
+        let query = self?.query ?? SearchQuery(expression: .and([]), timeZone: .current)
+        return showsTrash ? query.matches(item) : query.matches(item, defaultQuery: nil)
     }
 }

@@ -95,7 +95,7 @@ public struct KanbanTool: GraphQLEndpointTool {
         ifVersion to updateTask; a different version gives STALE_WRITE with the current version, and the call writes \
         nothing. Read the warnings in extensions.warnings. The response of a call that writes gives its transaction \
         in extensions.txn; give it as txn to undoChange to reverse the call. trashTask moves a task to the Trash, \
-        restoreTask puts it back, and tasks(filter: "is:trashed") lists the Trash. To change many tasks in one \
+        restoreTask puts it back, and tasks(filter: "is:trashed") lists the Trash, newest first. To change many tasks in one \
         transaction, give a list of ids as id to moveTasks, or as ids to trashTasks or restoreTasks. To send a task \
         back with a comment to the agent, use rejectTask(input: { id, comment }): one transaction adds the comment and moves the \
         task, by default to the column before its column. \

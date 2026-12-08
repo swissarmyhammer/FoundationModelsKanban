@@ -8,7 +8,7 @@ import Testing
 ///
 /// These are the behavior tests of the Rust file `swissarmyhammer-kanban/src/task/next.rs`, written again as GraphQL
 /// documents. The Rust archive maps to a delete (plan.md §12, item 21). The Rust `$project` filters now give
-/// `INVALID_FILTER` (plan.md §6.3).
+/// `INVALID_QUERY` (plan.md §6.3).
 @Suite("Next task")
 struct NextTaskTests {
     /// The ULID text of the first task. The ULIDs of the fixture are in this order: first, second, third, fourth.

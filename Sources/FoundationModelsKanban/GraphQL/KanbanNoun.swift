@@ -50,13 +50,13 @@ enum KanbanNoun {
     static let searchFieldAliases = task.rootFields[queryRoot]?[searchField] ?? []
 
     /// The query that searches the tasks.
-    private static let searchField = "searchTasks"
+    static let searchField = "searchTasks"
 
     /// The noun of ``task`` in the singular.
     private static let taskNoun = "task"
 
     /// The noun of ``task`` in the plural.
-    private static let taskNouns = "tasks"
+    static let taskNouns = "tasks"
 
     /// The verb that moves a task to the Trash.
     static let trashVerb = "trash"

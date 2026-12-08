@@ -15,18 +15,21 @@ import ULID
 ///   short id of a ULID, the slug of a task title, the name and its slug of a column or an actor, and the name and
 ///   its key of a tag (`TagKey.normalized(_:)` of FoundationModelsExtras).
 /// - `type`: the node type, for example `task`.
-/// - `name`, `description` (the body), `created`, and `updated`.
+/// - `name` (the display name), `description` (the body), `created`, and `updated`.
 ///
 /// A task also has `tags` (its real tags and its virtual tags), `trashed`, `started`, and `completed`. Only a task has
-/// `trashed`, because only a task in the Trash is hidden by default (``BoardQuery/defaultQuery``).
+/// `trashed`: the registry hides an item with `trashed` true by default, and only a task list shows the Trash. A task
+/// also has the keys of a reference to another noun (`SearchMetadata.noun(_:id:name:)` of the registry) for its
+/// column, its assignees, and its tags: `column`, `column.id`, and `column.name`, and the same for `actor` and `tag`.
+/// The id is the full URI of the node, and the name is its display name.
 struct NodeSearchItem: SearchableMetadata, Hashable {
     /// The metadata keys that the board adds to the general keys of the registry.
     enum Key {
         /// The node type, for example `task`.
         static let type = "type"
 
-        /// `true` for a task in the Trash, and `false` for a live task.
-        static let trashed = "trashed"
+        /// `true` for a task in the Trash, and `false` for a live task: the one key of the Trash of each noun.
+        static let trashed = Trash.metadataKey
 
         /// The time when a task left the first column.
         static let started = "started"
@@ -89,6 +92,7 @@ struct NodeSearchItem: SearchableMetadata, Hashable {
         case .task(let state):
             let task = TaskObject(view: view, slot: slot, state: state)
             values.merge(Self.values(of: task)) { _, new in new }
+            values.merge(Self.nounValues(of: task)) { _, new in new }
             references = Self.references(of: task)
             paragraphs += view.graph.comments(ofTaskAt: slot).compactMap { comment in
                 view.graph.node(at: comment)?.state.fields.body
@@ -210,6 +214,31 @@ extension NodeSearchItem {
         return (task ?? []) + (author ?? [])
     }
 
+    /// Gives the keys of a reference to another noun for the column, the assignees, and the tags of a task: for each
+    /// node, `<noun>`, `<noun>.id`, and `<noun>.name` of `SearchMetadata.noun(_:id:name:)`, with the node type as the
+    /// noun, the full URI as the id, and the display name as the name. Two nodes of one noun give a list of values.
+    ///
+    /// - Parameter task: The task.
+    /// - Returns: The values by key.
+    private static func nounValues(of task: TaskObject) -> [String: MetadataValue] {
+        let view = task.view
+        let column = view.readiness.column(ofTaskAt: task.slot).map(EdgeTarget.slot)
+        let tags = view.graph.tagSlots(of: task.state).map(EdgeTarget.slot)
+        let targets = [column].compactMap(\.self) + task.state.assignees + tags
+        let keys = targets.compactMap { target in resolved(target, in: view) }.map { found in
+            SearchMetadata.noun(
+                found.uri.ref.nodeType.pathSegment,
+                id: found.uri.description,
+                name: found.node.map { node in NodeNames(of: node).name }
+            )
+        }
+        return keys.reduce(into: [String: [MetadataValue]]()) { all, values in
+            for (key, value) in values {
+                all[key, default: []].append(value)
+            }
+        }.mapValues(MetadataValue.list)
+    }
+
     /// Gives the cross references to the target of one edge: one reference for each name of the target, because a
     /// reference of the registry has one moniker.
     ///
@@ -224,20 +253,7 @@ extension NodeSearchItem {
         as role: String? = nil,
         in view: BoardView
     ) -> [MetadataReference] {
-        let uri: NodeURI
-        let node: Node?
-        switch target {
-        case .slot(let slot):
-            guard let found = view.graph.node(at: slot) else {
-                return []
-            }
-            uri = NodeURI(boardKey: view.boardKey, ref: found.ref)
-            node = found
-        case .unresolved(let ref):
-            uri = ref.uri(inBoard: view.boardKey)
-            node = relatedNode(for: ref, ofType: uri.ref.nodeType, in: view)
-        }
-        if let node, node.state.fields.isDeleted, node.state is any SlugNamedState {
+        guard let (uri, node) = resolved(target, in: view) else {
             return []
         }
         let monikers = node.map { node in NodeNames(of: node).ids } ?? NodeNames.ids(of: uri.ref)
@@ -249,6 +265,33 @@ extension NodeSearchItem {
                 role: role
             )
         }
+    }
+
+    /// Finds the URI and the node of the target of one edge.
+    ///
+    /// - Parameters:
+    ///   - target: The target: a node of this board, or the ref of a node that this graph does not have.
+    ///   - view: The read view of the board.
+    /// - Returns: The full URI of the target, and its node when a loaded board has it. `nil` for a slot with no node,
+    ///   and for a column, an actor, or a tag in the Trash.
+    private static func resolved(_ target: EdgeTarget, in view: BoardView) -> (uri: NodeURI, node: Node?)? {
+        let uri: NodeURI
+        let node: Node?
+        switch target {
+        case .slot(let slot):
+            guard let found = view.graph.node(at: slot) else {
+                return nil
+            }
+            uri = NodeURI(boardKey: view.boardKey, ref: found.ref)
+            node = found
+        case .unresolved(let ref):
+            uri = ref.uri(inBoard: view.boardKey)
+            node = relatedNode(for: ref, ofType: uri.ref.nodeType, in: view)
+        }
+        if let node, node.state.fields.isDeleted, node.state is any SlugNamedState {
+            return nil
+        }
+        return (uri, node)
     }
 
     /// Finds an actor or a task of a related board: the two node types that an edge to a different board can have.
@@ -286,7 +329,8 @@ extension ColumnNode: SlugNamedState {}
 
 /// The names that a person writes for a node.
 private struct NodeNames {
-    /// The display name: the title of a task, or the name of a board, a column, an actor, or a tag. A comment has none.
+    /// The display name: the title of a task, or the name of a board, a column, or an actor. The name of a tag is the
+    /// name that it compares by (``TagNode/comparedName``): its slug when no patch set a name. A comment has none.
     let name: String
 
     /// The short ids and the names of the node, with no URI, each one time.
@@ -308,7 +352,7 @@ private struct NodeNames {
             name = named.name
             self.ids = Self.unique(ids + [named.name, Slug.normalizedText(of: named.name)])
         case .tag(let tag):
-            name = tag.name
+            name = tag.comparedName
             self.ids = Self.unique(ids + [tag.name, tag.key ?? ""])
         case .comment:
             name = ""

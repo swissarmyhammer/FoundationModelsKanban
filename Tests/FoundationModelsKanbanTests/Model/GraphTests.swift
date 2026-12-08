@@ -19,7 +19,7 @@ struct GraphTests {
     static let changedFields = NodeFields(body: "changed", created: time, updated: time)
 
     /// The fields of a test node that is a tombstone.
-    static let tombstoneFields = NodeFields(created: time, updated: time, deleted: time)
+    static let tombstoneFields = NodeFields(created: time, updated: time, trashed: DependencyMarkersTests.trashed)
 
     /// The ULID text of the test task.
     static let taskULID = "01KT6R6HR3KJT6JVNDRAJV8V4T"

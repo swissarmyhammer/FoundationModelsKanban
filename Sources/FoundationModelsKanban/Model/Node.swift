@@ -36,6 +36,16 @@ enum EdgeTarget: Hashable, Sendable {
     }
 }
 
+/// The move of a node to the Trash: the event of its last `delete: true` patch (decision of the user, 2026-12-07).
+struct NodeTrash: Hashable, Sendable {
+    /// The time of the event: `trashedAt` of the node.
+    let time: DateTime
+
+    /// The id of the event: the trash id of the node (`trashID`). It is a ULID, so the newest move sorts last, as
+    /// `Trash.isNewer(_:than:)` of FoundationModelsExtras compares two trash ids.
+    let id: ULID
+}
+
 /// The fields that all six node types have: the Markdown body, the time values, and the version (plan.md §4.1, §5.3).
 ///
 /// Replay records each time value from the envelope `at` of a patch, and the version from the event id. No patch
@@ -50,8 +60,8 @@ struct NodeFields: Hashable, Sendable {
     /// The time of the last patch of the node.
     var updated: DateTime
 
-    /// The time of the last `delete: true` patch, only while the node is a tombstone.
-    var deleted: DateTime?
+    /// The time and the id of the event of the last `delete: true` patch, only while the node is a tombstone.
+    var trashed: NodeTrash?
 
     /// `true` when the body has a full conflict block from an `edit` that could not apply (plan.md §5.5).
     var hasConflict = false
@@ -67,7 +77,7 @@ struct NodeFields: Hashable, Sendable {
 
     /// The tombstone flag: `true` when the node is deleted (plan.md §3.3, rule 2).
     var isDeleted: Bool {
-        deleted != nil
+        trashed != nil
     }
 }
 

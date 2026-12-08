@@ -1,4 +1,5 @@
 import FoundationModelsExtras
+import FoundationModelsMetadataRegistry
 import GraphQL
 
 /// An error of the kanban schema that the tool returns to the caller in the `errors` list of a GraphQL response
@@ -68,15 +69,10 @@ enum KanbanError: CodedError, Hashable {
     /// `UNDO_CONFLICT`: later transactions changed the same properties as the transaction to undo.
     case undoConflict(transaction: String, laterTransactions: [String])
 
-    /// `INVALID_FILTER`: the filter does not parse. The position is the range of characters where the parse
-    /// failed, the detail tells the problem, and the example is one correct filter. The position counts Swift
-    /// `Character`s from the start of the filter, and its end is exclusive. The error also gives it in
-    /// `extensions.start` and `extensions.end` (``extensionFields``).
-    case invalidFilter(filter: String, position: Range<Int>, detail: String, example: String)
-
-    /// `INVALID_QUERY`: the `query` of `searchTasks` does not parse. The values are the values of `INVALID_FILTER`, and the
-    /// error gives the position in the same `extensions` keys.
-    case invalidQuery(query: String, position: Range<Int>, detail: String, example: String)
+    /// `INVALID_QUERY`: a query or a filter does not parse, or a search asks for the Trash. The code, the text, and the
+    /// place of the problem come from FoundationModelsMetadataRegistry (`SearchQueryError`), so they are the same on
+    /// each noun.
+    case query(SearchQueryError)
 
     /// `INVALID_PAGE_SIZE` or `INVALID_CURSOR`: the `first` or the `after` of a list or a search is not valid (catalog
     /// contract, the search section). The code and the text come from the toolkit, so they are the same on each noun.
@@ -214,8 +210,7 @@ extension KanbanError {
         case .tagRenameCycle: "TAG_RENAME_CYCLE"
         case .nothingToUndo: "NOTHING_TO_UNDO"
         case .undoConflict: "UNDO_CONFLICT"
-        case .invalidFilter: "INVALID_FILTER"
-        case .invalidQuery: "INVALID_QUERY"
+        case .query(let error): error.code
         case .page(let error): error.code
         case .invalidTagName, .reservedTagName, .virtualTagName: "INVALID_TAG_NAME"
         case .invalidSlug, .reservedSlug: "INVALID_SLUG"
@@ -294,12 +289,8 @@ extension KanbanError {
                 + "\(laterTransactions.joined(separator: Self.listSeparator)). Undo these transactions first, "
                 + "or send \(MutationName.undoChange)(input: { txn: \"\(transaction)\", force: true }) to write the "
                 + "inverse anyway."
-        case .invalidFilter(let filter, let position, let detail, let example):
-            "The filter \"\(filter)\" is not valid at \(position.lowerBound)..\(position.upperBound): \(detail). "
-                + "Correct the filter, for example: \(example)"
-        case .invalidQuery(let query, let position, let detail, let example):
-            "The query \"\(query)\" is not valid at \(position.lowerBound)..\(position.upperBound): \(detail). "
-                + "Correct the query, for example: \(example)"
+        case .query(let error):
+            error.message
         case .page(let error):
             error.message
         case .invalidTagName(let name):
@@ -424,24 +415,15 @@ extension KanbanError {
 // MARK: - Extension fields
 
 extension KanbanError {
-    /// The `extensions` key of the start of the span of a filter error.
-    static let spanStartKey = "start"
-
-    /// The `extensions` key of the end of the span of a filter error. The end is exclusive.
-    static let spanEndKey = "end"
-
     /// The other keys of `extensions` for the error, beside `code`.
     ///
-    /// `INVALID_FILTER` gives the span of its position in `start` and `end`. The span counts Swift `Character`s from
-    /// the start of the filter, and `end` is exclusive, so the span is `start..<end`. These are the numbers of the
-    /// message (`start..end`). `INVALID_QUERY` gives its span the same way. Each other case gives no key.
+    /// `INVALID_QUERY` gives the keys of the registry (`SearchQueryError.extensionFields`): `start` and `end` of the
+    /// place of the problem, in characters from 0, with `end` after the last character. A problem with no place gives
+    /// no key. Each other case gives no key.
     var extensionFields: [String: Map] {
         switch self {
-        case .invalidFilter(_, let position, _, _), .invalidQuery(_, let position, _, _):
-            [
-                Self.spanStartKey: .number(Number(position.lowerBound)),
-                Self.spanEndKey: .number(Number(position.upperBound)),
-            ]
+        case .query(let error):
+            error.extensionFields
         case .notFound, .nodesNotFound, .boardNotFound, .transactionBoardNotLoaded, .incompatibleBoard, .ambiguousID,
             .actorNotFound, .duplicateID, .columnNotEmpty, .notInTrash, .notPurgeable, .dependencyCycle, .tagRenameCycle, .nothingToUndo,
             .undoConflict, .page, .invalidTagName,

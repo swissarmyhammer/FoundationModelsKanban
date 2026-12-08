@@ -9,59 +9,125 @@ import FoundationModelsMetadataRegistry
 /// `nextCursor`. It also has `unknownKeys`, as the page of a search has, so that an empty list with a filter tells
 /// why.
 struct TaskPage: Sendable {
-    /// The tasks of the page, in board order.
+    /// The tasks of the page, in the order of the list (``TaskPageOrder``).
     let items: [TaskObject]
 
     /// The cursor of the next page, or `nil` on the last page.
     let nextCursor: String?
 
-    /// The metadata keys of the filter that no task of the board has. Empty when the call gives no filter.
+    /// The metadata keys of the filter that no task of the list has. Only an empty first page with a filter has them
+    /// (`SearchQuery.listPage` of the registry).
     let unknownKeys: [String]
 }
 
-extension TaskSelection {
-    /// Gives one page of the selected tasks of a board, in board order.
+extension TaskPage {
+    /// Gives one page of a list of tasks: the tasks of a board, or the tasks that a column, an actor, or a tag holds.
     ///
-    /// The cursor is a keyset of the toolkit (``ListPaging/page(of:id:order:request:list:)``): the order value of the
-    /// last task of the page (``TaskPageOrder``) and its ULID. Thus a task that moves or goes away between two calls
-    /// does not move the other tasks of the next page.
+    /// `SearchQuery.listPage` of the registry parses and applies the filter, pages the list, and gives the
+    /// `unknownKeys` of an empty page (`QUERY.md`, "A list with a filter"). Thus a filter that does not parse gives
+    /// `INVALID_QUERY`, the default of the registry hides a task in the Trash unless the filter names `trashed`, and a
+    /// cursor of another filter gives `INVALID_CURSOR`. The page size and the cursor are read first, so a wrong
+    /// `first` gives `INVALID_PAGE_SIZE` before a wrong filter.
+    ///
+    /// The cursor is a keyset of the toolkit: the order value of the last task of the page (``TaskPageOrder``) and its
+    /// id. Thus a task that moves or goes away between two calls does not move the other tasks of the next page.
     ///
     /// - Parameters:
     ///   - view: The read view of the board.
-    ///   - holder: The node that holds the list, for example the URI of a column, or `nil` for a list of the board.
-    ///     A cursor of the list of another node is not a cursor of this list.
-    ///   - filter: The `filter` argument of the call, or `nil` when the call gives no filter. A cursor of the same list
-    ///     with another filter is not a cursor of this list.
+    ///   - scope: The query of the node that holds the list, or `nil` for a list of the board. It is a test with no
+    ///     default, before the filter.
+    ///   - holder: The full id of the node that holds the list, or `nil` for a list of the board. A cursor of the list
+    ///     of another node is not a cursor of this list.
+    ///   - filter: The `filter` argument of the call, or `nil` when the call gives no filter.
     ///   - first: The `first` argument, or `nil` for ``ListPaging/defaultSize``.
     ///   - after: The `after` argument, or `nil` for the first page.
-    /// - Returns: The page.
-    /// - Throws: ``KanbanError/page(_:)`` for a page size below 1 or a text that is not a cursor of the list.
-    func page(
-        in view: BoardView,
+    /// - Throws: ``KanbanError/page(_:)`` for a page size below 1 or a text that is not a cursor of the list, and
+    ///   ``KanbanError/query(_:)`` (`INVALID_QUERY`) for a filter that is empty or does not parse. Another error of
+    ///   `SearchQuery.listPage` comes as it is.
+    init(
+        of view: BoardView,
+        within scope: BoardQuery? = nil,
         heldBy holder: String? = nil,
         filter: String?,
         first: Int?,
         after: String?
-    ) throws(KanbanError) -> TaskPage {
-        let tasks = tasks(in: view)
-        let page = try KanbanPaging.page(
-            of: tasks,
-            id: TaskPageOrder.id,
-            list: PageList(kind: .tasks, parts: [view.boardKey, holder ?? "", filter ?? ""]),
-            orderText: TaskPageOrder(of: view).orderText,
-            first: first,
-            after: after
-        )
-        return TaskPage(
-            items: page.items,
-            nextCursor: page.nextCursor,
-            unknownKeys: TaskPageOrder.unknownKeys(of: filter, in: view)
-        )
+    ) throws {
+        let request: PageRequest
+        do throws(PageError) {
+            request = try PageRequest(size: first, cursor: after)
+        } catch {
+            throw KanbanError.page(error)
+        }
+        let items = view.allTasks.map(TaskListItem.init(of:)).filter { item in scope?.query.matches(item) ?? true }
+        let order = TaskPageOrder(of: view, filter: filter)
+        let page: Page<TaskListItem>
+        do {
+            page = try SearchQuery.listPage(
+                of: order.sorted(items),
+                filter: filter,
+                order: order.pageOrder,
+                request: request,
+                list: PageList.Kind.tasks.rawValue,
+                parts: [view.boardKey, holder ?? ""]
+            )
+        } catch let error as SearchQueryError {
+            throw KanbanError.query(error)
+        } catch let error as PageError {
+            throw KanbanError.page(error)
+        }
+        self.init(items: page.items.map(\.task), nextCursor: page.nextCursor, unknownKeys: page.unknownKeys)
     }
 }
 
-/// The board order of the tasks as a keyset of the toolkit: the place of the column where the task shows, then the
-/// ordinal of the task, then its ULID (the sort of the readiness).
+/// One task of a list in pages, as an item of the registry: the task and its ``NodeSearchItem``.
+struct TaskListItem: SearchableMetadata {
+    /// The task.
+    let task: TaskObject
+
+    /// The item of the task, which the filter tests.
+    private let item: NodeSearchItem
+
+    /// Makes the item of a task.
+    ///
+    /// - Parameter task: A task of a board, live or in the Trash.
+    init(of task: TaskObject) {
+        self.task = task
+        item = NodeSearchItem(of: task)
+    }
+
+    /// The full URI of the task: its id in the list and in a cursor.
+    var id: String {
+        item.id
+    }
+
+    /// The metadata and the cross references of the task.
+    var searchMetadata: SearchMetadata {
+        item.searchMetadata
+    }
+
+    /// The title and the long text of the task.
+    ///
+    /// - Returns: The rendered block of ``NodeSearchItem``.
+    func renderBlock() -> String {
+        item.renderBlock()
+    }
+
+    /// The long text of the task.
+    ///
+    /// - Parameter block: The rendered block.
+    /// - Returns: The long text of ``NodeSearchItem``.
+    func renderBody(from block: String) -> String? {
+        item.renderBody(from: block)
+    }
+}
+
+/// The order of a list of tasks as a keyset of the toolkit.
+///
+/// - The board order: the place of the column where the task shows, then the ordinal of the task, then its id (the
+///   sort of the readiness).
+/// - The order of the Trash, when the filter can keep a task in the Trash (``listsTrash(_:)``): the trash id
+///   descending, the one order of the Trash of each noun (`Trash.isNewer(_:than:)` of FoundationModelsExtras), with
+///   each live task after the Trash. The same rule as the lists of FoundationModelsAgents.
 struct TaskPageOrder {
     /// The place of each live column in board order, by the slot of the column.
     private let places: [Int: Int]
@@ -69,25 +135,46 @@ struct TaskPageOrder {
     /// The place of a task that shows in no live column: after each column, as the readiness sorts it.
     private let lastPlace: Int
 
-    /// Reads the column order of a view.
+    /// `true` when the list has the order of the Trash.
+    private let isTrashOrder: Bool
+
+    /// Reads the column order of a view, and the order that a filter gives.
     ///
-    /// - Parameter view: The read view of the board.
-    init(of view: BoardView) {
+    /// - Parameters:
+    ///   - view: The read view of the board.
+    ///   - filter: The filter of the list, or `nil`.
+    init(of view: BoardView, filter: String?) {
         let slots = view.readiness.columnOrder.slots
         places = Dictionary(uniqueKeysWithValues: zip(slots, slots.indices))
         lastPlace = slots.count
+        isTrashOrder = Self.listsTrash(filter)
     }
 
-    /// The id of a task in a cursor: its ULID text. The ULID text sorts as the ULID.
+    /// The order of the page.
+    var pageOrder: PageOrder<TaskListItem> {
+        guard !isTrashOrder else {
+            return PageOrder(descending: true) { item in .text(Self.trashKey(of: item.task)) }
+        }
+        let boardText = boardOrderText
+        return PageOrder { item in .text(boardText(item.task)) }
+    }
+
+    /// Sorts the items of a list in the order of the page.
     ///
-    /// - Parameter task: The task.
-    /// - Returns: The ULID text.
-    static func id(of task: TaskObject) -> String {
-        task.state.id.ulidString
+    /// - Parameter items: The items in board order.
+    /// - Returns: The items in board order, or in the order of the Trash.
+    func sorted(_ items: [TaskListItem]) -> [TaskListItem] {
+        guard isTrashOrder else {
+            return items
+        }
+        return items.sorted { lhs, rhs in
+            (Self.trashKey(of: lhs.task), lhs.id) > (Self.trashKey(of: rhs.task), rhs.id)
+        }
     }
 
-    /// The order text of a task: the place of its column and its ordinal, as one text. The page is ascending by it.
-    var orderText: @Sendable (TaskObject) -> String {
+    /// The order text of a task in board order: the place of its column and its ordinal, as one text. The page is
+    /// ascending by it.
+    private var boardOrderText: @Sendable (TaskObject) -> String {
         let places = places
         let lastPlace = lastPlace
         return { task in
@@ -96,18 +183,37 @@ struct TaskPageOrder {
         }
     }
 
-    /// Gives the metadata keys of a filter that no task of a board has (catalog contract: an empty list with a filter
-    /// also gives `unknownKeys`).
+    /// The order text of a task in the order of the Trash: its trash id in one case (`Trash.trashIDKey(_:)`), so that
+    /// the text order is the order of `Trash.isNewer(_:than:)`, or an empty text for a live task, which comes after
+    /// each task in the Trash.
     ///
-    /// - Parameters:
-    ///   - filter: The filter text, or `nil` for no filter.
-    ///   - view: The read view of the board.
-    /// - Returns: The keys, or an empty list for no filter or a filter that does not parse.
-    static func unknownKeys(of filter: String?, in view: BoardView) -> [String] {
-        guard let filter, let query = try? BoardQuery(parsing: filter) else {
-            return []
+    /// - Parameter task: The task.
+    /// - Returns: The order text.
+    private static func trashKey(of task: TaskObject) -> String {
+        task.state.fields.trashed.map { trashed in Trash.trashIDKey(trashed.id.ulidString) } ?? ""
+    }
+
+    /// Tells if a filter can keep a task in the Trash: a term `is:trashed` or `trashed:true` that no "not" contains.
+    /// Such a list has the order of the Trash. `!is:trashed` keeps only live tasks, so its list has the board order.
+    ///
+    /// - Parameter text: The text of the filter, or `nil`.
+    /// - Returns: `true` when a term of the filter that no "not" contains tests that the key `trashed` is true. `false`
+    ///   for no text and for a text that does not parse, which `SearchQuery.listPage` refuses.
+    static func listsTrash(_ text: String?) -> Bool {
+        guard let text, let query = try? SearchQuery(parsing: text, timeZone: .current) else {
+            return false
         }
-        return query.query.unknownKeys(in: view.allTasks.map(NodeSearchItem.init(of:)))
+        let expression = query.expression
+        let keptTerms = zip(expression.terms, expression.termsBelowNot).compactMap { term, isBelowNot in
+            isBelowNot ? nil : term
+        }
+        return keptTerms.contains { term in
+            switch term.test {
+            case .isTrue(let key): key == Trash.metadataKey
+            case .field(let key, let value): key == Trash.metadataKey && value.lowercased() == String(true)
+            case .word, .phrase, .reference, .dates, .isNotTrue: false
+            }
+        }
     }
 }
 

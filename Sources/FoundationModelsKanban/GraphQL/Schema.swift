@@ -869,6 +869,9 @@ protocol NodeObject: Sendable {
     /// The time when the node went to the Trash, only on a tombstone (plan.md §3.3).
     var trashedAt: DateTime? { get }
 
+    /// The trash id of the node: the ULID of the event that moved it to the Trash, only on a tombstone.
+    var trashID: NodeID? { get }
+
     /// The version of the node: the ULID of its last event (divergence.md §18), or `nil` for a node that no event
     /// wrote.
     var version: NodeID? { get }
@@ -1264,7 +1267,7 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
     ///
     /// - Parameter node: The key path from the object to its value as the `Node` interface type. The interface
     ///   and the object types have different Swift types, so each field reads through this key path.
-    /// - Returns: The fields `id`, `body`, `created`, `updated`, `trashedAt`, and `version`.
+    /// - Returns: The fields `id`, `body`, `created`, `updated`, `trashedAt`, `trashID`, and `version`.
     @FieldComponentBuilder<Object, KanbanContext>
     private static func nodeFields<Object: Sendable>(
         of node: KeyPath<Object, any NodeObject>
@@ -1274,6 +1277,7 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
         Field("created", at: node.appending(path: \.created)).description(SchemaDescription.nodeCreated)
         Field("updated", at: node.appending(path: \.updated)).description(SchemaDescription.nodeUpdated)
         Field("trashedAt", at: node.appending(path: \.trashedAt)).description(SchemaDescription.nodeTrashedAt)
+        Field("trashID", at: node.appending(path: \.trashID)).description(SchemaDescription.nodeTrashID)
         Field("version", at: node.appending(path: \.version)).description(SchemaDescription.nodeVersion)
     }
 

@@ -475,9 +475,9 @@ tags in a fixed order, the boards in the order of the board key and then of the
 path, and the links in the order of the board, the task, the field, and the
 target. A cursor that is not a cursor of the list, also a cursor
 of another list or of another filter, gives `INVALID_CURSOR`, and a `first`
-below 1 gives `INVALID_PAGE_SIZE`. One known issue: a `searchTasks` cursor of
-one board still opens the same search on another board, until the registry adds
-a list identity to its search cursor (divergence.md §38).
+below 1 gives `INVALID_PAGE_SIZE`. A `searchTasks` cursor opens only the search
+of the board, the query, and the filter that made it. A list of tasks reads
+`first` and `after` before the filter.
 
 `tasks`, `task`, and `searchTasks` are also root fields, with the names of the
 catalog contract of the noun `task`. Each one takes `board` (a board key, a repo
@@ -561,9 +561,23 @@ is the one definition of the syntax. These are the facts of a board:
   or `column:todo` the tasks of a column, and `@fix-login-bug` the tasks that
   depend on that task.
 - A task in the Trash shows only with `is:trashed`, for example
-  `tasks(filter: "is:trashed")`, which lists the Trash in pages. It has the
-  virtual tag `TRASHED`. The change feed also shows the move to the Trash of
-  each task that the filter selects.
+  `tasks(filter: "is:trashed")`, which lists the Trash in pages. The registry
+  gives this default (`not:trashed`). A list of tasks gives the live tasks in
+  board order. With `is:trashed` in the filter, it gives the tasks in the Trash
+  first, the newest trash id first (`Trash.isNewer` of FoundationModelsExtras),
+  and then the live tasks that the filter keeps; the cursor keeps that order.
+  The `trashID` of a node is the id of the event that moved it to the Trash. A
+  task in the Trash has the virtual tag `TRASHED`. The change feed also shows
+  the move to the Trash of each task that the filter selects.
+- The Trash is a list, not a search. The search index has only the live tasks,
+  and a `searchTasks` query or filter that names `trashed` gives
+  `INVALID_QUERY` with the text "The Trash is a list: use list tasks with
+  is:trashed."
+- A query or a filter that does not parse gives `INVALID_QUERY`, with the code,
+  the text, and the place (`start` and `end`) of the registry.
+- The column, the assignees, and the tags of a task also give the keys
+  `<noun>.id` (the full id) and `<noun>.name` (the name), for example
+  `column.name:"In Progress"`, `actor.id:<id>`, and `tag.name:bug`.
 - `tasks`, `nextTask`, `history`, and `changes` test each item, so the text of
   an item must have each plain word. `searchTasks` ranks, and a plain word of
   its `query` only ranks there. Thus they can give different tasks for a query

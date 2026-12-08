@@ -8,7 +8,7 @@ extension KanbanResolver {
     /// - Returns: The page.
     /// - Throws: An error of `Query.board` or of `Board.tasks`. ``KanbanError/unreadableBoard(reference:)`` when the
     ///   board gives no view, for example a related board that cannot be read.
-    func tasks(context: KanbanContext, arguments: TasksArguments) async throws(KanbanError) -> TaskPage {
+    func tasks(context: KanbanContext, arguments: TasksArguments) async throws -> TaskPage {
         try await readableBoard(arguments.board, context: context).tasks(context: context, arguments: arguments)
             ?? TaskPage(items: [], nextCursor: nil, unknownKeys: [])
     }

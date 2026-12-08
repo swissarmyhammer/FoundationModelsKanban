@@ -343,7 +343,9 @@ struct NodeQueryTests {
             DeletedFilterCase(
                 filter: "is:trashed || #\(QueryFixture.tagSlug)",
                 deleting: ReadinessFixture.third,
-                titles: [QueryFixture.firstTitle, QueryFixture.thirdTitle]
+                // The filter can keep a task in the Trash, so the list has the order of the Trash: the task in the
+                // Trash first, then the live task.
+                titles: [QueryFixture.thirdTitle, QueryFixture.firstTitle]
             ),
             DeletedFilterCase(
                 filter: "!is:trashed",
@@ -425,15 +427,15 @@ struct NodeQueryTests {
 }
 
 extension QueryFixture {
-    /// Makes a node of the board a tombstone: its `deleted` time is the fixed time of the tests.
+    /// Makes a node of the board a tombstone: it moves to the Trash at the fixed time of the tests.
     ///
     /// - Parameter ref: The local ref of the node.
     /// - Throws: An error when the board has no node with the ref.
     mutating func delete(nodeAt ref: LocalRef) throws {
-        try setDeleted(DependencyMarkersTests.time, ofNodeAt: ref)
+        try setDeleted(DependencyMarkersTests.trashed, ofNodeAt: ref)
     }
 
-    /// Makes a tombstone of the board a live node again: its `deleted` time is `nil`.
+    /// Makes a tombstone of the board a live node again: it has no move to the Trash.
     ///
     /// - Parameter ref: The local ref of the node.
     /// - Throws: An error when the board has no node with the ref.
@@ -441,15 +443,15 @@ extension QueryFixture {
         try setDeleted(nil, ofNodeAt: ref)
     }
 
-    /// Sets the `deleted` time of a node of the board.
+    /// Sets the move to the Trash of a node of the board.
     ///
     /// - Parameters:
-    ///   - time: The `deleted` time, or `nil` for a live node.
+    ///   - trashed: The move to the Trash, or `nil` for a live node.
     ///   - ref: The local ref of the node.
     /// - Throws: An error when the board has no node with the ref.
-    private mutating func setDeleted(_ time: DateTime?, ofNodeAt ref: LocalRef) throws {
+    private mutating func setDeleted(_ trashed: NodeTrash?, ofNodeAt ref: LocalRef) throws {
         var state = try #require(graph.slot(for: ref).flatMap(graph.node(at:))?.state)
-        state.fields.deleted = time
+        state.fields.trashed = trashed
         graph.update(with: state.node)
     }
 }

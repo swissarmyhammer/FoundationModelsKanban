@@ -235,7 +235,7 @@ struct ErrorCoverageTests {
         try Self.expectFailure(of: MutationName.updateTag, in: response, giving: expected, coded: "TAG_RENAME_CYCLE")
     }
 
-    @Test("INVALID_FILTER comes back with its message, the path, and extensions.code")
+    @Test("INVALID_QUERY of a list filter comes back with its message, the path, and extensions.code")
     func invalidFilter() async throws {
         let response = try await ColumnActorTests.respond(
             to: #"{ tasks(filter: "\#(NameRewriteTests.invalidFilter)") { nextCursor } }"#,
@@ -245,11 +245,11 @@ struct ErrorCoverageTests {
             try BoardQuery(parsing: NameRewriteTests.invalidFilter)
         }
         // The root field `tasks` is not null (catalog contract: `TaskPage!`), so its error makes `data` null.
-        try Self.expectFailure(of: "tasks", in: response, giving: expected, coded: "INVALID_FILTER", isNullable: false)
+        try Self.expectFailure(of: "tasks", in: response, giving: expected, coded: "INVALID_QUERY", isNullable: false)
     }
 
     @Test(
-        "INVALID_FILTER of tasks(filter:) gives the span of the error in characters in extensions.start and end",
+        "INVALID_QUERY of tasks(filter:) gives the span of the error in characters in extensions.start and end",
         arguments: filterSpans
     )
     func invalidFilterGivesTheSpan(filter: String, span: Range<Int>) async throws {
@@ -260,7 +260,7 @@ struct ErrorCoverageTests {
         }
         let error = try Self.errorJSON(
             of: expected,
-            extensions: #"{"code":"INVALID_FILTER",\#(Self.spanJSON(of: span))}"#,
+            extensions: #"{"code":"INVALID_QUERY",\#(Self.spanJSON(of: span))}"#,
             at: "tasks",
             in: document,
             path: #"["board","tasks"]"#

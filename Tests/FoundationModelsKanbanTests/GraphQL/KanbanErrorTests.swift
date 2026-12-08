@@ -15,10 +15,13 @@ struct KanbanErrorTests {
     /// The number of commit attempts in the `BOARD_BUSY` test.
     static let commitAttempts = 5
 
-    /// The start of the failure position in the `INVALID_FILTER` test.
+    /// The query that does not parse in the `INVALID_QUERY` test: no term follows `&&`.
+    static let invalidQueryText = "#bug &&"
+
+    /// The start of the place of the problem in ``invalidQueryText``.
     static let filterFailureStart = 5
 
-    /// The end of the failure position in the `INVALID_FILTER` test.
+    /// The end of the place of the problem in ``invalidQueryText``.
     static let filterFailureEnd = 7
 
     /// The index in the response path of the JSON test.
@@ -31,21 +34,17 @@ struct KanbanErrorTests {
         KanbanError.AmbiguousMatch(id: "^rc9rb4g", title: nil),
     ]
 
-    /// The `INVALID_FILTER` error of the codes test and of the span test.
-    static let filterError = KanbanError.invalidFilter(
-        filter: "#bug &&",
-        position: filterFailureStart..<filterFailureEnd,
-        detail: "an operand must follow &&",
-        example: "#bug && @alice"
-    )
-
-    /// The error of a search query that does not parse.
-    static let queryError = KanbanError.invalidQuery(
-        query: "#bug &&",
-        position: filterFailureStart..<filterFailureEnd,
-        detail: "an operand must follow &&",
-        example: "#bug @alice"
-    )
+    /// The `INVALID_QUERY` error of ``invalidQueryText``, as the parse of the registry gives it. A text that parses
+    /// records an issue and gives `NOTHING_TO_UNDO`, so that the code test fails.
+    static let queryError: KanbanError = {
+        do throws(KanbanError) {
+            _ = try BoardQuery(parsing: invalidQueryText)
+        } catch {
+            return error
+        }
+        Issue.record("The query \(invalidQueryText) parses")
+        return .nothingToUndo
+    }()
 
     /// One error of each case, with the code that the case must give.
     static let codes: [(KanbanError, String)] = [
@@ -60,7 +59,6 @@ struct KanbanErrorTests {
         (.tagRenameCycle(path: ["bug", "defect", "bug"]), "TAG_RENAME_CYCLE"),
         (.nothingToUndo, "NOTHING_TO_UNDO"),
         (.undoConflict(transaction: "01KTXN0001", laterTransactions: ["01KTXN0002"]), "UNDO_CONFLICT"),
-        (filterError, "INVALID_FILTER"),
         (queryError, "INVALID_QUERY"),
         (.page(.pageSizeBelowOne), "INVALID_PAGE_SIZE"),
         (.page(.invalidCursor), "INVALID_CURSOR"),
@@ -147,17 +145,16 @@ struct KanbanErrorTests {
     // MARK: - Extension fields
 
     /// The codes of the errors that give the span of a filter error in `extensions`.
-    static let spanCodes: Set = ["INVALID_FILTER", "INVALID_QUERY"]
+    static let spanCodes: Set = ["INVALID_QUERY"]
 
-    /// The `extensions` keys of the span of ``filterError``: its start and its end, in characters.
+    /// The `extensions` keys of the span of ``queryError``: its start and its end, in characters.
     static let filterErrorSpan: [String: Map] = [
         "start": .number(Number(filterFailureStart)),
         "end": .number(Number(filterFailureEnd)),
     ]
 
-    @Test("INVALID_FILTER and INVALID_QUERY give the start and the end of its position in extensions")
-    func invalidFilterGivesTheSpan() {
-        #expect(Self.filterError.extensionFields == Self.filterErrorSpan)
+    @Test("INVALID_QUERY gives the start and the end of the place of the problem in extensions")
+    func invalidQueryGivesTheSpan() {
         #expect(Self.queryError.extensionFields == Self.filterErrorSpan)
     }
 
@@ -363,19 +360,9 @@ struct KanbanErrorTests {
         )
     }
 
-    @Test("INVALID_FILTER gives the position, the detail, and an example")
-    func invalidFilterMessage() {
-        let error = KanbanError.invalidFilter(
-            filter: "#bug &&",
-            position: Self.filterFailureStart..<Self.filterFailureEnd,
-            detail: "an operand must follow &&",
-            example: "#bug && @alice"
-        )
-        #expect(
-            error.message
-                == "The filter \"#bug &&\" is not valid at 5..7: an operand must follow &&. "
-                + "Correct the filter, for example: #bug && @alice"
-        )
+    @Test("INVALID_QUERY gives the message of the registry, with the place of the problem")
+    func invalidQueryMessage() {
+        #expect(Self.queryError.message == "A term is missing at '&&'. The place in the query is 5..7.")
     }
 
     @Test("INVALID_TAG_NAME tells what a tag name must hold")
@@ -635,11 +622,11 @@ struct KanbanErrorTests {
         #expect(try error.responseJSON() == #"{"errors":[\#(object)]}"#)
     }
 
-    @Test("The response of a call that fails with INVALID_FILTER has the start and the end in extensions")
-    func invalidFilterResponseJSONHasTheSpan() throws {
-        let error = Self.filterError
+    @Test("The response of a call that fails with INVALID_QUERY has the start and the end in extensions")
+    func invalidQueryResponseJSONHasTheSpan() throws {
+        let error = Self.queryError
         let span = ErrorCoverageTests.spanJSON(of: Self.filterFailureStart..<Self.filterFailureEnd)
-        let extensions = #"{"code":"INVALID_FILTER",\#(span)}"#
+        let extensions = #"{"code":"INVALID_QUERY",\#(span)}"#
         let message = try KanbanArgumentsTests.jsonLiteral(of: error.message)
         let object = #"{"extensions":\#(extensions),"message":\#(message),"path":[]}"#
         #expect(try error.responseJSON() == #"{"errors":[\#(object)]}"#)

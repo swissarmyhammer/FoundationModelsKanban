@@ -33,7 +33,16 @@ enum SchemaDescription {
     static let taskBoard = "The board of the tasks. \(boardForms) No value reads the current board."
 
     /// The `Query.tasks` field.
-    static let queryTasks = "One page of the tasks of a board that the filter selects, in board order: Board.tasks of that board."
+    static let queryTasks = """
+        One page of the tasks of a board that the filter selects: Board.tasks of that board. \(taskListOrder)
+        """
+
+    /// The order of a list of tasks in pages: `Board.tasks`, `Query.tasks`, and the `tasks` field of `Column`,
+    /// `Actor`, and `Tag`.
+    static let taskListOrder = """
+        The live tasks come in board order. With is:trashed in the filter, the tasks in the Trash come first, the \
+        newest trash id first, and then the live tasks that the filter keeps. The cursor keeps the order.
+        """
 
     /// The `Query.task` field.
     static let queryTask = "One task of a board by its id, or null: Board.task of that board."
@@ -79,13 +88,15 @@ enum SchemaDescription {
     /// The `filter` argument of a task list: `Board.tasks`, and the `tasks` field of `Column`, `Actor`, and `Tag`.
     static let taskFilter = """
         \(SearchQuery.syntaxSummary) \(wordTest) \(taskKeys) No filter gives each live task, done or not. A task in \
-        the Trash shows only with is:trashed.
+        the Trash shows only with is:trashed, the newest trash id first.
         """
 
     /// The metadata of a task that a query can name: facts of the board, not a part of the syntax.
     static let taskKeys = """
         A task refers to its column, its assignees, its tags, the tasks that it depends on, and its comments. \
-        Examples: column:todo, assignee:alice, dependsOn:<task>. A virtual tag, for example \
+        Examples: column:todo, assignee:alice, dependsOn:<task>. The column, the assignees, and the tags also give \
+        the keys <noun>.id (the full id) and <noun>.name (the name): column.name:"In Progress", actor.id:<id>, \
+        tag.name:bug. A virtual tag, for example \
         #\(VirtualTag.ready.rawValue), is also a tag.
         """
 

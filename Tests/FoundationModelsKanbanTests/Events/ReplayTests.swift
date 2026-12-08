@@ -269,7 +269,7 @@ struct ReplayTests {
             try Self.line(atStep: 3, patch: PatchInput(node: Self.taskRef(), delete: true)),
         ]
         let fields = try Self.task(folding: lines).fields
-        #expect(fields.deleted == Self.time(atStep: 3))
+        #expect(fields.trashed?.time == Self.time(atStep: 3))
         #expect(fields.isDeleted)
     }
 
@@ -280,7 +280,7 @@ struct ReplayTests {
             try Self.line(atStep: 2, patch: PatchInput(node: Self.taskRef(), delete: false)),
         ]
         let fields = try Self.task(folding: lines).fields
-        #expect(fields.deleted == nil)
+        #expect(fields.trashed == nil)
         #expect(!fields.isDeleted)
     }
 

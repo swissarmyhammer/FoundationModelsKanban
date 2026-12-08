@@ -331,6 +331,6 @@ struct FilterCompatibilityTests {
         let error = try await fixture.kanbanError(
             of: #"{ board { columns { items { tasks(filter: "&&") { items { id } } } } } }"#
         )
-        #expect(error.code == "INVALID_FILTER")
+        #expect(error.code == "INVALID_QUERY")
     }
 }

@@ -70,6 +70,12 @@ extension SchemaDescription {
         node is in the Trash.
         """
 
+    /// The `trashID` field of `Node` (the shared item field of the Trash, `docs/SHARED-SURFACES.md` of Extras).
+    static let nodeTrashID = """
+        The trash id of the node: the ULID of the event that moved the node to the Trash. Null for a live node. The \
+        list tasks(filter: "is:trashed") gives the newest trash id first.
+        """
+
     /// The `version` field of `Node` (divergence.md §18).
     static let nodeVersion = """
         The version of the node: the ULID of its last change. Each change of the node gives a new version. Give it \
@@ -110,19 +116,25 @@ extension SchemaDescription {
         """
 
     /// The `Board.tasks` field.
-    static let boardTasks = "One page of the tasks that the filter selects, in board order."
+    static let boardTasks = "One page of the tasks that the filter selects. \(taskListOrder)"
 
     /// The `Board.searchTasks` field.
     static let boardSearchTasks = """
-        One page of the tasks that match the query, the best match first. A plain word ranks the tasks. It is not a \
-        test, as it is in the filter of tasks, so the two can give different tasks.
+        One page of the live tasks that match the query, the best match first. A plain word ranks the tasks. It is \
+        not a test, as it is in the filter of tasks, so the two can give different tasks. The Trash is a list, not a \
+        search: a query or a filter that names trashed gives INVALID_QUERY. A cursor opens only the search of the \
+        board, the query, and the filter that made it.
         """
 
     /// The `query` argument of `Board.searchTasks`.
     static let searchQuery = "\(SearchQuery.syntaxSummary) \(taskKeys)"
 
     /// The `filter` argument of `Board.searchTasks`.
-    static let searchFilter = "\(SearchQuery.syntaxSummary) Each task must pass the filter, also each plain word of it. The filter does not rank: only the query ranks."
+    static let searchFilter = """
+        \(SearchQuery.syntaxSummary) Each task must pass the filter, also each plain word of it. The filter does not \
+        rank: only the query ranks. The search has no task in the Trash: a query or a filter that names trashed gives \
+        INVALID_QUERY. Use tasks(filter: "is:trashed") for the Trash.
+        """
 
     /// The `Board.summary` field and the `BoardSummary` type.
     static let boardSummary = "The counts of the live tasks and of the live actors of the board."
@@ -172,7 +184,7 @@ extension SchemaDescription {
         """
 
     /// The `tasks` field of `Column`, `Actor`, and `Tag`.
-    static let nodeTasks = "One page of the tasks of this node that match the filter, in board order."
+    static let nodeTasks = "One page of the tasks of this node that match the filter. \(taskListOrder)"
 
     /// The `Actor` type. Its `id`, `name`, and `aliases` fields have the same form as the `Actor` type of
     /// FoundationModelsExtras (`SchemaBuilder.addActorType()`), so that `viewer { actor { id name aliases } }` has one
@@ -303,7 +315,7 @@ extension SchemaDescription {
     // MARK: - Pages
 
     /// The `TaskPage` type.
-    static let taskPage = "One page of a list of tasks, in board order."
+    static let taskPage = "One page of a list of tasks: in board order, or the Trash newest first."
 
     /// The `ColumnPage` type.
     static let columnPage = "One page of the columns of a board, in board order."
@@ -341,7 +353,8 @@ extension SchemaDescription {
 
     /// The `TaskPage.unknownKeys` field.
     static let listUnknownKeys = """
-        The metadata keys of the filter that no task has. They tell why a page is empty. Empty with no filter.
+        The metadata keys of the filter that no task of the list has. They tell why a page is empty, so only an empty \
+        first page with a filter has them.
         """
 
     /// The `TaskHit.task` field.

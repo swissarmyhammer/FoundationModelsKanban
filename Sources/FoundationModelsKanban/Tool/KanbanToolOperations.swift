@@ -55,7 +55,10 @@ extension Optional where Wrapped == [String] {
 @Generable
 @Operation(
     verb: "list", noun: "tasks",
-    description: "List the tasks of the board in board order, 10 on each page. A filter selects the tasks.",
+    description: """
+        List the tasks of the board in board order, 10 on each page. A filter selects the tasks. With the filter \
+        is:trashed, the Trash comes newest first.
+        """,
     isReadOnly: true)
 struct ListTasks {
     @Guide(description: "Optional. Only the tasks that pass it. \(SearchQuery.syntaxSummary)")

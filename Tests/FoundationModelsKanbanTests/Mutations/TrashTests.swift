@@ -17,6 +17,12 @@ struct TrashTests {
     /// The filter that shows the Trash.
     private static let trashFilter = "is:trashed"
 
+    /// The selection of a field that gives the trash id and the version of a node.
+    private static let trashIDSelection = "{ trashID version }"
+
+    /// The page size of a list that must give each task of the fixture.
+    private static let fullPageSize = 10
+
     /// Each name that moves one task to the Trash: the canonical name, its aliases, and the verbs that reach it.
     static let trashTaskNames = ["trashTask", "removeTask", "deleteTask", "rmTask", "delTask"]
 
@@ -111,7 +117,8 @@ struct TrashTests {
         return (try AddUpdateTaskTests.taskULIDs(in: response), page["nextCursor"] as? String)
     }
 
-    /// Adds two tasks to the fixture board, and moves the three tasks of the board to the Trash.
+    /// Adds two tasks to the fixture board, and moves the three tasks of the board to the Trash, one call for each
+    /// task in board order. So the last task of the board is the newest task in the Trash.
     ///
     /// - Parameter directory: The temporary repo directory.
     /// - Returns: The engine, and the tasks in board order.
@@ -121,8 +128,9 @@ struct TrashTests {
             of: "b: " + AddUpdateTaskTests.addTask(with: ""), "c: " + AddUpdateTaskTests.addTask(with: ""))
         _ = try await KanbanGraphTests.execute(setup, on: fixture.graph)
         let tasks = try await TaskOperationTests.listedTasks(on: fixture.graph)
-        let refs = tasks.map { task in #""\#(AddUpdateTaskTests.sigilRef(of: task))""# }.joined(separator: ", ")
-        _ = try await CommentTests.run("trashTasks(input: { ids: [\(refs)] }) { id }", on: fixture.graph)
+        for task in tasks {
+            _ = try await CommentTests.run(TaskOperationTests.taskField("trashTask", of: task), on: fixture.graph)
+        }
         return (fixture.graph, tasks)
     }
 
@@ -238,17 +246,63 @@ struct TrashTests {
 
     // MARK: - The filter key and the virtual tag
 
-    @Test("is:trashed lists the Trash in pages")
-    func trashFilterGivesPages() async throws {
+    /// The task lists that the Trash test pages through: the list of the board, and the list of the column `todo`.
+    static let trashLists = [
+        (path: ["tasks"], field: "tasks"),
+        (path: ["column", "tasks"], field: #"column(id: "todo") { tasks"#),
+    ]
+
+    @Test(
+        "is:trashed lists the Trash newest first, in pages of one task, and the cursor keeps the order",
+        arguments: trashLists
+    )
+    func trashFilterGivesPagesNewestFirst(path: [String], field: String) async throws {
         let directory = try TemporaryDirectory()
         let (graph, tasks) = try await Self.trashedBoard(in: directory)
-        let first = try Self.page(
-            in: await KanbanGraphTests.execute(Self.pageQuery(filtering: Self.trashFilter, size: 2), on: graph))
-        let cursor = try #require(first.nextCursor)
-        let second = try Self.page(
-            in: await KanbanGraphTests.execute(
-                Self.pageQuery(filtering: Self.trashFilter, size: 2, after: cursor), on: graph))
-        #expect(first.tasks + second.tasks == tasks)
+        var listed: [String] = []
+        var cursor: String?
+        repeat {
+            let after = cursor.map { cursor in #", after: "\#(cursor)""# } ?? ""
+            let close = field.contains("{") ? " }" : ""
+            let page = try await TaskPageTests.page(
+                at: path, of: #"\#(field)(filter: "\#(Self.trashFilter)", first: 1\#(after)) PAGE\#(close)"#,
+                on: graph)
+            listed += page.ids
+            cursor = page.nextCursor
+        } while cursor != nil && listed.count <= tasks.count
+        #expect(listed == tasks.reversed().map { task in ColumnActorTests.id(of: .task(task)) })
+    }
+
+    @Test("A list that can show the Trash gives the Trash first, the newest first, and then the live tasks")
+    func trashOrderPutsLiveTasksLast() async throws {
+        let directory = try TemporaryDirectory()
+        let fixture = try ColumnActorTests.makeFixtureGraph(in: directory)
+        let add = AddUpdateTaskTests.mutation(of: AddUpdateTaskTests.addTask(with: ""))
+        let added = try AddUpdateTaskTests.firstTask(in: await KanbanGraphTests.execute(add, on: fixture.graph))
+        _ = try await CommentTests.run(TaskOperationTests.taskField("trashTask", of: added), on: fixture.graph)
+        let response = try await KanbanGraphTests.execute(
+            Self.pageQuery(filtering: "is:trashed || not:trashed", size: Self.fullPageSize), on: fixture.graph)
+        #expect(try Self.page(in: response).tasks == [added, fixture.task], "\(response)")
+    }
+
+    @Test("A task in the Trash gives its trashID: the id of the event that moved it to the Trash, which is its version")
+    func trashedTaskGivesTrashID() async throws {
+        let directory = try TemporaryDirectory()
+        let fixture = try ColumnActorTests.makeFixtureGraph(in: directory)
+        let field = TaskOperationTests.taskField("trashTask", of: fixture.task, selecting: Self.trashIDSelection)
+        let task = try KanbanGraphTests.object(named: "trashTask", in: await CommentTests.run(field, on: fixture.graph))
+        #expect(task["trashID"] as? String != nil)
+        #expect(task["trashID"] as? String == task["version"] as? String)
+    }
+
+    @Test("A live task gives a null trashID, also after a restore")
+    func restoredTaskGivesNullTrashID() async throws {
+        let directory = try TemporaryDirectory()
+        let fixture = try ColumnActorTests.makeFixtureGraph(in: directory)
+        _ = try await CommentTests.run(TaskOperationTests.taskField("trashTask", of: fixture.task), on: fixture.graph)
+        let field = TaskOperationTests.taskField("restoreTask", of: fixture.task, selecting: Self.trashIDSelection)
+        let response = try await CommentTests.run(field, on: fixture.graph)
+        #expect(try KanbanGraphTests.object(named: "restoreTask", in: response)["trashID"] is NSNull, "\(response)")
     }
 
     @Test(

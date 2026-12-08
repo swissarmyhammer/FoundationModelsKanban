@@ -148,7 +148,7 @@ struct KanbanToolTests {
     ]
 
     @Test(
-        "A filter with 10,000 groups in groups gives data or INVALID_FILTER through the tool, and the process stays",
+        "A filter with 10,000 groups in groups gives data or INVALID_QUERY through the tool, and the process stays",
         arguments: deepFilters
     )
     func deepFilterGivesResultOrError(filter: String) async throws {
@@ -165,7 +165,7 @@ struct KanbanToolTests {
             #expect(board?["tasks"] is [String: Any], "\(response.prefix(500))")
             #expect(board?["searchTasks"] is [String: Any], "\(response.prefix(500))")
         } else {
-            #expect(codes == ["INVALID_FILTER", "INVALID_FILTER"], "\(response.prefix(500))")
+            #expect(codes == ["INVALID_QUERY", "INVALID_QUERY"], "\(response.prefix(500))")
         }
     }
 

@@ -450,6 +450,26 @@ struct BoardQueryTests {
         #expect(try Self.sampleMatches(of: "column:doing || (column:todo && #READY)") == [Self.first, Self.second])
     }
 
+    // MARK: - The keys of a reference to another noun
+
+    /// The filters of the keys `<noun>.id` and `<noun>.name` of the column, the actors, and the tags of a task, with
+    /// the tasks that each one matches (`SearchMetadata.noun(_:id:name:)` of the registry).
+    static let nounKeyFilters: [(filter: String, tasks: [String])] = [
+        (#"column.name:"\#(doingName)""#, [second]),
+        (#"column.id:"\#(url(ofType: .column, withID: ReadinessFixture.doing))""#, [second]),
+        ("column.name:doing", []),
+        (#"actor.name:"\#(aliceName)""#, [first]),
+        (#"actor.id:"\#(url(ofType: .actor, withID: alice))""#, [first]),
+        ("actor.name:alice", []),
+        ("tag.name:bug", [first]),
+        (#"tag.id:"\#(url(ofType: .tag, withID: "docs"))""#, [third]),
+    ]
+
+    @Test("A task gives <noun>.id and <noun>.name for its column, actors, and tags", arguments: nounKeyFilters)
+    func nounKeysMatch(filter: String, tasks: [String]) throws {
+        #expect(try Self.sampleMatches(of: filter) == tasks)
+    }
+
     // MARK: - Refs
 
     @Test("A ref atom matches a dependency from a body marker")
@@ -501,16 +521,16 @@ struct BoardQueryTests {
 
     // MARK: - Errors
 
-    @Test("A query that does not parse gives INVALID_FILTER with the position of the problem", arguments: [
+    @Test("A query that does not parse gives the error of the registry with the place of the problem", arguments: [
         ("", 0..<0), ("#bug &&", 5..<7), ("(#bug", 0..<1),
     ])
     func invalidQuery(text: String, position: Range<Int>) throws {
         let error = try #require(throws: KanbanError.self) { try BoardQuery(parsing: text) }
-        guard case .invalidFilter(text, let found, _, _) = error else {
+        guard case .query(let found) = error else {
             Issue.record("\(error)")
             return
         }
-        #expect(found == position)
+        #expect(found.position == position)
     }
 
     // MARK: - Tasks in the Trash
