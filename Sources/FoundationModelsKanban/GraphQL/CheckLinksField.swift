@@ -143,7 +143,7 @@ extension LinkField: DescribedGraphQLEnum {
         case .dependsOn: "A dependsOn edge of the task."
         case .assignee: "An assignee that is the full URI of an actor of a different board."
         case .body: "A task URL in the body of a live task."
-        case .tombstone: "The line of the tombstone of a moved task that points to the task that the move made."
+        case .trashed: "The line of a moved task in the Trash that points to the task that the move made."
         }
     }
 }

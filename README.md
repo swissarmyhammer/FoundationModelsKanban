@@ -173,8 +173,10 @@ let nodeChanges = try await graph.execute(query: """
 
 `KanbanOperationTool` is the FoundationModels `Tool` with the name `kanban` that
 a host gives to a model. It has the operations of a task (`list tasks`,
-`show task`, `search tasks`, `add task`, `edit task`, `remove task`,
-`tag task`, `untag task`) and `run kanban`, which runs one GraphQL document.
+`show task`, `search tasks`, `add task`, `edit task`, `trash task`,
+`restore task`, `tag task`, `untag task`) and `run kanban`, which runs one
+GraphQL document. `trash task` moves a task to the Trash, and `remove task`,
+`delete task`, `rm task`, and `del task` are its other names.
 Each operation runs one GraphQL document on the engine that you give it, so the
 tool and the endpoint give the same answers:
 
@@ -222,8 +224,8 @@ let session = LanguageModelSession(
 ```
 
 The tool has one function for each operation: `tools.kanban.listTasks`,
-`showTask`, `searchTasks`, `addTask`, `editTask`, `removeTask`, `tagTask`, and
-`untagTask`. `tools.kanban.runKanban` runs one GraphQL document for all other
+`showTask`, `searchTasks`, `addTask`, `editTask`, `trashTask`, `restoreTask`,
+`tagTask`, and `untagTask`. `tools.kanban.runKanban` runs one GraphQL document for all other
 work; its `variables` can be a JavaScript object or a JSON string. This script adds a task, reads the
 next task with the tag `docs`, and moves it to the `doing` column:
 
@@ -467,8 +469,14 @@ of that board. No `board` reads the current board:
 { tasks(filter: "#bug") { items { id title } nextCursor } }
 ```
 
-`removeTask` makes a task a tombstone, and `removeTasks` does the same for a
-list. `deleteTask` and `deleteTasks` are their aliases.
+`trashTask(input: { id })` moves a task to the Trash, and
+`trashTasks(input: { ids })` does the same for a list (`id` is an alias of
+`ids`). `restoreTask` and `restoreTasks` put the tasks back. `removeTask`,
+`deleteTask`, `removeTasks`, and `deleteTasks` are aliases of the trash, and
+`undelete`, `unarchive`, and `recover` are other verbs of the restore. A column,
+a comment, a tag, and an actor have `trash<Noun>` and `restore<Noun>` too. Only
+an empty column can go to the Trash. The `trashedAt` field of each node gives the
+time when the node went to the Trash.
 
 `FoundationModelsMetadataRegistry` reads each filter and each query. Its
 [`QUERY.md`](https://github.com/swissarmyhammer/FoundationModelsMetadataRegistry/blob/main/QUERY.md)
@@ -483,8 +491,10 @@ is the one definition of the syntax. These are the facts of a board:
   tasks that it depends on. Thus `@alice` gives the tasks of `alice`, `@todo`
   or `column:todo` the tasks of a column, and `@fix-login-bug` the tasks that
   depend on that task.
-- A deleted task shows only with `is:deleted`. The change feed also shows the
-  delete of each task that the filter selects.
+- A task in the Trash shows only with `is:trashed`, for example
+  `tasks(filter: "is:trashed")`, which lists the Trash in pages. It has the
+  virtual tag `TRASHED`. The change feed also shows the move to the Trash of
+  each task that the filter selects.
 - `tasks`, `nextTask`, `history`, and `changes` test each item, so the text of
   an item must have each plain word. `searchTasks` ranks, and a plain word of
   its `query` only ranks there. Thus they can give different tasks for a query

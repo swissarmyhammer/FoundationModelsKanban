@@ -6,7 +6,7 @@ import Testing
 
 /// Tests the names of the noun `task` of the catalog contract in the endpoint (TestudoApp
 /// `features/catalog-contract.md`): the root fields `tasks`, `task` and `searchTasks` with their `board` argument, the
-/// mutation `removeTask`, and the aliases of the noun table (``KanbanNoun/task``).
+/// mutation `trashTask`, and the aliases of the noun table (``KanbanNoun/task``).
 ///
 /// Each test uses the fixture repo of ``KanbanGraphTests``: one board, one column, and one task.
 @Suite("Task noun: the root fields and the aliases of the catalog contract", .watcherBudget)
@@ -99,21 +99,21 @@ struct TaskNounTests {
         #expect(try Self.value(key, in: response) == Self.boardValue(field, in: response))
     }
 
-    @Test("removeTask makes a tombstone, and deleteTask is its alias")
-    func removeTaskAndItsAlias() async throws {
-        for name in ["removeTask", "deleteTask"] {
-            let response = try await Self.respond(to: #"mutation { \#(name)(input: { id: "TASK" }) { deleted } }"#)
+    @Test("trashTask moves the task to the Trash, and removeTask and deleteTask are its aliases")
+    func trashTaskAndItsAliases() async throws {
+        for name in ["trashTask", "removeTask", "deleteTask"] {
+            let response = try await Self.respond(to: #"mutation { \#(name)(input: { id: "TASK" }) { trashedAt } }"#)
             let payload = try KanbanGraphTests.object(named: name, in: response)
-            #expect(payload["deleted"] is String, "\(response)")
+            #expect(payload["trashedAt"] is String, "\(response)")
         }
     }
 
-    @Test("removeTasks makes each task of a list a tombstone, and removeTasks is its alias")
-    func removeTasksAndItsAlias() async throws {
-        for name in ["removeTasks", "removeTasks"] {
-            let response = try await Self.respond(to: #"mutation { \#(name)(input: { id: ["TASK"] }) { deleted } }"#)
+    @Test("trashTasks moves each task of a list to the Trash, and removeTasks and deleteTasks are its aliases")
+    func trashTasksAndItsAliases() async throws {
+        for name in ["trashTasks", "removeTasks", "deleteTasks"] {
+            let response = try await Self.respond(to: #"mutation { \#(name)(input: { ids: ["TASK"] }) { trashedAt } }"#)
             let payload = try #require(KanbanGraphTests.data(of: response)[name] as? [[String: Any]], "\(response)")
-            #expect(payload.first?["deleted"] is String, "\(response)")
+            #expect(payload.first?["trashedAt"] is String, "\(response)")
         }
     }
 
@@ -151,6 +151,10 @@ struct TaskNounTests {
         #expect(table.parameters["column"] == KanbanFieldAliases.column)
         #expect(!(table.parameters["id"] ?? []).contains("name"))
         #expect(table.rootFields["Query"]?["diagnostics"] == nil)
-        #expect(table.rootFields["Mutation"]?["removeTask"] == ["deleteTask"])
+        #expect(table.rootFields["Mutation"]?["trashTask"] == ["removeTask", "deleteTask"])
+        #expect(table.rootFields["Mutation"]?["removeTask"] == nil)
+        #expect(table.verbs["trash"] == ["remove", "delete", "rm", "del"])
+        #expect(table.verbs["remove"] == nil)
+        #expect(table.verbs["show"] == ["get"])
     }
 }

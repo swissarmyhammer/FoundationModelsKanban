@@ -58,12 +58,13 @@ extension Design {
         func newPropertyOnOldNodeGivesDefault() async throws {
             let directory = try TemporaryDirectory()
             let task = try Self.writeTask(setting: [PropertyName.title: .string(Self.title)], in: directory)
-            let selection = "{ assignees { id } body column { id } deleted dependsOn { id } ordinal "
+            let selection = "{ assignees { id } body column { id } trashedAt dependsOn { id } ordinal "
                 + "progress { completed total } tags { id } }"
             let response = try await Self.respond(toQueryOf: task, selecting: selection, in: directory)
             let column = ColumnActorTests.id(of: KanbanGraphTests.todoColumn)
-            let fields = #"{"assignees":[],"body":"","column":{"id":"\#(column)"},"deleted":null,"dependsOn":[],"#
-                + #""ordinal":"\#(Ordinal.first.value)","progress":{"completed":0,"total":0},"tags":[]}"#
+            let fields = #"{"assignees":[],"body":"","column":{"id":"\#(column)"},"dependsOn":[],"#
+                + #""ordinal":"\#(Ordinal.first.value)","progress":{"completed":0,"total":0},"tags":[],"#
+                + #""trashedAt":null}"#
             #expect(response == #"{"data":{"board":{"task":\#(fields)}}}"#)
         }
     }

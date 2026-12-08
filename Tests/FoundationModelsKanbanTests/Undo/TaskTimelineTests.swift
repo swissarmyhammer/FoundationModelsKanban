@@ -248,7 +248,7 @@ struct TaskTimelineTests {
         let body = #"body: "\#(Self.changedCommentBody)""#
         let update = CommentTests.nodeField(MutationName.updateComment, naming: comment, with: body)
         _ = try await Self.write(update, on: fixture.graph)
-        _ = try await Self.write(CommentTests.nodeField(MutationName.removeComment, naming: comment), on: fixture.graph)
+        _ = try await Self.write(CommentTests.nodeField(MutationName.trashComment, naming: comment), on: fixture.graph)
         let response = try await Self.timeline(
             of: fixture.task,
             with: "(first: 3)",
@@ -264,7 +264,7 @@ struct TaskTimelineTests {
         )
         let diff = String(decoding: diffData, as: UTF8.self)
         let expected = Self.timelineResponse([
-            #"{"commentUpdate":"DELETED","field":null,"kind":"COMMENT"}"#,
+            #"{"commentUpdate":"TRASHED","field":null,"kind":"COMMENT"}"#,
             #"{"commentUpdate":"UPDATED","field":{"diff":\#(diff),"name":"body"},"kind":"COMMENT"}"#,
             #"{"commentUpdate":"CREATED","field":null,"kind":"COMMENT"}"#,
         ])

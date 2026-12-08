@@ -140,7 +140,7 @@ struct UndoTests {
     /// - Parameter fields: The tracked fields of the node.
     /// - Returns: `true` when `deleted` has a value.
     static func isTombstone(_ fields: TrackedFields) -> Bool {
-        fields["deleted"] != .single(.null)
+        fields["trashedAt"] != .single(.null)
     }
 
     /// Gives the nodes of a session that are not in an earlier projection.

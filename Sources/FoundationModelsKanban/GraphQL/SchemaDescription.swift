@@ -78,8 +78,8 @@ enum SchemaDescription {
 
     /// The `filter` argument of a task list: `Board.tasks`, and the `tasks` field of `Column`, `Actor`, and `Tag`.
     static let taskFilter = """
-        \(SearchQuery.syntaxSummary) \(wordTest) \(taskKeys) No filter gives each live task, done or not. A deleted \
-        task shows only with is:deleted.
+        \(SearchQuery.syntaxSummary) \(wordTest) \(taskKeys) No filter gives each live task, done or not. A task in \
+        the Trash shows only with is:trashed.
         """
 
     /// The metadata of a task that a query can name: facts of the board, not a part of the syntax.
@@ -95,9 +95,9 @@ enum SchemaDescription {
     /// The `filter` argument of the change feed: `Board.history`, `Change.updates`, and `Subscription.changes`.
     static let updateFilter = """
         \(SearchQuery.syntaxSummary) \(wordTest) An update stays when its node matches. The key type is the node type: \
-        type:task, type:column, type:tag, type:actor, type:comment, or type:board. Of the updates of a deleted task, \
-        only its delete stays, unless the filter has is:deleted. No filter in Change.updates keeps each update of the \
-        change.
+        type:task, type:column, type:tag, type:actor, type:comment, or type:board. Of the updates of a task in the \
+        Trash, only its move to the Trash stays, unless the filter has is:trashed. No filter in Change.updates keeps \
+        each update of the change.
         """
 
     // MARK: - Task fields
@@ -249,8 +249,8 @@ enum SchemaDescription {
     static let taskTargetBoard = """
         The board to move or copy the task to. \(boardForms) No value, or the board of the task, keeps the task in \
         its board. The new task keeps its tags (a missing tag is made), and each ref to the old board becomes a full \
-        URI. A move tombstones the old task and adds a line with the new URI to its body. One undo reverses both \
-        boards.
+        URI. A move puts the old task in the Trash and adds a line with the new URI to its body. One undo reverses \
+        both boards.
         """
 
     /// The `dependsOn` field of `AddTaskInput`.
@@ -287,7 +287,7 @@ enum SchemaDescription {
 
     // MARK: - Comment inputs
 
-    /// The `task` field of `UpdateCommentInput`, `RemoveCommentInput`, and `UndeleteCommentInput` (divergence.md E5,
+    /// The `task` field of `UpdateCommentInput`, `TrashCommentInput`, and `RestoreCommentInput` (divergence.md E5,
     /// K16).
     static let commentTask = """
         The task of the comment. The comment id alone names the comment. When this task is not the task of the \
@@ -299,7 +299,8 @@ enum SchemaDescription {
     /// The `Query.checkLinks` field (divergence.md M9).
     static let checkLinks = """
         Reads each stored link of the boards and gives its class. The links are the dependsOn edges, the assignee \
-        URIs, and the task URLs in the body of each live task, and the moved line of each tombstone. Reads only.
+        URIs, and the task URLs in the body of each live task, and the moved line of each task in the Trash. Reads \
+        only.
         """
 
     /// The `LinkCheck.board` field.
@@ -311,8 +312,8 @@ enum SchemaDescription {
     /// The `LinkCheck.field` field.
     static let linkField = """
         Where the task holds the link: \(LinkField.dependsOn.rawValue), \(LinkField.assignee.rawValue), \
-        \(LinkField.body.rawValue) (a task URL in the body), or \(LinkField.tombstone.rawValue) (the line of a moved \
-        task).
+        \(LinkField.body.rawValue) (a task URL in the body), or \(LinkField.trashed.rawValue) (the line of a \
+        moved task in the Trash).
         """
 
     /// The `LinkCheck.target` field.

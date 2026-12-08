@@ -4,14 +4,14 @@ import ULID
 
 @testable import FoundationModelsKanban
 
-/// Tests the comment mutations (plan.md §3.2, §4.2): `addComment`, `updateComment`, `removeComment`, and
-/// `undeleteComment`.
+/// Tests the comment mutations (plan.md §3.2, §4.2): `addComment`, `updateComment`, `trashComment`, and
+/// `restoreComment`.
 ///
 /// These tests are the GraphQL form of the Rust comment dispatch tests (`dispatch/tests/comments.rs`) and of the
 /// not-found and order tests of `comment/add.rs`, `comment/update.rs`, `comment/delete.rs`, and `comment/list.rs`.
 /// Each test uses the fixture logs of ``KanbanGraphTests``: the board, the column `todo`, and one task in `todo`.
 ///
-/// Two rules are different from Rust. A comment is a full node, so `updateComment` and `removeComment` need only the
+/// Two rules are different from Rust. A comment is a full node, so `updateComment` and `trashComment` need only the
 /// comment id, not also the task id. An `actor` that names no actor makes the actor in the same call; the Rust code
 /// gave an error.
 @Suite("Comment mutations", .watcherBudget)
@@ -79,7 +79,7 @@ struct CommentTests {
     /// Makes a field of a mutation whose `input` names one node, for example a comment or a tag.
     ///
     /// - Parameters:
-    ///   - name: The name of the mutation, for example `removeComment`.
+    ///   - name: The name of the mutation, for example `trashComment`.
     ///   - node: The node ref as the field writes it.
     ///   - input: The other fields of the `input` object, or `""` for none.
     ///   - selection: The selection of the field.
@@ -315,7 +315,7 @@ struct CommentTests {
 
     @Test(
         "A comment mutation with an id that names no comment gives NOT_FOUND and writes nothing",
-        arguments: [MutationName.updateComment, MutationName.removeComment, MutationName.undeleteComment]
+        arguments: [MutationName.updateComment, MutationName.trashComment, MutationName.restoreComment]
     )
     func commentMutationNotFound(name: String) async throws {
         let directory = try TemporaryDirectory()
@@ -323,35 +323,35 @@ struct CommentTests {
         #expect(error == .notFound(type: .comment, reference: Self.unknownRef))
     }
 
-    // MARK: - removeComment and undeleteComment
+    // MARK: - trashComment and restoreComment
 
-    @Test("removeComment with only the comment URI makes a tombstone, and the task does not list it")
+    @Test("trashComment with only the comment URI makes a tombstone, and the task does not list it")
     func removeCommentByIDOnly() async throws {
         let directory = try TemporaryDirectory()
         let added = try await Self.addedComment(in: directory)
         let comment = ColumnActorTests.id(of: .comment(added.comment))
-        let delete = Self.nodeField(MutationName.removeComment, naming: comment, selecting: "{ deleted }")
+        let delete = Self.nodeField(MutationName.trashComment, naming: comment, selecting: "{ trashedAt }")
         let response = try await Self.run(delete, on: added.graph)
         #expect(
             KanbanGraphTests.withoutTransaction(response)
-                == #"{"data":{"removeComment":{"deleted":"\#(KanbanGraphTests.time.rfc3339)"}}}"#
+                == #"{"data":{"trashComment":{"trashedAt":"\#(KanbanGraphTests.time.rfc3339)"}}}"#
         )
         #expect(try ColumnActorTests.lastPatch(of: .comment(added.comment), isDelete: true, in: directory))
         let listed = try await Self.commentBodies(of: added.task, on: added.graph)
         #expect(listed == Self.commentBodiesResponse())
     }
 
-    @Test("undeleteComment on a tombstone writes delete false, and the task lists the comment again")
+    @Test("restoreComment on a tombstone writes delete false, and the task lists the comment again")
     func undeleteTombstonedComment() async throws {
         let directory = try TemporaryDirectory()
         let added = try await Self.addedComment(in: directory)
         let comment = AddUpdateTaskTests.sigilRef(of: added.comment)
-        _ = try await Self.run(Self.nodeField(MutationName.removeComment, naming: comment), on: added.graph)
-        let undelete = Self.nodeField(MutationName.undeleteComment, naming: comment, selecting: "{ body deleted }")
+        _ = try await Self.run(Self.nodeField(MutationName.trashComment, naming: comment), on: added.graph)
+        let undelete = Self.nodeField(MutationName.restoreComment, naming: comment, selecting: "{ body trashedAt }")
         let response = try await Self.run(undelete, on: added.graph)
         #expect(
             KanbanGraphTests.withoutTransaction(response)
-                == #"{"data":{"undeleteComment":{"body":"\#(Self.body)","deleted":null}}}"#
+                == #"{"data":{"restoreComment":{"body":"\#(Self.body)","trashedAt":null}}}"#
         )
         #expect(try ColumnActorTests.lastPatch(of: .comment(added.comment), isDelete: false, in: directory))
         let listed = try await Self.commentBodies(of: added.task, on: added.graph)

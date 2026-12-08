@@ -1,7 +1,7 @@
 import Graphiti
 
 /// A public mutation whose `input` object has the same fields as the `input` object of a different mutation, for
-/// example `removeTask` and `undeleteTask`.
+/// example `trashTask` and `restoreTask`.
 ///
 /// EXTRAS-9 rule 7 gives each mutation the form `verbNoun(input: VerbNounInput!)`, so each mutation has an `input` type
 /// of its own name. Graphiti gives each Swift type one GraphQL type, so the Swift type of a shared `input` shape is
@@ -15,7 +15,7 @@ protocol SharedInputMutation: SendableMetatype {
 
 extension SharedInputMutation {
     /// The GraphQL name of the `input` type of the mutation: the name of the mutation with its first letter in
-    /// uppercase, and then `Input`, for example `RemoveTaskInput` for `removeTask` (EXTRAS-9 rule 7).
+    /// uppercase, and then `Input`, for example `TrashTaskInput` for `trashTask` (EXTRAS-9 rule 7).
     static var inputTypeName: String {
         "\(name.prefix(1).uppercased())\(name.dropFirst())Input"
     }

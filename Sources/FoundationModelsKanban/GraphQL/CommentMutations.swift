@@ -11,11 +11,11 @@ extension MutationName {
     /// The mutation that changes the body of a comment.
     static let updateComment = "updateComment"
 
-    /// The mutation that makes a comment a tombstone.
-    static let removeComment = "removeComment"
+    /// The mutation that moves a comment to the Trash.
+    static let trashComment = "trashComment"
 
-    /// The mutation that makes a tombstoned comment live again.
-    static let undeleteComment = "undeleteComment"
+    /// The mutation that puts a comment back from the Trash.
+    static let restoreComment = "restoreComment"
 }
 
 // MARK: - Arguments
@@ -34,7 +34,7 @@ private struct AddCommentInput: Decodable, Sendable {
 }
 
 /// An `input` object that names one comment in its `id` field, and can name the task of the comment in its `task`
-/// field: the input of `updateComment`, `removeComment`, and `undeleteComment`.
+/// field: the input of `updateComment`, `trashComment`, and `restoreComment`.
 /// ``SchemaBuilder/makeCommentReferenceField()`` and ``SchemaBuilder/makeCommentTaskField()`` give the schema of the
 /// fields.
 private protocol CommentReferringInput: Decodable, Sendable {
@@ -59,9 +59,9 @@ private struct UpdateCommentInput: CommentReferringInput, ChangedBodyInput {
     let body: FieldUpdate<String>
 }
 
-/// The `input` object of `removeComment` or `undeleteComment` (plan.md §4.2): the comment, and the task of the
-/// comment as a check (divergence.md E5, K16). Each mutation has its own `input` type, `RemoveCommentInput` or
-/// `UndeleteCommentInput` (``SharedInputMutation``), that ``SchemaBuilder/makeCommentReferenceInput(of:)`` gives.
+/// The `input` object of `trashComment` or `restoreComment` (plan.md §4.2): the comment, and the task of the
+/// comment as a check (divergence.md E5, K16). Each mutation has its own `input` type, `TrashCommentInput` or
+/// `RestoreCommentInput` (``SharedInputMutation``), that ``SchemaBuilder/makeCommentReferenceInput(of:)`` gives.
 private struct CommentReferenceInput<Mutation: SharedInputMutation>: CommentReferringInput {
     /// The GraphQL name of this `input` type: the `input` type name of its mutation (EXTRAS-9 rule 7).
     static var inputTypeName: String { Mutation.inputTypeName }
@@ -73,16 +73,16 @@ private struct CommentReferenceInput<Mutation: SharedInputMutation>: CommentRefe
     let task: NodeID?
 }
 
-/// The `removeComment` mutation, for its `input` type `RemoveCommentInput`.
-private enum RemoveCommentMutation: SharedInputMutation {
+/// The `trashComment` mutation, for its `input` type `TrashCommentInput`.
+private enum TrashCommentMutation: SharedInputMutation {
     /// The name of the mutation.
-    static let name = MutationName.removeComment
+    static let name = MutationName.trashComment
 }
 
-/// The `undeleteComment` mutation, for its `input` type `UndeleteCommentInput`.
-private enum UndeleteCommentMutation: SharedInputMutation {
+/// The `restoreComment` mutation, for its `input` type `RestoreCommentInput`.
+private enum RestoreCommentMutation: SharedInputMutation {
     /// The name of the mutation.
-    static let name = MutationName.undeleteComment
+    static let name = MutationName.restoreComment
 }
 
 // MARK: - Resolvers
@@ -141,23 +141,23 @@ extension KanbanResolver {
         }
     }
 
-    /// Resolves `Mutation.removeComment`: makes the comment a tombstone (plan.md §3.3). The comment id alone names the
-    /// comment. A task in the input must be the task of the comment (divergence.md K16).
+    /// Resolves `Mutation.trashComment`: moves the comment to the Trash, as a tombstone (plan.md §3.3). The comment id
+    /// alone names the comment. A task in the input must be the task of the comment (divergence.md K16).
     ///
     /// - Parameters:
     ///   - context: The context of the call.
     ///   - arguments: The comment.
-    /// - Returns: The tombstone, with `deleted` set.
+    /// - Returns: The tombstone, with `trashedAt` set.
     /// - Throws: ``KanbanError/notFound(type:reference:)`` when no live comment has the id, or the input names a task
     ///   that is not the task of the comment.
-    fileprivate func removeComment(
+    fileprivate func trashComment(
         context: KanbanContext,
-        arguments: InputArguments<CommentReferenceInput<RemoveCommentMutation>>
+        arguments: InputArguments<CommentReferenceInput<TrashCommentMutation>>
     ) async throws -> CommentObject? {
         try await changeDeleted(ofComment: arguments.input, to: true, context: context)
     }
 
-    /// Resolves `Mutation.undeleteComment`: makes a tombstoned comment live again. A live comment does not change. A
+    /// Resolves `Mutation.restoreComment`: puts the comment back from the Trash. A live comment does not change. A
     /// task in the input must be the task of the comment (divergence.md K16).
     ///
     /// - Parameters:
@@ -166,9 +166,9 @@ extension KanbanResolver {
     /// - Returns: The live comment.
     /// - Throws: ``KanbanError/notFound(type:reference:)`` when no comment has the id, or the input names a task that
     ///   is not the task of the comment.
-    fileprivate func undeleteComment(
+    fileprivate func restoreComment(
         context: KanbanContext,
-        arguments: InputArguments<CommentReferenceInput<UndeleteCommentMutation>>
+        arguments: InputArguments<CommentReferenceInput<RestoreCommentMutation>>
     ) async throws -> CommentObject? {
         try await changeDeleted(ofComment: arguments.input, to: false, context: context)
     }
@@ -231,7 +231,7 @@ extension RefResolver {
 
 extension WorkingCopy {
     /// Finds the author of a new comment (plan.md §4.2). An actor that the board has, live or tombstoned, gets no
-    /// patch: the projection shows a tombstoned author with `deleted` set (``Graph/author(ofCommentAt:)``). An actor
+    /// patch: the projection shows a tombstoned author with `trashedAt` set (``Graph/author(ofCommentAt:)``). An actor
     /// slug or name that names no actor gets an actor `set name` patch with the text as the name.
     ///
     /// - Parameters:
@@ -310,7 +310,7 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
         InputField("task", at: \Holder.task).description(SchemaDescription.commentTask)
     }
 
-    /// Gives the `input` type of `removeComment` or `undeleteComment` (``CommentReferenceInput``), with the name of
+    /// Gives the `input` type of `trashComment` or `restoreComment` (``CommentReferenceInput``), with the name of
     /// the mutation (EXTRAS-9 rule 7), so that the fields have one definition.
     ///
     /// - Parameter mutation: The mutation of the `input` type.
@@ -325,7 +325,7 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
         .description(SchemaDescription.commentReferenceInput(of: mutation.name))
     }
 
-    /// Adds the comment mutations and their `input` types (plan.md §4.2). The delete and the undelete mutations use
+    /// Adds the comment mutations and their `input` types (plan.md §4.2). The trash and the restore mutations use
     /// the `input` types of ``CommentReferenceInput``, so that the Rust form of the call, with the task of the
     /// comment, runs (divergence.md E5).
     ///
@@ -344,8 +344,8 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
                 Self.makeCommentTaskField()
             }
             .description(SchemaDescription.updateCommentInput)
-            Self.makeCommentReferenceInput(of: RemoveCommentMutation.self)
-            Self.makeCommentReferenceInput(of: UndeleteCommentMutation.self)
+            Self.makeCommentReferenceInput(of: TrashCommentMutation.self)
+            Self.makeCommentReferenceInput(of: RestoreCommentMutation.self)
         }
         .addMutation {
             Self.mutationField(
@@ -359,14 +359,14 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
                 description: SchemaDescription.updateComment
             )
             Self.mutationField(
-                MutationName.removeComment,
-                at: KanbanResolver.removeComment,
-                description: SchemaDescription.removeComment
+                MutationName.trashComment,
+                at: KanbanResolver.trashComment,
+                description: SchemaDescription.trashComment
             )
             Self.mutationField(
-                MutationName.undeleteComment,
-                at: KanbanResolver.undeleteComment,
-                description: SchemaDescription.undeleteComment
+                MutationName.restoreComment,
+                at: KanbanResolver.restoreComment,
+                description: SchemaDescription.restoreComment
             )
         }
     }

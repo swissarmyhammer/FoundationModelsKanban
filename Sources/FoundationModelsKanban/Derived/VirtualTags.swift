@@ -3,7 +3,7 @@ import Foundation
 /// A virtual tag: a tag that the projection calculates for a task at read time, from the board state (plan.md §5.5,
 /// §6). No patch writes it. The filter `#READY` and the other `#` atoms match it.
 ///
-/// The cases are in the order of the Rust virtual tag registry. The new tags `CONFLICT`, `DELETED`, and `DONE`, and
+/// The cases are in the order of the Rust virtual tag registry. The new tags `CONFLICT`, `TRASHED`, and `DONE`, and
 /// then the priority tags `HIGH`, `MEDIUM`, and `LOW`, come last. The Rust tag `BLOCKING` is not a virtual tag here
 /// (divergence.md Q1), so `#BLOCKING` is an ordinary tag atom. The raw value is the slug of the tag, and the match
 /// ignores case (``init(named:)``).
@@ -20,8 +20,8 @@ enum VirtualTag: String, CaseIterable, Sendable {
     /// The body of the task has a conflict block from a diff that could not apply.
     case conflict = "CONFLICT"
 
-    /// The task is a tombstone: it has a `deleted` time (plan.md §3.3, rule 3).
-    case deleted = "DELETED"
+    /// The task is in the Trash: it is a tombstone, with a `trashedAt` time (plan.md §3.3, rule 3).
+    case trashed = "TRASHED"
 
     /// The task is live, and it shows in the terminal column.
     case done = "DONE"
@@ -56,7 +56,7 @@ extension VirtualTag {
         case .ready: "0e8a16"
         case .blocked: "e36209"
         case .conflict: "b60205"
-        case .deleted: "6a737d"
+        case .trashed: "6a737d"
         case .done: "5319e7"
         case .high: "d93f0b"
         case .medium: "fbca04"
@@ -70,9 +70,10 @@ extension VirtualTag {
     var explanation: String {
         switch self {
         case .ready: "The task is live and not done, and no dependency blocks it."
-        case .blocked: "The task is live, and a dependency that is not deleted is not done or leads back to the task."
+        case .blocked:
+            "The task is live, and a dependency that is not in the Trash is not done or leads back to the task."
         case .conflict: "The body of the task has a conflict block from a diff that did not apply."
-        case .deleted: "The task is deleted."
+        case .trashed: "The task is in the Trash."
         case .done: "The task is live, and it is in the terminal column."
         case .high: "The task is in the first third of the open tasks, in board order."
         case .medium: "The task is in the second third of the open tasks, in board order."
@@ -93,10 +94,10 @@ extension Readiness {
         }
     }
 
-    /// Tells if one virtual tag applies to a task. A tombstone has the tag `DELETED`, and it can have `CONFLICT`. It
-    /// never has `READY`, `BLOCKED`, or `DONE`. A done task never has `READY`. As in Rust,
-    /// it has `BLOCKED` when a dependency blocks it (``BlockerWalk``). Each open task has one priority tag, `HIGH`,
-    /// `MEDIUM`, or `LOW` (``priorityTier(ofTaskAt:)``). A done task and a tombstone have no priority tag.
+    /// Tells if one virtual tag applies to a task. A task in the Trash has the tag `TRASHED`, and it can have
+    /// `CONFLICT`. It never has `READY`, `BLOCKED`, or `DONE`. A done task never has `READY`. As in Rust, it has
+    /// `BLOCKED` when a dependency blocks it (``BlockerWalk``). Each open task has one priority tag, `HIGH`, `MEDIUM`,
+    /// or `LOW` (``priorityTier(ofTaskAt:)``). A done task and a task in the Trash have no priority tag.
     ///
     /// - Parameters:
     ///   - tag: The virtual tag.
@@ -114,7 +115,7 @@ extension Readiness {
             return isLive && !isReady(taskAt: slot)
         case .conflict:
             return task.fields.hasConflict
-        case .deleted:
+        case .trashed:
             return task.fields.isDeleted
         case .done:
             return isLive && isDone(taskAt: slot)

@@ -9,7 +9,7 @@ import ULID
 ///
 /// Each case runs its steps on an engine with a subscription, reads the events of the subscription, and then reads
 /// `history` with the same filter. The two lists must be equal, and each must give the expected updates.
-@Suite("Change feed: tombstones with no filter and with is:deleted", .watcherBudget)
+@Suite("Change feed: tombstones with no filter and with is:trashed", .watcherBudget)
 struct ChangeFilterTests {
     /// One step of a case.
     enum Step: Sendable {
@@ -52,7 +52,7 @@ struct ChangeFilterTests {
         /// The node type, for example `TASK`.
         let type: String
 
-        /// The kind of the update, for example `DELETED`.
+        /// The kind of the update, for example `TRASHED`.
         let kind: String
 
         /// The full URI of the node.
@@ -108,11 +108,11 @@ struct ChangeFilterTests {
     static let selection = "{ txn updates { type kind id } }"
 
     /// The filter that names the tombstones.
-    static let deletedFilter = "is:deleted"
+    static let deletedFilter = "is:trashed"
 
     /// The steps that delete the fixture task, write a later title to the tombstone, and add the column `qa`.
     static let tombstoneSteps: [Step] = [
-        .mutation { task in TaskOperationTests.taskField(MutationName.removeTask, of: task) },
+        .mutation { task in TaskOperationTests.taskField(MutationName.trashTask, of: task) },
         .laterTitleLine,
         .fixedMutation(ColumnActorTests.addQA),
     ]
@@ -128,7 +128,7 @@ struct ChangeFilterTests {
                 // patch of the session actor (divergence.md M9). Thus the board update comes before the actor update.
                 [
                     [
-                        updateText(.task, .deleted, .task(task)),
+                        updateText(.task, .trashed, .task(task)),
                         updateText(.board, .updated, .board),
                         updateText(.actor, .created, ReplayTests.actor),
                     ],
@@ -137,11 +137,11 @@ struct ChangeFilterTests {
             }
         ),
         FeedCase(
-            testDescription: "is:deleted keeps the delete of a task and each later update of the tombstone",
+            testDescription: "is:trashed keeps the delete of a task and each later update of the tombstone",
             filter: deletedFilter,
             steps: tombstoneSteps,
             expected: { task in
-                [[updateText(.task, .deleted, .task(task))], [updateText(.task, .updated, .task(task))]]
+                [[updateText(.task, .trashed, .task(task))], [updateText(.task, .updated, .task(task))]]
             }
         ),
         FeedCase(
@@ -150,8 +150,8 @@ struct ChangeFilterTests {
             steps: [
                 .fixedMutation(ColumnActorTests.addQA),
                 .fixedMutation(TagMutationTests.addTag(named: TagMutationTests.bug)),
-                .fixedMutation(CommentTests.nodeField(MutationName.removeColumn, naming: ColumnActorTests.qaSlug)),
-                .fixedMutation(TagMutationTests.removeTag()),
+                .fixedMutation(CommentTests.nodeField(MutationName.trashColumn, naming: ColumnActorTests.qaSlug)),
+                .fixedMutation(TagMutationTests.trashTag()),
             ],
             expected: { task in
                 let bug = LocalRef.tag(slug: TagMutationTests.bug)
@@ -168,8 +168,8 @@ struct ChangeFilterTests {
                         updateText(.task, .updated, .task(task)),
                     ],
                     [updateText(.tag, .created, bug)],
-                    [updateText(.column, .deleted, ColumnActorTests.qaColumn)] + doneStateChange,
-                    [updateText(.tag, .deleted, bug)],
+                    [updateText(.column, .trashed, ColumnActorTests.qaColumn)] + doneStateChange,
+                    [updateText(.tag, .trashed, bug)],
                 ]
             }
         ),
@@ -177,7 +177,7 @@ struct ChangeFilterTests {
 
     // MARK: - Helpers
 
-    /// Gives the text of one update, for example `TASK DELETED kanban://…`.
+    /// Gives the text of one update, for example `TASK TRASHED kanban://…`.
     ///
     /// - Parameters:
     ///   - type: The node type.

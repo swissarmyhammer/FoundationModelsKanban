@@ -230,15 +230,15 @@ struct AliasExecutionTests {
             let query = #"{ board { task(task: "\#(fixture.task)") { title } } }"#
             let response = try await KanbanGraphTests.execute(query, on: fixture.graph)
             #expect(try Self.text(at: "board", "task", "title", in: response) == KanbanGraphTests.taskTitle)
-            let delete = #"deleteTask(input: { task: "\#(fixture.task)" }) { deleted }"#
+            let delete = #"deleteTask(input: { task: "\#(fixture.task)" }) { trashedAt }"#
             let deleted = try await Self.run(delete, on: fixture.graph)
-            #expect(try Self.text(at: "deleteTask", "deleted", in: deleted) != nil)
+            #expect(try Self.text(at: "deleteTask", "trashedAt", in: deleted) != nil)
             let reread = try await KanbanGraphTests.execute(query, on: fixture.graph)
             try SingleItemFieldTests.expectNullWithoutErrors(at: ["board", "task"], in: reread)
         }
     }
 
-    @Test("updateColumn and removeColumn with column in place of id change and delete the column")
+    @Test("updateColumn and trashColumn with column in place of id change and delete the column")
     func columnNamesTheColumn() async throws {
         try await Self.withFixture { fixture in
             let input = #"column: "\#(Self.doingSlug)", name: "\#(Self.reviewName)""#
@@ -246,9 +246,9 @@ struct AliasExecutionTests {
             let updated = try await Self.run(Self.addDoing, update, on: fixture.graph)
             #expect(try Self.text(at: "updateColumn", "name", in: updated) == Self.reviewName)
             #expect(try await Self.columnNames(on: fixture.graph).contains(Self.reviewName))
-            let delete = #"removeColumn(input: { column: "\#(Self.doingSlug)" }) { deleted }"#
+            let delete = #"trashColumn(input: { column: "\#(Self.doingSlug)" }) { trashedAt }"#
             let deleted = try await Self.run(delete, on: fixture.graph)
-            #expect(try Self.text(at: "removeColumn", "deleted", in: deleted) != nil)
+            #expect(try Self.text(at: "trashColumn", "trashedAt", in: deleted) != nil)
             #expect(try await Self.columnNames(on: fixture.graph).contains(Self.reviewName) == false)
         }
     }
@@ -275,7 +275,7 @@ struct AliasExecutionTests {
     // MARK: - E5: comment operations with the task
 
     @Test(
-        "updateComment and removeComment with id and the task of the comment change the comment",
+        "updateComment and trashComment with id and the task of the comment change the comment",
         arguments: ["task_id", "task"]
     )
     func commentOperationWithItsTaskRuns(name: String) async throws {
@@ -287,15 +287,15 @@ struct AliasExecutionTests {
             let updated = try await Self.run(update, on: fixture.graph)
             #expect(try Self.text(at: "updateComment", "body", in: updated) == CommentTests.editedBody)
             #expect(try await Self.commentCount(ofTask: fixture.task, on: fixture.graph) == 1)
-            let deleted = try await Self.run("removeComment(input: { \(input) }) { deleted }", on: fixture.graph)
-            #expect(try Self.text(at: "removeComment", "deleted", in: deleted) != nil)
+            let trashed = try await Self.run("trashComment(input: { \(input) }) { trashedAt }", on: fixture.graph)
+            #expect(try Self.text(at: "trashComment", "trashedAt", in: trashed) != nil)
             #expect(try await Self.commentCount(ofTask: fixture.task, on: fixture.graph) == 0)
         }
     }
 
     @Test(
         "A comment operation with a task that is not the task of the comment gives NOT_FOUND and writes nothing",
-        arguments: ["updateComment", "removeComment", "undeleteComment"]
+        arguments: ["updateComment", "trashComment", "restoreComment"]
     )
     func commentOperationWithOtherTaskIsNotFound(mutation: String) async throws {
         let directory = try TemporaryDirectory()

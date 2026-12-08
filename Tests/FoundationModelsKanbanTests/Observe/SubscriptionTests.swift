@@ -226,8 +226,8 @@ struct SubscriptionTests {
     ///   - graph: The engine.
     /// - Returns: The response JSON text of the event, with the transaction of the call.
     static func deleteTask(_ task: ULID, on graph: KanbanGraph) async throws -> String {
-        let field = TaskOperationTests.taskField(MutationName.removeTask, of: task)
-        return try await runMutation(field, operation: MutationName.removeTask, of: task, kind: .deleted, on: graph)
+        let field = TaskOperationTests.taskField(MutationName.trashTask, of: task)
+        return try await runMutation(field, operation: MutationName.trashTask, of: task, kind: .trashed, on: graph)
     }
 
     /// Runs one mutation field that changes one task, and gives the event that the call sends.
@@ -315,14 +315,14 @@ struct SubscriptionTests {
         await graph.close()
     }
 
-    @Test("An is:deleted subscription sends the change of a deleteTask, and not the change of an undeleteTask")
+    @Test("An is:trashed subscription sends the change of a deleteTask, and not the change of an restoreTask")
     func deletedFilterLeavesOutUndelete() async throws {
         let directory = try TemporaryDirectory()
         let task = try KanbanGraphTests.writeFixture(inRepoAt: directory.url).task
         let graph = try KanbanGraphTests.makeGraph(at: directory.url)
         let stream = try await Self.subscribe(Self.subscription(HistoryTests.deletedFilterArguments), on: graph)
         let firstDelete = try await Self.deleteTask(task, on: graph)
-        _ = try await CommentTests.run(TaskOperationTests.taskField(MutationName.undeleteTask, of: task), on: graph)
+        _ = try await CommentTests.run(TaskOperationTests.taskField(MutationName.restoreTask, of: task), on: graph)
         let secondDelete = try await Self.deleteTask(task, on: graph)
         let events = try await Self.events(Self.twoEvents, of: stream, afterChangeAt: directory.url)
         #expect(events == [firstDelete, secondDelete])

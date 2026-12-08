@@ -11,8 +11,8 @@ enum LinkField: String, Codable, Sendable, CaseIterable {
     /// A task URL in the body of a live task (plan.md §6.1).
     case body = "BODY"
 
-    /// The line of a tombstoned task that points to the task that a move made (divergence.md E6).
-    case tombstone = "TOMBSTONE"
+    /// The line of a task in the Trash that points to the task that a move made (divergence.md E6).
+    case trashed = "TRASHED"
 }
 
 /// The class of one stored link (divergence.md M9): the GraphQL `LinkStatus` enum.
@@ -167,7 +167,7 @@ extension Graph {
         let body = task.fields.body
         let targets: [(field: LinkField, uris: [NodeURI])] =
             task.fields.isDeleted
-            ? [(.tombstone, MovedTaskLine.targets(in: body))]
+            ? [(.trashed, MovedTaskLine.targets(in: body))]
             : [
                 (.dependsOn, task.dependsOn.compactMap { edge in uri(of: edge, inBoard: key) }),
                 (.assignee, task.assignees.compactMap(\.remoteURI)),

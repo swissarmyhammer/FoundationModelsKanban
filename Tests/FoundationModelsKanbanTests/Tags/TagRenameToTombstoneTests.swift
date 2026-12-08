@@ -12,20 +12,20 @@ import ULID
 ///
 /// Each test runs ``ChangeBuilderTests/baseSetup``, which adds ``TagMutationTests/bug``, in a commit session of the
 /// fixture board. Then the test runs a `tagTask` of the fixture task with `bug` and an `addTag` of
-/// ``TagMutationTests/defect``. For a deleted target, the test also runs a `removeTag` of `defect`.
+/// ``TagMutationTests/defect``. For a deleted target, the test also runs a `trashTag` of `defect`.
 @Suite("Tag rename to a tag that exists")
 struct TagRenameToTombstoneTests {
     /// The local ref of the rename target ``TagMutationTests/defect``.
     static let defectTag = LocalRef.tag(slug: TagMutationTests.defect)
 
     /// The selection of the `updateTag` field of the rename: the id of the tag and the time of its delete.
-    static let renameSelection = "{ id deleted }"
+    static let renameSelection = "{ id trashedAt }"
 
     /// The `delete` values of the patches on a live target after the rename: none. A merge into a live tag writes no
     /// patch on the target.
     static let deletesAfterMerge: [Bool] = []
 
-    /// The `delete` values of the patches on a deleted target after the rename: the `removeTag` of the setup, then the
+    /// The `delete` values of the patches on a deleted target after the rename: the `trashTag` of the setup, then the
     /// `delete: false` of the rename.
     static let deletesAfterRename = [true, false]
 
@@ -46,7 +46,7 @@ struct TagRenameToTombstoneTests {
         isDeleted: Bool,
         inRepoAt directory: TemporaryDirectory
     ) async throws -> (session: CommitSession, task: ULID) {
-        let deleteTarget = TagMutationTests.removeTag(TagMutationTests.defect)
+        let deleteTarget = TagMutationTests.trashTag(TagMutationTests.defect)
         return try await HistoryTests.taggedSession(inRepoAt: directory) { _ in
             [TagMutationTests.addTag(named: TagMutationTests.defect)] + (isDeleted ? [deleteTarget] : [])
         }
@@ -77,7 +77,7 @@ struct TagRenameToTombstoneTests {
     static func expectRename(isDeleted: Bool, writing deletes: [Bool]) async throws {
         let directory = try TemporaryDirectory()
         let renamed = try await renamedSession(isDeleted: isDeleted, inRepoAt: directory).renamed
-        #expect(renamed == ["id": Map(ColumnActorTests.id(of: defectTag)), "deleted": .null])
+        #expect(renamed == ["id": Map(ColumnActorTests.id(of: defectTag)), "trashedAt": .null])
         let patches = try ColumnActorTests.patches(of: defectTag, in: directory)
         #expect(try patches == targetPatches(deleting: deletes))
     }

@@ -133,14 +133,14 @@ struct NextTaskTests {
         #expect(try await fixture.nextTaskULID() == Self.second)
     }
 
-    /// Each filter that names `is:deleted`, with the next task when the first task is deleted and the second task is
+    /// Each filter that names `is:trashed`, with the next task when the first task is deleted and the second task is
     /// assigned to ``alice``.
     static let deletedFilterCases: [(filter: String, next: String?)] = [
-        ("is:deleted", nil),
-        ("is:deleted || @alice", second),
+        ("is:trashed", nil),
+        ("is:trashed || @alice", second),
     ]
 
-    @Test("A filter that names is:deleted gives no deleted task as next", arguments: deletedFilterCases)
+    @Test("A filter that names is:trashed gives no deleted task as next", arguments: deletedFilterCases)
     func deletedFilterGivesNoTombstone(filter: String, next: String?) async throws {
         var fixture = TaskQueryFixture()
         fixture.board.addActor(withSlug: Self.alice, named: "Alice")

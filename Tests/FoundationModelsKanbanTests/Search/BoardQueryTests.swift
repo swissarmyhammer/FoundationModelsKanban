@@ -122,7 +122,7 @@ struct BoardQueryTests {
                 return nil
             }
             let item = NodeSearchItem(of: node, at: slot, in: view)
-            return BoardQuery?.some(filter).matches(item, showingDeleted: true) ? node.ref : nil
+            return BoardQuery?.some(filter).matches(item, showingTrash: true) ? node.ref : nil
         }
     }
 
@@ -513,11 +513,11 @@ struct BoardQueryTests {
         #expect(found == position)
     }
 
-    // MARK: - Deleted tasks
+    // MARK: - Tasks in the Trash
 
-    @Test("A deleted task is hidden, and a query that names the key deleted shows it", arguments: [
-        (nil, [second]), ("is:deleted", [first]), ("is:deleted || not:deleted", [first, second]), ("#DELETED", []),
-        ("^\(first)", []), ("^\(first) is:deleted", [first]),
+    @Test("A task in the Trash is hidden, and a query that names the key trashed shows it", arguments: [
+        (nil, [second]), ("is:trashed", [first]), ("is:trashed || not:trashed", [first, second]), ("#TRASHED", []),
+        ("^\(first)", []), ("^\(first) is:trashed", [first]),
     ] as [(String?, [String])])
     func deletedTasks(filter: String?, expected: [String]) throws {
         var board = ReadinessFixture()

@@ -23,7 +23,8 @@ public struct KanbanOperationTool: GraphQLEndpointTool, OperationDescribing {
     /// The description of the tool for the model.
     static let toolDescription = """
         Read and change the tasks of the kanban board of this repo. list tasks, show task, and search tasks read; \
-        add task, edit task, remove task, tag task, and untag task change one task. run kanban runs one GraphQL \
+        add task, edit task, trash task, restore task, tag task, and untag task change one task. trash task moves a \
+        task to the Trash, and list tasks with the filter is:trashed shows the Trash. run kanban runs one GraphQL \
         document for all other work, for example moveTask, completeTask, a column, a comment, or undoChange.
         """
 
@@ -45,8 +46,9 @@ public struct KanbanOperationTool: GraphQLEndpointTool, OperationDescribing {
             context: KanbanToolContext(graph: graph),
             operations: [
                 AnyOperation(ListTasks.self), AnyOperation(ShowTask.self), AnyOperation(SearchTasks.self),
-                AnyOperation(AddTask.self), AnyOperation(EditTask.self), AnyOperation(RemoveTask.self),
-                AnyOperation(TagTask.self), AnyOperation(UntagTask.self), AnyOperation(RunKanban.self),
+                AnyOperation(AddTask.self), AnyOperation(EditTask.self), AnyOperation(TrashTask.self),
+                AnyOperation(RestoreTask.self), AnyOperation(TagTask.self), AnyOperation(UntagTask.self),
+                AnyOperation(RunKanban.self),
             ],
             resolver: OperationResolver(nouns: [KanbanNoun.task])
         )

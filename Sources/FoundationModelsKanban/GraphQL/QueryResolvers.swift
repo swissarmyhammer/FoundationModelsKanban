@@ -97,8 +97,8 @@ extension GraphNodeObject {
         state.fields.updated
     }
 
-    /// The time of the delete, only on a tombstone.
-    var deleted: DateTime? {
+    /// The time when the node went to the Trash, only on a tombstone.
+    var trashedAt: DateTime? {
         state.fields.deleted
     }
 
@@ -176,7 +176,7 @@ extension BoardView {
     }
 
     /// The tasks of the board, live and tombstoned, in board order. A task list selects from them with a
-    /// ``TaskSelection``, which leaves out the tombstones unless the filter names `deleted` (plan.md §3.3, rule 3).
+    /// ``TaskSelection``, which leaves out the tombstones unless the filter names `trashed` (plan.md §3.3, rule 3).
     var allTasks: [TaskObject] {
         readiness.taskOrder.compactMap { slot in object(at: slot) }
     }
@@ -290,7 +290,7 @@ extension BoardView {
 
 extension BoardView {
     /// Gives the actor of the envelope of an event: the actor of a `Change` or of a timeline entry. A tombstoned actor
-    /// resolves to the tombstone, with `deleted` set (plan.md §5.3, step 5).
+    /// resolves to the tombstone, with `trashedAt` set (plan.md §5.3, step 5).
     ///
     /// - Parameter ref: The local ref of the actor, local to this board.
     /// - Returns: The actor, live or tombstoned.
@@ -422,8 +422,8 @@ extension BoardObject {
     }
 
     /// Resolves `Board.nextTask` (plan.md §6): the first task in board order that has the virtual tag `READY` and
-    /// matches the filter. `READY` is live, not done, and ready, so a filter with `is:deleted` or `#DONE` gives
-    /// no tombstone and no done task.
+    /// matches the filter. `READY` is live, not done, and ready, so a filter with `is:trashed` or `#DONE` gives
+    /// no task in the Trash and no done task.
     ///
     /// - Parameters:
     ///   - context: The context of the call. The field does not read it.
@@ -470,7 +470,7 @@ extension BoardObject {
 
     /// Resolves `Board.tasks`: one page of the tasks that the filter selects, in board order (plan.md §3.3 rule 3,
     /// §6.3). With no filter, the list has each live task, done or not. The list has a tombstone only when the filter
-    /// names `deleted`.
+    /// names `trashed`.
     ///
     /// The GraphQL field is nullable: an error gives `null` for the field and one item in `errors`, and the other
     /// fields of the board keep their data.
@@ -504,7 +504,7 @@ extension TaskHolderObject {
     ///
     /// The list is the same as `Board.tasks` with the filter `<scope> && (<filter>)`, where the scope is the cross
     /// reference to the node. Thus the defaults are the same: with no filter, the node lists each live task that it holds, done or
-    /// not, and a tombstone only when the filter names `deleted`.
+    /// not, and a tombstone only when the filter names `trashed`.
     ///
     /// The GraphQL field is nullable: an error gives `null` for the field and one item in `errors`, and the other
     /// fields keep their data.

@@ -4,7 +4,7 @@ import Foundation
 ///
 /// The selection applies to `Board.tasks`, to `Board.nextTask`, and to the `tasks` fields of `Column`, `Actor`, and
 /// `Tag`. A filter that is empty or does not parse gives `INVALID_FILTER`. A name that names nothing gives no task. A
-/// list leaves out the deleted tasks, unless the filter names the key `deleted` (``BoardQuery/defaultQuery``).
+/// list leaves out the tasks in the Trash, unless the filter names the key `trashed` (``BoardQuery/defaultQuery``).
 struct TaskSelection {
     /// The scope and the filter as one query, or `nil` when the list has neither.
     private let query: BoardQuery?

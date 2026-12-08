@@ -1252,7 +1252,7 @@ struct AddUpdateTaskTests {
         let uri = ColumnActorTests.id(of: TagMutationTests.bugTag)
         let setup = Self.mutation(
             of: TagMutationTests.addTag(named: TagMutationTests.bug),
-            TagMutationTests.removeTag()
+            TagMutationTests.trashTag()
         )
         let change = Self.tagChangeInput(adding: [uri], removing: [uri])
         let error = try await ColumnActorTests.failure(

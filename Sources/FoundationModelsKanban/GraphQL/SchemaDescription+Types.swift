@@ -14,7 +14,7 @@ extension SchemaDescription {
 
     /// The `Query.node` field.
     static let queryNode = """
-        One node of any type by its id, live or deleted. Null when no node has the id. A full URI of a different \
+        One node of any type by its id, live or in the Trash. Null when no node has the id. A full URI of a different \
         board reads that board.
         """
 
@@ -24,7 +24,8 @@ extension SchemaDescription {
 
     /// The `Query.nodes` field.
     static let queryNodes = """
-        The nodes of the ids, in the order of the ids, live or deleted. An id that names no node is not in the list.
+        The nodes of the ids, in the order of the ids, live or in the Trash. An id that names no node is not in the \
+        list.
         """
 
     /// The `ids` argument of `Query.nodes`.
@@ -62,8 +63,11 @@ extension SchemaDescription {
     /// The `updated` field of `Node`.
     static let nodeUpdated = "The time of the last change of the node."
 
-    /// The `deleted` field of `Node`.
-    static let nodeDeleted = "The time of the delete. Null for a live node; a value means that the node is deleted."
+    /// The `trashedAt` field of `Node`.
+    static let nodeTrashedAt = """
+        The time when the node went to the Trash, in ISO 8601 and UTC. Null for a live node; a value means that the \
+        node is in the Trash.
+        """
 
     /// The `version` field of `Node` (divergence.md §18).
     static let nodeVersion = """
@@ -243,7 +247,7 @@ extension SchemaDescription {
     static let taskProgress = "The counts of the checklist lines of the body."
 
     /// The `Task.comments` field.
-    static let taskComments = "The live comments of the task, oldest first. Empty for a deleted task."
+    static let taskComments = "The live comments of the task, oldest first. Empty for a task in the Trash."
 
     /// The `Task.started` field.
     static let taskStarted = """
@@ -261,10 +265,10 @@ extension SchemaDescription {
     static let comment = "A comment on a task, with its author."
 
     /// The `Comment.task` field.
-    static let commentTaskField = "The task of the comment, live or deleted."
+    static let commentTaskField = "The task of the comment, live or in the Trash."
 
     /// The `Comment.author` field.
-    static let commentAuthorField = "The actor that wrote the comment, live or deleted."
+    static let commentAuthorField = "The actor that wrote the comment, live or in the Trash."
 
     // MARK: - Progress
 

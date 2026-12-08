@@ -692,7 +692,7 @@ struct NodesArguments: Codable, Sendable {
 /// (``ListPaging``).
 struct TasksArguments: Codable, Sendable {
     /// The filter, for example `#bug && @alice`, or `nil` for no filter. No filter gives each live task, done or not.
-    /// The list leaves out the tombstoned tasks unless the filter names `deleted` (plan.md §3.3 rule 3, §6.3).
+    /// The list leaves out the tombstoned tasks unless the filter names `trashed` (plan.md §3.3 rule 3, §6.3).
     let filter: String?
 
     /// The most tasks of the page, or `nil` for ``ListPaging/defaultSize``. A value below 1 gives `INVALID_PAGE_SIZE`.
@@ -864,8 +864,8 @@ protocol NodeObject: Sendable {
     /// The time of the last patch of the node.
     var updated: DateTime { get }
 
-    /// The time of the delete, only on a tombstone (plan.md §3.3).
-    var deleted: DateTime? { get }
+    /// The time when the node went to the Trash, only on a tombstone (plan.md §3.3).
+    var trashedAt: DateTime? { get }
 
     /// The version of the node: the ULID of its last event (divergence.md §18), or `nil` for a node that no event
     /// wrote.
@@ -1235,7 +1235,7 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
     ///
     /// - Parameter node: The key path from the object to its value as the `Node` interface type. The interface
     ///   and the object types have different Swift types, so each field reads through this key path.
-    /// - Returns: The fields `id`, `body`, `created`, `updated`, `deleted`, and `version`.
+    /// - Returns: The fields `id`, `body`, `created`, `updated`, `trashedAt`, and `version`.
     @FieldComponentBuilder<Object, KanbanContext>
     private static func nodeFields<Object: Sendable>(
         of node: KeyPath<Object, any NodeObject>
@@ -1244,7 +1244,7 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
         Field("body", at: node.appending(path: \.body)).description(SchemaDescription.nodeBody)
         Field("created", at: node.appending(path: \.created)).description(SchemaDescription.nodeCreated)
         Field("updated", at: node.appending(path: \.updated)).description(SchemaDescription.nodeUpdated)
-        Field("deleted", at: node.appending(path: \.deleted)).description(SchemaDescription.nodeDeleted)
+        Field("trashedAt", at: node.appending(path: \.trashedAt)).description(SchemaDescription.nodeTrashedAt)
         Field("version", at: node.appending(path: \.version)).description(SchemaDescription.nodeVersion)
     }
 

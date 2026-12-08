@@ -13,11 +13,11 @@ extension MutationName {
     /// operations (answer K1, 2026-12-07) removed `renameTag`, and `updateTag` took its `board` field.
     static let updateTag = "updateTag"
 
-    /// The mutation that makes a tag a tombstone.
-    static let removeTag = "removeTag"
+    /// The mutation that moves a tag to the Trash.
+    static let trashTag = "trashTag"
 
-    /// The mutation that makes a tombstoned tag live again.
-    static let undeleteTag = "undeleteTag"
+    /// The mutation that puts a tag back from the Trash.
+    static let restoreTag = "restoreTag"
 }
 
 // MARK: - Arguments
@@ -67,16 +67,16 @@ private struct UpdateTagInput: ChangedColorInput, ChangedBodyInput, TargetBoardI
     let board: String?
 }
 
-/// The `removeTag` mutation, for its `input` type `RemoveTagInput`.
-private enum RemoveTagMutation: SharedInputMutation {
+/// The `trashTag` mutation, for its `input` type `TrashTagInput`.
+private enum TrashTagMutation: SharedInputMutation {
     /// The name of the mutation.
-    static let name = MutationName.removeTag
+    static let name = MutationName.trashTag
 }
 
-/// The `undeleteTag` mutation, for its `input` type `UndeleteTagInput`.
-private enum UndeleteTagMutation: SharedInputMutation {
+/// The `restoreTag` mutation, for its `input` type `RestoreTagInput`.
+private enum RestoreTagMutation: SharedInputMutation {
     /// The name of the mutation.
-    static let name = MutationName.undeleteTag
+    static let name = MutationName.restoreTag
 }
 
 // MARK: - Resolvers
@@ -150,31 +150,31 @@ extension KanbanResolver {
         return tag
     }
 
-    /// Resolves `Mutation.removeTag`: makes the tag a tombstone (plan.md §3.3). A renamed slug names the rename
-    /// target, so the target gets the tombstone (plan.md §6.2).
+    /// Resolves `Mutation.trashTag`: moves the tag to the Trash, as a tombstone (plan.md §3.3). A renamed slug names
+    /// the rename target, so the target goes to the Trash (plan.md §6.2).
     ///
     /// - Parameters:
     ///   - context: The context of the call.
     ///   - arguments: The tag.
-    /// - Returns: The tombstone, with `deleted` set.
+    /// - Returns: The tombstone, with `trashedAt` set.
     /// - Throws: ``KanbanError/notFound(type:reference:)`` when no live tag has the id.
-    fileprivate func removeTag(
+    fileprivate func trashTag(
         context: KanbanContext,
-        arguments: InputArguments<NodeReferenceInput<RemoveTagMutation>>
+        arguments: InputArguments<NodeReferenceInput<TrashTagMutation>>
     ) async throws -> TagObject? {
         try await changeDeleted(to: true, ofType: .tag, context: context, arguments)
     }
 
-    /// Resolves `Mutation.undeleteTag`: makes a tombstoned tag live again. A live tag does not change.
+    /// Resolves `Mutation.restoreTag`: puts the tag back from the Trash. A live tag does not change.
     ///
     /// - Parameters:
     ///   - context: The context of the call.
     ///   - arguments: The tag.
     /// - Returns: The live tag.
     /// - Throws: ``KanbanError/notFound(type:reference:)`` when no tag has the id.
-    fileprivate func undeleteTag(
+    fileprivate func restoreTag(
         context: KanbanContext,
-        arguments: InputArguments<NodeReferenceInput<UndeleteTagMutation>>
+        arguments: InputArguments<NodeReferenceInput<RestoreTagMutation>>
     ) async throws -> TagObject? {
         try await changeDeleted(to: false, ofType: .tag, context: context, arguments)
     }
@@ -208,7 +208,7 @@ extension WorkingCopy {
             try addNode(ref, setting: values, body: body, at: time)
             return ref
         }
-        return try undeleteTag(redirectedFrom: ref, at: time)
+        return try restoreTag(redirectedFrom: ref, at: time)
     }
 
     /// Follows the rename redirect from a tag that the graph has, and makes the tag at the end of the chain live
@@ -223,7 +223,7 @@ extension WorkingCopy {
     ///   - time: The time of the change.
     /// - Returns: The local ref of the tag at the end of the rename chain.
     /// - Throws: An ``EventError`` when the patch breaks a rule of the log.
-    private mutating func undeleteTag(redirectedFrom ref: LocalRef, at time: DateTime) throws(EventError) -> LocalRef {
+    private mutating func restoreTag(redirectedFrom ref: LocalRef, at time: DateTime) throws(EventError) -> LocalRef {
         let target = graph.tagRef(redirectedFrom: ref)
         if graph.node(for: target)?.state.fields.isDeleted == true {
             try apply(PatchInput(node: target, delete: false), at: time)
@@ -239,7 +239,7 @@ extension WorkingCopy {
     ///
     /// A rename to a slug that the graph has is a merge: patch 1 is not written. The merge writes a patch on the target
     /// only when the end of the rename chain of that slug is a tombstone: that tag gets a `delete: false` patch before
-    /// patch 2, from ``undeleteTag(redirectedFrom:at:)``. A merge into a live tag writes no patch on the target. A
+    /// patch 2, from ``restoreTag(redirectedFrom:at:)``. A merge into a live tag writes no patch on the target. A
     /// rename to the slug of the tag itself writes nothing.
     ///
     /// - Parameters:
@@ -255,7 +255,7 @@ extension WorkingCopy {
             return source
         }
         if graph.hasNode(target) {
-            _ = try undeleteTag(redirectedFrom: target, at: time)
+            _ = try restoreTag(redirectedFrom: target, at: time)
         } else {
             let color = (graph.node(for: source)?.state as? TagNode)?.resolvedColor
             let values = [String: PatchValue](
@@ -347,8 +347,8 @@ extension Graph {
 // MARK: - Schema
 
 extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanContext {
-    /// Adds the tag mutations and their `input` types (plan.md §4.2). The delete and the undelete mutations use the
-    /// `input` types of ``NodeReferenceInput``, `RemoveTagInput` and `UndeleteTagInput` (EXTRAS-9 rule 7).
+    /// Adds the tag mutations and their `input` types (plan.md §4.2). The trash and the restore mutations use the
+    /// `input` types of ``NodeReferenceInput``, `TrashTagInput` and `RestoreTagInput` (EXTRAS-9 rule 7).
     ///
     /// - Returns: This builder, for method chaining.
     func addTagMutations() -> Self {
@@ -369,8 +369,8 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
                 Self.makeTargetBoardField()
             }
             .description(SchemaDescription.updateTagInput)
-            Self.makeNodeReferenceInput(of: RemoveTagMutation.self)
-            Self.makeNodeReferenceInput(of: UndeleteTagMutation.self)
+            Self.makeNodeReferenceInput(of: TrashTagMutation.self)
+            Self.makeNodeReferenceInput(of: RestoreTagMutation.self)
         }
         .addMutation {
             Self.mutationField(MutationName.addTag, at: KanbanResolver.addTag, description: SchemaDescription.addTag)
@@ -380,14 +380,14 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
                 description: SchemaDescription.updateTag
             )
             Self.mutationField(
-                MutationName.removeTag,
-                at: KanbanResolver.removeTag,
-                description: SchemaDescription.removeTag
+                MutationName.trashTag,
+                at: KanbanResolver.trashTag,
+                description: SchemaDescription.trashTag
             )
             Self.mutationField(
-                MutationName.undeleteTag,
-                at: KanbanResolver.undeleteTag,
-                description: SchemaDescription.undeleteTag
+                MutationName.restoreTag,
+                at: KanbanResolver.restoreTag,
+                description: SchemaDescription.restoreTag
             )
         }
     }

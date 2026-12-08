@@ -453,64 +453,64 @@ struct ColumnActorTests {
         #expect(error == .notFound(type: .column, reference: Self.qaSlug))
     }
 
-    // MARK: - removeColumn and undeleteColumn
+    // MARK: - trashColumn and restoreColumn
 
-    @Test("removeColumn on an empty column writes delete true and returns the tombstone")
+    @Test("trashColumn on an empty column writes delete true and returns the tombstone")
     func deleteEmptyColumn() async throws {
         let directory = try TemporaryDirectory()
-        let mutation = "mutation { \(Self.addQA) removeColumn(\(Self.qaReference)) { id deleted } }"
+        let mutation = "mutation { \(Self.addQA) trashColumn(\(Self.qaReference)) { id trashedAt } }"
         let response = try await Self.respond(to: mutation, onFixtureIn: directory)
         let qa = Self.id(of: Self.qaColumn)
         let added = AddUpdateTaskTests.idJSON(of: Self.qaColumn)
-        let deleted = #"{"deleted":"\#(KanbanGraphTests.time.rfc3339)","id":"\#(qa)"}"#
+        let trashed = #"{"id":"\#(qa)","trashedAt":"\#(KanbanGraphTests.time.rfc3339)"}"#
         #expect(
             KanbanGraphTests.withoutTransaction(response)
-                == #"{"data":{"addColumn":\#(added),"removeColumn":\#(deleted)}}"#
+                == #"{"data":{"addColumn":\#(added),"trashColumn":\#(trashed)}}"#
         )
         #expect(try Self.lastPatch(of: Self.qaColumn, isDelete: true, in: directory))
     }
 
-    @Test("removeColumn on a column with a live task gives COLUMN_NOT_EMPTY and writes nothing")
+    @Test("trashColumn on a column with a live task gives COLUMN_NOT_EMPTY and writes nothing")
     func removeColumnWithTask() async throws {
         let directory = try TemporaryDirectory()
         let error = try await Self.failure(
-            of: #"mutation { removeColumn(input: { id: "todo" }) { id } }"#,
+            of: #"mutation { trashColumn(input: { id: "todo" }) { id } }"#,
             in: directory
         )
         #expect(error == .columnNotEmpty(column: "todo", liveTaskCount: Self.fixtureTaskCount))
     }
 
-    @Test("removeColumn with an id that names no column gives NOT_FOUND and writes nothing")
+    @Test("trashColumn with an id that names no column gives NOT_FOUND and writes nothing")
     func removeColumnNotFound() async throws {
         let directory = try TemporaryDirectory()
-        let error = try await Self.failure(of: "mutation { removeColumn(\(Self.qaReference)) { id } }", in: directory)
+        let error = try await Self.failure(of: "mutation { trashColumn(\(Self.qaReference)) { id } }", in: directory)
         #expect(error == .notFound(type: .column, reference: Self.qaSlug))
     }
 
-    @Test("undeleteColumn on a tombstone writes delete false and returns the live column")
-    func undeleteColumn() async throws {
+    @Test("restoreColumn on a tombstone writes delete false and returns the live column")
+    func restoreColumn() async throws {
         let directory = try TemporaryDirectory()
-        let mutation = "mutation { \(Self.addQA) removeColumn(\(Self.qaReference)) { id } "
-            + "undeleteColumn(\(Self.qaReference)) { name deleted } }"
+        let mutation = "mutation { \(Self.addQA) trashColumn(\(Self.qaReference)) { id } "
+            + "restoreColumn(\(Self.qaReference)) { name trashedAt } }"
         let response = try await Self.respond(to: mutation, onFixtureIn: directory)
         let qa = AddUpdateTaskTests.idJSON(of: Self.qaColumn)
-        let undeleted = #"{"deleted":null,"name":"\#(Self.qaName)"}"#
+        let undeleted = #"{"name":"\#(Self.qaName)","trashedAt":null}"#
         #expect(
             KanbanGraphTests.withoutTransaction(response)
-                == #"{"data":{"addColumn":\#(qa),"removeColumn":\#(qa),"undeleteColumn":\#(undeleted)}}"#
+                == #"{"data":{"addColumn":\#(qa),"restoreColumn":\#(undeleted),"trashColumn":\#(qa)}}"#
         )
         #expect(try Self.lastPatch(of: Self.qaColumn, isDelete: false, in: directory))
     }
 
-    @Test("undeleteColumn on a live column writes nothing and returns the column")
+    @Test("restoreColumn on a live column writes nothing and returns the column")
     func undeleteLiveColumn() async throws {
         let directory = try TemporaryDirectory()
         let response = try await Self.respondWritingNothing(
-            to: #"mutation { undeleteColumn(input: { id: "todo" }) { name deleted } }"#,
+            to: #"mutation { restoreColumn(input: { id: "todo" }) { name trashedAt } }"#,
             in: directory
         )
-        let column = #"{"deleted":null,"name":"\#(KanbanGraphTests.todoName)"}"#
-        #expect(response == #"{"data":{"undeleteColumn":\#(column)}}"#)
+        let column = #"{"name":"\#(KanbanGraphTests.todoName)","trashedAt":null}"#
+        #expect(response == #"{"data":{"restoreColumn":\#(column)}}"#)
     }
 
     // MARK: - addActor
@@ -576,12 +576,12 @@ struct ColumnActorTests {
         let directory = try TemporaryDirectory()
         let graph = try Self.makeFixtureGraph(in: directory).graph
         _ = try await KanbanGraphTests.execute(Self.addAlice, on: graph)
-        _ = try await KanbanGraphTests.execute("mutation { removeActor(\(Self.aliceReference)) { id } }", on: graph)
-        let mutation = #"mutation { addActor(input: { id: "\#(Self.aliceSlug)", ensure: true }) { name deleted } }"#
+        _ = try await KanbanGraphTests.execute("mutation { trashActor(\(Self.aliceReference)) { id } }", on: graph)
+        let mutation = #"mutation { addActor(input: { id: "\#(Self.aliceSlug)", ensure: true }) { name trashedAt } }"#
         let response = try await KanbanGraphTests.execute(mutation, on: graph)
         #expect(
             KanbanGraphTests.withoutTransaction(response)
-                == #"{"data":{"addActor":{"deleted":null,"name":"\#(Self.aliceName)"}}}"#
+                == #"{"data":{"addActor":{"name":"\#(Self.aliceName)","trashedAt":null}}}"#
         )
         #expect(try Self.lastPatch(of: Self.alice, isDelete: false, in: directory))
     }
@@ -605,7 +605,7 @@ struct ColumnActorTests {
         #expect(error == .invalidSlug(name: Self.emptySlugName))
     }
 
-    // MARK: - updateActor, removeActor, and undeleteActor
+    // MARK: - updateActor, trashActor, and restoreActor
 
     @Test("updateActor changes the name, the color, and the body, and keeps the id")
     func updateActor() async throws {
@@ -653,31 +653,31 @@ struct ColumnActorTests {
         )
     }
 
-    @Test("removeActor writes delete true and returns the tombstone")
-    func removeActor() async throws {
+    @Test("trashActor writes delete true and returns the tombstone")
+    func trashActor() async throws {
         let directory = try TemporaryDirectory()
-        let mutation = "mutation { \(Self.addAliceField) removeActor(\(Self.aliceReference)) { deleted } }"
+        let mutation = "mutation { \(Self.addAliceField) trashActor(\(Self.aliceReference)) { trashedAt } }"
         let response = try await Self.respond(to: mutation, onFixtureIn: directory)
-        let deleted = #"{"deleted":"\#(KanbanGraphTests.time.rfc3339)"}"#
+        let trashed = #"{"trashedAt":"\#(KanbanGraphTests.time.rfc3339)"}"#
         #expect(
             KanbanGraphTests.withoutTransaction(response)
-                == #"{"data":{"addActor":\#(Self.addedAliceJSON),"removeActor":\#(deleted)}}"#
+                == #"{"data":{"addActor":\#(Self.addedAliceJSON),"trashActor":\#(trashed)}}"#
         )
         #expect(try Self.lastPatch(of: Self.alice, isDelete: true, in: directory))
     }
 
-    @Test("undeleteActor on a tombstone writes delete false and returns the live actor")
-    func undeleteActor() async throws {
+    @Test("restoreActor on a tombstone writes delete false and returns the live actor")
+    func restoreActor() async throws {
         let directory = try TemporaryDirectory()
         let graph = try Self.makeFixtureGraph(in: directory).graph
         _ = try await KanbanGraphTests.execute(Self.addAlice, on: graph)
-        _ = try await KanbanGraphTests.execute("mutation { removeActor(\(Self.aliceReference)) { id } }", on: graph)
+        _ = try await KanbanGraphTests.execute("mutation { trashActor(\(Self.aliceReference)) { id } }", on: graph)
         #expect(try Self.lastPatch(of: Self.alice, isDelete: true, in: directory))
-        let mutation = "mutation { undeleteActor(\(Self.aliceReference)) { name deleted } }"
+        let mutation = "mutation { restoreActor(\(Self.aliceReference)) { name trashedAt } }"
         let response = try await KanbanGraphTests.execute(mutation, on: graph)
         #expect(
             KanbanGraphTests.withoutTransaction(response)
-                == #"{"data":{"undeleteActor":{"deleted":null,"name":"\#(Self.aliceName)"}}}"#
+                == #"{"data":{"restoreActor":{"name":"\#(Self.aliceName)","trashedAt":null}}}"#
         )
         #expect(try Self.lastPatch(of: Self.alice, isDelete: false, in: directory))
     }

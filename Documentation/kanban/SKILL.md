@@ -30,7 +30,8 @@ In the `runCode` tool, the `kanban` tool has one function for each operation, fo
 | `searchTasks` | Ranks the tasks for a query. | `query`, `filter`, `board`, `limit`, `cursor` |
 | `addTask` | Makes a task. | `title`, `body`, `column`, `ordinal`, `assignees`, `tags`, `dependsOn`, `board`, `priority` |
 | `editTask` | Changes the given fields of one task. A `column` moves the task to the end of that column. | `id`, `title`, `body`, `assignees`, `addTags`, `removeTags`, `dependsOn`, `column`, `priority`, `ifVersion` |
-| `removeTask` | Makes the task a tombstone. | `id` |
+| `trashTask` | Moves the task to the Trash. `removeTask` and `deleteTask` are its other names. | `id` |
+| `restoreTask` | Puts the task back from the Trash. | `id` |
 | `tagTask`, `untagTask` | Adds or removes the given tags. | `id`, `tags` |
 | `runKanban` | Runs one GraphQL document, for all other work. | `query`, `variables`, `operationName` |
 
@@ -220,13 +221,13 @@ return { titles, prefix: prefix.errors[0].extensions.code };
 
 - Only the full URI can name a task on a different board. Each other ref names a task of the current board, or of the board that the `board` field names. A short ref never names a task on a different board.
 - A ULID or a short id wins over a title slug.
-- Two tasks can have the same short id or the same title slug. Then the ref names the first match: a live task before a deleted task, then the lowest ULID. The response gives a warning.
+- Two tasks can have the same short id or the same title slug. Then the ref names the first match: a live task before a task in the Trash, then the lowest ULID. The response gives a warning.
 - A ULID prefix that two or more tasks have gives `AMBIGUOUS_ID`. The message lists the matching ids. Send the full id.
 - A column, an actor, or a tag ref is its slug or its name, for example `doing` or `Doing`.
 
 ## Dependencies
 
-A dependency blocks a task when it is not done, or when it leads back to the task through dependencies. A dependency on a deleted task is ignored. A task is done when it is in the last column (the column with the highest `order`).
+A dependency blocks a task when it is not done, or when it leads back to the task through dependencies. A dependency on a task in the Trash is ignored. A task is done when it is in the last column (the column with the highest `order`).
 
 - Put the dependencies in `dependsOn`. The input name `blockedBy` also works, but `dependsOn` is the correct name.
 - A dependency on a task of the same board can be each ref of the table above. A dependency on a task of a different repo must be the full `kanban://<board-key>/task/<ULID>` URI.
@@ -303,9 +304,9 @@ The tool calculates these tags. A filter uses them as `#READY`, `#DONE`, and so 
 | Tag | The task |
 |---|---|
 | `READY` | is live and not done, and no dependency blocks it. |
-| `BLOCKED` | is live, and a dependency that is not deleted is not done or leads back to the task. |
+| `BLOCKED` | is live, and a dependency that is not in the Trash is not done or leads back to the task. |
 | `CONFLICT` | has a conflict block in its body, from a merge of two body changes. |
-| `DELETED` | is deleted. A list shows a deleted task only with `is:deleted` in the filter. |
+| `TRASHED` | is in the Trash. A list shows a task in the Trash only with `is:trashed` in the filter. |
 | `DONE` | is live, and it is in the terminal column: the last column. |
 | `HIGH` | is in the first third of the open tasks, in board order. |
 | `MEDIUM` | is in the second third of the open tasks. |
@@ -355,7 +356,7 @@ On a board:
 - A tag matches as it is: `#needs_review` and `#needs-review` are different tags. The slug of a tag has `-`, so write `#needs-review`.
 - `type` is the node type: `type:task`, `type:column`, `type:tag`, `type:actor`, `type:comment`, or `type:board`. Use it with `history`.
 - `searchTasks` ranks, and a plain word of its `query` only ranks there. A `filter` tests each item, so the text must have each plain word; this is also true for the `filter` of `searchTasks`. Thus `tasks` and `searchTasks` can give different tasks for the same words.
-- A list with no filter gives each task that is not deleted, also the done tasks. Use `!#DONE` for the open tasks.
+- A list with no filter gives each task that is not in the Trash, also the done tasks. Use `!#DONE` for the open tasks. `is:trashed` lists the Trash.
 - A filter that does not parse gives `INVALID_FILTER`, with the position and a correct example.
 
 ```js
@@ -441,25 +442,25 @@ return r.data;
 await tools.kanban.runKanban({ query: `mutation { addTask(input: { title: "A wrong task" }) { title } }` });
 const undo = await tools.kanban.runKanban({ query: `mutation { undoChange(input: {}) { ops } }` });
 const history = await tools.kanban.runKanban({ query: `{ board { history(first: 2) { items { ops undone } } } }` });
-const deleted = await tools.kanban.runKanban({ query: `{ board { tasks(filter: "is:deleted") { items { title } } } }` });
+const trashed = await tools.kanban.runKanban({ query: `{ board { tasks(filter: "is:trashed") { items { title } } } }` });
 const redo = await tools.kanban.runKanban({ query: `mutation { redoChange(input: {}) { ops } }` });
 const back = await tools.kanban.runKanban({ query: `{ board { task(id: "a-wrong-task") { title } } }` });
 return {
   undo: undo.data.undoChange.ops,
   history: history.data.board.history.items,
-  deleted: deleted.data.board.tasks.items.map(t => t.title),
+  trashed: trashed.data.board.tasks.items.map(t => t.title),
   redo: redo.data.redoChange.ops,
   back: back.data.board.task.title
 };
 ```
 
 ```json
-{"back":"A wrong task","deleted":["A wrong task"],"history":[{"ops":["undoChange"],"undone":false},{"ops":["addTask"],"undone":true}],"redo":["redoChange"],"undo":["undoChange"]}
+{"back":"A wrong task","history":[{"ops":["undoChange"],"undone":false},{"ops":["addTask"],"undone":true}],"redo":["redoChange"],"trashed":["A wrong task"],"undo":["undoChange"]}
 ```
 
 ## Forgiving names
 
-`tasks`, `task`, and `searchTasks` are also root fields. Each one takes `board`, and no `board` reads the current board. `removeTask` deletes a task (it becomes a tombstone), and `removeTasks` deletes a list of tasks in one transaction.
+`tasks`, `task`, and `searchTasks` are also root fields. Each one takes `board`, and no `board` reads the current board. `trashTask(input: { id })` moves a task to the Trash, and `trashTasks(input: { ids })` moves a list of tasks in one transaction. `restoreTask` and `restoreTasks` put them back. A column, a comment, a tag, and an actor have `trash<Noun>` and `restore<Noun>` too; only an empty column can go to the Trash.
 
 The tool accepts a name that is close enough, for example `createTask`, `task_id`, `labels`, or `status`. It rewrites the name to the canonical name, and `extensions.rewrites` tells you the change. Use the canonical names of this skill: a name that is close to two names gives `AMBIGUOUS_NAME`. A removed parameter of the old Rust kanban (for example `project` or `due`) gives the warning `REMOVED_PARAMETER`, and the call ignores it.
 

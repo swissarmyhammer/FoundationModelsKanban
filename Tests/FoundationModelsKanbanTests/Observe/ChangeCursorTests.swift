@@ -413,13 +413,13 @@ struct ChangeCursorTests {
         )
         let ulid = try AddUpdateTaskTests.firstTask(in: task)
         _ = try await Self.retitle(ulid, to: KanbanGraphTests.laterTitle, on: graph)
-        _ = try await CommentTests.run(TaskOperationTests.taskField(MutationName.removeTask, of: ulid), on: graph)
-        _ = try await CommentTests.run(TaskOperationTests.taskField(MutationName.undeleteTask, of: ulid), on: graph)
+        _ = try await CommentTests.run(TaskOperationTests.taskField(MutationName.trashTask, of: ulid), on: graph)
+        _ = try await CommentTests.run(TaskOperationTests.taskField(MutationName.restoreTask, of: ulid), on: graph)
         let events = try await SubscriptionTests.events(6, of: stream, afterChangeAt: directory.url)
         for event in events {
             #expect(try Self.ids("added", of: event) == Self.updateIDs(ofKinds: [.created, .restored], in: event))
             #expect(try Self.ids("changed", of: event) == Self.updateIDs(ofKinds: [.updated], in: event))
-            #expect(try Self.ids("removed", of: event) == Self.updateIDs(ofKinds: [.deleted], in: event))
+            #expect(try Self.ids("removed", of: event) == Self.updateIDs(ofKinds: [.trashed], in: event))
         }
         let actor = ColumnActorTests.id(of: KanbanGraphTests.sessionActor.ref)
         #expect(try Set(Self.ids("added", of: events[0])).isSuperset(of: [task, actor]))

@@ -79,7 +79,7 @@ struct RemoteAssigneeFeedTests {
 
     @Test("A delete of a remote assignee actor gives an update event, and Task.assignees leaves the actor out")
     func deleteOfRemoteAssigneeGivesUpdate() async throws {
-        let run = try await Self.run(MutationName.removeActor)
+        let run = try await Self.run(MutationName.trashActor)
         let fields = #"[{"name":"assignees","removed":["\#(run.actor)"]}]"#
         #expect(run.event == Self.updateEvent(of: run.task, fields: fields, assignees: "[]"))
     }

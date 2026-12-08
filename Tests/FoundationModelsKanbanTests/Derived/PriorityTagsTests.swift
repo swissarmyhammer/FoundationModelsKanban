@@ -84,7 +84,7 @@ struct PriorityTagsTests {
         var board = ReadinessFixture()
         try board.addTask(withULID: ReadinessFixture.first, fields: ReadinessFixture.fields(isDeleted: true))
         try board.addTask(withULID: ReadinessFixture.second)
-        #expect(try VirtualTagsTests.tags(ofTask: ReadinessFixture.first, on: board) == [.deleted])
+        #expect(try VirtualTagsTests.tags(ofTask: ReadinessFixture.first, on: board) == [.trashed])
         #expect(try Self.priority(ofTask: ReadinessFixture.second, on: board) == [.high])
     }
 

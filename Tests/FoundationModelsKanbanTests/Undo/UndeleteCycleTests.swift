@@ -5,7 +5,7 @@ import ULID
 @testable import FoundationModelsKanban
 
 /// Tests the `dependsOn` cycle rule when a tombstoned task becomes live again (plan.md §3.3 rule 6, divergence.md X7):
-/// `undeleteTask`, and an `undoChange` of a `deleteTask`, run the same cycle check as a write of `dependsOn`.
+/// `restoreTask`, and an `undoChange` of a `deleteTask`, run the same cycle check as a write of `dependsOn`.
 ///
 /// Each test makes the example of divergence.md X7. A depends on B, and B depends on C. Then B is deleted, and C gets
 /// a dependency on A. The cycle A → B → C → A is not there while B is a tombstone, and it comes back when B is live
@@ -54,7 +54,7 @@ struct UndeleteCycleTests {
     static func makeExample(dependingOn c: String, in root: URL, on graph: KanbanGraph) async throws -> Example {
         let b = try await CrossRepoFixture.addTask(dependingOn: c, on: graph)
         let a = try await CrossRepoFixture.addTask(dependingOn: b, on: graph)
-        try await CrossRepoUndoTests.runWithNoErrors(CommentTests.nodeField(MutationName.removeTask, naming: b), on: graph)
+        try await CrossRepoUndoTests.runWithNoErrors(CommentTests.nodeField(MutationName.trashTask, naming: b), on: graph)
         let deleteTransaction = try CrossRepoUndoTests.lastEvent(ofTask: b, inRepoAt: root).txn
         try await CrossRepoUndoTests.runWithNoErrors(CrossRepoCycleTests.dependencyField(from: c, to: a), on: graph)
         return Example(a: a, b: b, c: c, deleteTransaction: deleteTransaction)
@@ -116,12 +116,12 @@ struct UndeleteCycleTests {
         #expect(try CrossRepoUndoTests.lastEvent(ofTask: example.b, inRepoAt: root).patch.delete == true)
     }
 
-    /// Makes the `undeleteTask` field of B.
+    /// Makes the `restoreTask` field of B.
     ///
     /// - Parameter example: The tasks of the example.
     /// - Returns: The field, with the selection `{ id }`.
     static func undeleteField(of example: Example) -> String {
-        CommentTests.nodeField(MutationName.undeleteTask, naming: example.b)
+        CommentTests.nodeField(MutationName.restoreTask, naming: example.b)
     }
 
     /// Reads the logs of both repos of a cross-board test.
@@ -135,9 +135,9 @@ struct UndeleteCycleTests {
 
     // MARK: - Tests
 
-    @Test("undeleteTask of B after C depends on A gives DEPENDENCY_CYCLE, writes nothing, and B stays deleted")
+    @Test("restoreTask of B after C depends on A gives DEPENDENCY_CYCLE, writes nothing, and B stays deleted")
     func undeleteThatClosesCycleIsRefused() async throws {
-        try await Self.expectOneBoardCycle(of: MutationName.undeleteTask, running: Self.undeleteField(of:))
+        try await Self.expectOneBoardCycle(of: MutationName.restoreTask, running: Self.undeleteField(of:))
     }
 
     @Test("undo of the delete of B after C depends on A gives DEPENDENCY_CYCLE and writes nothing")
@@ -147,7 +147,7 @@ struct UndeleteCycleTests {
         }
     }
 
-    @Test("undeleteTask of B gives DEPENDENCY_CYCLE when C is a task of a related board, and writes to no board")
+    @Test("restoreTask of B gives DEPENDENCY_CYCLE when C is a task of a related board, and writes to no board")
     func crossBoardUndeleteThatClosesCycleIsRefused() async throws {
         let repos = try await CrossRepoFixture.SideBySide.make()
         let app = try GitGraphFixture.makeGraph(at: repos.app)
@@ -155,7 +155,7 @@ struct UndeleteCycleTests {
         let example = try await Self.makeExample(dependingOn: c, in: repos.app, on: app)
         let before = try Self.logTexts(of: repos)
         try ErrorCoverageTests.expectFailure(
-            of: MutationName.undeleteTask,
+            of: MutationName.restoreTask,
             in: try await CommentTests.run(Self.undeleteField(of: example), on: app),
             giving: try Self.cycle(of: example, showingC: c),
             coded: "DEPENDENCY_CYCLE"

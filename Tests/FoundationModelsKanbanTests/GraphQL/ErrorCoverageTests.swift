@@ -143,7 +143,7 @@ struct ErrorCoverageTests {
         )
     }
 
-    /// Makes the `removeColumn` field that names the fixture column `todo`. The column holds the fixture task, so the
+    /// Makes the `trashColumn` field that names the fixture column `todo`. The column holds the fixture task, so the
     /// field fails with `COLUMN_NOT_EMPTY`.
     ///
     /// - Returns: The field, and the error that it must give.
@@ -151,7 +151,7 @@ struct ErrorCoverageTests {
     static func deleteTodoField() throws -> (field: String, expected: KanbanError) {
         let column = try #require(KanbanGraphTests.todoColumn.localID)
         let expected = KanbanError.columnNotEmpty(column: column, liveTaskCount: ColumnActorTests.fixtureTaskCount)
-        return (CommentTests.nodeField("removeColumn", naming: column), expected)
+        return (CommentTests.nodeField("trashColumn", naming: column), expected)
     }
 
     // MARK: - One test for each code
@@ -204,7 +204,7 @@ struct ErrorCoverageTests {
         let deleteTodo = try Self.deleteTodoField()
         let response = try await Self.respond(toMutationOf: deleteTodo.field)
         let expected = deleteTodo.expected
-        try Self.expectFailure(of: "removeColumn", in: response, giving: expected, coded: "COLUMN_NOT_EMPTY")
+        try Self.expectFailure(of: "trashColumn", in: response, giving: expected, coded: "COLUMN_NOT_EMPTY")
     }
 
     @Test("DEPENDENCY_CYCLE comes back with its message, the path, and extensions.code")
@@ -335,7 +335,7 @@ struct ErrorCoverageTests {
         let added = try KanbanGraphTests.data(of: response)["addColumn"] as? [String: String]
         #expect(added == ["id": ColumnActorTests.id(of: ColumnActorTests.qaColumn)])
         let expected = deleteTodo.expected
-        try Self.expectFailure(of: "removeColumn", in: response, giving: expected, coded: "COLUMN_NOT_EMPTY")
+        try Self.expectFailure(of: "trashColumn", in: response, giving: expected, coded: "COLUMN_NOT_EMPTY")
         #expect(try ColumnActorTests.patches(of: ColumnActorTests.qaColumn, in: directory).map(\.node) == [
             ColumnActorTests.qaColumn,
         ])

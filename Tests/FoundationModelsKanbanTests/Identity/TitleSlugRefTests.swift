@@ -169,7 +169,7 @@ struct TitleSlugRefTests {
     @Test("A tombstone with the shared title slug comes after the live task, also when its ULID is lower")
     func tombstoneComesAfterLiveTask() async throws {
         let graph = try KanbanGraphTests.makeGraph(at: directory.url)
-        let deletion = CommentTests.nodeField(MutationName.removeTask, naming: first.ulidString)
+        let deletion = CommentTests.nodeField(MutationName.trashTask, naming: first.ulidString)
         _ = try await KanbanGraphTests.execute(AddUpdateTaskTests.mutation(of: deletion), on: graph)
         let field = CommentTests.nodeField("completeTask", naming: Self.sharedSlug)
         let response = try await KanbanGraphTests.execute(AddUpdateTaskTests.mutation(of: field), on: graph)

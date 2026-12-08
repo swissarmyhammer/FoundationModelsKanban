@@ -17,6 +17,10 @@ enum KanbanToolSelection {
         blockedBy { id title } comments { id body author { name } }
         """
 
+    /// The fields of a task that goes to the Trash or comes back: the short facts, and the time when it went to the
+    /// Trash.
+    static let trashedTask = "id shortId title trashedAt"
+
     /// The selection of a page of tasks.
     static let taskPage = "{ items { \(listedTask) } nextCursor unknownKeys }"
 
@@ -229,21 +233,59 @@ extension EditTask {
     }
 }
 
+/// The operation `trash task`: the mutation `trashTask` (decision of the user, 2026-12-07). The noun table gives it
+/// the other verbs `remove`, `delete`, `rm`, and `del`. The task can come back, so the operation changes and does not
+/// delete.
 @Generable
 @Operation(
-    verb: "remove", noun: "task",
-    description: "Removes one task: it becomes a tombstone, and the lists no longer show it. undeleteTask restores it.",
-    facts: [.delete])
-struct RemoveTask {
+    verb: "trash", noun: "task",
+    description: """
+        Moves one task to the Trash. The lists no longer show it, and list tasks with the filter is:trashed shows the \
+        Trash. restore task puts it back.
+        """,
+    facts: [.change])
+struct TrashTask {
+    /// The task.
     @Guide(description: KanbanToolSelection.idText)
     var id: String
 }
 
-extension RemoveTask {
+extension TrashTask {
+    /// Moves the task to the Trash.
+    ///
+    /// - Parameter context: The context of the tool.
+    /// - Returns: The task, with the time when it went to the Trash.
+    /// - Throws: The error of the endpoint, for example `NOT_FOUND`.
     func execute(in context: KanbanToolContext) async throws -> KanbanToolAnswer {
         try await context.answer(
-            "removeTask",
-            of: "mutation($id: ID!) { removeTask(input: { id: $id }) { id shortId title deleted } }",
+            MutationName.trashTask,
+            of: "mutation($id: ID!) { trashTask(input: { id: $id }) { \(KanbanToolSelection.trashedTask) } }",
+            variables: ["id": .text(id)])
+    }
+}
+
+/// The operation `restore task`: the mutation `restoreTask`, which puts a task back from the Trash.
+@Generable
+@Operation(
+    verb: "restore", noun: "task",
+    description: "Puts one task back from the Trash. A task that is not in the Trash does not change.",
+    facts: [.change])
+struct RestoreTask {
+    /// The task.
+    @Guide(description: KanbanToolSelection.idText)
+    var id: String
+}
+
+extension RestoreTask {
+    /// Puts the task back from the Trash.
+    ///
+    /// - Parameter context: The context of the tool.
+    /// - Returns: The task, with no time of the Trash.
+    /// - Throws: The error of the endpoint, for example `NOT_FOUND`.
+    func execute(in context: KanbanToolContext) async throws -> KanbanToolAnswer {
+        try await context.answer(
+            MutationName.restoreTask,
+            of: "mutation($id: ID!) { restoreTask(input: { id: $id }) { \(KanbanToolSelection.trashedTask) } }",
             variables: ["id": .text(id)])
     }
 }

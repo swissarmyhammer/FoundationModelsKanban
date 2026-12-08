@@ -4,7 +4,7 @@ import Foundation
 /// step 5). The rules for columns are in ``ColumnOrder``.
 ///
 /// - A comment on a tombstoned task is hidden.
-/// - A comment author or a `Change` actor that is a tombstoned actor resolves to the tombstone, with `deleted` set.
+/// - A comment author or a `Change` actor that is a tombstoned actor resolves to the tombstone, with `trashedAt` set.
 ///   These fields are non-null, so the projection does not ignore this edge. This is an exception to plan.md §3.3,
 ///   rule 3.
 extension Graph {

@@ -4,8 +4,8 @@ import ULID
 
 @testable import FoundationModelsKanban
 
-/// Tests the tag mutations and the tag rename (plan.md §4.2, §6.1, §6.2): `addTag`, `updateTag`, `removeTag`, and
-/// `undeleteTag`.
+/// Tests the tag mutations and the tag rename (plan.md §4.2, §6.1, §6.2): `addTag`, `updateTag`, `trashTag`, and
+/// `restoreTag`.
 ///
 /// These tests are the GraphQL form of the Rust tag tests: the tag dispatch tests of `dispatch/tests/actors_tags.rs`,
 /// and the tests of `tag/update.rs` and `tag/delete.rs`. Each test uses the fixture logs of ``KanbanGraphTests``: the
@@ -129,7 +129,7 @@ struct TagMutationTests {
     /// Makes a field of a tag mutation whose `input` names ``bug``.
     ///
     /// - Parameters:
-    ///   - name: The name of the mutation, for example `removeTag`.
+    ///   - name: The name of the mutation, for example `trashTag`.
     ///   - input: The other fields of the `input` object, or `""` for none.
     ///   - selection: The selection of the field.
     /// - Returns: The field.
@@ -141,17 +141,17 @@ struct TagMutationTests {
         CommentTests.nodeField(name, naming: bug, with: input, selecting: selection)
     }
 
-    /// Makes a `removeTag` field.
+    /// Makes a `trashTag` field.
     ///
     /// - Parameters:
     ///   - tag: The tag, as the `id` of the field writes it. The default is ``bug``.
     ///   - selection: The selection of the field.
     /// - Returns: The field.
-    static func removeTag(
+    static func trashTag(
         _ tag: String = bug,
         selecting selection: String = AddUpdateTaskTests.idSelection
     ) -> String {
-        CommentTests.nodeField(MutationName.removeTag, naming: tag, selecting: selection)
+        CommentTests.nodeField(MutationName.trashTag, naming: tag, selecting: selection)
     }
 
     /// Makes an `updateTag` field that gives a tag a new name. A name of a new slug renames the tag (divergence.md C4).
@@ -395,13 +395,13 @@ struct TagMutationTests {
         let directory = try TemporaryDirectory()
         let mutation = AddUpdateTaskTests.mutation(
             of: "first: " + Self.addTag(named: Self.bug),
-            Self.removeTag(),
+            Self.trashTag(),
             "second: " + Self.addTag(named: Self.bug)
         )
         let response = try await ColumnActorTests.respond(to: mutation, onFixtureIn: directory)
         #expect(
             KanbanGraphTests.withoutTransaction(response)
-                == #"{"data":{"first":\#(Self.bugJSON),"removeTag":\#(Self.bugIDJSON),"second":\#(Self.bugJSON)}}"#
+                == #"{"data":{"first":\#(Self.bugJSON),"second":\#(Self.bugJSON),"trashTag":\#(Self.bugIDJSON)}}"#
         )
         #expect(try ColumnActorTests.lastPatch(of: Self.bugTag, isDelete: false, in: directory))
     }
@@ -562,7 +562,7 @@ struct TagMutationTests {
 
     @Test(
         "A tag mutation with an id that names no tag gives NOT_FOUND and writes nothing",
-        arguments: ["updateTag", "removeTag", "undeleteTag"]
+        arguments: ["updateTag", "trashTag", "restoreTag"]
     )
     func tagMutationNotFound(name: String) async throws {
         let directory = try TemporaryDirectory()
@@ -571,16 +571,16 @@ struct TagMutationTests {
         #expect(error == .notFound(type: .tag, reference: Self.unknownTag))
     }
 
-    // MARK: - removeTag and undeleteTag
+    // MARK: - trashTag and restoreTag
 
-    @Test("removeTag writes delete true, and a task with a marker of the tag loses the tag and keeps its body")
+    @Test("trashTag writes delete true, and a task with a marker of the tag loses the tag and keeps its body")
     func removeTagKeepsTaskBody() async throws {
         let directory = try TemporaryDirectory()
         let added = try await Self.addedTask(with: #"body: "\#(Self.markedBody)""#, in: directory)
-        let response = try await CommentTests.run(Self.removeTag(selecting: "{ deleted }"), on: added.graph)
+        let response = try await CommentTests.run(Self.trashTag(selecting: "{ trashedAt }"), on: added.graph)
         #expect(
             KanbanGraphTests.withoutTransaction(response)
-                == #"{"data":{"removeTag":{"deleted":"\#(KanbanGraphTests.time.rfc3339)"}}}"#
+                == #"{"data":{"trashTag":{"trashedAt":"\#(KanbanGraphTests.time.rfc3339)"}}}"#
         )
         #expect(try ColumnActorTests.lastPatch(of: Self.bugTag, isDelete: true, in: directory))
         let selection = "{ body tags { name } }"
@@ -588,31 +588,31 @@ struct TagMutationTests {
         #expect(task == #"{"data":{"board":{"task":{"body":"\#(Self.markedBody)","tags":[]}}}}"#)
     }
 
-    @Test("removeTag with the old slug after a rename deletes the rename target")
+    @Test("trashTag with the old slug after a rename deletes the rename target")
     func removeTagFollowsRedirect() async throws {
         let directory = try TemporaryDirectory()
         let graph = try await Self.graph(after: Self.renameBugToDefect, in: directory)
-        let response = try await CommentTests.run(Self.removeTag(), on: graph)
+        let response = try await CommentTests.run(Self.trashTag(), on: graph)
         #expect(
             KanbanGraphTests.withoutTransaction(response)
-                == Self.idResponse(of: "removeTag", naming: Self.defectTag)
+                == Self.idResponse(of: "trashTag", naming: Self.defectTag)
         )
         #expect(try ColumnActorTests.lastPatch(of: Self.defectTag, isDelete: true, in: directory))
     }
 
-    @Test("undeleteTag on a tombstone writes delete false and returns the live tag")
-    func undeleteTag() async throws {
+    @Test("restoreTag on a tombstone writes delete false and returns the live tag")
+    func restoreTag() async throws {
         let directory = try TemporaryDirectory()
         let mutation = AddUpdateTaskTests.mutation(
             of: Self.addTag(named: Self.bug),
-            Self.removeTag(),
-            Self.bugField("undeleteTag", selecting: "{ name deleted }")
+            Self.trashTag(),
+            Self.bugField("restoreTag", selecting: "{ name trashedAt }")
         )
         let response = try await ColumnActorTests.respond(to: mutation, onFixtureIn: directory)
-        let undeleted = #"{"deleted":null,"name":"\#(Self.bug)"}"#
+        let undeleted = #"{"name":"\#(Self.bug)","trashedAt":null}"#
         #expect(
             KanbanGraphTests.withoutTransaction(response)
-                == #"{"data":{"addTag":\#(Self.bugJSON),"removeTag":\#(Self.bugIDJSON),"undeleteTag":\#(undeleted)}}"#
+                == #"{"data":{"addTag":\#(Self.bugJSON),"restoreTag":\#(undeleted),"trashTag":\#(Self.bugIDJSON)}}"#
         )
         #expect(try ColumnActorTests.lastPatch(of: Self.bugTag, isDelete: false, in: directory))
     }

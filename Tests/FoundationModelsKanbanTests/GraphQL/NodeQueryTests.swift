@@ -30,7 +30,7 @@ struct NodeQueryTests {
         }
     }
 
-    /// One filter that names `is:deleted`, the task that the test deletes first, and the titles that the list gives.
+    /// One filter that names `is:trashed`, the task that the test deletes first, and the titles that the list gives.
     struct DeletedFilterCase: Sendable, CustomTestStringConvertible {
         /// The filter.
         let filter: String
@@ -159,7 +159,7 @@ struct NodeQueryTests {
 
     /// Gives the expected response of ``virtualTags(of:in:)``.
     ///
-    /// - Parameter tags: The JSON list of the virtual tags, for example `["DELETED"]`.
+    /// - Parameter tags: The JSON list of the virtual tags, for example `["TRASHED"]`.
     /// - Returns: The response as JSON text.
     static func virtualTagsResponse(_ tags: String) -> String {
         #"{"data":{"node":{"virtualTags":\#(tags)}}}"#
@@ -205,10 +205,10 @@ struct NodeQueryTests {
     @Test("node(id:) gives the fields of the node type through an inline fragment")
     func nodeGivesTheFieldsOfItsType() async throws {
         let response = try await QueryFixture().respond(
-            to: #"{ node(id: "\#(ReadinessFixture.first)") { id ... on Task { title deleted } } }"#
+            to: #"{ node(id: "\#(ReadinessFixture.first)") { id ... on Task { title trashedAt } } }"#
         )
         let expected = #"{"data":{"node":{"id":"\#(QueryFixture.id(ofTask: ReadinessFixture.first))","#
-            + #""title":"\#(QueryFixture.firstTitle)","deleted":null}}}"#
+            + #""title":"\#(QueryFixture.firstTitle)","trashedAt":null}}}"#
         #expect(response == expected)
     }
 
@@ -308,12 +308,12 @@ struct NodeQueryTests {
         let response = try await fixture.respond(
             to: """
                 { board { tasks { items { title } } }
-                    node(id: "\(QueryFixture.sigilRef(of: ReadinessFixture.third))") { deleted ... on Task { title } } }
+                    node(id: "\(QueryFixture.sigilRef(of: ReadinessFixture.third))") { trashedAt ... on Task { title } } }
                 """
         )
         let items = Self.titleItems([QueryFixture.secondTitle, QueryFixture.firstTitle])
         let expected = #"{"data":{"board":{"tasks":{"items":\#(items)}},"#
-            + #""node":{"deleted":"\#(Self.deletedTime)","title":"\#(QueryFixture.thirdTitle)"}}}"#
+            + #""node":{"trashedAt":"\#(Self.deletedTime)","title":"\#(QueryFixture.thirdTitle)"}}}"#
         #expect(response == expected)
     }
 
@@ -325,28 +325,28 @@ struct NodeQueryTests {
         #expect(response == Self.titlesResponse([QueryFixture.secondTitle, QueryFixture.thirdTitle]))
     }
 
-    @Test("tasks(filter: \"is:deleted\") lists only the deleted tasks, also a deleted task in the done column")
+    @Test("tasks(filter: \"is:trashed\") lists only the deleted tasks, also a deleted task in the done column")
     func deletedFilterListsOnlyTombstones() async throws {
         var fixture = try QueryFixture()
         try fixture.delete(nodeAt: .task(DependencyMarkersTests.ulid(of: ReadinessFixture.third)))
         let response = try await fixture.respond(
-            to: ##"{ board { tasks(filter: "is:deleted") { items { title deleted } } } }"##
+            to: ##"{ board { tasks(filter: "is:trashed") { items { title trashedAt } } } }"##
         )
         let expected = #"{"data":{"board":{"tasks":{"items":["#
-            + #"{"title":"\#(QueryFixture.thirdTitle)","deleted":"\#(Self.deletedTime)"}]}}}}"#
+            + #"{"title":"\#(QueryFixture.thirdTitle)","trashedAt":"\#(Self.deletedTime)"}]}}}}"#
         #expect(response == expected)
     }
 
     @Test(
-        "A filter that names is:deleted selects from the live and the deleted tasks, and the filter decides",
+        "A filter that names is:trashed selects from the live and the deleted tasks, and the filter decides",
         arguments: [
             DeletedFilterCase(
-                filter: "is:deleted || #\(QueryFixture.tagSlug)",
+                filter: "is:trashed || #\(QueryFixture.tagSlug)",
                 deleting: ReadinessFixture.third,
                 titles: [QueryFixture.firstTitle, QueryFixture.thirdTitle]
             ),
             DeletedFilterCase(
-                filter: "!is:deleted",
+                filter: "!is:trashed",
                 deleting: ReadinessFixture.first,
                 titles: [QueryFixture.secondTitle, QueryFixture.thirdTitle]
             ),
@@ -362,17 +362,17 @@ struct NodeQueryTests {
     }
 
     @Test(
-        "A deleted task shows DELETED in virtualTags, and none of READY and BLOCKED",
+        "A deleted task shows TRASHED in virtualTags, and none of READY and BLOCKED",
         arguments: [ReadinessFixture.first, ReadinessFixture.second]
     )
     func deletedTaskHasOnlyDeletedVirtualTag(task: String) async throws {
         var fixture = try QueryFixture()
         try fixture.delete(nodeAt: .task(DependencyMarkersTests.ulid(of: task)))
-        #expect(try await Self.virtualTags(of: task, in: fixture) == Self.virtualTagsResponse(#"["DELETED"]"#))
+        #expect(try await Self.virtualTags(of: task, in: fixture) == Self.virtualTagsResponse(#"["TRASHED"]"#))
     }
 
     @Test(
-        "An undeleted task loses DELETED in virtualTags, and shows its live virtual tags again",
+        "An undeleted task loses TRASHED in virtualTags, and shows its live virtual tags again",
         arguments: [
             (ReadinessFixture.first, #"["READY","MEDIUM"]"#),
             (ReadinessFixture.second, #"["BLOCKED","HIGH"]"#),
@@ -386,13 +386,13 @@ struct NodeQueryTests {
         #expect(try await Self.virtualTags(of: task, in: fixture) == Self.virtualTagsResponse(liveTags))
     }
 
-    @Test("A live task in the done column shows DONE in virtualTags, and a deleted one shows only DELETED")
+    @Test("A live task in the done column shows DONE in virtualTags, and a deleted one shows only TRASHED")
     func doneTaskHasDoneVirtualTag() async throws {
         var fixture = try QueryFixture()
         let third = ReadinessFixture.third
         #expect(try await Self.virtualTags(of: third, in: fixture) == Self.virtualTagsResponse(#"["DONE"]"#))
         try fixture.delete(nodeAt: .task(DependencyMarkersTests.ulid(of: third)))
-        #expect(try await Self.virtualTags(of: third, in: fixture) == Self.virtualTagsResponse(#"["DELETED"]"#))
+        #expect(try await Self.virtualTags(of: third, in: fixture) == Self.virtualTagsResponse(#"["TRASHED"]"#))
     }
 
     @Test("Each task list of the schema takes only the filter and the paging arguments, and Query.tasks also the board")
@@ -406,7 +406,7 @@ struct NodeQueryTests {
             "tasks(board: String, filter: String, first: Int = \(ListPaging.defaultSize), after: String): TaskPage!",
         ]
         #expect(taskLists == expected)
-        #expect(!lines.contains { line in line.contains("deleted: Boolean") })
+        #expect(!lines.contains { line in line.contains("trashed: Boolean") })
     }
 
     @Test("Comment.author returns a deleted author as the tombstone, with deleted set")
@@ -416,10 +416,10 @@ struct NodeQueryTests {
         let commentID = QueryFixture.id(of: "comment/\(ReadinessFixture.firstComment)")
         let response = try await fixture.respond(
             to: #"{ board { actors { name } } "#
-                + #"node(id: "\#(commentID)") { ... on Comment { author { name deleted } } } }"#
+                + #"node(id: "\#(commentID)") { ... on Comment { author { name trashedAt } } } }"#
         )
         let expected = #"{"data":{"board":{"actors":[]},"node":{"author":"#
-            + #"{"name":"\#(QueryFixture.actorName)","deleted":"\#(Self.deletedTime)"}}}}"#
+            + #"{"name":"\#(QueryFixture.actorName)","trashedAt":"\#(Self.deletedTime)"}}}}"#
         #expect(response == expected)
     }
 }

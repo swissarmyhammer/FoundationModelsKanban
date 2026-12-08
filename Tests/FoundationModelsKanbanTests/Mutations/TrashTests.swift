@@ -1,0 +1,231 @@
+import Foundation
+import Testing
+import ULID
+
+@testable import FoundationModelsKanban
+
+/// Tests the names of the Trash (decision of the user, 2026-12-07): `trash<Noun>` moves a node to the Trash,
+/// `restore<Noun>` puts it back, and each other name of the two reaches the same write. The filter key `trashed` shows
+/// the Trash, and the virtual tag `TRASHED` marks a task in the Trash.
+///
+/// Each test uses the fixture logs of ``KanbanGraphTests``: the board, the column `todo`, and one task in `todo`.
+@Suite("Trash: the names of trash and restore, and the filter key trashed", .watcherBudget)
+struct TrashTests {
+    /// The selection of a field that gives the time when the node went to the Trash.
+    private static let trashedSelection = "{ trashedAt }"
+
+    /// The filter that shows the Trash.
+    private static let trashFilter = "is:trashed"
+
+    /// Each name that moves one task to the Trash: the canonical name, its aliases, and the verbs that reach it.
+    static let trashTaskNames = ["trashTask", "removeTask", "deleteTask", "rmTask", "delTask"]
+
+    /// Each name that puts one task back from the Trash: the canonical name and the verbs that reach it.
+    static let restoreTaskNames = ["restoreTask", "undeleteTask", "unarchiveTask", "recoverTask"]
+
+    /// Each name that moves a list of tasks to the Trash.
+    static let trashTasksNames = ["trashTasks", "removeTasks", "deleteTasks", "rmTasks", "delTasks"]
+
+    /// Each name that puts a list of tasks back from the Trash.
+    static let restoreTasksNames = ["restoreTasks", "undeleteTasks", "unarchiveTasks", "recoverTasks"]
+
+    /// The virtual tag of a task in the Trash.
+    private static let trashedTag = "TRASHED"
+
+    /// The slug of the actor that the test of the other nouns adds.
+    private static let actorSlug = "alice"
+
+    /// The slug of the empty column that the test of the other nouns adds.
+    private static let emptyColumn = "qa"
+
+    /// The slug of the tag that the test of the other nouns adds.
+    private static let tagSlug = "bug"
+
+    // MARK: - Helpers
+
+    /// Makes a field of a list mutation that names one task in its list field.
+    ///
+    /// - Parameters:
+    ///   - name: The name of the mutation, for example `trashTasks`.
+    ///   - task: The ULID of the task.
+    ///   - key: The name of the list field as the call writes it. The default is the canonical `ids`.
+    /// - Returns: The field.
+    private static func listField(_ name: String, of task: ULID, key: String = "ids") -> String {
+        #"\#(name)(input: { \#(key): ["\#(AddUpdateTaskTests.sigilRef(of: task))"] }) { id }"#
+    }
+
+    /// Makes a query of one page of the tasks of the board that a filter selects.
+    ///
+    /// - Parameters:
+    ///   - filter: The filter.
+    ///   - size: The page size.
+    ///   - cursor: The cursor of the page, or `nil` for the first page.
+    /// - Returns: The query.
+    private static func pageQuery(filtering filter: String, size: Int, after cursor: String? = nil) -> String {
+        let after = cursor.map { cursor in #", after: "\#(cursor)""# } ?? ""
+        return #"{ board { tasks(filter: "\#(filter)", first: \#(size)\#(after)) { items { id } nextCursor } } }"#
+    }
+
+    /// Gives the `tasks` page of the board of a response.
+    ///
+    /// - Parameter response: The response JSON text.
+    /// - Returns: The task ULIDs of the page, and its next cursor.
+    private static func page(in response: String) throws -> (tasks: [ULID], nextCursor: String?) {
+        let page = try #require(KanbanGraphTests.object(named: "board", in: response)["tasks"] as? [String: Any])
+        return (try AddUpdateTaskTests.taskULIDs(in: response), page["nextCursor"] as? String)
+    }
+
+    /// Adds two tasks to the fixture board, and moves the three tasks of the board to the Trash.
+    ///
+    /// - Parameter directory: The temporary repo directory.
+    /// - Returns: The engine, and the tasks in board order.
+    private static func trashedBoard(in directory: TemporaryDirectory) async throws -> (KanbanGraph, [ULID]) {
+        let fixture = try ColumnActorTests.makeFixtureGraph(in: directory)
+        let setup = AddUpdateTaskTests.mutation(
+            of: "b: " + AddUpdateTaskTests.addTask(with: ""), "c: " + AddUpdateTaskTests.addTask(with: ""))
+        _ = try await KanbanGraphTests.execute(setup, on: fixture.graph)
+        let tasks = try await TaskOperationTests.listedTasks(on: fixture.graph)
+        let refs = tasks.map { task in #""\#(AddUpdateTaskTests.sigilRef(of: task))""# }.joined(separator: ", ")
+        _ = try await CommentTests.run("trashTasks(input: { ids: [\(refs)] }) { id }", on: fixture.graph)
+        return (fixture.graph, tasks)
+    }
+
+    // MARK: - One task
+
+    @Test("Each name of the trash of one task writes delete true", arguments: trashTaskNames)
+    func trashTaskNameWritesDelete(name: String) async throws {
+        let directory = try TemporaryDirectory()
+        let fixture = try ColumnActorTests.makeFixtureGraph(in: directory)
+        _ = try await CommentTests.run(TaskOperationTests.taskField(name, of: fixture.task), on: fixture.graph)
+        #expect(try ColumnActorTests.lastPatch(of: .task(fixture.task), isDelete: true, in: directory))
+    }
+
+    @Test("trashTask gives the task with the time when it went to the Trash")
+    func trashTaskGivesTrashedTime() async throws {
+        let directory = try TemporaryDirectory()
+        let fixture = try ColumnActorTests.makeFixtureGraph(in: directory)
+        let field = TaskOperationTests.taskField("trashTask", of: fixture.task, selecting: Self.trashedSelection)
+        let response = try await CommentTests.run(field, on: fixture.graph)
+        #expect(
+            KanbanGraphTests.withoutTransaction(response)
+                == #"{"data":{"trashTask":{"trashedAt":"\#(KanbanGraphTests.time.rfc3339)"}}}"#
+        )
+    }
+
+    @Test("Each name of the restore of one task writes delete false", arguments: restoreTaskNames)
+    func restoreTaskNameWritesUndelete(name: String) async throws {
+        let directory = try TemporaryDirectory()
+        let fixture = try ColumnActorTests.makeFixtureGraph(in: directory)
+        _ = try await CommentTests.run(TaskOperationTests.taskField("trashTask", of: fixture.task), on: fixture.graph)
+        _ = try await CommentTests.run(TaskOperationTests.taskField(name, of: fixture.task), on: fixture.graph)
+        #expect(try ColumnActorTests.lastPatch(of: .task(fixture.task), isDelete: false, in: directory))
+    }
+
+    // MARK: - A list of tasks
+
+    @Test("Each name of the trash of a list of tasks writes delete true", arguments: trashTasksNames)
+    func trashTasksNameWritesDelete(name: String) async throws {
+        let directory = try TemporaryDirectory()
+        let fixture = try ColumnActorTests.makeFixtureGraph(in: directory)
+        _ = try await CommentTests.run(Self.listField(name, of: fixture.task), on: fixture.graph)
+        #expect(try ColumnActorTests.lastPatch(of: .task(fixture.task), isDelete: true, in: directory))
+    }
+
+    @Test("Each name of the restore of a list of tasks writes delete false", arguments: restoreTasksNames)
+    func restoreTasksNameWritesUndelete(name: String) async throws {
+        let directory = try TemporaryDirectory()
+        let fixture = try ColumnActorTests.makeFixtureGraph(in: directory)
+        _ = try await CommentTests.run(Self.listField("trashTasks", of: fixture.task), on: fixture.graph)
+        _ = try await CommentTests.run(Self.listField(name, of: fixture.task), on: fixture.graph)
+        #expect(try ColumnActorTests.lastPatch(of: .task(fixture.task), isDelete: false, in: directory))
+    }
+
+    @Test("id is an alias of ids in the input of the list forms", arguments: ["trashTasks", "restoreTasks"])
+    func idReachesIds(name: String) async throws {
+        let directory = try TemporaryDirectory()
+        let fixture = try ColumnActorTests.makeFixtureGraph(in: directory)
+        _ = try await CommentTests.run(Self.listField("trashTasks", of: fixture.task), on: fixture.graph)
+        let field = Self.listField(name, of: fixture.task, key: "id")
+        let response = try await KanbanGraphTests.execute(AddUpdateTaskTests.mutation(of: field), on: fixture.graph)
+        let rewrite = #"{"from":"id","path":["\#(name)","input","id"],"to":"ids"}"#
+        #expect(response.contains(rewrite), "\(response)")
+    }
+
+    // MARK: - The other nouns
+
+    @Test(
+        "rmTag, delComment, deleteColumn, and removeActor reach the trash of their noun",
+        arguments: [
+            ("rmTag", tagSlug), ("delComment", ""), ("deleteColumn", emptyColumn),
+            ("removeActor", actorSlug),
+        ]
+    )
+    func otherNounAliasReachesTrash(name: String, node: String) async throws {
+        let directory = try TemporaryDirectory()
+        let fixture = try ColumnActorTests.makeFixtureGraph(in: directory)
+        let setup = AddUpdateTaskTests.mutation(
+            of: ColumnActorTests.addColumnField(named: Self.emptyColumn),
+            #"addTag(input: { name: "\#(Self.tagSlug)" }) { id }"#,
+            #"addActor(input: { name: "\#(Self.actorSlug)" }) { id }"#,
+            CommentTests.addComment(to: AddUpdateTaskTests.sigilRef(of: fixture.task))
+        )
+        let added = try KanbanGraphTests.data(of: await KanbanGraphTests.execute(setup, on: fixture.graph))
+        let comment = try #require((added["addComment"] as? [String: Any])?["id"] as? String)
+        let field = CommentTests.nodeField(name, naming: node.isEmpty ? comment : node, selecting: Self.trashedSelection)
+        let response = try await CommentTests.run(field, on: fixture.graph)
+        #expect(try KanbanGraphTests.object(named: name, in: response)["trashedAt"] is String, "\(response)")
+    }
+
+    // MARK: - The filter key and the virtual tag
+
+    @Test("is:trashed lists the Trash in pages")
+    func trashFilterGivesPages() async throws {
+        let directory = try TemporaryDirectory()
+        let (graph, tasks) = try await Self.trashedBoard(in: directory)
+        let first = try Self.page(
+            in: await KanbanGraphTests.execute(Self.pageQuery(filtering: Self.trashFilter, size: 2), on: graph))
+        let cursor = try #require(first.nextCursor)
+        let second = try Self.page(
+            in: await KanbanGraphTests.execute(
+                Self.pageQuery(filtering: Self.trashFilter, size: 2, after: cursor), on: graph))
+        #expect(first.tasks + second.tasks == tasks)
+    }
+
+    @Test(
+        "A list and a search that do not name trashed never show a task in the Trash",
+        arguments: [
+            "{ board { tasks { items { id } } } }",
+            #"{ board { tasks(filter: "column:todo") { items { id } } } }"#,
+            #"{ board { searchTasks(query: "parser") { items { task { id } } } } }"#,
+            #"{ board { searchTasks(query: "parser", filter: "column:todo") { items { task { id } } } } }"#,
+        ]
+    )
+    func plainListHidesTrash(query: String) async throws {
+        let directory = try TemporaryDirectory()
+        let fixture = try ColumnActorTests.makeFixtureGraph(in: directory)
+        _ = try await CommentTests.run(TaskOperationTests.taskField("trashTask", of: fixture.task), on: fixture.graph)
+        let response = try await KanbanGraphTests.execute(query, on: fixture.graph)
+        #expect(try AddUpdateTaskTests.taskULIDs(in: response).isEmpty, "\(response)")
+    }
+
+    @Test("The old key deleted is an unknown key, so is:deleted lists no task and names the key in unknownKeys")
+    func deletedIsUnknownKey() async throws {
+        let directory = try TemporaryDirectory()
+        let fixture = try ColumnActorTests.makeFixtureGraph(in: directory)
+        _ = try await CommentTests.run(TaskOperationTests.taskField("trashTask", of: fixture.task), on: fixture.graph)
+        let response = try await KanbanGraphTests.execute(
+            #"{ board { tasks(filter: "is:deleted") { items { id } unknownKeys } } }"#, on: fixture.graph)
+        let page = try #require(KanbanGraphTests.object(named: "board", in: response)["tasks"] as? [String: Any])
+        #expect(page["unknownKeys"] as? [String] == ["deleted"], "\(response)")
+    }
+
+    @Test("A task in the Trash has the virtual tag TRASHED")
+    func trashedTaskHasVirtualTag() async throws {
+        let directory = try TemporaryDirectory()
+        let fixture = try ColumnActorTests.makeFixtureGraph(in: directory)
+        let field = TaskOperationTests.taskField("trashTask", of: fixture.task, selecting: "{ virtualTags }")
+        let response = try await CommentTests.run(field, on: fixture.graph)
+        let tags = try #require(KanbanGraphTests.object(named: "trashTask", in: response)["virtualTags"] as? [String])
+        #expect(tags.contains(Self.trashedTag), "\(response)")
+    }
+}

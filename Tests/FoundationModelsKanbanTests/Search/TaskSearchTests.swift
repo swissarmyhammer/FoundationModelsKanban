@@ -299,7 +299,7 @@ struct TaskSearchTests {
         #expect(!after.map(\.task.id).contains(deleted))
     }
 
-    @Test("A deleted task is a hit only with is:deleted, and after an undelete only when it does not")
+    @Test("A deleted task is a hit only with is:trashed, and after an undelete only when it does not")
     func deletedTaskIsHitOnlyForDeletedFilter() async throws {
         var fixture = try QueryFixture()
         let ref = LocalRef.task(try DependencyMarkersTests.ulid(of: ReadinessFixture.second))
@@ -307,7 +307,7 @@ struct TaskSearchTests {
         let search = await fixture.makeSearch()
         let task = Self.id(ofTask: ReadinessFixture.second)
         let plain = Self.query(Self.titleWord)
-        let deletedFilter = ##"\##(plain), filter: "is:deleted""##
+        let deletedFilter = ##"\##(plain), filter: "is:trashed""##
         let live = try await Self.hits(searchingWith: plain, in: fixture, using: search)
         #expect(!live.map(\.task.id).contains(task))
         let tombstones = try await Self.hits(searchingWith: deletedFilter, in: fixture, using: search)

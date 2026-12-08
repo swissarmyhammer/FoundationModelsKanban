@@ -23,22 +23,22 @@ struct NameMatcherTests {
     /// The top-level mutations of plan.md §4.2.
     static let mutations = [
         "initBoard", "updateBoard", "addTask", "updateTask", "moveTask", "completeTask", "assignTask",
-        "unassignTask", "tagTask", "untagTask", "removeTask", "undeleteTask", "undoChange", "redoChange",
+        "unassignTask", "tagTask", "untagTask", "trashTask", "restoreTask", "undoChange", "redoChange",
         "addColumn",
-        "updateColumn", "removeColumn", "undeleteColumn", "addActor", "updateActor", "removeActor", "undeleteActor",
-        "addTag", "updateTag", "removeTag", "undeleteTag", "addComment", "updateComment",
-        "removeComment", "undeleteComment",
+        "updateColumn", "trashColumn", "restoreColumn", "addActor", "updateActor", "trashActor", "restoreActor",
+        "addTag", "updateTag", "trashTag", "restoreTag", "addComment", "updateComment",
+        "trashComment", "restoreComment",
     ].map { CanonicalName(field: $0, in: .selection(type: "Mutation")) }
 
     /// The fields of the `Task` type, with their aliases.
     static let taskFields = [
-        "id", "body", "created", "updated", "deleted", "shortId", "title", "column", "ordinal", "assignees", "tags",
+        "id", "body", "created", "updated", "trashedAt", "shortId", "title", "column", "ordinal", "assignees", "tags",
         "dependsOn", "blockedBy", "ready", "virtualTags", "progress", "comments", "started", "completed",
     ].map { CanonicalName(field: $0, in: .selection(type: "Task")) }
 
     /// The fields of the `Board` type. It has `task` and `tasks`, which differ by one letter.
     static let boardFields = [
-        "id", "body", "created", "updated", "deleted", "key", "name", "columns", "actors", "tags", "task", "tasks",
+        "id", "body", "created", "updated", "trashedAt", "key", "name", "columns", "actors", "tags", "task", "tasks",
         "summary",
     ].map { CanonicalName(field: $0, in: .selection(type: "Board")) }
 
@@ -138,13 +138,15 @@ struct NameMatcherTests {
         "The other word order and the verb synonyms give the canonical mutation",
         arguments: [
             ("taskAdd", "addTask"), ("createTask", "addTask"), ("create_task", "addTask"), ("newTask", "addTask"),
-            ("insertTask", "addTask"), ("TaskCreate", "addTask"), ("deleteTask", "removeTask"),
-            ("rmTask", "removeTask"), ("delTask", "removeTask"), ("rmTag", "removeTag"),
-            ("delComment", "removeComment"), ("deleteColumn", "removeColumn"), ("editTask", "updateTask"), ("modifyTask", "updateTask"),
+            ("insertTask", "addTask"), ("TaskCreate", "addTask"), ("deleteTask", "trashTask"),
+            ("removeTask", "trashTask"), ("rmTask", "trashTask"), ("delTask", "trashTask"), ("rmTag", "trashTag"),
+            ("delComment", "trashComment"), ("deleteColumn", "trashColumn"), ("removeActor", "trashActor"),
+            ("editTask", "updateTask"), ("modifyTask", "updateTask"),
             ("setTask", "updateTask"), ("patchTask", "updateTask"), ("mvTask", "moveTask"),
             ("doneTask", "completeTask"), ("finishTask", "completeTask"), ("closeTask", "completeTask"),
-            ("labelTask", "tagTask"), ("unlabelTask", "untagTask"), ("restoreTask", "undeleteTask"),
-            ("unarchiveTask", "undeleteTask"), ("recoverTask", "undeleteTask"), ("boardInit", "initBoard"),
+            ("labelTask", "tagTask"), ("unlabelTask", "untagTask"), ("undeleteTask", "restoreTask"),
+            ("unarchiveTask", "restoreTask"), ("recoverTask", "restoreTask"), ("undeleteTag", "restoreTag"),
+            ("boardInit", "initBoard"),
             ("tag_edit", "updateTag"), ("createTasks", "addTask"),
         ]
     )
@@ -153,7 +155,7 @@ struct NameMatcherTests {
     }
 
     @Test(
-        "archive is not a verb of a remove: an archive is a different fact, so archive and a noun give no mutation",
+        "archive is not a verb of a trash: an archive is a different fact, so archive and a noun give no mutation",
         arguments: ["archiveTask", "taskArchive", "archiveTasks"]
     )
     func archiveGivesNoMutation(name: String) {

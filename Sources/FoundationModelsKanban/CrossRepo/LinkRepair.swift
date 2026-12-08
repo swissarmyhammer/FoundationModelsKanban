@@ -45,7 +45,7 @@ extension LinkField {
         switch self {
         case .dependsOn: PropertyName.dependsOn
         case .assignee: PropertyName.assignees
-        case .body, .tombstone: nil
+        case .body, .trashed: nil
         }
     }
 
@@ -60,7 +60,7 @@ extension LinkField {
     func rewriting(_ body: String, from old: NodeURI, to new: NodeURI) -> String {
         switch self {
         case .body: DependencyMarkers.replacing(markersOf: old, with: new, in: body)
-        case .tombstone: MovedTaskLine.replacing(old, with: new, in: body)
+        case .trashed: MovedTaskLine.replacing(old, with: new, in: body)
         case .dependsOn, .assignee: body
         }
     }

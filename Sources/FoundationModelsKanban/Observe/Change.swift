@@ -56,13 +56,13 @@ enum UpdateKind: String, Codable, Sendable, CaseIterable {
     /// The graph before the batch does not have the node.
     case created = "CREATED"
 
-    /// The node is in the graph before the batch, and the batch did not delete it or restore it.
+    /// The node is in the graph before the batch, and the batch did not move it to the Trash or restore it.
     case updated = "UPDATED"
 
-    /// The node was live before the batch and is a tombstone after it.
-    case deleted = "DELETED"
+    /// The node was live before the batch and is in the Trash after it: a tombstone.
+    case trashed = "TRASHED"
 
-    /// The node was a tombstone before the batch and is live after it.
+    /// The node was in the Trash before the batch and is live after it.
     case restored = "RESTORED"
 }
 
@@ -79,7 +79,7 @@ extension UpdateKind {
         }
         let wasDeleted = old.state.fields.isDeleted
         switch (wasDeleted, new?.state.fields.isDeleted ?? wasDeleted) {
-        case (false, true): self = .deleted
+        case (false, true): self = .trashed
         case (true, false): self = .restored
         default: self = .updated
         }
@@ -111,9 +111,9 @@ extension UpdateKind: DescribedGraphQLEnum {
     var valueDescription: String {
         switch self {
         case .created: "The node is new."
-        case .updated: "Each other update: the node is not new, deleted, or restored."
-        case .deleted: "The node was deleted: it is a tombstone now."
-        case .restored: "The node was undeleted: it is live again."
+        case .updated: "Each other update: the node is not new, and it did not go to the Trash or come back."
+        case .trashed: "The node went to the Trash."
+        case .restored: "The node came back from the Trash: it is live again."
         }
     }
 }
@@ -171,7 +171,7 @@ struct NodeUpdate: Sendable {
     let boardKey: String
 
     /// Resolves `NodeUpdate.node`: the node now, in the graph now of the board of the node: the current board or a
-    /// related board (plan.md §6.6). For a `DELETED` update, the node is the tombstone with `deleted` set.
+    /// related board (plan.md §6.6). For a `TRASHED` update, the node is the tombstone with `trashedAt` set.
     ///
     /// - Parameter context: The context of the call. Its store finds the board of the node.
     /// - Returns: The node, or `nil` when the graph does not have the node now.
@@ -233,9 +233,9 @@ struct Change: Sendable {
         ids(ofKinds: [.updated])
     }
 
-    /// The ids of the nodes that the change deleted: `Change.removed`, in the order of ``nodeUpdates``.
+    /// The ids of the nodes that the change moved to the Trash: `Change.removed`, in the order of ``nodeUpdates``.
     var removed: [NodeID] {
-        ids(ofKinds: [.deleted])
+        ids(ofKinds: [.trashed])
     }
 
     /// Gives this change with different node updates.
@@ -301,7 +301,7 @@ struct Change: Sendable {
     /// Resolves `Change.actor`: the actor of the transaction, in the graph now of the board of the transaction. The
     /// first key of ``boards`` names that board: the current board or a related board (plan.md §6.6). The ref of the
     /// actor is local to that board, also for a change that a board gets for a transaction of a board that it depends
-    /// on (plan.md §6.7). A tombstoned actor resolves to the tombstone, with `deleted` set (plan.md
+    /// on (plan.md §6.7). A tombstoned actor resolves to the tombstone, with `trashedAt` set (plan.md
     /// §5.3, step 5).
     ///
     /// - Parameter context: The context of the call. Its store finds the board of the transaction.

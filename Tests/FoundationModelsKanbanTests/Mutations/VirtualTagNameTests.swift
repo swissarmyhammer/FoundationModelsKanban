@@ -12,7 +12,7 @@ struct VirtualTagNameTests {
     /// Each mutation field that makes a tag, with the name or the id that the field gives, and the virtual tag that the
     /// name names. The names are in different cases, because the rule ignores case.
     static let refusals: [(ReservedSlugTests.Refusal, String, VirtualTag)] = [
-        (.addTagByName, "Deleted", .deleted),
+        (.addTagByName, "Trashed", .trashed),
         (.addTagByName, "blocked", .blocked),
         (.addTagByID, "DONE", .done),
         (.addTagByURI, "Done", .done),

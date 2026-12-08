@@ -9,11 +9,11 @@ import FoundationModelsMetadataRegistry
 /// one node at a time, so each plain word is a test of the text. `Board.searchTasks` ranks, so a plain word of its query only
 /// ranks; a plain word of its filter is a test. Thus the two can give different tasks for a query with a plain word.
 struct BoardQuery: Sendable {
-    /// The default query of a board: a deleted task is hidden. A query that names the key `deleted`, for example
-    /// `is:deleted`, turns it off.
+    /// The default query of a board: a task in the Trash is hidden. A query that names the key `trashed`, for example
+    /// `is:trashed`, turns it off.
     static let defaultQuery = SearchQuery(
         expression: .term(
-            SearchQuery.Term(text: "not:deleted", test: .isNotTrue(key: NodeSearchItem.Key.deleted))
+            SearchQuery.Term(text: "not:trashed", test: .isNotTrue(key: NodeSearchItem.Key.trashed))
         ),
         timeZone: .current
     )
@@ -106,10 +106,10 @@ extension BoardQuery? {
     ///
     /// - Parameters:
     ///   - item: The item of the node.
-    ///   - showsDeleted: `true` when the default query does not apply.
+    ///   - showsTrash: `true` when the default query does not apply, so a task in the Trash can pass.
     /// - Returns: `true` when the node passes. With no query, only the default query applies.
-    func matches(_ item: NodeSearchItem, showingDeleted showsDeleted: Bool = false) -> Bool {
-        let defaultQuery = showsDeleted ? nil : BoardQuery.defaultQuery
+    func matches(_ item: NodeSearchItem, showingTrash showsTrash: Bool = false) -> Bool {
+        let defaultQuery = showsTrash ? nil : BoardQuery.defaultQuery
         guard let query = self?.query else {
             return defaultQuery?.matches(item) ?? true
         }

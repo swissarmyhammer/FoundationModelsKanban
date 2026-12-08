@@ -185,7 +185,7 @@ struct TaskPageTests {
         let first = try await Self.page(at: ["tasks"], of: "tasks(first: 2) PAGE", on: graph)
         let cursor = try #require(first.nextCursor)
         let removed = try await KanbanGraphTests.execute(
-            #"mutation { removeTask(input: { id: "\#(try #require(first.ids.last))" }) { id } }"#, on: graph)
+            #"mutation { trashTask(input: { id: "\#(try #require(first.ids.last))" }) { id } }"#, on: graph)
         #expect(try KanbanGraphTests.object(of: removed)["errors"] == nil, "\(removed)")
         let next = try await Self.page(at: ["tasks"], of: #"tasks(first: 2, after: "\#(cursor)") PAGE"#, on: graph)
         await graph.close()

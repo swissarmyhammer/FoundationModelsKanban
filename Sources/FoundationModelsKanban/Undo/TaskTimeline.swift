@@ -14,7 +14,7 @@ enum TimelineKind: String, Codable, Sendable, CaseIterable {
     /// One stored field of the task changed.
     case field = "FIELD"
 
-    /// A comment of the task was added, changed, deleted, or undeleted.
+    /// A comment of the task was added, changed, moved to the Trash, or put back from the Trash.
     case comment = "COMMENT"
 }
 

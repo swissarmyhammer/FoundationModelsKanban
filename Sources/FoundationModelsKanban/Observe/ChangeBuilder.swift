@@ -197,8 +197,8 @@ struct ChangeBuilder: Sendable {
     /// Tells how the batch changed a node (plan.md §6.7, Kind).
     ///
     /// - Parameter ref: The local ref of the node.
-    /// - Returns: `CREATED` when the graph before the batch does not have the node, `DELETED` when the node became a
-    ///   tombstone, `RESTORED` when the tombstone went away, else `UPDATED`.
+    /// - Returns: `CREATED` when the graph before the batch does not have the node, `TRASHED` when the node went to
+    ///   the Trash, `RESTORED` when it came back from the Trash, else `UPDATED`.
     private func kind(of ref: LocalRef) -> UpdateKind {
         UpdateKind(from: before.graph.node(for: ref), to: after.graph.node(for: ref))
     }
@@ -383,7 +383,7 @@ extension TaskProgress {
 // MARK: - Node objects
 
 extension GraphNodeObject {
-    /// Gives the values of the fields of the `Node` interface that a change compares, `body` and `deleted`, then the
+    /// Gives the values of the fields of the `Node` interface that a change compares, `body` and `trashedAt`, then the
     /// values of the fields of the node type.
     ///
     /// - Parameter fields: The values of the fields of the node type, in the order of the fields.
@@ -391,7 +391,7 @@ extension GraphNodeObject {
     fileprivate func nodeFields(adding fields: [(String, TrackedValue)]) -> TrackedFields {
         let interfaceFields: [(String, TrackedValue)] = [
             ("body", .body(body)),
-            ("deleted", .single(Map(deleted?.rfc3339))),
+            ("trashedAt", .single(Map(trashedAt?.rfc3339))),
         ]
         return TrackedFields(uniqueKeysWithValues: interfaceFields + fields)
     }
@@ -481,9 +481,9 @@ extension TaskObject {
     }
 
     /// The values of the stored fields of the task, as the log of the task sets them (divergence.md §23): `body`,
-    /// `deleted`, `title`, and the full URI of each `assignees`, `tags`, and `dependsOn` edge. `Task.timeline` compares
-    /// them for the states of a fold of the log, so no value reads a node that is not the task. The column is not in
-    /// the values: a timeline entry of its own gives each column move.
+    /// `trashedAt`, `title`, and the full URI of each `assignees`, `tags`, and `dependsOn` edge. `Task.timeline`
+    /// compares them for the states of a fold of the log, so no value reads a node that is not the task. The column is
+    /// not in the values: a timeline entry of its own gives each column move.
     var storedFields: TrackedFields {
         nodeFields(adding: [
             ("title", .single(Map(title))),

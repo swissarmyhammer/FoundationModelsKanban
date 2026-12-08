@@ -59,9 +59,10 @@ public struct KanbanTool: GraphQLEndpointTool {
     /// The short description of the tool: its purpose, the root fields, one example query, one example of the
     /// history filter, the timeline of one task (divergence.md §23), the dependencies between repos (divergence.md
     /// R17), the ref forms (divergence.md R18, Q25, C3, E4), the version check of `updateTask` (divergence.md §18),
-    /// the warnings, the transaction of the response (divergence.md §19), the list mutations (divergence.md §20),
-    /// `rejectTask` (divergence.md §21), the column trigger (divergence.md §22), and the board place. The description
-    /// does not hold the schema. The agent learns the schema with introspection (plan.md §12 item 10).
+    /// the warnings, the transaction of the response (divergence.md §19), the Trash, the list mutations
+    /// (divergence.md §20), `rejectTask` (divergence.md §21), the column trigger (divergence.md §22), and the board
+    /// place. The description does not hold the schema. The agent learns the schema with introspection (plan.md §12
+    /// item 10).
     public let description = """
         Reads and changes the kanban task graph of this repo with GraphQL. Send one GraphQL document in query. \
         The root query fields are board, boards, node, nodes, and checkLinks. Mutations, for example addTask and \
@@ -92,9 +93,10 @@ public struct KanbanTool: GraphQLEndpointTool {
         changes. Each node has a version. To change a task only when no other change came first, give its version as \
         ifVersion to updateTask; a different version gives STALE_WRITE with the current version, and the call writes \
         nothing. Read the warnings in extensions.warnings. The response of a call that writes gives its transaction \
-        in extensions.txn; give it as txn to undoChange to reverse the call. To change many tasks in one \
-        transaction, give a list of ids as id to moveTasks, removeTasks, or undeleteTasks. To send a task back with a \
-        comment to the agent, use rejectTask(input: { id, comment }): one transaction adds the comment and moves the \
+        in extensions.txn; give it as txn to undoChange to reverse the call. trashTask moves a task to the Trash, \
+        restoreTask puts it back, and tasks(filter: "is:trashed") lists the Trash. To change many tasks in one \
+        transaction, give a list of ids as id to moveTasks, or as ids to trashTasks or restoreTasks. To send a task \
+        back with a comment to the agent, use rejectTask(input: { id, comment }): one transaction adds the comment and moves the \
         task, by default to the column before its column. \
         The trigger of a column is YAML frontmatter at the top of the column body: trigger is the skill that runs \
         when a task enters the column, and next tells if the task then moves to the next column. Give trigger and \

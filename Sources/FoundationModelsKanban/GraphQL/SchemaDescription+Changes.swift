@@ -25,16 +25,16 @@ extension SchemaDescription {
         """
 
     /// The `Change.added` field.
-    static let changeAdded = "The id of each node that the change made or undeleted."
+    static let changeAdded = "The id of each node that the change made or put back from the Trash."
 
     /// The `Change.changed` field.
     static let changeChanged = """
-        The id of each node that the change updated and did not make, undelete, or delete. Read it again for its new \
-        values.
+        The id of each node that the change updated and did not make, move to the Trash, or put back from the Trash. \
+        Read it again for its new values.
         """
 
     /// The `Change.removed` field.
-    static let changeRemoved = "The id of each node that the change deleted."
+    static let changeRemoved = "The id of each node that the change moved to the Trash."
 
     /// The `Change.txn` field (``UndoLog/target(of:named:by:)``).
     static let changeTxn = """
@@ -75,7 +75,7 @@ extension SchemaDescription {
     static let nodeUpdate = "The change of one node: how it changed, and each tracked field that changed."
 
     /// The `NodeUpdate.id` field.
-    static let nodeUpdateID = "The full kanban:// URI of the node, also for a deleted node."
+    static let nodeUpdateID = "The full kanban:// URI of the node, also for a node in the Trash."
 
     /// The `NodeUpdate.type` field.
     static let nodeUpdateType = "The type of the node."
@@ -85,7 +85,7 @@ extension SchemaDescription {
 
     /// The `NodeUpdate.fields` field (``NodeObject/trackedFields``).
     static let nodeUpdateFields = """
-        The change of each tracked field of the node that changed. The tracked fields are body and deleted, and: the \
+        The change of each tracked field of the node that changed. The tracked fields are body and trashedAt, and: the \
         name, model, and summary of a board; the name, order, trigger, and next of a column; the name, color, and \
         avatar of an actor; the name and color of a tag; the title, column, ordinal, assignees, tags, dependsOn, \
         blockedBy, unresolvedDependsOn, ready, virtualTags, progress, started, and completed of a task; the task and \
@@ -94,8 +94,8 @@ extension SchemaDescription {
 
     /// The `NodeUpdate.node` field.
     static let nodeUpdateNode = """
-        The node now. A deleted node gives its tombstone, with deleted set. Null when the board of the node does \
-        not have the node now.
+        The node now. A node in the Trash gives the node with trashedAt set. Null when the board of the node does not \
+        have the node now.
         """
 
     // MARK: - Field change

@@ -15,16 +15,16 @@ import ULID
 /// - `type`: the node type, for example `task`.
 /// - `name`, `description` (the body), `created`, and `updated`.
 ///
-/// A task also has `tags` (its real tags and its virtual tags), `deleted`, `started`, and `completed`. Only a task has
-/// `deleted`, because only a deleted task is hidden by default (``BoardQuery/defaultQuery``).
+/// A task also has `tags` (its real tags and its virtual tags), `trashed`, `started`, and `completed`. Only a task has
+/// `trashed`, because only a task in the Trash is hidden by default (``BoardQuery/defaultQuery``).
 struct NodeSearchItem: SearchableMetadata, Hashable {
     /// The metadata keys that the board adds to the general keys of the registry.
     enum Key {
         /// The node type, for example `task`.
         static let type = "type"
 
-        /// `true` for a deleted task, and `false` for a live task.
-        static let deleted = "deleted"
+        /// `true` for a task in the Trash, and `false` for a live task.
+        static let trashed = "trashed"
 
         /// The time when a task left the first column.
         static let started = "started"
@@ -150,7 +150,7 @@ extension NodeSearchItem {
             .flatMap { tag in NodeNames(of: .tag(tag)).ids }
         return [
             SearchMetadata.Key.tags: .list((realTags + task.virtualTags).map(MetadataValue.text)),
-            Key.deleted: .bool(task.state.fields.isDeleted),
+            Key.trashed: .bool(task.state.fields.isDeleted),
             Key.started: task.started.map { time in .date(time.date) } ?? .null,
             Key.completed: task.completed.map { time in .date(time.date) } ?? .null,
         ]

@@ -29,8 +29,8 @@ struct TaskSearch: Sendable {
         )
     }
 
-    /// Replaces the catalog with the tasks of a board, live and tombstoned, so that `is:deleted` can find
-    /// a tombstone.
+    /// Replaces the catalog with the tasks of a board, live and in the Trash, so that `is:trashed` can find
+    /// a task in the Trash.
     ///
     /// Each search that starts after the call returns uses the new catalog. The embeddings of the tasks that changed
     /// are done in the background (``waitForEmbeddings()``).

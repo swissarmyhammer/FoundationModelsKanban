@@ -3,7 +3,7 @@ import Testing
 
 @testable import FoundationModelsKanban
 
-/// Tests the virtual tags of a task: `READY`, `BLOCKED`, `CONFLICT`, `DELETED`, and `DONE` (plan.md §5.5, §6).
+/// Tests the virtual tags of a task: `READY`, `BLOCKED`, `CONFLICT`, `TRASHED`, and `DONE` (plan.md §5.5, §6).
 /// ``PriorityTagsTests`` tests the priority tags `HIGH`, `MEDIUM`, and `LOW`.
 /// The tests in the "Rust" sections are the port of the tests of the Rust `virtual_tags.rs`. The Rust virtual tag
 /// `BLOCKING` is not a virtual tag here (divergence.md Q1).
@@ -35,10 +35,10 @@ struct VirtualTagsTests {
     // MARK: - Rust: registry
 
     @Test(
-        "The virtual tags are READY, BLOCKED, CONFLICT, DELETED, DONE, HIGH, MEDIUM, and LOW, in this order"
+        "The virtual tags are READY, BLOCKED, CONFLICT, TRASHED, DONE, HIGH, MEDIUM, and LOW, in this order"
     )
     func tagsInRegistryOrder() {
-        let names = ["READY", "BLOCKED", "CONFLICT", "DELETED", "DONE", "HIGH", "MEDIUM", "LOW"]
+        let names = ["READY", "BLOCKED", "CONFLICT", "TRASHED", "DONE", "HIGH", "MEDIUM", "LOW"]
         #expect(VirtualTag.allCases.map(\.rawValue) == names)
     }
 
@@ -183,12 +183,12 @@ struct VirtualTagsTests {
         #expect(try Self.tags(ofTask: ReadinessFixture.first, on: board) == [.ready, .conflict, .high])
     }
 
-    @Test("A tombstone with a conflict block has CONFLICT and DELETED, and no other tag")
+    @Test("A tombstone with a conflict block has CONFLICT and TRASHED, and no other tag")
     func conflictTombstoneHasConflictAndDeleted() throws {
         var board = ReadinessFixture()
         let fields = ReadinessFixture.fields(isDeleted: true, hasConflict: true)
         try board.addTask(withULID: ReadinessFixture.first, fields: fields)
-        #expect(try Self.tags(ofTask: ReadinessFixture.first, on: board) == [.conflict, .deleted])
+        #expect(try Self.tags(ofTask: ReadinessFixture.first, on: board) == [.conflict, .trashed])
     }
 
     @Test("A task with no conflict block does not have CONFLICT")
@@ -218,12 +218,12 @@ struct VirtualTagsTests {
         #expect(try !Self.tags(ofTask: ReadinessFixture.first, on: board).contains(.done))
     }
 
-    @Test("A tombstone in the terminal column has DELETED, and not DONE")
+    @Test("A tombstone in the terminal column has TRASHED, and not DONE")
     func doneTombstoneHasNoDone() throws {
         var board = ReadinessFixture()
         let fields = ReadinessFixture.fields(isDeleted: true)
         try board.addTask(withULID: ReadinessFixture.first, inColumn: ReadinessFixture.done, fields: fields)
-        #expect(try Self.tags(ofTask: ReadinessFixture.first, on: board) == [.deleted])
+        #expect(try Self.tags(ofTask: ReadinessFixture.first, on: board) == [.trashed])
     }
 
     @Test("A done task with a dependency that is not done keeps BLOCKED, as in Rust, and has DONE")

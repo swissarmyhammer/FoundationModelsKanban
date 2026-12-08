@@ -36,7 +36,7 @@ struct HistoryTests {
     static let bugFilterArguments = ##"(filter: "#\##(TagMutationTests.bug)")"##
 
     /// The arguments of a `history` call that keeps the updates of the deleted tasks.
-    static let deletedFilterArguments = ##"(filter: "is:deleted")"##
+    static let deletedFilterArguments = ##"(filter: "is:trashed")"##
 
     /// The arguments of a `history` call that keeps the updates of the done tasks.
     static let doneFilterArguments = ##"(filter: "#DONE")"##
@@ -306,13 +306,13 @@ struct HistoryTests {
         #expect(types == [NodeType.task.rawValue, NodeType.comment.rawValue])
     }
 
-    @Test("history(filter: \"is:deleted\") keeps the DELETED update of a deleted task")
+    @Test("history(filter: \"is:trashed\") keeps the TRASHED update of a deleted task")
     func historyDeletedFilterKeepsDeletedUpdate() async throws {
         let directory = try TemporaryDirectory()
         let base = try await Self.session(inRepoAt: directory) { refs in [ChangeBuilderTests.deleteTaskField(refs)] }
         let changes = try await Self.history(with: Self.deletedFilterArguments, in: base.session)
         let task = ColumnActorTests.id(of: .task(base.task))
-        #expect(Self.updateTexts(of: changes.first) == ["TASK DELETED \(task)"])
+        #expect(Self.updateTexts(of: changes.first) == ["TASK TRASHED \(task)"])
     }
 
     @Test("history(filter:) with a tag keeps the delete of a task with the tag, and no other update of the deleted task")
@@ -323,16 +323,16 @@ struct HistoryTests {
         }
         let changes = try await Self.history(with: Self.bugFilterArguments, in: base.session)
         let task = ColumnActorTests.id(of: .task(base.task))
-        #expect(changes.map { change in Self.updateTexts(of: change) } == [["TASK DELETED \(task)"]])
+        #expect(changes.map { change in Self.updateTexts(of: change) } == [["TASK TRASHED \(task)"]])
     }
 
-    @Test("After undeleteTask, history(filter: \"is:deleted\") leaves out the task, and a tag filter keeps it again")
+    @Test("After restoreTask, history(filter: \"is:trashed\") leaves out the task, and a tag filter keeps it again")
     func historyAfterUndeleteFollowsLiveTask() async throws {
         let directory = try TemporaryDirectory()
         let base = try await Self.taggedSession(inRepoAt: directory) { refs in
             [
                 ChangeBuilderTests.deleteTaskField(refs),
-                TaskOperationTests.taskField(MutationName.undeleteTask, of: refs.task),
+                TaskOperationTests.taskField(MutationName.restoreTask, of: refs.task),
             ]
         }
         let deleted = try await Self.history(with: Self.deletedFilterArguments, in: base.session)

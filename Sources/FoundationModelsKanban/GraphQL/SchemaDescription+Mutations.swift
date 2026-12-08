@@ -4,21 +4,23 @@
 extension SchemaDescription {
     // MARK: - Texts of one form
 
-    /// Gives the description of a mutation that makes a node a tombstone.
+    /// Gives the description of a mutation that moves a node to the Trash.
     ///
-    /// - Parameter type: The node type.
+    /// - Parameters:
+    ///   - type: The node type.
+    ///   - restore: The name of the mutation that puts the node back, for example `restoreTask`.
     /// - Returns: The description.
-    private static func tombstoneText(of type: PatchNodeType) -> String {
-        "Makes the \(noun(of: type)) a tombstone."
+    private static func trashText(of type: PatchNodeType, restoredBy restore: String) -> String {
+        "Moves the \(noun(of: type)) to the Trash. \(restore) puts it back."
     }
 
-    /// Gives the description of a mutation that makes a tombstoned node live again.
+    /// Gives the description of a mutation that puts a node back from the Trash.
     ///
     /// - Parameter type: The node type.
     /// - Returns: The description.
-    private static func undeleteText(of type: PatchNodeType) -> String {
+    private static func restoreText(of type: PatchNodeType) -> String {
         let name = noun(of: type)
-        return "Makes a tombstoned \(name) live again. A live \(name) does not change."
+        return "Puts the \(name) back from the Trash. When the \(name) is not in the Trash, it does not change."
     }
 
     /// Gives the description of the `id` field of an `input` type that makes a node with a slug id (plan.md §3.2,
@@ -114,11 +116,12 @@ extension SchemaDescription {
         column itself, writes nothing.
         """
 
-    /// The `Mutation.removeColumn` field.
-    static let removeColumn = tombstoneText(of: .column) + " A column with live tasks gives COLUMN_NOT_EMPTY."
+    /// The `Mutation.trashColumn` field.
+    static let trashColumn = trashText(of: .column, restoredBy: MutationName.restoreColumn)
+        + " Only an empty column can go to the Trash: a column with live tasks gives COLUMN_NOT_EMPTY."
 
-    /// The `Mutation.undeleteColumn` field.
-    static let undeleteColumn = undeleteText(of: .column)
+    /// The `Mutation.restoreColumn` field.
+    static let restoreColumn = restoreText(of: .column)
 
     /// The `Mutation.addActor` field.
     static let addActor = "Makes an actor. The input gives an id, a name, or both."
@@ -126,11 +129,11 @@ extension SchemaDescription {
     /// The `Mutation.updateActor` field.
     static let updateActor = "Changes the name, the color, the avatar, or the body of an actor."
 
-    /// The `Mutation.removeActor` field.
-    static let removeActor = tombstoneText(of: .actor)
+    /// The `Mutation.trashActor` field.
+    static let trashActor = trashText(of: .actor, restoredBy: MutationName.restoreActor)
 
-    /// The `Mutation.undeleteActor` field.
-    static let undeleteActor = undeleteText(of: .actor)
+    /// The `Mutation.restoreActor` field.
+    static let restoreActor = restoreText(of: .actor)
 
     // MARK: - Task mutations
 
@@ -187,11 +190,11 @@ extension SchemaDescription {
     /// The `Mutation.untagTask` field.
     static let untagTask = "Removes tags from a task: the tag edges, and the #markers of the body."
 
-    /// The `Mutation.removeTask` field.
-    static let removeTask = tombstoneText(of: .task)
+    /// The `Mutation.trashTask` field.
+    static let trashTask = trashText(of: .task, restoredBy: MutationName.restoreTask)
 
-    /// The `Mutation.undeleteTask` field.
-    static let undeleteTask = undeleteText(of: .task)
+    /// The `Mutation.restoreTask` field.
+    static let restoreTask = restoreText(of: .task)
 
     /// The rule of a list mutation of tasks (divergence.md §20).
     private static let taskListRule = """
@@ -205,12 +208,12 @@ extension SchemaDescription {
         place puts the tasks at the end of the column. \(taskListRule)
         """
 
-    /// The `Mutation.removeTasks` field (divergence.md §20).
-    static let removeTasks = "Makes each task of a list a tombstone. \(taskListRule)"
+    /// The `Mutation.trashTasks` field (divergence.md §20).
+    static let trashTasks = "Moves each task of a list to the Trash. \(taskListRule)"
 
-    /// The `Mutation.undeleteTasks` field (divergence.md §20).
-    static let undeleteTasks = """
-        Makes each tombstoned task of a list live again. A live task does not change. \(taskListRule)
+    /// The `Mutation.restoreTasks` field (divergence.md §20).
+    static let restoreTasks = """
+        Puts each task of a list back from the Trash. A task that is not in the Trash does not change. \(taskListRule)
         """
 
     /// The `Mutation.rejectTask` field (divergence.md §21).
@@ -235,19 +238,19 @@ extension SchemaDescription {
     /// The `Mutation.updateComment` field.
     static let updateComment = "Changes the body of a comment."
 
-    /// The `Mutation.removeComment` field.
-    static let removeComment = tombstoneText(of: .comment)
+    /// The `Mutation.trashComment` field.
+    static let trashComment = trashText(of: .comment, restoredBy: MutationName.restoreComment)
 
-    /// The `Mutation.undeleteComment` field.
-    static let undeleteComment = undeleteText(of: .comment)
+    /// The `Mutation.restoreComment` field.
+    static let restoreComment = restoreText(of: .comment)
 
     // MARK: - Tag mutations
 
     /// The `Mutation.addTag` field.
     static let addTag = """
         Makes a tag. When the board has a tag with the slug, the call writes no name, color, or body: it follows the \
-        rename redirect, gives the tag at the end of the rename chain, and makes that tag live again when it is a \
-        tombstone.
+        rename redirect, gives the tag at the end of the rename chain, and puts that tag back when it is in the \
+        Trash.
         """
 
     /// The `Mutation.updateTag` field.
@@ -257,11 +260,11 @@ extension SchemaDescription {
         merges the two tags.
         """
 
-    /// The `Mutation.removeTag` field.
-    static let removeTag = tombstoneText(of: .tag)
+    /// The `Mutation.trashTag` field.
+    static let trashTag = trashText(of: .tag, restoredBy: MutationName.restoreTag)
 
-    /// The `Mutation.undeleteTag` field.
-    static let undeleteTag = undeleteText(of: .tag)
+    /// The `Mutation.restoreTag` field.
+    static let restoreTag = restoreText(of: .tag)
 
     // MARK: - Undo mutations
 
@@ -434,7 +437,7 @@ extension SchemaDescription {
 
     /// The `ensure` field of `AddActorInput` (divergence.md Q16).
     static let actorEnsure = """
-        True gives the actor with the id when the board has it: a tombstoned actor is live again, and each given \
+        True gives the actor with the id when the board has it: an actor in the Trash comes back, and each given \
         name, color, and avatar that differs is written. Else an actor with the id gives DUPLICATE_ID.
         """
 
@@ -445,10 +448,10 @@ extension SchemaDescription {
         """
 
     /// Gives the description of the `input` type of a mutation that names one node and has no other field: the type of
-    /// ``NodeReferenceInput``, for example `DeleteTaskInput`.
+    /// ``NodeReferenceInput``, for example `TrashTaskInput`.
     ///
-    /// - Parameter mutation: The name of the mutation, for example `deleteTask`.
-    /// - Returns: The description, for example "The node of deleteTask.".
+    /// - Parameter mutation: The name of the mutation, for example `trashTask`.
+    /// - Returns: The description, for example "The node of trashTask.".
     static func nodeReferenceInput(of mutation: String) -> String {
         "The node of \(mutation)."
     }
@@ -597,8 +600,8 @@ extension SchemaDescription {
 
     /// Gives the description of the `input` type of a list mutation of tasks that names only the tasks.
     ///
-    /// - Parameter mutation: The name of the mutation, for example `removeTasks`.
-    /// - Returns: The description, for example "The tasks of removeTasks.".
+    /// - Parameter mutation: The name of the mutation, for example `trashTasks`.
+    /// - Returns: The description, for example "The tasks of trashTasks.".
     static func taskListInput(of mutation: String) -> String {
         "The tasks of \(mutation)."
     }
@@ -718,10 +721,10 @@ extension SchemaDescription {
         """
 
     /// Gives the description of the `input` type of a comment mutation that names one comment: the type of
-    /// ``CommentReferenceInput``, `RemoveCommentInput` or `UndeleteCommentInput`.
+    /// ``CommentReferenceInput``, `TrashCommentInput` or `RestoreCommentInput`.
     ///
-    /// - Parameter mutation: The name of the mutation: `removeComment` or `undeleteComment`.
-    /// - Returns: The description, for example "The comment of removeComment.".
+    /// - Parameter mutation: The name of the mutation: `trashComment` or `restoreComment`.
+    /// - Returns: The description, for example "The comment of trashComment.".
     static func commentReferenceInput(of mutation: String) -> String {
         "The comment of \(mutation)."
     }

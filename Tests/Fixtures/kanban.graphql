@@ -28,9 +28,9 @@ interface Node {
   updated: DateTime!
 
   """
-  The time of the delete. Null for a live node; a value means that the node is deleted.
+  The time when the node went to the Trash, in ISO 8601 and UTC. Null for a live node; a value means that the node is in the Trash.
   """
-  deleted: DateTime
+  trashedAt: DateTime
 
   """
   The version of the node: the ULID of its last change. Each change of the node gives a new version. Give it as ifVersion to updateTask, so that the call writes only when no other change came first. Null only for a board that no change wrote yet.
@@ -55,9 +55,9 @@ type Board implements Node {
   updated: DateTime!
 
   """
-  The time of the delete. Null for a live node; a value means that the node is deleted.
+  The time when the node went to the Trash, in ISO 8601 and UTC. Null for a live node; a value means that the node is in the Trash.
   """
-  deleted: DateTime
+  trashedAt: DateTime
 
   """
   The version of the node: the ULID of its last change. Each change of the node gives a new version. Give it as ifVersion to updateTask, so that the call writes only when no other change came first. Null only for a board that no change wrote yet.
@@ -135,7 +135,7 @@ type Board implements Node {
   """One page of the tasks that the filter selects, in board order."""
   tasks(
     """
-    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. Here each plain word is a test: the text of the item must have it. A task refers to its column, its assignees, its tags, the tasks that it depends on, and its comments. Examples: column:todo, assignee:alice, dependsOn:<task>. A virtual tag, for example #READY, is also a tag. No filter gives each live task, done or not. A deleted task shows only with is:deleted.
+    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. Here each plain word is a test: the text of the item must have it. A task refers to its column, its assignees, its tags, the tasks that it depends on, and its comments. Examples: column:todo, assignee:alice, dependsOn:<task>. A virtual tag, for example #READY, is also a tag. No filter gives each live task, done or not. A task in the Trash shows only with is:trashed.
     """
     filter: String
 
@@ -195,7 +195,7 @@ type Board implements Node {
   """
   history(
     """
-    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. Here each plain word is a test: the text of the item must have it. An update stays when its node matches. The key type is the node type: type:task, type:column, type:tag, type:actor, type:comment, or type:board. Of the updates of a deleted task, only its delete stays, unless the filter has is:deleted. No filter in Change.updates keeps each update of the change.
+    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. Here each plain word is a test: the text of the item must have it. An update stays when its node matches. The key type is the node type: type:task, type:column, type:tag, type:actor, type:comment, or type:board. Of the updates of a task in the Trash, only its move to the Trash stays, unless the filter has is:trashed. No filter in Change.updates keeps each update of the change.
     """
     filter: String
 
@@ -234,9 +234,9 @@ type Column implements Node {
   updated: DateTime!
 
   """
-  The time of the delete. Null for a live node; a value means that the node is deleted.
+  The time when the node went to the Trash, in ISO 8601 and UTC. Null for a live node; a value means that the node is in the Trash.
   """
-  deleted: DateTime
+  trashedAt: DateTime
 
   """
   The version of the node: the ULID of its last change. Each change of the node gives a new version. Give it as ifVersion to updateTask, so that the call writes only when no other change came first. Null only for a board that no change wrote yet.
@@ -276,7 +276,7 @@ type Column implements Node {
   """
   tasks(
     """
-    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. Here each plain word is a test: the text of the item must have it. A task refers to its column, its assignees, its tags, the tasks that it depends on, and its comments. Examples: column:todo, assignee:alice, dependsOn:<task>. A virtual tag, for example #READY, is also a tag. No filter gives each live task, done or not. A deleted task shows only with is:deleted.
+    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. Here each plain word is a test: the text of the item must have it. A task refers to its column, its assignees, its tags, the tasks that it depends on, and its comments. Examples: column:todo, assignee:alice, dependsOn:<task>. A virtual tag, for example #READY, is also a tag. No filter gives each live task, done or not. A task in the Trash shows only with is:trashed.
     """
     filter: String
 
@@ -305,9 +305,9 @@ type Actor implements Node {
   updated: DateTime!
 
   """
-  The time of the delete. Null for a live node; a value means that the node is deleted.
+  The time when the node went to the Trash, in ISO 8601 and UTC. Null for a live node; a value means that the node is in the Trash.
   """
-  deleted: DateTime
+  trashedAt: DateTime
 
   """
   The version of the node: the ULID of its last change. Each change of the node gives a new version. Give it as ifVersion to updateTask, so that the call writes only when no other change came first. Null only for a board that no change wrote yet.
@@ -327,7 +327,7 @@ type Actor implements Node {
   """
   tasks(
     """
-    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. Here each plain word is a test: the text of the item must have it. A task refers to its column, its assignees, its tags, the tasks that it depends on, and its comments. Examples: column:todo, assignee:alice, dependsOn:<task>. A virtual tag, for example #READY, is also a tag. No filter gives each live task, done or not. A deleted task shows only with is:deleted.
+    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. Here each plain word is a test: the text of the item must have it. A task refers to its column, its assignees, its tags, the tasks that it depends on, and its comments. Examples: column:todo, assignee:alice, dependsOn:<task>. A virtual tag, for example #READY, is also a tag. No filter gives each live task, done or not. A task in the Trash shows only with is:trashed.
     """
     filter: String
 
@@ -366,9 +366,9 @@ type Tag implements Node {
   updated: DateTime!
 
   """
-  The time of the delete. Null for a live node; a value means that the node is deleted.
+  The time when the node went to the Trash, in ISO 8601 and UTC. Null for a live node; a value means that the node is in the Trash.
   """
-  deleted: DateTime
+  trashedAt: DateTime
 
   """
   The version of the node: the ULID of its last change. Each change of the node gives a new version. Give it as ifVersion to updateTask, so that the call writes only when no other change came first. Null only for a board that no change wrote yet.
@@ -388,7 +388,7 @@ type Tag implements Node {
   """
   tasks(
     """
-    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. Here each plain word is a test: the text of the item must have it. A task refers to its column, its assignees, its tags, the tasks that it depends on, and its comments. Examples: column:todo, assignee:alice, dependsOn:<task>. A virtual tag, for example #READY, is also a tag. No filter gives each live task, done or not. A deleted task shows only with is:deleted.
+    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. Here each plain word is a test: the text of the item must have it. A task refers to its column, its assignees, its tags, the tasks that it depends on, and its comments. Examples: column:todo, assignee:alice, dependsOn:<task>. A virtual tag, for example #READY, is also a tag. No filter gives each live task, done or not. A task in the Trash shows only with is:trashed.
     """
     filter: String
 
@@ -458,9 +458,9 @@ type Task implements Node {
   updated: DateTime!
 
   """
-  The time of the delete. Null for a live node; a value means that the node is deleted.
+  The time when the node went to the Trash, in ISO 8601 and UTC. Null for a live node; a value means that the node is in the Trash.
   """
-  deleted: DateTime
+  trashedAt: DateTime
 
   """
   The version of the node: the ULID of its last change. Each change of the node gives a new version. Give it as ifVersion to updateTask, so that the call writes only when no other change came first. Null only for a board that no change wrote yet.
@@ -516,14 +516,16 @@ type Task implements Node {
   ready: Boolean!
 
   """
-  The virtual tags of the task, from its state: READY, BLOCKED, CONFLICT, DELETED, DONE, HIGH, MEDIUM, LOW. A filter can name them, for example #READY.
+  The virtual tags of the task, from its state: READY, BLOCKED, CONFLICT, TRASHED, DONE, HIGH, MEDIUM, LOW. A filter can name them, for example #READY.
   """
   virtualTags: [String!]!
 
   """The counts of the checklist lines of the body."""
   progress: Progress!
 
-  """The live comments of the task, oldest first. Empty for a deleted task."""
+  """
+  The live comments of the task, oldest first. Empty for a task in the Trash.
+  """
   comments: [Comment!]!
 
   """
@@ -537,7 +539,7 @@ type Task implements Node {
   completed: DateTime
 
   """
-  One page of the history of the task, newest first: each column move, each change of a stored field (body, deleted, title, assignees, tags, dependsOn), and each change of a comment of the task, with the time, the actor, and the txn. It reads only the logs of the task and of its comments. A change of this call is not in the list.
+  One page of the history of the task, newest first: each column move, each change of a stored field (body, trashedAt, title, assignees, tags, dependsOn), and each change of a comment of the task, with the time, the actor, and the txn. It reads only the logs of the task and of its comments. A change of this call is not in the list.
   """
   timeline(
     """The most items of the page. The default is 10."""
@@ -563,9 +565,9 @@ type Comment implements Node {
   updated: DateTime!
 
   """
-  The time of the delete. Null for a live node; a value means that the node is deleted.
+  The time when the node went to the Trash, in ISO 8601 and UTC. Null for a live node; a value means that the node is in the Trash.
   """
-  deleted: DateTime
+  trashedAt: DateTime
 
   """
   The version of the node: the ULID of its last change. Each change of the node gives a new version. Give it as ifVersion to updateTask, so that the call writes only when no other change came first. Null only for a board that no change wrote yet.
@@ -577,10 +579,10 @@ type Comment implements Node {
   """
   shortId: String!
 
-  """The task of the comment, live or deleted."""
+  """The task of the comment, live or in the Trash."""
   task: Task!
 
-  """The actor that wrote the comment, live or deleted."""
+  """The actor that wrote the comment, live or in the Trash."""
   author: Actor!
 }
 
@@ -667,13 +669,15 @@ enum UpdateKind {
   """The node is new."""
   CREATED
 
-  """Each other update: the node is not new, deleted, or restored."""
+  """
+  Each other update: the node is not new, and it did not go to the Trash or come back.
+  """
   UPDATED
 
-  """The node was deleted: it is a tombstone now."""
-  DELETED
+  """The node went to the Trash."""
+  TRASHED
 
-  """The node was undeleted: it is live again."""
+  """The node came back from the Trash: it is live again."""
   RESTORED
 }
 
@@ -705,15 +709,15 @@ type Change {
   """The time of the transaction."""
   at: DateTime!
 
-  """The id of each node that the change made or undeleted."""
+  """The id of each node that the change made or put back from the Trash."""
   added: [ID!]!
 
   """
-  The id of each node that the change updated and did not make, undelete, or delete. Read it again for its new values.
+  The id of each node that the change updated and did not make, move to the Trash, or put back from the Trash. Read it again for its new values.
   """
   changed: [ID!]!
 
-  """The id of each node that the change deleted."""
+  """The id of each node that the change moved to the Trash."""
   removed: [ID!]!
 
   """The actor that made the transaction."""
@@ -740,7 +744,7 @@ type Change {
   """The updates of the change that the filter keeps."""
   updates(
     """
-    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. Here each plain word is a test: the text of the item must have it. An update stays when its node matches. The key type is the node type: type:task, type:column, type:tag, type:actor, type:comment, or type:board. Of the updates of a deleted task, only its delete stays, unless the filter has is:deleted. No filter in Change.updates keeps each update of the change.
+    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. Here each plain word is a test: the text of the item must have it. An update stays when its node matches. The key type is the node type: type:task, type:column, type:tag, type:actor, type:comment, or type:board. Of the updates of a task in the Trash, only its move to the Trash stays, unless the filter has is:trashed. No filter in Change.updates keeps each update of the change.
     """
     filter: String
   ): [NodeUpdate!]
@@ -750,7 +754,7 @@ type Change {
 The change of one node: how it changed, and each tracked field that changed.
 """
 type NodeUpdate {
-  """The full kanban:// URI of the node, also for a deleted node."""
+  """The full kanban:// URI of the node, also for a node in the Trash."""
   id: ID!
 
   """The type of the node."""
@@ -760,12 +764,12 @@ type NodeUpdate {
   kind: UpdateKind!
 
   """
-  The change of each tracked field of the node that changed. The tracked fields are body and deleted, and: the name, model, and summary of a board; the name, order, trigger, and next of a column; the name, color, and avatar of an actor; the name and color of a tag; the title, column, ordinal, assignees, tags, dependsOn, blockedBy, unresolvedDependsOn, ready, virtualTags, progress, started, and completed of a task; the task and author of a comment. Each other field is not tracked, for example created, updated, taskCount, and readyCount.
+  The change of each tracked field of the node that changed. The tracked fields are body and trashedAt, and: the name, model, and summary of a board; the name, order, trigger, and next of a column; the name, color, and avatar of an actor; the name and color of a tag; the title, column, ordinal, assignees, tags, dependsOn, blockedBy, unresolvedDependsOn, ready, virtualTags, progress, started, and completed of a task; the task and author of a comment. Each other field is not tracked, for example created, updated, taskCount, and readyCount.
   """
   fields: [FieldChange!]!
 
   """
-  The node now. A deleted node gives its tombstone, with deleted set. Null when the board of the node does not have the node now.
+  The node now. A node in the Trash gives the node with trashedAt set. Null when the board of the node does not have the node now.
   """
   node: Node
 }
@@ -813,7 +817,9 @@ enum TimelineKind {
   """One stored field of the task changed."""
   FIELD
 
-  """A comment of the task was added, changed, deleted, or undeleted."""
+  """
+  A comment of the task was added, changed, moved to the Trash, or put back from the Trash.
+  """
   COMMENT
 }
 
@@ -844,11 +850,13 @@ type TimelineEntry {
   kind: TimelineKind!
 
   """
-  The column before a move, live or deleted. Null for the first move of the task and for each other kind.
+  The column before a move, live or in the Trash. Null for the first move of the task and for each other kind.
   """
   from: Column
 
-  """The column after a move, live or deleted. Null for each other kind."""
+  """
+  The column after a move, live or in the Trash. Null for each other kind.
+  """
   to: Column
 
   """
@@ -857,12 +865,12 @@ type TimelineEntry {
   field: FieldChange
 
   """
-  The comment of a COMMENT entry, live or deleted. Null for each other kind.
+  The comment of a COMMENT entry, live or in the Trash. Null for each other kind.
   """
   comment: Comment
 
   """
-  How the comment changed: CREATED, UPDATED, DELETED, or RESTORED. Null for each other kind.
+  How the comment changed: CREATED, UPDATED, TRASHED, or RESTORED. Null for each other kind.
   """
   commentUpdate: UpdateKind
 }
@@ -890,9 +898,9 @@ enum LinkField {
   BODY
 
   """
-  The line of the tombstone of a moved task that points to the task that the move made.
+  The line of a moved task in the Trash that points to the task that the move made.
   """
-  TOMBSTONE
+  TRASHED
 }
 
 """The class of a stored link."""
@@ -923,7 +931,7 @@ type LinkCheck {
   node: ID!
 
   """
-  Where the task holds the link: DEPENDS_ON, ASSIGNEE, BODY (a task URL in the body), or TOMBSTONE (the line of a moved task).
+  Where the task holds the link: DEPENDS_ON, ASSIGNEE, BODY (a task URL in the body), or TRASHED (the line of a moved task in the Trash).
   """
   field: LinkField!
 
@@ -1084,7 +1092,7 @@ input AddActorInput {
   body: String
 
   """
-  True gives the actor with the id when the board has it: a tombstoned actor is live again, and each given name, color, and avatar that differs is written. Else an actor with the id gives DUPLICATE_ID.
+  True gives the actor with the id when the board has it: an actor in the Trash comes back, and each given name, color, and avatar that differs is written. Else an actor with the id gives DUPLICATE_ID.
   """
   ensure: Boolean
 
@@ -1120,26 +1128,26 @@ input UpdateActorInput {
   body: String
 }
 
-"""The node of removeColumn."""
-input RemoveColumnInput {
+"""The node of trashColumn."""
+input TrashColumnInput {
   """The node: a full URI or a short form."""
   id: ID!
 }
 
-"""The node of undeleteColumn."""
-input UndeleteColumnInput {
+"""The node of restoreColumn."""
+input RestoreColumnInput {
   """The node: a full URI or a short form."""
   id: ID!
 }
 
-"""The node of removeActor."""
-input RemoveActorInput {
+"""The node of trashActor."""
+input TrashActorInput {
   """The node: a full URI or a short form."""
   id: ID!
 }
 
-"""The node of undeleteActor."""
-input UndeleteActorInput {
+"""The node of restoreActor."""
+input RestoreActorInput {
   """The node: a full URI or a short form."""
   id: ID!
 }
@@ -1287,7 +1295,7 @@ input MoveTaskInput {
   after: ID
 
   """
-  The board to move or copy the task to. A board key, a repo directory name, a repo path, or a kanban://<board-key> URI. No value, or the board of the task, keeps the task in its board. The new task keeps its tags (a missing tag is made), and each ref to the old board becomes a full URI. A move tombstones the old task and adds a line with the new URI to its body. One undo reverses both boards.
+  The board to move or copy the task to. A board key, a repo directory name, a repo path, or a kanban://<board-key> URI. No value, or the board of the task, keeps the task in its board. The new task keeps its tags (a missing tag is made), and each ref to the old board becomes a full URI. A move puts the old task in the Trash and adds a line with the new URI to its body. One undo reverses both boards.
   """
   board: String
 }
@@ -1342,14 +1350,14 @@ input UntagTaskInput {
   tags: [String!]!
 }
 
-"""The node of removeTask."""
-input RemoveTaskInput {
+"""The node of trashTask."""
+input TrashTaskInput {
   """The node: a full URI or a short form."""
   id: ID!
 }
 
-"""The node of undeleteTask."""
-input UndeleteTaskInput {
+"""The node of restoreTask."""
+input RestoreTaskInput {
   """The node: a full URI or a short form."""
   id: ID!
 }
@@ -1384,20 +1392,20 @@ input MoveTasksInput {
   after: ID
 }
 
-"""The tasks of removeTasks."""
-input RemoveTasksInput {
+"""The tasks of trashTasks."""
+input TrashTasksInput {
   """
   The tasks: a list of full URIs or short forms, or one of them. A JSON array in one string is also a list. The result gives each task one time, in the order of the list. When a ref names no task, the call writes nothing, and the error names each such ref.
   """
-  id: [ID!]!
+  ids: [ID!]!
 }
 
-"""The tasks of undeleteTasks."""
-input UndeleteTasksInput {
+"""The tasks of restoreTasks."""
+input RestoreTasksInput {
   """
   The tasks: a list of full URIs or short forms, or one of them. A JSON array in one string is also a list. The result gives each task one time, in the order of the list. When a ref names no task, the call writes nothing, and the error names each such ref.
   """
-  id: [ID!]!
+  ids: [ID!]!
 }
 
 """
@@ -1507,7 +1515,7 @@ input CopyTaskInput {
   after: ID
 
   """
-  The board to move or copy the task to. A board key, a repo directory name, a repo path, or a kanban://<board-key> URI. No value, or the board of the task, keeps the task in its board. The new task keeps its tags (a missing tag is made), and each ref to the old board becomes a full URI. A move tombstones the old task and adds a line with the new URI to its body. One undo reverses both boards.
+  The board to move or copy the task to. A board key, a repo directory name, a repo path, or a kanban://<board-key> URI. No value, or the board of the task, keeps the task in its board. The new task keeps its tags (a missing tag is made), and each ref to the old board becomes a full URI. A move puts the old task in the Trash and adds a line with the new URI to its body. One undo reverses both boards.
   """
   board: String
 }
@@ -1544,8 +1552,8 @@ input UpdateCommentInput {
   task: ID
 }
 
-"""The comment of removeComment."""
-input RemoveCommentInput {
+"""The comment of trashComment."""
+input TrashCommentInput {
   """The comment: a full URI or a short form."""
   id: ID!
 
@@ -1555,8 +1563,8 @@ input RemoveCommentInput {
   task: ID
 }
 
-"""The comment of undeleteComment."""
-input UndeleteCommentInput {
+"""The comment of restoreComment."""
+input RestoreCommentInput {
   """The comment: a full URI or a short form."""
   id: ID!
 
@@ -1651,14 +1659,14 @@ input UpdateTagInput {
   board: String
 }
 
-"""The node of removeTag."""
-input RemoveTagInput {
+"""The node of trashTag."""
+input TrashTagInput {
   """The node: a full URI or a short form."""
   id: ID!
 }
 
-"""The node of undeleteTag."""
-input UndeleteTagInput {
+"""The node of restoreTag."""
+input RestoreTagInput {
   """The node: a full URI or a short form."""
   id: ID!
 }
@@ -1716,7 +1724,7 @@ type LinkRepair {
   node: ID!
 
   """
-  Where the task holds the link: DEPENDS_ON, ASSIGNEE, BODY (a task URL in the body), or TOMBSTONE (the line of a moved task).
+  Where the task holds the link: DEPENDS_ON, ASSIGNEE, BODY (a task URL in the body), or TRASHED (the line of a moved task in the Trash).
   """
   field: LinkField!
 
@@ -1873,7 +1881,7 @@ type Query {
   ): Board
 
   """
-  One node of any type by its id, live or deleted. Null when no node has the id. A full URI of a different board reads that board.
+  One node of any type by its id, live or in the Trash. Null when no node has the id. A full URI of a different board reads that board.
   """
   node(
     """The id of the node: its full kanban:// URI, or a short form."""
@@ -1881,7 +1889,7 @@ type Query {
   ): Node
 
   """
-  The nodes of the ids, in the order of the ids, live or deleted. An id that names no node is not in the list.
+  The nodes of the ids, in the order of the ids, live or in the Trash. An id that names no node is not in the list.
   """
   nodes(
     """
@@ -1901,7 +1909,7 @@ type Query {
   ): [Board!]!
 
   """
-  Reads each stored link of the boards and gives its class. The links are the dependsOn edges, the assignee URIs, and the task URLs in the body of each live task, and the moved line of each tombstone. Reads only.
+  Reads each stored link of the boards and gives its class. The links are the dependsOn edges, the assignee URIs, and the task URLs in the body of each live task, and the moved line of each task in the Trash. Reads only.
   """
   checkLinks(
     """
@@ -1935,7 +1943,7 @@ type Query {
     board: String
 
     """
-    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. Here each plain word is a test: the text of the item must have it. A task refers to its column, its assignees, its tags, the tasks that it depends on, and its comments. Examples: column:todo, assignee:alice, dependsOn:<task>. A virtual tag, for example #READY, is also a tag. No filter gives each live task, done or not. A deleted task shows only with is:deleted.
+    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. Here each plain word is a test: the text of the item must have it. A task refers to its column, its assignees, its tags, the tasks that it depends on, and its comments. Examples: column:todo, assignee:alice, dependsOn:<task>. A virtual tag, for example #READY, is also a tag. No filter gives each live task, done or not. A task in the Trash shows only with is:trashed.
     """
     filter: String
 
@@ -2024,21 +2032,23 @@ type Mutation {
   ): Column
 
   """
-  Makes the column a tombstone. A column with live tasks gives COLUMN_NOT_EMPTY.
+  Moves the column to the Trash. restoreColumn puts it back. Only an empty column can go to the Trash: a column with live tasks gives COLUMN_NOT_EMPTY.
   """
-  removeColumn(
+  trashColumn(
     """
     The input object of the call. Its type tells what each field does. The input is required: a call that sets no field sends input: {}.
     """
-    input: RemoveColumnInput!
+    input: TrashColumnInput!
   ): Column
 
-  """Makes a tombstoned column live again. A live column does not change."""
-  undeleteColumn(
+  """
+  Puts the column back from the Trash. When the column is not in the Trash, it does not change.
+  """
+  restoreColumn(
     """
     The input object of the call. Its type tells what each field does. The input is required: a call that sets no field sends input: {}.
     """
-    input: UndeleteColumnInput!
+    input: RestoreColumnInput!
   ): Column
 
   """Makes an actor. The input gives an id, a name, or both."""
@@ -2057,20 +2067,22 @@ type Mutation {
     input: UpdateActorInput!
   ): Actor
 
-  """Makes the actor a tombstone."""
-  removeActor(
+  """Moves the actor to the Trash. restoreActor puts it back."""
+  trashActor(
     """
     The input object of the call. Its type tells what each field does. The input is required: a call that sets no field sends input: {}.
     """
-    input: RemoveActorInput!
+    input: TrashActorInput!
   ): Actor
 
-  """Makes a tombstoned actor live again. A live actor does not change."""
-  undeleteActor(
+  """
+  Puts the actor back from the Trash. When the actor is not in the Trash, it does not change.
+  """
+  restoreActor(
     """
     The input object of the call. Its type tells what each field does. The input is required: a call that sets no field sends input: {}.
     """
-    input: UndeleteActorInput!
+    input: RestoreActorInput!
   ): Actor
 
   """
@@ -2153,20 +2165,22 @@ type Mutation {
     input: UntagTaskInput!
   ): Task
 
-  """Makes the task a tombstone."""
-  removeTask(
+  """Moves the task to the Trash. restoreTask puts it back."""
+  trashTask(
     """
     The input object of the call. Its type tells what each field does. The input is required: a call that sets no field sends input: {}.
     """
-    input: RemoveTaskInput!
+    input: TrashTaskInput!
   ): Task
 
-  """Makes a tombstoned task live again. A live task does not change."""
-  undeleteTask(
+  """
+  Puts the task back from the Trash. When the task is not in the Trash, it does not change.
+  """
+  restoreTask(
     """
     The input object of the call. Its type tells what each field does. The input is required: a call that sets no field sends input: {}.
     """
-    input: UndeleteTaskInput!
+    input: RestoreTaskInput!
   ): Task
 
   """
@@ -2180,23 +2194,23 @@ type Mutation {
   ): [Task!]
 
   """
-  Makes each task of a list a tombstone. The call is one transaction, so one undoChange reverses it. When a ref names no task, the call writes nothing, and the error names each such ref.
+  Moves each task of a list to the Trash. The call is one transaction, so one undoChange reverses it. When a ref names no task, the call writes nothing, and the error names each such ref.
   """
-  removeTasks(
+  trashTasks(
     """
     The input object of the call. Its type tells what each field does. The input is required: a call that sets no field sends input: {}.
     """
-    input: RemoveTasksInput!
+    input: TrashTasksInput!
   ): [Task!]
 
   """
-  Makes each tombstoned task of a list live again. A live task does not change. The call is one transaction, so one undoChange reverses it. When a ref names no task, the call writes nothing, and the error names each such ref.
+  Puts each task of a list back from the Trash. A task that is not in the Trash does not change. The call is one transaction, so one undoChange reverses it. When a ref names no task, the call writes nothing, and the error names each such ref.
   """
-  undeleteTasks(
+  restoreTasks(
     """
     The input object of the call. Its type tells what each field does. The input is required: a call that sets no field sends input: {}.
     """
-    input: UndeleteTasksInput!
+    input: RestoreTasksInput!
   ): [Task!]
 
   """
@@ -2255,20 +2269,22 @@ type Mutation {
     input: UpdateCommentInput!
   ): Comment
 
-  """Makes the comment a tombstone."""
-  removeComment(
+  """Moves the comment to the Trash. restoreComment puts it back."""
+  trashComment(
     """
     The input object of the call. Its type tells what each field does. The input is required: a call that sets no field sends input: {}.
     """
-    input: RemoveCommentInput!
+    input: TrashCommentInput!
   ): Comment
 
-  """Makes a tombstoned comment live again. A live comment does not change."""
-  undeleteComment(
+  """
+  Puts the comment back from the Trash. When the comment is not in the Trash, it does not change.
+  """
+  restoreComment(
     """
     The input object of the call. Its type tells what each field does. The input is required: a call that sets no field sends input: {}.
     """
-    input: UndeleteCommentInput!
+    input: RestoreCommentInput!
   ): Comment
 
   """
@@ -2282,7 +2298,7 @@ type Mutation {
   ): Task
 
   """
-  Makes a tag. When the board has a tag with the slug, the call writes no name, color, or body: it follows the rename redirect, gives the tag at the end of the rename chain, and makes that tag live again when it is a tombstone.
+  Makes a tag. When the board has a tag with the slug, the call writes no name, color, or body: it follows the rename redirect, gives the tag at the end of the rename chain, and puts that tag back when it is in the Trash.
   """
   addTag(
     """
@@ -2301,20 +2317,22 @@ type Mutation {
     input: UpdateTagInput!
   ): Tag
 
-  """Makes the tag a tombstone."""
-  removeTag(
+  """Moves the tag to the Trash. restoreTag puts it back."""
+  trashTag(
     """
     The input object of the call. Its type tells what each field does. The input is required: a call that sets no field sends input: {}.
     """
-    input: RemoveTagInput!
+    input: TrashTagInput!
   ): Tag
 
-  """Makes a tombstoned tag live again. A live tag does not change."""
-  undeleteTag(
+  """
+  Puts the tag back from the Trash. When the tag is not in the Trash, it does not change.
+  """
+  restoreTag(
     """
     The input object of the call. Its type tells what each field does. The input is required: a call that sets no field sends input: {}.
     """
-    input: UndeleteTagInput!
+    input: RestoreTagInput!
   ): Tag
 
   """
@@ -2374,7 +2392,7 @@ type Subscription {
     board: String
 
     """
-    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. Here each plain word is a test: the text of the item must have it. An update stays when its node matches. The key type is the node type: type:task, type:column, type:tag, type:actor, type:comment, or type:board. Of the updates of a deleted task, only its delete stays, unless the filter has is:deleted. No filter in Change.updates keeps each update of the change.
+    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. Here each plain word is a test: the text of the item must have it. An update stays when its node matches. The key type is the node type: type:task, type:column, type:tag, type:actor, type:comment, or type:board. Of the updates of a task in the Trash, only its move to the Trash stays, unless the filter has is:trashed. No filter in Change.updates keeps each update of the change.
     """
     filter: String
   ): Change!

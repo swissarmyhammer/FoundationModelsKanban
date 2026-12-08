@@ -6,9 +6,9 @@ import Foundation
 /// The filter keeps the updates whose node passes the ``BoardQuery``. A node of each type has a ``NodeSearchItem``, so
 /// `type:column` keeps the updates of the columns. A change with no update after the filter is left out.
 ///
-/// A deleted task is hidden, as in a task list. The update that deletes a task is the exception: the default query does
-/// not apply to it, so the feed shows the delete of each task that the filter selects. `is:deleted` also keeps the
-/// other updates of a deleted task.
+/// A task in the Trash is hidden, as in a task list. The update that moves a task to the Trash is the exception: the
+/// default query does not apply to it, so the feed shows the move to the Trash of each task that the filter selects.
+/// `is:trashed` also keeps the other updates of a task in the Trash.
 ///
 /// The filter reads the graph that ``applied(to:readingNodesOf:)`` gets, so a subscription tests each node as the node
 /// is after the change.
@@ -62,7 +62,7 @@ struct ChangeFilter: Sendable {
             }
             return query.matches(
                 NodeSearchItem(of: node, at: slot, in: view),
-                showingDeleted: update.kind == .deleted
+                showingTrash: update.kind == .trashed
             )
         }
     }

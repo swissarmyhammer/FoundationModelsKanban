@@ -308,7 +308,7 @@ struct RepairLinksTests {
         let board = try await Self.makeMovedLineWithOldName()
         let result = try await Self.expectUndoPutsBack(on: board.graph)
         await board.graph.close()
-        #expect(result.before.map(\.field) == [LinkField.tombstone.rawValue])
+        #expect(result.before.map(\.field) == [LinkField.trashed.rawValue])
     }
 
     @Test("One undo puts back an assignee URI that repairLinks rewrote")

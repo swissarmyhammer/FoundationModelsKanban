@@ -391,8 +391,8 @@ struct KanbanErrorTests {
     @Test("INVALID_TAG_NAME for the name of a virtual tag names the virtual tag")
     func virtualTagNameMessage() {
         #expect(
-            KanbanError.virtualTagName(tag: .deleted).message
-                == "The slug \"deleted\" is the name of the virtual tag DELETED, and the filter #DELETED matches only "
+            KanbanError.virtualTagName(tag: .trashed).message
+                == "The slug \"trashed\" is the name of the virtual tag TRASHED, and the filter #TRASHED matches only "
                 + "the virtual tag, so a tag cannot have it. Use a tag name that gives a different slug."
         )
     }

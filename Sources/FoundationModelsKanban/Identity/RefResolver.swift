@@ -22,7 +22,7 @@ import FoundationModelsExtras
 ///   this board, and the `<id>` part takes each form above of that type, for example `task/^short`. A type that is
 ///   not the expected type gives `NOT_FOUND`, the same as a URI of a different type.
 ///
-/// A ref names only a live node, unless the caller asks for tombstones (the undelete mutations do). A ref that names
+/// A ref names only a live node, unless the caller asks for tombstones (the restore mutations do). A ref that names
 /// no node gives ``KanbanError/notFound(type:reference:)``. A URI that does not parse also gives that error, because
 /// the error catalog has no code for a ``NodeRefError``. A ULID prefix of more than one ULID gives
 /// ``KanbanError/ambiguousID(reference:matches:)`` with the id and the title of each match (divergence.md P5). A

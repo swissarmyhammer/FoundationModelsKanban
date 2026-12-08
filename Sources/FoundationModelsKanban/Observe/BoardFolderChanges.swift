@@ -33,7 +33,7 @@ public struct BoardFolderChange: Hashable, Sendable {
         case tasksChanged(Set<String>)
 
         /// The ids of the tasks that changed and that are not on the board now: the log file went away, or a
-        /// `removeTask` made the task a tombstone.
+        /// `trashTask` made the task a tombstone.
         ///
         /// The list can have the id of a task that the caller does not know, and the same id can come again. For
         /// example, a task that is made and deleted in a short time gives only this change. The stream cannot know
@@ -41,7 +41,7 @@ public struct BoardFolderChange: Hashable, Sendable {
         /// it when you do not.
         ///
         /// One removal gives no change: a tool made and removed the log file of a task before the stream read it, and
-        /// the system named only the folder of the change. Nothing on the disk tells of that task. `removeTask` keeps
+        /// the system named only the folder of the change. Nothing on the disk tells of that task. `trashTask` keeps
         /// the log file, so it always gives this change.
         case tasksRemoved(Set<String>)
 

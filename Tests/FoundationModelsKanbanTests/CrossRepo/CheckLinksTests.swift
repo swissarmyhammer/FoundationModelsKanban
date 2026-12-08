@@ -334,7 +334,7 @@ struct CheckLinksTests {
         #expect(result.checks == [expected], "\(result.response)")
     }
 
-    @Test("checkLinks lists the line of a moved task with the field TOMBSTONE")
+    @Test("checkLinks lists the line of a moved task with the field TRASHED")
     func movedLineIsTombstoneLink() async throws {
         let repos = try await CrossRepoFixture.SideBySide.make()
         let app = try GitGraphFixture.makeGraph(at: repos.app)
@@ -344,7 +344,7 @@ struct CheckLinksTests {
         let expected = Check(
             board: try CrossRepoWriteTests.appKey(),
             node: old,
-            field: "TOMBSTONE",
+            field: "TRASHED",
             target: moved,
             status: "OK",
             currentName: try CrossRepoWriteTests.libKey()
@@ -403,7 +403,7 @@ struct CheckLinksTests {
         let expected = Check(
             board: try CrossRepoWriteTests.appKey(),
             node: old,
-            field: "TOMBSTONE",
+            field: "TRASHED",
             target: moved,
             status: "OLD_NAME",
             currentName: newKey

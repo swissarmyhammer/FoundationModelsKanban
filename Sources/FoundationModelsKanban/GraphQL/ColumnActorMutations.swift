@@ -11,11 +11,11 @@ extension MutationName {
     /// The mutation that changes the name, the order, the body, or the trigger of a column.
     static let updateColumn = "updateColumn"
 
-    /// The mutation that makes a column a tombstone.
-    static let removeColumn = "removeColumn"
+    /// The mutation that moves a column to the Trash.
+    static let trashColumn = "trashColumn"
 
-    /// The mutation that makes a tombstoned column live again.
-    static let undeleteColumn = "undeleteColumn"
+    /// The mutation that puts a column back from the Trash.
+    static let restoreColumn = "restoreColumn"
 
     /// The mutation that makes an actor.
     static let addActor = "addActor"
@@ -23,11 +23,11 @@ extension MutationName {
     /// The mutation that changes the name, the color, the avatar, or the body of an actor.
     static let updateActor = "updateActor"
 
-    /// The mutation that makes an actor a tombstone.
-    static let removeActor = "removeActor"
+    /// The mutation that moves an actor to the Trash.
+    static let trashActor = "trashActor"
 
-    /// The mutation that makes a tombstoned actor live again.
-    static let undeleteActor = "undeleteActor"
+    /// The mutation that puts an actor back from the Trash.
+    static let restoreActor = "restoreActor"
 }
 
 // MARK: - Arguments
@@ -173,8 +173,8 @@ private struct UpdateActorInput: ChangedNameInput, ChangedColorInput, ChangedBod
     let body: FieldUpdate<String>
 }
 
-/// The `input` object of a mutation that names one node and has no other field: `completeTask`, and the delete and the
-/// undelete mutations of columns, actors, tasks, and tags (plan.md §4.2). Each of these mutations has its own `input`
+/// The `input` object of a mutation that names one node and has no other field: `completeTask`, and the trash and the
+/// restore mutations of columns, actors, tasks, and tags (plan.md §4.2). Each of these mutations has its own `input`
 /// type, `<Mutation>Input` (``SharedInputMutation``), that ``SchemaBuilder/makeNodeReferenceInput(of:)`` gives. The
 /// comment mutations use `CommentReferenceInput`, which can also name the task of the comment.
 struct NodeReferenceInput<Mutation: SharedInputMutation>: Codable, Sendable {
@@ -185,28 +185,28 @@ struct NodeReferenceInput<Mutation: SharedInputMutation>: Codable, Sendable {
     let id: NodeID
 }
 
-/// The `removeColumn` mutation, for its `input` type `RemoveColumnInput`.
-private enum RemoveColumnMutation: SharedInputMutation {
+/// The `trashColumn` mutation, for its `input` type `TrashColumnInput`.
+private enum TrashColumnMutation: SharedInputMutation {
     /// The name of the mutation.
-    static let name = MutationName.removeColumn
+    static let name = MutationName.trashColumn
 }
 
-/// The `undeleteColumn` mutation, for its `input` type `UndeleteColumnInput`.
-private enum UndeleteColumnMutation: SharedInputMutation {
+/// The `restoreColumn` mutation, for its `input` type `RestoreColumnInput`.
+private enum RestoreColumnMutation: SharedInputMutation {
     /// The name of the mutation.
-    static let name = MutationName.undeleteColumn
+    static let name = MutationName.restoreColumn
 }
 
-/// The `removeActor` mutation, for its `input` type `RemoveActorInput`.
-private enum RemoveActorMutation: SharedInputMutation {
+/// The `trashActor` mutation, for its `input` type `TrashActorInput`.
+private enum TrashActorMutation: SharedInputMutation {
     /// The name of the mutation.
-    static let name = MutationName.removeActor
+    static let name = MutationName.trashActor
 }
 
-/// The `undeleteActor` mutation, for its `input` type `UndeleteActorInput`.
-private enum UndeleteActorMutation: SharedInputMutation {
+/// The `restoreActor` mutation, for its `input` type `RestoreActorInput`.
+private enum RestoreActorMutation: SharedInputMutation {
     /// The name of the mutation.
-    static let name = MutationName.undeleteActor
+    static let name = MutationName.restoreActor
 }
 
 // MARK: - Column resolvers
@@ -280,31 +280,31 @@ extension KanbanResolver {
         return column
     }
 
-    /// Resolves `Mutation.removeColumn`: makes the column a tombstone (plan.md §3.3).
+    /// Resolves `Mutation.trashColumn`: moves the column to the Trash, as a tombstone (plan.md §3.3).
     ///
     /// - Parameters:
     ///   - context: The context of the call.
     ///   - arguments: The column.
-    /// - Returns: The tombstone, with `deleted` set.
+    /// - Returns: The tombstone, with `trashedAt` set.
     /// - Throws: ``KanbanError/notFound(type:reference:)`` when no live column has the id.
     ///   ``KanbanError/columnNotEmpty(column:liveTaskCount:)`` when the column shows live tasks.
-    fileprivate func removeColumn(
+    fileprivate func trashColumn(
         context: KanbanContext,
-        arguments: InputArguments<NodeReferenceInput<RemoveColumnMutation>>
+        arguments: InputArguments<NodeReferenceInput<TrashColumnMutation>>
     ) async throws -> ColumnObject? {
         try await changeDeleted(to: true, ofType: .column, context: context, arguments)
     }
 
-    /// Resolves `Mutation.undeleteColumn`: makes a tombstoned column live again. A live column does not change.
+    /// Resolves `Mutation.restoreColumn`: puts the column back from the Trash. A live column does not change.
     ///
     /// - Parameters:
     ///   - context: The context of the call.
     ///   - arguments: The column.
     /// - Returns: The live column.
     /// - Throws: ``KanbanError/notFound(type:reference:)`` when no column has the id.
-    fileprivate func undeleteColumn(
+    fileprivate func restoreColumn(
         context: KanbanContext,
-        arguments: InputArguments<NodeReferenceInput<UndeleteColumnMutation>>
+        arguments: InputArguments<NodeReferenceInput<RestoreColumnMutation>>
     ) async throws -> ColumnObject? {
         try await changeDeleted(to: false, ofType: .column, context: context, arguments)
     }
@@ -381,30 +381,30 @@ extension KanbanResolver {
         return actor
     }
 
-    /// Resolves `Mutation.removeActor`: makes the actor a tombstone (plan.md §3.3).
+    /// Resolves `Mutation.trashActor`: moves the actor to the Trash, as a tombstone (plan.md §3.3).
     ///
     /// - Parameters:
     ///   - context: The context of the call.
     ///   - arguments: The actor.
-    /// - Returns: The tombstone, with `deleted` set.
+    /// - Returns: The tombstone, with `trashedAt` set.
     /// - Throws: ``KanbanError/notFound(type:reference:)`` when no live actor has the id.
-    fileprivate func removeActor(
+    fileprivate func trashActor(
         context: KanbanContext,
-        arguments: InputArguments<NodeReferenceInput<RemoveActorMutation>>
+        arguments: InputArguments<NodeReferenceInput<TrashActorMutation>>
     ) async throws -> ActorObject? {
         try await changeDeleted(to: true, ofType: .actor, context: context, arguments)
     }
 
-    /// Resolves `Mutation.undeleteActor`: makes a tombstoned actor live again. A live actor does not change.
+    /// Resolves `Mutation.restoreActor`: puts the actor back from the Trash. A live actor does not change.
     ///
     /// - Parameters:
     ///   - context: The context of the call.
     ///   - arguments: The actor.
     /// - Returns: The live actor.
     /// - Throws: ``KanbanError/notFound(type:reference:)`` when no actor has the id.
-    fileprivate func undeleteActor(
+    fileprivate func restoreActor(
         context: KanbanContext,
-        arguments: InputArguments<NodeReferenceInput<UndeleteActorMutation>>
+        arguments: InputArguments<NodeReferenceInput<RestoreActorMutation>>
     ) async throws -> ActorObject? {
         try await changeDeleted(to: false, ofType: .actor, context: context, arguments)
     }
@@ -795,10 +795,10 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
                 Self.makeChangedBodyField()
             }
             .description(SchemaDescription.updateActorInput)
-            Self.makeNodeReferenceInput(of: RemoveColumnMutation.self)
-            Self.makeNodeReferenceInput(of: UndeleteColumnMutation.self)
-            Self.makeNodeReferenceInput(of: RemoveActorMutation.self)
-            Self.makeNodeReferenceInput(of: UndeleteActorMutation.self)
+            Self.makeNodeReferenceInput(of: TrashColumnMutation.self)
+            Self.makeNodeReferenceInput(of: RestoreColumnMutation.self)
+            Self.makeNodeReferenceInput(of: TrashActorMutation.self)
+            Self.makeNodeReferenceInput(of: RestoreActorMutation.self)
         }
         .addMutation {
             Self.mutationField(
@@ -812,14 +812,14 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
                 description: SchemaDescription.updateColumn
             )
             Self.mutationField(
-                MutationName.removeColumn,
-                at: KanbanResolver.removeColumn,
-                description: SchemaDescription.removeColumn
+                MutationName.trashColumn,
+                at: KanbanResolver.trashColumn,
+                description: SchemaDescription.trashColumn
             )
             Self.mutationField(
-                MutationName.undeleteColumn,
-                at: KanbanResolver.undeleteColumn,
-                description: SchemaDescription.undeleteColumn
+                MutationName.restoreColumn,
+                at: KanbanResolver.restoreColumn,
+                description: SchemaDescription.restoreColumn
             )
             Self.mutationField(
                 MutationName.addActor,
@@ -832,14 +832,14 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
                 description: SchemaDescription.updateActor
             )
             Self.mutationField(
-                MutationName.removeActor,
-                at: KanbanResolver.removeActor,
-                description: SchemaDescription.removeActor
+                MutationName.trashActor,
+                at: KanbanResolver.trashActor,
+                description: SchemaDescription.trashActor
             )
             Self.mutationField(
-                MutationName.undeleteActor,
-                at: KanbanResolver.undeleteActor,
-                description: SchemaDescription.undeleteActor
+                MutationName.restoreActor,
+                at: KanbanResolver.restoreActor,
+                description: SchemaDescription.restoreActor
             )
         }
     }

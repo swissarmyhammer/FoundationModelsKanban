@@ -11,8 +11,8 @@ import FoundationModelsExtras
 /// name of the agent gives `AMBIGUOUS_NAME`.
 ///
 /// Each mutation has an `input` type of its own name (EXTRAS-9 rule 7), so the aliases of the fields of an `input`
-/// object are by the name of its type, also when two mutations share the shape of the type: `RemoveTaskInput` and
-/// `RemoveColumnInput` have the same fields, and different aliases.
+/// object are by the name of its type, also when two mutations share the shape of the type: `TrashTaskInput` and
+/// `TrashColumnInput` have the same fields, and different aliases.
 enum KanbanFieldAliases {
     /// The aliases that are safe at each position of a document. The old names `description` (Board, Tag, Task) and
     /// `text` (Comment) are aliases of `body` (plan.md §12, item 19). `label` is an alias of `tags`, because no field,
@@ -103,8 +103,13 @@ enum KanbanFieldAliases {
     /// ref, and the plural forms.
     private static let taskListID = taskID + ["ids", "tasks", "taskIds", "refs", "uris", "keys"]
 
-    /// The aliases of the fields of `RemoveTasksInput` and `UndeleteTasksInput` (divergence.md §20).
+    /// The aliases of the list field `id` of `MoveTasksInput` (divergence.md §20).
     private static let taskList = ["id": taskListID]
+
+    /// The aliases of the fields of `TrashTasksInput` and `RestoreTasksInput`: their list field is `ids` (the shared
+    /// name of `docs/SHARED-SURFACES.md` of FoundationModelsExtras), and `id` and the other names of a list of tasks
+    /// are its aliases, so that an old call with `id: [...]` still runs.
+    private static let trashList = ["ids": ["id"] + taskListID.filter { alias in alias != "ids" }]
 
     /// Gives the aliases of `MoveTaskInput` with no `board` field, together with more aliases. Each input that moves
     /// tasks only in their own board, for example `MoveTasksInput` and `RejectTaskInput`, uses this table.
@@ -216,19 +221,22 @@ enum KanbanFieldAliases {
             "timeline": ["history", "activity", "events", "log", "taskHistory"],
         ],
         "Mutation": [
-            // `deleteTasks` names the list form of `removeTask`, whose alias `deleteTask` is in the noun table.
-            "removeTasks": ["deleteTasks"],
+            // `trash` is the verb of the Trash (decision of the user, 2026-12-07). The old names `remove` and
+            // `delete` of a trash stay as its aliases, and `rm` and `del` reach `trash` by the verbs of the noun
+            // (``GraphQLNameRules/kanban``). The noun table gives the aliases of `trashTask`.
+            "trashTasks": ["removeTasks", "deleteTasks"],
             "unassignTask": ["removeAssignee"], "assignTask": ["addAssignee"], "undoChange": ["undo"],
             "redoChange": ["redo"], "rejectTask": ["rejectReview"],
             "updateChecklistItem": ["checkSubtask", "updateSubtask", "checkItem"],
             "addChecklistItem": ["addSubtask", "addItem", "appendSubtask"],
-            // `remove` is the verb of the contract. The old `delete` name of each remove stays as its alias (catalog
-            // contract, rule 3), and `rm` and `del` reach `remove` by the verbs of the toolkit.
+            // A checklist item is a line of a body, so it has no Trash: `remove` is its verb. The old `delete` name
+            // stays as its alias (catalog contract, rule 3), and `rm` and `del` reach `remove` by the verbs of the
+            // toolkit.
             "removeChecklistItem": [
                 "deleteChecklistItem", "deleteSubtask", "deleteItem", "removeSubtask", "removeItem",
             ],
-            "removeColumn": ["deleteColumn"], "removeActor": ["deleteActor"], "removeComment": ["deleteComment"],
-            "removeTag": ["deleteTag"],
+            "trashColumn": ["removeColumn", "deleteColumn"], "trashActor": ["removeActor", "deleteActor"],
+            "trashComment": ["removeComment", "deleteComment"], "trashTag": ["removeTag", "deleteTag"],
         ],
         "Subscription": ["changes": ["kanbanChanges"]],
         "AddTaskInput": [
@@ -245,34 +253,34 @@ enum KanbanFieldAliases {
         "UnassignTaskInput": taskAssignee,
         "TagTaskInput": nodeReference(ofType: "task"),
         "UntagTaskInput": nodeReference(ofType: "task"),
-        "RemoveTaskInput": nodeReference(ofType: "task"),
-        "UndeleteTaskInput": nodeReference(ofType: "task"),
+        "TrashTaskInput": nodeReference(ofType: "task"),
+        "RestoreTaskInput": nodeReference(ofType: "task"),
         "MoveTasksInput": taskBlockPlacement,
-        "RemoveTasksInput": taskList,
-        "UndeleteTasksInput": taskList,
+        "TrashTasksInput": trashList,
+        "RestoreTasksInput": trashList,
         "RejectTaskInput": taskReject,
         "UpdateChecklistItemInput": checklistItemChange,
         "AddChecklistItemInput": checklistItemAddition,
         "RemoveChecklistItemInput": checklistItemDeletion,
         "AddCommentInput": ["task": commentTask, "actor": ["author", "user"]],
         "UpdateCommentInput": commentReference,
-        "RemoveCommentInput": commentReference,
-        "UndeleteCommentInput": commentReference,
+        "TrashCommentInput": commentReference,
+        "RestoreCommentInput": commentReference,
         "Column": columnTrigger,
         "AddColumnInput": columnTrigger,
         "UpdateColumnInput": nodeReference(ofType: "column").merging(columnTrigger) { reference, _ in reference },
-        "RemoveColumnInput": nodeReference(ofType: "column"),
-        "UndeleteColumnInput": nodeReference(ofType: "column"),
+        "TrashColumnInput": nodeReference(ofType: "column"),
+        "RestoreColumnInput": nodeReference(ofType: "column"),
         "MoveColumnInput": columnPlacement,
         "AddActorInput": ["avatar": avatar],
         "UpdateActorInput": ["id": refAliases(ofType: "actor"), "avatar": avatar],
-        "RemoveActorInput": nodeReference(ofType: "actor"),
-        "UndeleteActorInput": nodeReference(ofType: "actor"),
+        "TrashActorInput": nodeReference(ofType: "actor"),
+        "RestoreActorInput": nodeReference(ofType: "actor"),
         "InitBoardInput": boardChange,
         "UpdateBoardInput": boardChange,
         "UpdateTagInput": nodeReference(ofType: "tag"),
-        "RemoveTagInput": nodeReference(ofType: "tag"),
-        "UndeleteTagInput": nodeReference(ofType: "tag"),
+        "TrashTagInput": nodeReference(ofType: "tag"),
+        "RestoreTagInput": nodeReference(ofType: "tag"),
         "UndoChangeInput": reverseInput,
         "RedoChangeInput": reverseInput,
         "RepairLinksInput": linkRepair,

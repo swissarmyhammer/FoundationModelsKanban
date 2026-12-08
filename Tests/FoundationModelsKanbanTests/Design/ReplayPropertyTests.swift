@@ -263,8 +263,8 @@ extension Design.ReplayPropertyTests {
         /// `deleteTask`.
         case deleteTask
 
-        /// `undeleteTask`.
-        case undeleteTask
+        /// `restoreTask`.
+        case restoreTask
 
         /// `addComment` on a task.
         case addComment
@@ -289,8 +289,8 @@ extension Design.ReplayPropertyTests {
             case .unassignTask: MutationName.unassignTask
             case .tagTask: MutationName.tagTask
             case .untagTask: MutationName.untagTask
-            case .deleteTask: MutationName.removeTask
-            case .undeleteTask: MutationName.undeleteTask
+            case .deleteTask: MutationName.trashTask
+            case .restoreTask: MutationName.restoreTask
             case .addComment: MutationName.addComment
             case .renameTagByUpdate: MutationName.updateTag
             case .undo: MutationName.undoChange
@@ -325,7 +325,7 @@ extension Design.ReplayPropertyTests {
             case .moveTask:
                 let move = TaskOperationTests.moveInput(to: Tests.pick(from: Tests.columns, using: &generator))
                 return TaskOperationTests.taskField(mutationName, of: task, with: move)
-            case .completeTask, .deleteTask, .undeleteTask:
+            case .completeTask, .deleteTask, .restoreTask:
                 return TaskOperationTests.taskField(mutationName, of: task)
             case .assignTask, .unassignTask:
                 let actor = TaskOperationTests.actorInput(naming: Tests.pick(from: Tests.actors, using: &generator))

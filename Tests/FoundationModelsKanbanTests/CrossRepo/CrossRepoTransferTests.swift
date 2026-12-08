@@ -57,7 +57,7 @@ struct CrossRepoTransferTests {
     static let commentsSelection = "{ comments { body } }"
 
     /// The selection of the tombstone time and the task of a comment.
-    static let commentTaskSelection = "{ deleted task { id } }"
+    static let commentTaskSelection = "{ trashedAt task { id } }"
 
     // MARK: - Helpers
 
@@ -287,13 +287,13 @@ struct CrossRepoTransferTests {
         let app = try GitGraphFixture.makeGraph(at: repos.app)
         let old = try await CrossRepoFixture.addTask(with: "", on: app)
         let moved = try await Self.transfer(MutationName.moveTask, old, with: try Self.libBoard(), on: app)
-        let task = try await Self.task(moved, selecting: "{ title deleted }", on: app)
-        let oldTask = try await Self.task(old, selecting: "{ deleted }", on: app)
+        let task = try await Self.task(moved, selecting: "{ title trashedAt }", on: app)
+        let oldTask = try await Self.task(old, selecting: "{ trashedAt }", on: app)
         await app.close()
         #expect(try Self.boardKey(of: moved) == CrossRepoWriteTests.libKey())
         #expect(task["title"] as? String == AddUpdateTaskTests.title)
-        #expect(task["deleted"] is NSNull)
-        #expect(oldTask["deleted"] is String)
+        #expect(task["trashedAt"] is NSNull)
+        #expect(oldTask["trashedAt"] is String)
         let transactions = [
             try CrossRepoUndoTests.lastEvent(ofTask: old, inRepoAt: repos.app).txn,
             try CrossRepoUndoTests.lastEvent(ofTask: moved, inRepoAt: repos.lib).txn,
@@ -332,7 +332,7 @@ struct CrossRepoTransferTests {
         )
         let task = try await Self.task(moved, selecting: Self.commentsSelection, on: app)
         await app.close()
-        #expect(commentNode["deleted"] is NSNull)
+        #expect(commentNode["trashedAt"] is NSNull)
         #expect(try #require(commentNode["task"] as? [String: Any])["id"] as? String == old)
         #expect(try Self.texts(of: "body", in: task["comments"]).isEmpty)
     }
@@ -345,10 +345,10 @@ struct CrossRepoTransferTests {
         let board = CrossRepoWriteTests.boardField(try CrossRepoWriteTests.appKey())
         let input = board + ", " + TaskOperationTests.moveInput(to: Self.doingSlug)
         let moved = try await Self.transfer(MutationName.moveTask, old, with: input, on: app)
-        let task = try await Self.task(old, selecting: "{ deleted column { id } }", on: app)
+        let task = try await Self.task(old, selecting: "{ trashedAt column { id } }", on: app)
         await app.close()
         #expect(moved == old)
-        #expect(task["deleted"] is NSNull)
+        #expect(task["trashedAt"] is NSNull)
         let expected = NodeURI(boardKey: try CrossRepoWriteTests.appKey(), ref: .column(slug: Self.doingSlug))
         #expect(try Self.columnID(of: task) == expected.description)
     }
@@ -408,12 +408,12 @@ struct CrossRepoTransferTests {
         let old = try await CrossRepoFixture.addTask(with: Self.keptBodyInput, on: app)
         let moved = try await Self.transfer(MutationName.moveTask, old, with: try Self.libBoard(), on: app)
         try await CrossRepoUndoTests.runWithNoErrors(CrossRepoUndoTests.undoField, on: app)
-        let oldTask = try await Self.task(old, selecting: "{ deleted body }", on: app)
-        let task = try await Self.task(moved, selecting: "{ deleted }", on: app)
+        let oldTask = try await Self.task(old, selecting: "{ trashedAt body }", on: app)
+        let task = try await Self.task(moved, selecting: "{ trashedAt }", on: app)
         await app.close()
-        #expect(oldTask["deleted"] is NSNull)
+        #expect(oldTask["trashedAt"] is NSNull)
         #expect(oldTask["body"] as? String == Self.keptBody)
-        #expect(task["deleted"] is String)
+        #expect(task["trashedAt"] is String)
     }
 
     // MARK: - Copy
@@ -425,12 +425,12 @@ struct CrossRepoTransferTests {
         let old = try await CrossRepoFixture.addTask(with: Self.keptBodyInput, on: app)
         let copy = try await Self.transfer(MutationName.copyTask, old, with: try Self.libBoard(), on: app)
         let task = try await Self.task(copy, selecting: "{ title body }", on: app)
-        let oldTask = try await Self.task(old, selecting: "{ deleted body }", on: app)
+        let oldTask = try await Self.task(old, selecting: "{ trashedAt body }", on: app)
         await app.close()
         #expect(try Self.boardKey(of: copy) == CrossRepoWriteTests.libKey())
         #expect(task["title"] as? String == AddUpdateTaskTests.title)
         #expect(task["body"] as? String == Self.keptBody)
-        #expect(oldTask["deleted"] is NSNull)
+        #expect(oldTask["trashedAt"] is NSNull)
         #expect(oldTask["body"] as? String == Self.keptBody)
     }
 
@@ -471,11 +471,11 @@ struct CrossRepoTransferTests {
         let old = try await CrossRepoFixture.addTask(with: "", on: app)
         let copy = try await Self.transfer(MutationName.copyTask, old, with: try Self.libBoard(), on: app)
         try await CrossRepoUndoTests.runWithNoErrors(CrossRepoUndoTests.undoField, on: app)
-        let task = try await Self.task(copy, selecting: "{ deleted }", on: app)
-        let oldTask = try await Self.task(old, selecting: "{ deleted }", on: app)
+        let task = try await Self.task(copy, selecting: "{ trashedAt }", on: app)
+        let oldTask = try await Self.task(old, selecting: "{ trashedAt }", on: app)
         await app.close()
-        #expect(task["deleted"] is String)
-        #expect(oldTask["deleted"] is NSNull)
+        #expect(task["trashedAt"] is String)
+        #expect(oldTask["trashedAt"] is NSNull)
     }
 
     @Test("copyTask accepts the forgiving names: task for id, toBoard for board, and toColumn for column")
