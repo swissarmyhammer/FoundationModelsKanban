@@ -38,10 +38,33 @@ enum PatchValue: Hashable, Sendable {
     ///   ``EventError/invalidRef(_:)`` when the text is not a stored ref.
     init(ofProperty name: String, from map: Map) throws(EventError) {
         guard PatchInput.refProperties.contains(name) else {
-            self = .json(map)
+            self = .json(map.withSortedKeys)
             return
         }
         self = .ref(try StoredRef(ofProperty: name, from: map))
+    }
+}
+
+extension Map {
+    /// This value with the keys of each object in sort order, at each depth. A decode of a JSON object gives its keys
+    /// in no fixed order, and two maps with the same keys in a different order are not equal. A plain value keeps one
+    /// form, so that two reads of one line give equal values, for example the `purged` record of the board
+    /// (divergence.md §39).
+    var withSortedKeys: Map {
+        switch self {
+        case .dictionary(let object):
+            .dictionary(
+                OrderedDictionary(
+                    uniqueKeysWithValues: object.sorted { lhs, rhs in lhs.key < rhs.key }.map { key, value in
+                        (key, value.withSortedKeys)
+                    }
+                )
+            )
+        case .array(let items):
+            .array(items.map(\.withSortedKeys))
+        default:
+            self
+        }
     }
 }
 

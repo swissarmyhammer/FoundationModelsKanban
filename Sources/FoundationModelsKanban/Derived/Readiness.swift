@@ -443,12 +443,12 @@ extension Graph {
         inBoard currentBoardKey: String,
         reading related: RelatedBoards
     ) -> [EdgeTarget]? {
-        let purged = boardNode?.purged ?? []
+        let purged = boardNode?.purged ?? [:]
         return node(at: slot, as: TaskNode.self).map { task in
             dependencies(of: task, inBoard: currentBoardKey).filter { target in
                 switch target {
                 case .slot(let targetSlot): node(at: targetSlot)?.state.fields.isDeleted != true
-                case .unresolved(.local(let ref)): !purged.contains(ref)
+                case .unresolved(.local(let ref)): purged[ref] == nil
                 case .unresolved(let ref): !related.isTombstone(ref) && !related.isPurged(ref)
                 }
             }

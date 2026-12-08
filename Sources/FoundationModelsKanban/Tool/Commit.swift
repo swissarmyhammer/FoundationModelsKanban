@@ -17,8 +17,9 @@ import ULID
 /// other board that the run changes. Thus the replay order after a union merge of two copies of a board is the call
 /// order, and an undo comes after its target.
 struct EventStamp: Sendable {
-    /// The transaction ULID of the run. All patches of the run have it (plan.md §6.5).
-    let txn: ULID
+    /// The transaction ULID of the patches that the stamp makes now. It is the transaction of the run (plan.md §6.5),
+    /// except while an `emptyTrash` field runs: that field is a transaction of its own (``startOwnTransaction()``).
+    private(set) var txn: ULID
 
     /// The local ref of the actor of the call, in the board of the log.
     let actor: LocalRef
@@ -65,6 +66,23 @@ struct EventStamp: Sendable {
     /// - Returns: The event, with an id larger than each id that the stamp gave before.
     mutating func makeEvent(of patch: PatchInput, at time: DateTime, undoing target: ULID?) -> Event {
         Event(id: nextID(), txn: txn, ops: [], at: time, actor: actor, undoes: target, patch: patch)
+    }
+
+    /// Starts a transaction of its own for the rest of one field, with a new transaction ULID after each id that the
+    /// stamp gave (divergence.md §39). Only `emptyTrash` does this, so that its purge record never shares a
+    /// transaction with a different field. ``resume(_:)`` goes back to the transaction of the run.
+    ///
+    /// - Returns: The ULID of the new transaction.
+    mutating func startOwnTransaction() -> ULID {
+        txn = nextID()
+        return txn
+    }
+
+    /// Makes later patches part of a transaction again, for example of the run after an `emptyTrash` field.
+    ///
+    /// - Parameter transaction: The transaction ULID.
+    mutating func resume(_ transaction: ULID) {
+        txn = transaction
     }
 
     /// Mints the ULID of a new node from the source of the event ids (the mint rule of plan.md §3.2).
@@ -144,9 +162,15 @@ struct WorkingCopy: Sendable {
     /// ``Event/copiedBy``, so that a failed commit drops it with its abort record.
     private(set) var merged: [Event] = []
 
-    /// The local refs of the nodes that an `emptyTrash` field of the run removed for good, in the order of the calls
-    /// (divergence.md §39). The commit removes the log file of each one after it appends the purge record.
-    private(set) var purged: OrderedSet<LocalRef> = []
+    /// The nodes that an `emptyTrash` field of the run removed for good, with the id of the last event of each one at
+    /// the time of the purge (divergence.md §39). The commit removes the log file of each one after it appends the
+    /// purge record, unless a later field of the run wrote the node again.
+    private(set) var purged: [LocalRef: ULID] = [:]
+
+    /// The transaction of the `emptyTrash` fields of the run, or `nil` when no field of the run emptied the Trash
+    /// (divergence.md §39). It is not the transaction of the run, so the purge record never shares a transaction with
+    /// a different field.
+    private(set) var purgeTransaction: ULID?
 
     /// The source boards of a `collectBoards` field (divergence.md M9). The commit locks them with this board, checks
     /// under the lock that they did not change, and removes their `.kanban/` after the write.
@@ -217,6 +241,7 @@ struct WorkingCopy: Sendable {
         var field = self
         field.otherBoards = boards
         let value = try body(&field)
+        field.stamp.resume(stamp.txn)
         if let operation, field.kept.count > kept.count {
             field.operations.append(operation)
         }
@@ -250,6 +275,7 @@ struct WorkingCopy: Sendable {
         field.stamp.advance(past: other.largestLiveID)
         field.otherBoards = boards
         let value = try body(&field)
+        field.stamp.resume(stamp.txn)
         if field.kept.count > other.kept.count {
             operations.append(operation)
         }
@@ -298,6 +324,20 @@ struct WorkingCopy: Sendable {
     /// - Returns: `true` when the commit of the run writes a board.
     func writes(along related: some Sequence<RelatedWork>) -> Bool {
         hasChanges || related.contains(where: \.hasPatches)
+    }
+
+    /// Gives the transaction of the response of the run (divergence.md §19): the transaction of the run when it
+    /// wrote, else the transaction of its `emptyTrash` fields when only they wrote (divergence.md §39).
+    ///
+    /// - Parameter related: The working copy of each related board that the run changed.
+    /// - Returns: The transaction, or `nil` when the run wrote nothing.
+    func writtenTransaction(along related: some Collection<RelatedWork>) -> ULID? {
+        guard writes(along: related) else {
+            return nil
+        }
+        let runWrote = kept.contains { event in event.txn == stamp.txn } || !merged.isEmpty
+            || related.contains(where: \.hasPatches)
+        return runWrote ? stamp.txn : purgeTransaction
     }
 
     /// Adds the events of other boards to the nodes of this board as they are (divergence.md M9, `collectBoards`), the
@@ -353,24 +393,45 @@ struct WorkingCopy: Sendable {
         kept.append(event)
     }
 
-    /// Removes nodes from the board for good (divergence.md §39): applies one board patch that adds the local ref of
-    /// each node to the `purged` record, and removes each node from the working graph. The commit appends the record,
+    /// Removes nodes from the board for good (divergence.md §39): applies one board patch that sets the `purged`
+    /// record of the nodes (``PurgeRecord``), and removes each node from the working graph. The rest of the field is a
+    /// transaction of its own: the transaction of the `emptyTrash` fields of the run. The commit appends the record,
     /// and then removes the log file of each node. An empty list changes nothing.
     ///
     /// - Parameters:
-    ///   - refs: The local refs of the nodes.
+    ///   - refs: The local refs of the nodes. Each one has events.
     ///   - time: The time of the change.
     /// - Throws: An ``EventError`` from the change of the patch. A valid patch gives no error.
     mutating func purge(_ refs: [LocalRef], at time: DateTime) throws(EventError) {
-        guard !refs.isEmpty else {
+        let nodes = Dictionary(
+            uniqueKeysWithValues: refs.compactMap { ref in PurgedNode(purging: events(of: ref)).map { node in (ref, node) } }
+        )
+        guard !nodes.isEmpty else {
             return
         }
-        try apply(PatchInput(node: .board, add: [PropertyName.purged: refs.map(StoredRef.local)]), at: time)
-        for ref in refs {
+        if let purgeTransaction {
+            stamp.resume(purgeTransaction)
+        } else {
+            purgeTransaction = stamp.startOwnTransaction()
+        }
+        try apply(PatchInput(node: .board, set: [PropertyName.purged: PurgeRecord.value(of: nodes)]), at: time)
+        for (ref, node) in nodes {
             graph.remove(nodeAt: ref)
             nodeEvents[ref] = []
+            purged[ref] = node.last
         }
-        purged.append(contentsOf: refs)
+    }
+
+    /// Tells if the run wrote a node again after a purge removed it, for example a new tag with the slug of a purged
+    /// tag. The commit then keeps the file of the node.
+    ///
+    /// - Parameter ref: The local ref of a purged node.
+    /// - Returns: `true` when a kept event of the run changed the node after the purge.
+    func wroteAgain(_ ref: LocalRef) -> Bool {
+        guard let last = purged[ref] else {
+            return false
+        }
+        return kept.contains { event in event.patch.node == ref && event.id > last }
     }
 
     /// Gives the current events of one node: the events of the run when the run changed the node, else the live
@@ -960,16 +1021,37 @@ private struct BoardWrite {
     }
 
     /// The local refs of the nodes whose log files the kept patches of the board append to.
-    private var keptNodes: Set<LocalRef> {
-        Set(work.kept.map(\.patch.node))
+    private var keptNodes: [ULID: Set<LocalRef>] {
+        Dictionary(grouping: work.kept, by: \.txn).mapValues { events in Set(events.map(\.patch.node)) }
+    }
+
+    /// Gives the `ops` and the keys of the other boards of the events of one transaction of the run: the `emptyTrash`
+    /// transaction names only `emptyTrash` and only this board (divergence.md §39), and the transaction of the run
+    /// names each other public mutation of the full call.
+    ///
+    /// - Parameters:
+    ///   - txn: The transaction of the events.
+    ///   - operations: The names of the public mutations of the full call.
+    ///   - keys: The keys of all boards that the call changed.
+    /// - Returns: The `ops` and the keys of the events.
+    private func envelope(
+        of txn: ULID,
+        recording operations: [String],
+        changing keys: [String]
+    ) -> (operations: [String], keys: [String]) {
+        guard txn == work.purgeTransaction else {
+            return (operations.filter { operation in operation != MutationName.emptyTrash }, keys)
+        }
+        return ([MutationName.emptyTrash], [key.description])
     }
 
     /// Appends the kept patches of the board, and the events that a `collectBoards` field merged into the board, to
     /// their node logs (plan.md §5.4 step 5.3, divergence.md M9). The live graph does not change:
     /// ``adopt(writing:)`` changes it after each append of each board succeeds.
     ///
-    /// Each kept patch records the sorted local refs of the log files of the board that the kept patches write
-    /// (divergence.md Q23). A merged event keeps its own transaction, its `ops`, and its own `files` value, so the list
+    /// Each kept patch records the sorted local refs of the log files of the board that the kept patches of its
+    /// transaction write (divergence.md Q23). The patches of an `emptyTrash` field are a transaction of their own, with
+    /// the `ops` `emptyTrash` only (divergence.md §39). A merged event keeps its own transaction, its `ops`, and its own `files` value, so the list
     /// of the transaction does not name a file that holds only merged events. Its line also names the transaction of
     /// the call as ``Event/copiedBy``, so that the abort record of the call drops the line too. The returned events
     /// do not hold that value: they are the events that a read of the files gives.
@@ -990,12 +1072,14 @@ private struct BoardWrite {
     ) throws(EventLogError) -> [Event] {
         let files = keptNodes
         let recorded = work.kept.map { event in
-            event.recording(operations: operations, changing: keys, inBoard: key.description)
-                .recording(files: files)
+            let envelope = envelope(of: event.txn, recording: operations, changing: keys)
+            return event.recording(operations: envelope.operations, changing: envelope.keys, inBoard: key.description)
+                .recording(files: files[event.txn] ?? [])
         }
         let copies = work.merged.map { event in event.copied(by: work.stamp.txn) }
         for (ref, lines) in OrderedDictionary(grouping: copies + recorded, by: \.patch.node) {
-            touched.append(TouchedLog(ref: ref, log: live.log, txn: work.stamp.txn, writer: writer))
+            let transactions = OrderedSet([work.stamp.txn] + lines.map(\.txn).filter { txn in txn == work.purgeTransaction })
+            touched += transactions.map { txn in TouchedLog(ref: ref, log: live.log, txn: txn, writer: writer) }
             try writer.append(contentsOf: lines, toLogOf: ref, in: live.log)
         }
         return (work.merged + recorded).sorted { lhs, rhs in lhs.id < rhs.id }
@@ -1008,16 +1092,16 @@ private struct BoardWrite {
     /// - Throws: ``EventLogError/fileSystem(path:detail:)`` when a log file cannot be read. Then the live graph does
     ///   not change.
     mutating func adopt(writing written: [Event]) throws(EventLogError) {
-        try live.adopt(work.graph, writing: written, purging: Set(work.purged))
+        try live.adopt(work.graph, writing: written, purging: work.purged)
     }
 
     /// Removes the log file of each node that the run removed for good (divergence.md §39). The commit calls it after
     /// the purge record is on the disk, so a file that a removal leaves is read as purged (the purge wins). A file
     /// that cannot be removed is recorded with swift-log, and the call goes on with the next file.
     func removePurgedLogs() {
-        for ref in work.purged {
+        for ref in work.purged.keys.sorted() where !work.wroteAgain(ref) {
             do {
-                try live.log.removeLog(of: ref)
+                try writer.removeLog(of: ref, in: live.log)
             } catch {
                 Log.kanban.error(
                     "emptyTrash cannot remove the log file of a purged node; the load reads it as purged",

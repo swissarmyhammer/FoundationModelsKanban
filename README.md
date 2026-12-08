@@ -482,7 +482,8 @@ of that board. No `board` reads the current board:
 { tasks(filter: "#bug") { items { id title } nextCursor } }
 ```
 
-`trashTask(input: { id })` moves a task to the Trash, and
+`trashTask(input: { id })` moves a task to the Trash and gives the task, never
+null, and
 `trashTasks(input: { ids })` does the same for a list (`id` is an alias of
 `ids`). `restoreTask` and `restoreTasks` put the tasks back. `removeTask`,
 `deleteTask`, `removeTasks`, and `deleteTasks` are aliases of the trash, and
@@ -493,16 +494,20 @@ an empty column can go to the Trash. The `trashedAt` field of each node gives th
 time when the node went to the Trash.
 
 `emptyTrash(input: { ids, board })` removes the nodes in the Trash of one board
-for good, and gives `EmptyTrashPayload { count ids }`. It cannot be undone:
-`undoChange` never reverses it. With no `input` or no `ids`, it removes each task
-in the Trash with its comments, each comment in the Trash, and each column and
-tag in the Trash that nothing references; it never removes an actor. With `ids`
-(`id` is an alias), it removes only those tasks with their comments, and each
-one must be in the Trash, else it gives `NOT_IN_TRASH` and writes nothing. The
-call appends a `purged` record to `.kanban/board.jsonl`, and then removes the log
-file of each removed node. A node of the `purged` record stays removed, also when
-its log file comes back, for example by a merge. The `removed` of its change
-lists the removed ids.
+for good, and gives `EmptyTrashPayload { count ids }`. The `input` is required,
+and each of its fields is optional. It cannot be undone: `undoChange` never
+reverses it. With no `ids`, for example `emptyTrash(input: {})`, it removes each
+task in the Trash with its comments, each comment in the Trash, and each column
+and tag in the Trash that nothing references; it never removes an actor. With
+`ids` (`id` is an alias), it removes only those tasks with their comments, and
+each one must be in the Trash, else it gives `NOT_IN_TRASH` and writes nothing.
+The call is a transaction of its own: it appends a `purged` record to
+`.kanban/board.jsonl`, and then removes the log file of each removed node. For
+each node, the record holds its ref, the id of its last event, and the
+transactions of its events. The events of a removed node up to that last event
+stay removed, also when its log file comes back, for example by a merge. A new
+column or tag with the same slug is a new node, and stays live. The `removed` of
+its change lists the removed ids.
 
 A dependency on a task in the Trash never blocks a task: `dependsOn` lists it,
 with `trashedAt` set, and `blockedBy` does not. A dependency on a task that

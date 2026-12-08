@@ -222,10 +222,10 @@ struct BatchTransaction: Sendable {
     /// Gives the nodes of one board that the transaction removed for good with `emptyTrash` (divergence.md §39).
     ///
     /// - Parameter key: The current key of the board of the change.
-    /// - Returns: The local refs of the purged nodes, in the order of the `purged` record. A transaction of a different
+    /// - Returns: The local refs of the purged nodes, sorted by text. A transaction of a different
     ///   board gives none: its nodes are not nodes of this board.
     func purged(inBoard key: String) -> [LocalRef] {
-        key == boardKey ? events.flatMap(\.purgedRefs) : []
+        key == boardKey ? events.flatMap { event in event.purgedNodes.keys.sorted() } : []
     }
 
     /// Groups the events of one board by transaction.
@@ -524,15 +524,3 @@ extension CommentObject {
     }
 }
 
-extension Event {
-    /// The local refs of the nodes that the `purged` record of this event names (divergence.md §39): the members that
-    /// a board patch of `emptyTrash` adds. Each other event names none.
-    var purgedRefs: [LocalRef] {
-        (patch.add[PropertyName.purged] ?? []).compactMap { member in
-            guard case .local(let ref) = member else {
-                return nil
-            }
-            return ref
-        }
-    }
-}

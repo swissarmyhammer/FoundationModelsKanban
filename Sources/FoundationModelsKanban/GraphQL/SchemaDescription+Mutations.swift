@@ -219,23 +219,20 @@ extension SchemaDescription {
     /// The `Mutation.emptyTrash` field (divergence.md §39).
     static let emptyTrash = """
         Removes the nodes in the Trash of one board for good. This cannot be undone: undoChange never reverses it, and \
-        a node that it removed cannot come back. With no input or no ids, it removes each task in the Trash with its \
-        comments, each comment in the Trash, and each column and tag in the Trash that no other node references. It \
-        never removes an actor. With ids, it removes only those tasks with their comments; each one must be in the \
-        Trash, else the call writes nothing. The board log keeps a purged record of each removed node, so a \
-        dependency on a removed task does not stop a task.
+        a removed node cannot come back, but a new column or tag can take its slug. With no ids, for example \
+        input: {}, it removes each task in the Trash with its comments, each comment in the Trash, and each column \
+        and tag in the Trash that no other node references. It never removes an actor. With ids, it removes only \
+        those tasks with their comments; each one must be in the Trash, else the call writes nothing. The board log \
+        keeps a purged record of each removed node, so a dependency on a removed task does not stop a task.
         """
-
-    /// The `input` argument of `Mutation.emptyTrash` (divergence.md §39).
-    static let emptyTrashArgument = "The tasks and the board. Leave it out to empty the whole Trash of this board."
 
     /// The `EmptyTrashInput` type (divergence.md §39).
     static let emptyTrashInput = "The input of emptyTrash."
 
     /// The `ids` field of `EmptyTrashInput` (divergence.md §39).
     static let emptyTrashIDs = """
-        The tasks to remove for good: full ids or short ids. Each one must be in the Trash. Leave it out to empty the \
-        whole Trash of the board.
+        The tasks to remove for good: full ids or short ids. Each one must be in the Trash. Leave it out, as in \
+        input: {}, to empty the whole Trash of the board.
         """
 
     /// The `EmptyTrashPayload` type (divergence.md §39).

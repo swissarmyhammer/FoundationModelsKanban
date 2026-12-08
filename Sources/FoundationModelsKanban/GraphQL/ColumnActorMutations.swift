@@ -291,7 +291,7 @@ extension KanbanResolver {
     fileprivate func trashColumn(
         context: KanbanContext,
         arguments: InputArguments<NodeReferenceInput<TrashColumnMutation>>
-    ) async throws -> ColumnObject? {
+    ) async throws -> ColumnObject {
         try await changeDeleted(to: true, ofType: .column, context: context, arguments)
     }
 
@@ -305,7 +305,7 @@ extension KanbanResolver {
     fileprivate func restoreColumn(
         context: KanbanContext,
         arguments: InputArguments<NodeReferenceInput<RestoreColumnMutation>>
-    ) async throws -> ColumnObject? {
+    ) async throws -> ColumnObject {
         try await changeDeleted(to: false, ofType: .column, context: context, arguments)
     }
 }
@@ -391,7 +391,7 @@ extension KanbanResolver {
     fileprivate func trashActor(
         context: KanbanContext,
         arguments: InputArguments<NodeReferenceInput<TrashActorMutation>>
-    ) async throws -> ActorObject? {
+    ) async throws -> ActorObject {
         try await changeDeleted(to: true, ofType: .actor, context: context, arguments)
     }
 
@@ -405,7 +405,7 @@ extension KanbanResolver {
     fileprivate func restoreActor(
         context: KanbanContext,
         arguments: InputArguments<NodeReferenceInput<RestoreActorMutation>>
-    ) async throws -> ActorObject? {
+    ) async throws -> ActorObject {
         try await changeDeleted(to: false, ofType: .actor, context: context, arguments)
     }
 
@@ -428,9 +428,10 @@ extension KanbanResolver {
         ofType type: PatchNodeType,
         context: KanbanContext,
         _ arguments: InputArguments<NodeReferenceInput<Mutation>>
-    ) async throws -> Object? {
+    ) async throws -> Object {
         let id = arguments.input.id
-        return try await changeDeleted(to: isDeleted, as: Mutation.name, context: context, holding: id) { resolver in
+        return try await changeDeleted(to: isDeleted, as: Mutation.name, ofType: type, context: context, holding: id) {
+            resolver in
             try resolver.nodeRef(for: id, ofType: type, includingTombstones: !isDeleted)
         }
     }
@@ -441,24 +442,33 @@ extension KanbanResolver {
     /// - Parameters:
     ///   - isDeleted: `true` for a delete, `false` for an undelete.
     ///   - operation: The name of the public mutation.
+    ///   - type: The node type, for the error of a board that the engine did not load yet.
     ///   - context: The context of the call.
     ///   - id: The node ref that the input gives. It names the board of the field.
     ///   - resolve: Gives the local ref of the node from the resolver of the forgiving refs of the board.
-    /// - Returns: The node after the change.
+    /// - Returns: The node after the change. The shared shape of the Trash gives a node that is never null
+    ///   (`docs/SHARED-SURFACES.md` of FoundationModelsExtras).
     /// - Throws: The error of `resolve`. ``KanbanError/columnNotEmpty(column:liveTaskCount:)`` when a deleted column
     ///   shows live tasks. ``KanbanError/dependencyCycle(path:)`` when an undeleted task closes a `dependsOn` cycle.
+    ///   ``KanbanError/notFound(type:reference:)`` when the engine did not load the board of the node yet: the call
+    ///   then runs again after the load, and the response of that run replaces this error.
     func changeDeleted<Object: SlotNodeObject>(
         to isDeleted: Bool,
         as operation: String,
+        ofType type: PatchNodeType,
         context: KanbanContext,
         holding id: NodeID,
         resolving resolve: @escaping @Sendable (RefResolver) throws -> LocalRef
-    ) async throws -> Object? {
-        try await context.changeNode(named: operation, on: .holding(id)) { work, resolver, time in
+    ) async throws -> Object {
+        let object: Object? = try await context.changeNode(named: operation, on: .holding(id)) { work, resolver, time in
             let ref = try resolve(resolver)
             try work.setDeleted(isDeleted, of: ref, inBoard: resolver.boardKey, at: time)
             return ref
         }
+        guard let object else {
+            throw KanbanError.notFound(type: type, reference: id.text)
+        }
+        return object
     }
 }
 

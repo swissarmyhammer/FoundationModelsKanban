@@ -66,9 +66,10 @@ actor BoardStore {
 
     /// The transaction of the run when the run writes, else `nil` (divergence.md §19). A run that keeps no patch and
     /// merges no event has no transaction: a query, a field that the call refused, a `dryRun`, and a patch that
-    /// changes nothing. Each mutation field of the run writes in this one transaction.
+    /// changes nothing. Each mutation field of the run writes in this one transaction, except `emptyTrash`, which is a
+    /// transaction of its own (divergence.md §39): a run that wrote only in that transaction gives it.
     var writtenTransaction: ULID? {
-        work.writes(along: relatedWork.values) ? work.stamp.txn : nil
+        work.writtenTransaction(along: relatedWork.values)
     }
 
     /// The read view of the working graph now. Its cross-board dependencies read the related boards of the run.

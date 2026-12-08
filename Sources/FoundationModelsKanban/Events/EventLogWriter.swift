@@ -26,6 +26,28 @@ protocol EventLogWriter: Sendable {
     ///   - log: The event log of the board.
     /// - Throws: An ``EventLogError`` when the file cannot be read or written.
     func appendAbort(of txn: ULID, toLogOf ref: LocalRef, in log: EventLog) throws(EventLogError)
+
+    /// Removes the log file of one node of a board for good, after `emptyTrash` appended its purge record
+    /// (divergence.md §39). A node with no file changes nothing.
+    ///
+    /// - Parameters:
+    ///   - ref: The local ref of the node.
+    ///   - log: The event log of the board.
+    /// - Throws: An ``EventLogError`` when the file is there and cannot be removed.
+    func removeLog(of ref: LocalRef, in log: EventLog) throws(EventLogError)
+}
+
+extension EventLogWriter {
+    /// Removes the log file of one node of a board with ``EventLog/removeLog(of:)``. A writer of a test can give its own
+    /// removal, for example one that fails.
+    ///
+    /// - Parameters:
+    ///   - ref: The local ref of the node.
+    ///   - log: The event log of the board.
+    /// - Throws: The error of ``EventLog/removeLog(of:)``.
+    func removeLog(of ref: LocalRef, in log: EventLog) throws(EventLogError) {
+        try log.removeLog(of: ref)
+    }
 }
 
 /// The log writer of production: it appends with ``EventLog/append(contentsOf:toLogOf:)`` and

@@ -77,4 +77,16 @@ struct TrashDependencyTests {
         _ = try await CommentTests.run(EmptyTrashTests.emptyTrashField, on: board.graph)
         #expect(try await Self.value(of: "ready", ofTask: board.task, on: board.graph) as? Bool == true)
     }
+
+    @Test("After the related board of a dependency empties its Trash, the task is ready, with the URI unresolved")
+    func purgedDependencyOnRelatedBoardDoesNotBlock() async throws {
+        let dependency = try await UnreadableRelatedBoardTests.makeDependency()
+        let lib = try GitGraphFixture.makeGraph(at: dependency.repos.lib, mintingFrom: GitGraphFixture.secondEngineIDs)
+        _ = try await CommentTests.run(CommentTests.nodeField(MutationName.trashTask, naming: dependency.target), on: lib)
+        _ = try await CommentTests.run(EmptyTrashTests.emptyTrashField, on: lib)
+        await lib.close()
+        let fields = try await UnresolvedDependsOnTests.fields(of: dependency.task, onNewEngineIn: dependency.repos)
+        #expect(fields["ready"] as? Bool == true, "\(fields)")
+        #expect(fields["unresolvedDependsOn"] as? [String] == [dependency.target], "\(fields)")
+    }
 }

@@ -472,7 +472,7 @@ struct RelatedBoards: Sendable {
         guard case .remote(let uri) = ref, let board = board(forKey: uri.boardKey) else {
             return false
         }
-        return board.graph.boardNode?.purged.contains(uri.ref) == true
+        return board.graph.boardNode?.purged[uri.ref] != nil
     }
 
     /// Tells what the run knows of the target of a cross-board dependency that a field writes (divergence.md Q3).

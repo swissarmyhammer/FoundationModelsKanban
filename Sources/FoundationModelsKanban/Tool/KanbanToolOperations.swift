@@ -322,7 +322,7 @@ extension EmptyTrash {
     func execute(in context: KanbanToolContext) async throws -> KanbanToolAnswer {
         try await context.answer(
             MutationName.emptyTrash,
-            of: "mutation($input: EmptyTrashInput) { emptyTrash(input: $input) { count ids } }",
+            of: "mutation($input: EmptyTrashInput!) { emptyTrash(input: $input) { count ids } }",
             variables: ["input": .object(KanbanToolValue.values(["ids": ids.toolValue, "board": board.toolValue]))])
     }
 }

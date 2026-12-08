@@ -145,17 +145,9 @@ struct EndpointConventionTests {
         #expect(undescribed == [])
     }
 
-    /// The one problem of the conformance check that waits for a decision (card ^36r4bnk): rule 7 of Extras 97e4e5f
-    /// asks each mutation for a required `input`, and the column `.trash` of the same version asks `emptyTrash` for an
-    /// optional `input` (`docs/SHARED-SURFACES.md`). The two rules cannot both hold, so the conflict is reported to
-    /// Extras. The test fails when the problem goes away, so that the list then gets shorter.
-    static let pendingProblems = [
-        "rule 7: The mutation emptyTrash(input: EmptyTrashInput) is not of the form emptyTrash(input: EmptyTrashInput!)."
-    ]
-
-    @Test("The endpoint passes the conformance check with the alias probes, no exception, but the conflict of emptyTrash")
+    @Test("The endpoint passes the conformance check with the alias probes createTask and kanbanChanges, no exception")
     func endpointConforms() async throws {
         let problems = try await Self.conformanceProblems()
-        #expect(problems == Self.pendingProblems)
+        #expect(problems == [])
     }
 }

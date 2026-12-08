@@ -1413,7 +1413,7 @@ input RestoreTasksInput {
 """The input of emptyTrash."""
 input EmptyTrashInput {
   """
-  The tasks to remove for good: full ids or short ids. Each one must be in the Trash. Leave it out to empty the whole Trash of the board.
+  The tasks to remove for good: full ids or short ids. Each one must be in the Trash. Leave it out, as in input: {}, to empty the whole Trash of the board.
   """
   ids: [ID!]
 
@@ -2065,7 +2065,7 @@ type Mutation {
     The input object of the call. Its type tells what each field does. The input is required: a call that sets no field sends input: {}.
     """
     input: TrashColumnInput!
-  ): Column
+  ): Column!
 
   """
   Puts the column back from the Trash. When the column is not in the Trash, it does not change.
@@ -2075,7 +2075,7 @@ type Mutation {
     The input object of the call. Its type tells what each field does. The input is required: a call that sets no field sends input: {}.
     """
     input: RestoreColumnInput!
-  ): Column
+  ): Column!
 
   """Makes an actor. The input gives an id, a name, or both."""
   addActor(
@@ -2099,7 +2099,7 @@ type Mutation {
     The input object of the call. Its type tells what each field does. The input is required: a call that sets no field sends input: {}.
     """
     input: TrashActorInput!
-  ): Actor
+  ): Actor!
 
   """
   Puts the actor back from the Trash. When the actor is not in the Trash, it does not change.
@@ -2109,7 +2109,7 @@ type Mutation {
     The input object of the call. Its type tells what each field does. The input is required: a call that sets no field sends input: {}.
     """
     input: RestoreActorInput!
-  ): Actor
+  ): Actor!
 
   """
   Moves a column to a place in the board order, in one transaction, so one undoChange reverses it. When an integer is between the orders of the new neighbors, only the order of the moved column changes. Else the call changes the orders of as few columns as possible, and each other column keeps its place in the board order. After the move, no two live columns have the same order. The terminal column is the column with the highest order, and a task in it is done. The terminal column changes only when the call puts a column after the terminal column, or when the call moves the terminal column. A place where the column is now, or a ref to the column itself, writes nothing.
@@ -2197,7 +2197,7 @@ type Mutation {
     The input object of the call. Its type tells what each field does. The input is required: a call that sets no field sends input: {}.
     """
     input: TrashTaskInput!
-  ): Task
+  ): Task!
 
   """
   Puts the task back from the Trash. When the task is not in the Trash, it does not change.
@@ -2207,7 +2207,7 @@ type Mutation {
     The input object of the call. Its type tells what each field does. The input is required: a call that sets no field sends input: {}.
     """
     input: RestoreTaskInput!
-  ): Task
+  ): Task!
 
   """
   Moves a list of tasks to a column, as one block at one place in that column, in the order of the list. No place puts the tasks at the end of the column. The call is one transaction, so one undoChange reverses it. When a ref names no task, the call writes nothing, and the error names each such ref.
@@ -2240,13 +2240,13 @@ type Mutation {
   ): [Task!]
 
   """
-  Removes the nodes in the Trash of one board for good. This cannot be undone: undoChange never reverses it, and a node that it removed cannot come back. With no input or no ids, it removes each task in the Trash with its comments, each comment in the Trash, and each column and tag in the Trash that no other node references. It never removes an actor. With ids, it removes only those tasks with their comments; each one must be in the Trash, else the call writes nothing. The board log keeps a purged record of each removed node, so a dependency on a removed task does not stop a task.
+  Removes the nodes in the Trash of one board for good. This cannot be undone: undoChange never reverses it, and a removed node cannot come back, but a new column or tag can take its slug. With no ids, for example input: {}, it removes each task in the Trash with its comments, each comment in the Trash, and each column and tag in the Trash that no other node references. It never removes an actor. With ids, it removes only those tasks with their comments; each one must be in the Trash, else the call writes nothing. The board log keeps a purged record of each removed node, so a dependency on a removed task does not stop a task.
   """
   emptyTrash(
     """
-    The tasks and the board. Leave it out to empty the whole Trash of this board.
+    The input object of the call. Its type tells what each field does. The input is required: a call that sets no field sends input: {}.
     """
-    input: EmptyTrashInput
+    input: EmptyTrashInput!
   ): EmptyTrashPayload!
 
   """
@@ -2311,7 +2311,7 @@ type Mutation {
     The input object of the call. Its type tells what each field does. The input is required: a call that sets no field sends input: {}.
     """
     input: TrashCommentInput!
-  ): Comment
+  ): Comment!
 
   """
   Puts the comment back from the Trash. When the comment is not in the Trash, it does not change.
@@ -2321,7 +2321,7 @@ type Mutation {
     The input object of the call. Its type tells what each field does. The input is required: a call that sets no field sends input: {}.
     """
     input: RestoreCommentInput!
-  ): Comment
+  ): Comment!
 
   """
   Sends a task back with a comment to the agent: the review verb "reject with a comment". The call adds the comment to the task, with the session actor as the author, and moves the task, in one transaction, so one undoChange reverses both. No column moves the task to the column before the column where it shows, for example from done to review. No place puts the task at the end of the column.
@@ -2359,7 +2359,7 @@ type Mutation {
     The input object of the call. Its type tells what each field does. The input is required: a call that sets no field sends input: {}.
     """
     input: TrashTagInput!
-  ): Tag
+  ): Tag!
 
   """
   Puts the tag back from the Trash. When the tag is not in the Trash, it does not change.
@@ -2369,7 +2369,7 @@ type Mutation {
     The input object of the call. Its type tells what each field does. The input is required: a call that sets no field sends input: {}.
     """
     input: RestoreTagInput!
-  ): Tag
+  ): Tag!
 
   """
   Reverses a transaction: it writes the inverse of each change of the transaction. No txn reverses the newest transaction of the session actor that is not undone, is not an undo or a redo, and comes after the newest collectBoards or emptyTrash transaction. A collectBoards or emptyTrash transaction cannot be reversed. A later change that conflicts with the inverse gives UNDO_CONFLICT, unless force is true.

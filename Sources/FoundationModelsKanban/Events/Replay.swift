@@ -268,6 +268,10 @@ private struct NodeFold {
     /// Each `set column` of a task so far, with its time.
     var columnMoves: [ColumnMove] = []
 
+    /// The `purged` record of the board so far: the joined lists of each `emptyTrash` event (divergence.md §39). Each
+    /// event sets its own list, so the fold joins the lists, and does not keep only the last one.
+    var purged: [LocalRef: PurgedNode] = [:]
+
     /// Folds the events of one node.
     ///
     /// - Parameters:
@@ -296,6 +300,7 @@ private struct NodeFold {
         version = event.id
         properties.update(with: patch)
         recordColumnMove(of: patch, at: event.at)
+        purged.merge(event.purgedNodes) { first, second in first.merging(second) }
         if let delete = patch.delete {
             deleted = delete ? event.at : nil
         }
@@ -376,7 +381,7 @@ extension NodeFold {
                 ids: properties.removeBoardIDs(),
                 gitKey: properties.removeText(forKey: PropertyName.gitKey),
                 oldNames: properties.removeBoardNames(forKey: PropertyName.oldNames),
-                purged: properties.removeLocalRefs(forKey: PropertyName.purged)
+                purged: properties.removePurgeRecord(folded: purged)
             )
         case .column(let slug):
             ColumnNode(
@@ -579,7 +584,8 @@ enum PropertyName {
     /// The old names of the board: each member is the URI of the board with an old git key (divergence.md M9).
     static let oldNames = "oldNames"
 
-    /// The nodes that `emptyTrash` removed for good: each member is the local ref of a purged node (divergence.md §39).
+    /// The nodes that `emptyTrash` removed for good: a JSON list with the local ref, the last event, and the
+    /// transactions of each purged node (``PurgeRecord``, divergence.md §39).
     static let purged = "purged"
 }
 
@@ -672,36 +678,17 @@ extension PropertyBag {
     /// - Parameter name: The name of the property.
     /// - Returns: The board key of each member, in the order of their first `add`.
     mutating func removeBoardNames(forKey name: String) -> [String] {
-        (members.removeValue(forKey: name) ?? []).compactMap { member in
-            guard let key = member.boardName else {
-                Log.kanban.warning(
-                    "Replay skips a board name that is not the URI of a board",
-                    metadata: ["property": "\(name)", "value": "\(member)"]
-                )
-                return nil
-            }
-            return key
-        }
+        ReplaySkip.compactMap(members.removeValue(forKey: name) ?? [], ofProperty: name) { member in member.boardName }
     }
 
-    /// Removes a set-valued property whose members are local refs, and gives the refs (divergence.md §39). A member
-    /// that is not a local ref is recorded with swift-log and not read.
+    /// Removes the `purged` value of the board, which holds only the list of the last `emptyTrash` event, and gives
+    /// the record that the fold joined from all events (divergence.md §39).
     ///
-    /// - Parameter name: The name of the property.
-    /// - Returns: The local refs of the members.
-    mutating func removeLocalRefs(forKey name: String) -> Set<LocalRef> {
-        Set(
-            (members.removeValue(forKey: name) ?? []).compactMap { member in
-                guard case .local(let ref) = member else {
-                    Log.kanban.warning(
-                        "Replay skips a member that is not a local ref",
-                        metadata: ["property": "\(name)", "value": "\(member)"]
-                    )
-                    return nil
-                }
-                return ref
-            }
-        )
+    /// - Parameter record: The record that the fold joined.
+    /// - Returns: The record.
+    mutating func removePurgeRecord(folded record: [LocalRef: PurgedNode]) -> [LocalRef: PurgedNode] {
+        values[PropertyName.purged] = nil
+        return record
     }
 
     /// Removes the board IDs of the board, and gives them in sort order (divergence.md M9). A member whose board key
@@ -740,6 +727,36 @@ extension PropertyBag {
             return nil
         }
         return typed
+    }
+}
+
+// MARK: - Skipped values
+
+/// The one rule of replay for the items of a property that do not read: the item is recorded with swift-log and not
+/// read, and the other items still apply (plan.md §3.3, rule 7).
+enum ReplaySkip {
+    /// Reads each item of a property, and skips each item that does not read.
+    ///
+    /// - Parameters:
+    ///   - items: The items of the property, for example the members of a set-valued property.
+    ///   - name: The name of the property, for the record.
+    ///   - parse: Gives the value of one item, or `nil` for an item that does not read.
+    /// - Returns: The value of each item that reads, in the order of the items.
+    static func compactMap<Item, Value>(
+        _ items: [Item],
+        ofProperty name: String,
+        parse: (Item) -> Value?
+    ) -> [Value] {
+        items.compactMap { item in
+            guard let value = parse(item) else {
+                Log.kanban.warning(
+                    "Replay skips an item of a property that does not read",
+                    metadata: ["property": "\(name)", "value": "\(item)"]
+                )
+                return nil
+            }
+            return value
+        }
     }
 }
 

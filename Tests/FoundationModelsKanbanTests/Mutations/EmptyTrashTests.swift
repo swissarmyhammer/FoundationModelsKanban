@@ -13,8 +13,8 @@ struct EmptyTrashTests {
     /// The selection of the answer of `emptyTrash`.
     static let payloadSelection = "{ count ids }"
 
-    /// The field of `emptyTrash` with no input.
-    static let emptyTrashField = "emptyTrash \(payloadSelection)"
+    /// The field of `emptyTrash` with an empty input: the whole Trash of the board.
+    static let emptyTrashField = "emptyTrash(input: {}) \(payloadSelection)"
 
     /// The slug of the column that a test adds and moves to the Trash.
     private static let columnSlug = "qa"
@@ -34,8 +34,15 @@ struct EmptyTrashTests {
     ///   - key: The name of the list field as the call writes it. The default is the canonical `ids`.
     /// - Returns: The field.
     static func emptyTrashField(naming refs: [String], key: String = "ids") -> String {
-        let list = refs.map { ref in #""\#(ref)""# }.joined(separator: ", ")
-        return "emptyTrash(input: { \(key): [\(list)] }) \(payloadSelection)"
+        "emptyTrash(input: { \(key): \(list(of: refs)) }) \(payloadSelection)"
+    }
+
+    /// Makes the GraphQL list of some refs, each in quotes.
+    ///
+    /// - Parameter refs: The refs as the call writes them.
+    /// - Returns: The list, for example `["^a", "^b"]`.
+    static func list(of refs: [String]) -> String {
+        "[" + refs.map { ref in #""\#(ref)""# }.joined(separator: ", ") + "]"
     }
 
     /// Gives the full URI of a node of the fixture board.
@@ -94,7 +101,7 @@ struct EmptyTrashTests {
         return try ref(ofURI: try #require(KanbanGraphTests.object(named: "addComment", in: response)["id"] as? String))
     }
 
-    /// Runs one setup document, then `emptyTrash` with no input, on the fixture engine.
+    /// Runs one setup document, then `emptyTrash` with an empty input, on the fixture engine.
     ///
     /// - Parameters:
     ///   - setup: The setup mutation document.
@@ -108,8 +115,8 @@ struct EmptyTrashTests {
 
     // MARK: - The answer
 
-    @Test("emptyTrash with no input gives the count and the id of each node that it removed")
-    func noInputGivesCountAndIDs() async throws {
+    @Test("emptyTrash with an empty input gives the count and the id of each node that it removed")
+    func emptyInputGivesCountAndIDs() async throws {
         let directory = try TemporaryDirectory()
         let fixture = try await Self.trashedFixture(in: directory)
         let response = try await KanbanGraphTests.runWithoutTransaction(Self.emptyTrashField, on: fixture.graph)
@@ -126,13 +133,15 @@ struct EmptyTrashTests {
 
     // MARK: - The disk
 
-    @Test("emptyTrash appends one purged record with the ref of each removed node to the board log")
+    @Test("emptyTrash appends one purged record with the ref, the last event, and the transactions of each removed node")
     func appendsPurgedRecord() async throws {
         let directory = try TemporaryDirectory()
         let fixture = try await Self.trashedFixture(in: directory)
+        let events = try BoardMutationTests.events(of: .task(fixture.task), inRepoAt: directory.url)
         _ = try await CommentTests.run(Self.emptyTrashField, on: fixture.graph)
-        let record = try PatchInput(node: .board, add: [PropertyName.purged: [.local(.task(fixture.task))]])
-        #expect(try ColumnActorTests.patches(of: .board, in: directory).contains(record))
+        let node = try #require(PurgedNode(purging: events))
+        let board = try BoardMutationTests.events(of: .board, inRepoAt: directory.url)
+        #expect(PurgeRecord.nodes(in: board) == [.task(fixture.task): node])
     }
 
     @Test("emptyTrash removes the log file of each task that it removes")
@@ -212,8 +221,7 @@ struct EmptyTrashTests {
         let fixture = try ColumnActorTests.makeFixtureGraph(in: directory)
         let other = try await Self.addTask(on: fixture.graph)
         let refs = [AddUpdateTaskTests.sigilRef(of: fixture.task), Self.uri(of: other)]
-        let list = refs.map { ref in #""\#(ref)""# }.joined(separator: ", ")
-        _ = try await CommentTests.run("trashTasks(input: { ids: [\(list)] }) { id }", on: fixture.graph)
+        _ = try await CommentTests.run("trashTasks(input: { ids: \(Self.list(of: refs)) }) { id }", on: fixture.graph)
         _ = try await CommentTests.run(Self.emptyTrashField(naming: [refs[0]]), on: fixture.graph)
         #expect(Self.hasLogFile(of: other, in: directory))
     }
@@ -289,8 +297,8 @@ struct EmptyTrashTests {
         let fixture = try ColumnActorTests.makeFixtureGraph(in: directory)
         let other = try await Self.addTask(on: fixture.graph)
         let refs = [AddUpdateTaskTests.sigilRef(of: fixture.task), Self.uri(of: other)]
-        let list = refs.map { ref in #""\#(ref)""# }.joined(separator: ", ")
-        _ = try await CommentTests.run(#"moveTasks(input: { id: [\#(list)], column: "done" }) { id }"#, on: fixture.graph)
+        let move = #"moveTasks(input: { id: \#(Self.list(of: refs)), column: "done" }) { id }"#
+        _ = try await CommentTests.run(move, on: fixture.graph)
         _ = try await CommentTests.run(TaskOperationTests.taskField("trashTask", of: fixture.task), on: fixture.graph)
         _ = try await CommentTests.run(Self.emptyTrashField, on: fixture.graph)
         await fixture.graph.close()
@@ -343,5 +351,288 @@ struct EmptyTrashTests {
         _ = try await CommentTests.run(Self.emptyTrashField, on: fixture.graph)
         let response = try await CommentTests.run("undoChange(input: {}) { txn }", on: fixture.graph)
         #expect(try ViewerReachTests.errorCodes(of: response) == ["NOTHING_TO_UNDO"], "\(response)")
+    }
+
+    // MARK: - Unknown, other-board, and repeated ids
+
+    @Test("emptyTrash with an id that names no task gives NOT_FOUND and writes nothing")
+    func unknownIDGivesNotFound() async throws {
+        let unknown = "^zzzzzzz"
+        let error = try await CommentTests.failure(of: Self.emptyTrashField(naming: [unknown]), in: TemporaryDirectory())
+        #expect(error == .notFound(type: .task, reference: unknown))
+    }
+
+    @Test("emptyTrash with the id of a task of another board gives NOT_FOUND and writes nothing")
+    func otherBoardIDGivesNotFound() async throws {
+        let other = NodeURI(boardKey: CrossRepoReadTests.missingKey, ref: .task(ULID())).description
+        let error = try await CommentTests.failure(of: Self.emptyTrashField(naming: [other]), in: TemporaryDirectory())
+        #expect(error == .notFound(type: .task, reference: other))
+    }
+
+    @Test("emptyTrash with the same id two times removes the task one time")
+    func repeatedIDRemovesOneTime() async throws {
+        let directory = try TemporaryDirectory()
+        let fixture = try await Self.trashedFixture(in: directory)
+        let sigil = AddUpdateTaskTests.sigilRef(of: fixture.task)
+        let field = Self.emptyTrashField(naming: [sigil, sigil])
+        let response = try await KanbanGraphTests.runWithoutTransaction(field, on: fixture.graph)
+        let id = Self.uri(of: .task(fixture.task))
+        #expect(response == #"{"data":{"emptyTrash":{"count":1,"ids":["\#(id)"]}}}"#)
+    }
+
+    @Test("emptyTrash with the same id two times writes one node in the purged record")
+    func repeatedIDWritesOneRecord() async throws {
+        let directory = try TemporaryDirectory()
+        let fixture = try await Self.trashedFixture(in: directory)
+        let sigil = AddUpdateTaskTests.sigilRef(of: fixture.task)
+        _ = try await CommentTests.run(Self.emptyTrashField(naming: [sigil, sigil]), on: fixture.graph)
+        let board = try BoardMutationTests.events(of: .board, inRepoAt: directory.url)
+        #expect(Array(PurgeRecord.nodes(in: board).keys) == [.task(fixture.task)])
+    }
+
+    // MARK: - A slug that a new node takes again
+
+    /// The setups that add a column or a tag, and move it to the Trash, with the field that adds it again and its
+    /// query.
+    static let remadeNodes = [
+        RemadeNode(
+            setup: "\(ColumnActorTests.addColumnField(named: columnSlug)) trashColumn(input: { id: \"\(columnSlug)\" }) { id }",
+            add: ColumnActorTests.addColumnField(named: columnSlug),
+            query: #"{ board { column(id: "\#(columnSlug)") { trashedAt } } }"#,
+            field: "column"
+        ),
+        RemadeNode(
+            setup: "addTag(input: { name: \"\(tagSlug)\" }) { id } trashTag(input: { id: \"\(tagSlug)\" }) { id }",
+            add: "addTag(input: { name: \"\(tagSlug)\" }) { id }",
+            query: #"{ board { tag(id: "\#(tagSlug)") { trashedAt } } }"#,
+            field: "tag"
+        ),
+    ]
+
+    /// A column or a tag that a test purges and then adds again with the same slug.
+    struct RemadeNode: Sendable, CustomTestStringConvertible {
+        /// The setup that adds the node and moves it to the Trash.
+        let setup: String
+
+        /// The field that adds the node again.
+        let add: String
+
+        /// The query of the node on the board.
+        let query: String
+
+        /// The field of the board in the response of the query.
+        let field: String
+
+        /// The name of the case in the test output.
+        var testDescription: String {
+            field
+        }
+    }
+
+    /// Reads whether a node of the board is live, on a new engine.
+    ///
+    /// - Parameters:
+    ///   - node: The node.
+    ///   - directory: The temporary repo directory.
+    /// - Returns: `true` when the board has the node and it is not in the Trash.
+    static func isLiveOnNewEngine(_ node: RemadeNode, in directory: TemporaryDirectory) async throws -> Bool {
+        let response = try await KanbanGraphTests.response(to: node.query, inRepoAt: directory.url)
+        let object = try #require(KanbanGraphTests.object(named: "board", in: response)[node.field] as? [String: Any])
+        return object["trashedAt"] is NSNull
+    }
+
+    @Test("A column or a tag that a new call adds again after emptyTrash is live after a load", arguments: remadeNodes)
+    func remadeNodeIsLive(node: RemadeNode) async throws {
+        let directory = try TemporaryDirectory()
+        _ = try await Self.emptyTrash(after: AddUpdateTaskTests.mutation(of: node.setup), in: directory)
+        _ = try await KanbanGraphTests.mutationResponse(of: node.add, inRepoAt: directory.url)
+        #expect(try await Self.isLiveOnNewEngine(node, in: directory))
+    }
+
+    @Test(
+        "A column or a tag that the same document adds again after emptyTrash is live after a load",
+        arguments: remadeNodes
+    )
+    func remadeInSameDocumentIsLive(node: RemadeNode) async throws {
+        let directory = try TemporaryDirectory()
+        let graph = try ColumnActorTests.makeFixtureGraph(in: directory).graph
+        _ = try await KanbanGraphTests.execute(AddUpdateTaskTests.mutation(of: node.setup), on: graph)
+        _ = try await KanbanGraphTests.execute(AddUpdateTaskTests.mutation(of: Self.emptyTrashField, node.add), on: graph)
+        await graph.close()
+        #expect(try await Self.isLiveOnNewEngine(node, in: directory))
+    }
+
+    @Test("A merge that brings the old lines of a purged tag into the file of a new tag keeps the new tag live")
+    func mergedOldLinesKeepNewTagLive() async throws {
+        let directory = try TemporaryDirectory()
+        let node = try #require(Self.remadeNodes.last)
+        let file = EventLog(repositoryAt: directory.url).fileURL(for: .tag(slug: Self.tagSlug))
+        let graph = try ColumnActorTests.makeFixtureGraph(in: directory).graph
+        _ = try await KanbanGraphTests.execute(AddUpdateTaskTests.mutation(of: node.setup), on: graph)
+        let oldLines = try Data(contentsOf: file)
+        _ = try await CommentTests.run(Self.emptyTrashField, on: graph)
+        _ = try await CommentTests.run(node.add, on: graph)
+        await graph.close()
+        let handle = try FileHandle(forWritingTo: file)
+        try handle.seekToEnd()
+        try handle.write(contentsOf: oldLines)
+        try handle.close()
+        #expect(try await Self.isLiveOnNewEngine(node, in: directory))
+    }
+
+    // MARK: - The transactions
+
+    /// Appends one event to the log of its node.
+    ///
+    /// - Parameters:
+    ///   - patch: The patch.
+    ///   - txn: The transaction.
+    ///   - files: The files of the transaction that the line records.
+    ///   - ids: The source of the event id.
+    ///   - log: The event log of the board.
+    /// - Returns: The event.
+    @discardableResult
+    static func append(
+        _ patch: PatchInput,
+        in txn: ULID,
+        recording files: TransactionFiles?,
+        mintingFrom ids: inout FixedULIDSource,
+        to log: EventLog
+    ) throws -> Event {
+        let event = Event(
+            id: ids.makeULID(), txn: txn, ops: [KanbanGraphTests.fixtureOperation], at: KanbanGraphTests.time,
+            actor: ReplayTests.actor, files: files, patch: patch)
+        try log.append(contentsOf: [event], toLogOf: patch.node)
+        return event
+    }
+
+    @Test("A transaction of an older version that records only a count still applies to a node that stays after a purge")
+    func countTransactionWithPurgedFileApplies() async throws {
+        let directory = try TemporaryDirectory()
+        var (task, ids) = try KanbanGraphTests.writeFixture(inRepoAt: directory.url)
+        let log = EventLog(repositoryAt: directory.url)
+        let other = LocalRef.task(ids.makeULID())
+        let txn = ids.makeULID()
+        let title = KanbanGraphTests.laterTitle
+        let purgedEvent = try Self.append(
+            ReplayTests.titlePatch(setting: title, of: other), in: txn, recording: .count(2), mintingFrom: &ids, to: log)
+        try Self.append(
+            ReplayTests.titlePatch(setting: title, of: .task(task)), in: txn, recording: .count(2), mintingFrom: &ids,
+            to: log)
+        let node = try #require(PurgedNode(purging: [purgedEvent]))
+        let record = try PatchInput(node: .board, set: [PropertyName.purged: PurgeRecord.value(of: [other: node])])
+        try Self.append(record, in: ids.makeULID(), recording: nil, mintingFrom: &ids, to: log)
+        try log.removeLog(of: other)
+        let loaded = try await BoardLoader(reading: log).load()
+        let state = try LiveGraphApplyTests.task(.task(task), in: loaded.graph)
+        #expect(state.title == title)
+    }
+
+    @Test("A purge record whose transaction is not complete does not apply: the task stays")
+    func heldPurgeRecordDoesNotApply() async throws {
+        let directory = try TemporaryDirectory()
+        var (task, ids) = try KanbanGraphTests.writeFixture(inRepoAt: directory.url)
+        let log = EventLog(repositoryAt: directory.url)
+        let events = try BoardMutationTests.events(of: .task(task), inRepoAt: directory.url)
+        let node = try #require(PurgedNode(purging: events))
+        let record = try PatchInput(node: .board, set: [PropertyName.purged: PurgeRecord.value(of: [.task(task): node])])
+        let missing = LocalRef.actor(slug: Self.actorSlug)
+        try Self.append(record, in: ids.makeULID(), recording: .named([.board, missing]), mintingFrom: &ids, to: log)
+        let loaded = try await BoardLoader(reading: log).load()
+        #expect(loaded.graph.slot(for: .task(task)).flatMap(loaded.graph.node(at:)) != nil)
+    }
+
+    @Test("emptyTrash is a transaction of its own: a document with trashTask and emptyTrash gives two changes")
+    func emptyTrashIsOwnTransaction() async throws {
+        let directory = try TemporaryDirectory()
+        let fixture = try ColumnActorTests.makeFixtureGraph(in: directory)
+        let trash = TaskOperationTests.taskField("trashTask", of: fixture.task)
+        _ = try await KanbanGraphTests.execute(AddUpdateTaskTests.mutation(of: trash, Self.emptyTrashField), on: fixture.graph)
+        let response = try await KanbanGraphTests.execute(
+            "{ board { history(first: 2) { items { ops } } } }", on: fixture.graph)
+        let items = #"[{"ops":["emptyTrash"]},{"ops":["trashTask"]}]"#
+        #expect(response == #"{"data":{"board":{"history":{"items":\#(items)}}}}"#)
+    }
+
+    // MARK: - A removal that fails
+
+    /// A log writer that writes the files, and cannot remove the file of one node.
+    struct RefusingRemovalWriter: EventLogWriter {
+        /// The node whose file the writer does not remove.
+        let refused: LocalRef
+
+        /// Appends events with the writer of production.
+        ///
+        /// - Parameters:
+        ///   - events: The events.
+        ///   - ref: The local ref of the node.
+        ///   - log: The event log of the board.
+        func append(contentsOf events: [Event], toLogOf ref: LocalRef, in log: EventLog) throws(EventLogError) {
+            try FileEventLogWriter().append(contentsOf: events, toLogOf: ref, in: log)
+        }
+
+        /// Appends an abort record with the writer of production.
+        ///
+        /// - Parameters:
+        ///   - txn: The transaction.
+        ///   - ref: The local ref of the node.
+        ///   - log: The event log of the board.
+        func appendAbort(of txn: ULID, toLogOf ref: LocalRef, in log: EventLog) throws(EventLogError) {
+            try FileEventLogWriter().appendAbort(of: txn, toLogOf: ref, in: log)
+        }
+
+        /// Removes the file of a node, except the file of ``refused``.
+        ///
+        /// - Parameters:
+        ///   - ref: The local ref of the node.
+        ///   - log: The event log of the board.
+        func removeLog(of ref: LocalRef, in log: EventLog) throws(EventLogError) {
+            guard ref != refused else {
+                throw .fileSystem(path: log.fileURL(for: ref).path, detail: "The test refuses the removal.")
+            }
+            try log.removeLog(of: ref)
+        }
+    }
+
+    @Test("emptyTrash succeeds when one file cannot be removed: the other files go, and the node stays purged")
+    func failedRemovalKeepsNodePurged() async throws {
+        let directory = try TemporaryDirectory()
+        let task = try KanbanGraphTests.writeFixture(inRepoAt: directory.url).task
+        let writer = RefusingRemovalWriter(refused: .task(task))
+        let graph = try KanbanGraphTests.makeGraph(at: directory.url, writingLogsWith: writer)
+        let other = try await Self.addTask(on: graph)
+        let refs = [AddUpdateTaskTests.sigilRef(of: task), Self.uri(of: other)]
+        _ = try await CommentTests.run("trashTasks(input: { ids: \(Self.list(of: refs)) }) { id }", on: graph)
+        let response = try await CommentTests.run(Self.emptyTrashField, on: graph)
+        await graph.close()
+        let listed = try await KanbanGraphTests.response(
+            to: #"{ board { tasks(filter: "is:trashed") { items { id } } } }"#, inRepoAt: directory.url)
+        #expect(KanbanGraphTests.withoutTransaction(response).contains(#""count":2"#), "\(response)")
+        #expect(!Self.hasLogFile(of: other, in: directory))
+        #expect(try AddUpdateTaskTests.taskULIDs(in: listed).isEmpty, "\(listed)")
+    }
+
+    // MARK: - No update of a purged node
+
+    @Test("The change of emptyTrash has no update of the purged task")
+    func historyHasNoUpdateOfPurgedTask() async throws {
+        let directory = try TemporaryDirectory()
+        let fixture = try await Self.trashedFixture(in: directory)
+        _ = try await CommentTests.run(Self.emptyTrashField, on: fixture.graph)
+        let response = try await KanbanGraphTests.execute(
+            "{ board { history(first: 1) { items { updates { id } } } } }", on: fixture.graph)
+        #expect(!response.contains(Self.uri(of: .task(fixture.task))), "\(response)")
+    }
+
+    @Test("The changes of a document with trashTask and emptyTrash have no update of the purged task")
+    func feedOfOneDocumentHasNoUpdateOfPurgedTask() async throws {
+        let directory = try TemporaryDirectory()
+        let fixture = try ColumnActorTests.makeFixtureGraph(in: directory)
+        let stream = try await SubscriptionTests.subscribe("subscription { changes { ops updates { id } } }", on: fixture.graph)
+        let trash = TaskOperationTests.taskField("trashTask", of: fixture.task)
+        _ = try await KanbanGraphTests.execute(AddUpdateTaskTests.mutation(of: trash, Self.emptyTrashField), on: fixture.graph)
+        let events = try await SubscriptionTests.events(2, of: stream, afterChangeAt: directory.url)
+        await fixture.graph.close()
+        #expect(!events.joined().contains(Self.uri(of: .task(fixture.task))), "\(events)")
     }
 }

@@ -22,15 +22,10 @@ private enum EmptyTrashTypeName {
 
 // MARK: - Arguments
 
-/// The arguments of `emptyTrash`: one `input` object that the call can leave out (`docs/SHARED-SURFACES.md` of
-/// FoundationModelsExtras). With no `input`, the call empties the whole Trash of the current board.
-private struct EmptyTrashArguments: Decodable, Sendable {
-    /// The `input` object, or `nil` for each node in the Trash of the current board.
-    let input: EmptyTrashInput?
-}
-
 /// The `input` object of `emptyTrash`: the shared field `ids`, and the field `board` of the kanban endpoint
-/// (divergence.md §39). The shared table of Extras gives `id` as an alias of `ids`.
+/// (divergence.md §39). The `input` is required, as rule 7 asks of each mutation, and each field is optional, so
+/// `input: {}` empties the whole Trash of the current board. The shared table of Extras gives `id` as an alias of
+/// `ids`.
 private struct EmptyTrashInput: TargetBoardInput {
     /// The tasks to remove for good: full URIs or short forms, in any order, or `nil` for each node in the Trash of the
     /// board. Each task must be in the Trash.
@@ -60,7 +55,7 @@ extension KanbanResolver {
     ///
     /// - Parameters:
     ///   - context: The context of the call.
-    ///   - arguments: The tasks and the board, or no `input` for each node in the Trash of the current board.
+    ///   - arguments: The tasks and the board. No `ids` gives each node in the Trash of the board.
     /// - Returns: The count and the id of each removed node. A Trash with nothing to remove writes nothing and gives
     ///   the count 0.
     /// - Throws: ``KanbanError/notInTrash(references:)`` when `ids` names a live task. The errors of
@@ -69,15 +64,15 @@ extension KanbanResolver {
     ///   then runs again after the load, and the response of that run replaces this error.
     fileprivate func emptyTrash(
         context: KanbanContext,
-        arguments: EmptyTrashArguments
+        arguments: InputArguments<EmptyTrashInput>
     ) async throws -> EmptyTrashPayload {
         let input = arguments.input
-        let changed = try await context.runMutation(named: MutationName.emptyTrash, on: .named(input?.board)) {
+        let changed = try await context.runMutation(named: MutationName.emptyTrash, on: .named(input.board)) {
             work, resolver, time in
-            try work.emptyTrash(naming: input?.ids, resolvingWith: resolver, at: time)
+            try work.emptyTrash(naming: input.ids, resolvingWith: resolver, at: time)
         }
         guard let changed else {
-            throw KanbanError.notFound(type: .board, reference: input?.board ?? "")
+            throw KanbanError.notFound(type: .board, reference: input.board ?? "")
         }
         return EmptyTrashPayload(count: changed.value.count, ids: changed.value.map(changed.view.id(of:)))
     }
@@ -137,8 +132,8 @@ extension WorkingCopy {
 
 extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanContext {
     /// Adds `emptyTrash`, its `input` type, and the type of its answer (divergence.md §39). The shape is the shared
-    /// shape of `docs/SHARED-SURFACES.md` of FoundationModelsExtras: the `input` can be left out, and the answer is
-    /// not null.
+    /// shape of `docs/SHARED-SURFACES.md` of FoundationModelsExtras: the `input` is required with each field optional,
+    /// and the answer is not null.
     ///
     /// - Returns: This builder, for method chaining.
     func addEmptyTrashMutation() -> Self {
@@ -155,10 +150,11 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
             .description(SchemaDescription.emptyTrashPayload)
         }
         .addMutation {
-            Field(MutationName.emptyTrash, at: KanbanResolver.emptyTrash) {
-                Argument("input", at: \.input).description(SchemaDescription.emptyTrashArgument)
-            }
-            .description(SchemaDescription.emptyTrash)
+            Self.mutationField(
+                MutationName.emptyTrash,
+                at: KanbanResolver.emptyTrash,
+                description: SchemaDescription.emptyTrash
+            )
         }
     }
 }

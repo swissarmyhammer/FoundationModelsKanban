@@ -106,19 +106,11 @@ struct KanbanOperationToolTests {
     ///   with the newest-first order of the Trash, in the registry step.
     /// - `uncovered`: the board has no layers, so no lower copy of a task can show after a trash. The field waits for
     ///   a decision of the coordinator.
-    /// - The non-null `Task` of `trashTask` and `restoreTask`: each mutation of the endpoint gives a nullable node, so
-    ///   that an error gives `null` for one field only. The change waits for a decision of the coordinator.
-    /// - The alias `id` of the parameter `ids` of `empty trash`: the table of the noun `task` gives it to the verb
-    ///   `empty`, but the resolver of Extras 97e4e5f finds a table by the noun of the operation, `trash`, and no table
-    ///   names that noun. The tool keeps no copy of the alias; the gap is reported to Extras.
     static let pendingTrashProblems = [
         "The field Mutation.restoreTask has no input field trashID.",
         "The item type Task has no field trashID.",
         "The item type Task has no field uncovered.",
-        "The field Mutation.trashTask does not give a non-null Task.",
-        "The field Mutation.restoreTask does not give a non-null Task.",
         "The operation restore task has no parameter trashID.",
-        "The alias id of the input field ids of Mutation.emptyTrash is not an alias of the parameter ids of empty trash.",
     ]
 
     @Test("The tool and the endpoint conform to the catalog contract of the noun task")
@@ -433,7 +425,7 @@ struct KanbanOperationToolTests {
         #expect(try Self.value("ids", in: emptied) as? [String] == [id], "\(emptied)")
     }
 
-    @Test("empty trash with ids removes only those tasks")
+    @Test("empty trash with ids removes only those tasks: id is a name of ids")
     func emptyTrashWithIDs() async throws {
         let directory = try TemporaryDirectory()
         let tool = try await Self.makeTool(in: directory)
@@ -443,7 +435,7 @@ struct KanbanOperationToolTests {
         for id in ids {
             _ = try await Self.answer(#"{"op": "trash task", "id": "\#(id)"}"#, of: tool)
         }
-        let emptied = try await Self.answer(#"{"op": "empty trash", "ids": ["\#(ids[0])"]}"#, of: tool)
+        let emptied = try await Self.answer(#"{"op": "empty trash", "id": ["\#(ids[0])"]}"#, of: tool)
         await tool.graph.close()
         #expect(try Self.value("ids", in: emptied) as? [String] == [ids[0]], "\(emptied)")
     }

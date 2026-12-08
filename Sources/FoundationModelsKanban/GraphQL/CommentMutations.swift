@@ -153,7 +153,7 @@ extension KanbanResolver {
     fileprivate func trashComment(
         context: KanbanContext,
         arguments: InputArguments<CommentReferenceInput<TrashCommentMutation>>
-    ) async throws -> CommentObject? {
+    ) async throws -> CommentObject {
         try await changeDeleted(ofComment: arguments.input, to: true, context: context)
     }
 
@@ -169,7 +169,7 @@ extension KanbanResolver {
     fileprivate func restoreComment(
         context: KanbanContext,
         arguments: InputArguments<CommentReferenceInput<RestoreCommentMutation>>
-    ) async throws -> CommentObject? {
+    ) async throws -> CommentObject {
         try await changeDeleted(ofComment: arguments.input, to: false, context: context)
     }
 
@@ -188,8 +188,14 @@ extension KanbanResolver {
         ofComment input: CommentReferenceInput<Mutation>,
         to isDeleted: Bool,
         context: KanbanContext
-    ) async throws -> CommentObject? {
-        try await changeDeleted(to: isDeleted, as: Mutation.name, context: context, holding: input.id) { resolver in
+    ) async throws -> CommentObject {
+        try await changeDeleted(
+            to: isDeleted,
+            as: Mutation.name,
+            ofType: .comment,
+            context: context,
+            holding: input.id
+        ) { resolver in
             try resolver.commentRef(for: input.id, onTask: input.task, includingTombstones: !isDeleted)
         }
     }

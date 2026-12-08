@@ -19,13 +19,18 @@ struct IncompleteTransactions: Sendable {
 
     /// Finds the transactions that are not complete among the events of a board.
     ///
-    /// A purged file counts as complete (divergence.md §39): `emptyTrash` removed it for good, so a transaction that
-    /// also wrote a node that stays still applies to that node.
+    /// A purged file counts as a file of each transaction that the `purged` record names for its node (divergence.md
+    /// §39): `emptyTrash` removed the file for good, so a transaction that also wrote a node that stays still applies
+    /// to that node. The record names the transactions of the events of the node at the time of the purge, so the rule
+    /// is exact for each form of a line. A transaction that names its files counts the purged file as written. A
+    /// transaction of an older version, which records only the count of its files, counts each purged node that had an
+    /// event of it as one more file. A later transaction of a new node with the same ref is not in the record, so it
+    /// still needs its line.
     ///
     /// - Parameters:
     ///   - events: The events of all log files of the board, in any order.
-    ///   - purged: The local refs of the nodes that the board removed for good. The default is none.
-    init(among events: some Sequence<Event>, purged: Set<LocalRef> = []) {
+    ///   - purged: The `purged` record of the board. The default is none.
+    init(among events: some Sequence<Event>, purged: [LocalRef: PurgedNode] = [:]) {
         missingFiles = Dictionary(grouping: events, by: \.txn).compactMapValues { transaction in
             Self.missingFiles(of: transaction, besides: purged)
         }
@@ -38,11 +43,15 @@ struct IncompleteTransactions: Sendable {
     ///
     /// - Parameters:
     ///   - transaction: The events of the transaction.
-    ///   - purged: The local refs of the purged nodes, whose files count as complete.
+    ///   - purged: The `purged` record of the board.
     /// - Returns: The sorted local refs of the named files with no line of the transaction, an empty list when the
     ///   count check finds fewer files than the count, or `nil` when the transaction is complete.
-    private static func missingFiles(of transaction: [Event], besides purged: Set<LocalRef>) -> [LocalRef]? {
-        let written = Set(transaction.map(\.patch.node))
+    private static func missingFiles(of transaction: [Event], besides purged: [LocalRef: PurgedNode]) -> [LocalRef]? {
+        guard let txn = transaction.first?.txn else {
+            return nil
+        }
+        let purgedFiles = Set(purged.filter { _, node in node.transactions.contains(txn) }.keys)
+        let written = Set(transaction.map(\.patch.node)).union(purgedFiles)
         var named = Set<LocalRef>()
         var expected: Int?
         for event in transaction {
@@ -53,7 +62,7 @@ struct IncompleteTransactions: Sendable {
             }
         }
         guard named.isEmpty else {
-            let missing = named.subtracting(written).subtracting(purged).sorted()
+            let missing = named.subtracting(written).sorted()
             return missing.isEmpty ? nil : missing
         }
         guard let expected else {

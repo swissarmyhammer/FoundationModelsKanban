@@ -83,6 +83,8 @@ extension Graph {
         guard case .task(let task) = node else {
             return []
         }
-        return TagMarkers.slugs(in: task.fields.body).map { slug in .tag(slug: slug.value) }
+        return TagMarkers.keys(in: task.fields.body).compactMap(tagSlot(forKey:)).compactMap { slot in
+            self.node(at: slot)?.ref
+        }
     }
 }
