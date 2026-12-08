@@ -185,22 +185,25 @@ struct BoardFolderProofTests {
         hold.gate.release()
         let expected = try #require(host.boardStamp(ofFolder: directory.url))
         service.give(changeAt: file)
+        // The gate: the held batch gives its changes only after its last read of the stamp entries. So the test writes
+        // the sentinel only after that change came. Else a read of the entries of the held batch can come between the
+        // create of the sentinel file and the write of its line, and the change then holds the stamp of that partial
+        // write: a true state of the board, but none of the stamps that the test reads (card ^87c0hvr).
+        let held = try #require(try await Self.change(of: fixture.task, in: changes, at: file))
         // A sentinel: a change of a different task, after each batch of the two writes.
         let sentinel = try KanbanGraphTests.writeTask(titled: Self.sentinelTitle, mintingFrom: &fixture.ids, to: log)
         let sentinelFile = log.fileURL(for: .task(sentinel))
         service.give(changeAt: sentinelFile)
         let before = try await Self.changes(in: changes, before: sentinel, at: sentinelFile)
-        let stampsOfTask = before.filter { change in
+        let stampsOfTask = ([held] + before).filter { change in
             Self.changedTasks(in: [change]).contains { id in id.hasSuffix(fixture.task.ulidString) }
         }.map(\.stamp)
-        let afterSentinel = host.boardStamp(ofFolder: directory.url)
         await host.close()
-        // The last change of the task before the sentinel holds the stamp after the two writes. A batch can read the
-        // board after the sentinel too, so its stamp can also be the stamp after the sentinel. It must not be the stamp
-        // of the board before the second write, whose content the change already holds.
-        let last = try #require(stampsOfTask.last, "\(stampsOfTask)")
-        #expect(last != afterFirst, "\(stampsOfTask)")
-        #expect(last == expected || last == afterSentinel, "\(stampsOfTask)")
+        // Each change of the task holds the stamp after the two writes: no write came during the last read of the
+        // entries of the held batch. It is never the stamp of the board before the second write, whose content the
+        // change already holds.
+        #expect(stampsOfTask.allSatisfy { stamp in stamp == expected }, "\(stampsOfTask)")
+        #expect(!stampsOfTask.contains(afterFirst), "\(stampsOfTask)")
     }
 
     @Test("A file that cannot be read during the read again keeps the change that the first read found")
