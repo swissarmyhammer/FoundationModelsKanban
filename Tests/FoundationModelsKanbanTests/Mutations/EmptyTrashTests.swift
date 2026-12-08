@@ -542,9 +542,7 @@ struct EmptyTrashTests {
         to log: EventLog,
         writing isWritten: Bool = true
     ) throws -> Event {
-        let event = Event(
-            id: ids.makeULID(), txn: txn, ops: [KanbanGraphTests.fixtureOperation], at: KanbanGraphTests.time,
-            actor: ReplayTests.actor, files: files, patch: patch)
+        let event = KanbanGraphTests.makeEvent(patch, id: ids.makeULID(), txn: txn, files: files)
         if isWritten {
             try log.append(contentsOf: [event], toLogOf: patch.node)
         }
@@ -672,9 +670,7 @@ struct EmptyTrashTests {
     ///   - ids: The source of the event id and of the transaction.
     /// - Returns: The event.
     static func event(of patch: PatchInput, mintingFrom ids: inout FixedULIDSource) -> Event {
-        Event(
-            id: ids.makeULID(), txn: ids.makeULID(), ops: [KanbanGraphTests.fixtureOperation], at: KanbanGraphTests.time,
-            actor: ReplayTests.actor, files: [patch.node], patch: patch)
+        KanbanGraphTests.makeEvent(patch, id: ids.makeULID(), txn: ids.makeULID(), files: [patch.node])
     }
 
     @Test("A late edit of a purged task from a second Mac comes back by a merge, and the task stays purged")

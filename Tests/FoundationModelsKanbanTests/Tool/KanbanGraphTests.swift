@@ -213,16 +213,21 @@ struct KanbanGraphTests {
     ///   - ids: The ULID source of the event id and the transaction id.
     ///   - log: The event log of the board.
     static func append(_ patch: PatchInput, mintingFrom ids: inout FixedULIDSource, to log: EventLog) throws {
-        let event = Event(
-            id: ids.makeULID(),
-            txn: ids.makeULID(),
-            ops: [fixtureOperation],
-            at: time,
-            actor: ReplayTests.actor,
-            files: [patch.node],
-            patch: patch
-        )
+        let event = makeEvent(patch, id: ids.makeULID(), txn: ids.makeULID(), files: [patch.node])
         try log.append(contentsOf: [event], toLogOf: patch.node)
+    }
+
+    /// Makes the event of one patch with the fixture operation, the fixture time, and the test actor. It is the one
+    /// builder of a fixture event.
+    ///
+    /// - Parameters:
+    ///   - patch: The patch.
+    ///   - id: The event id.
+    ///   - txn: The transaction.
+    ///   - files: The local refs of the log files that the transaction writes.
+    /// - Returns: The event.
+    static func makeEvent(_ patch: PatchInput, id: ULID, txn: ULID, files: [LocalRef]) -> Event {
+        Event(id: id, txn: txn, ops: [fixtureOperation], at: time, actor: ReplayTests.actor, files: files, patch: patch)
     }
 
     /// Writes a task in the `todo` column.

@@ -104,8 +104,8 @@ struct ReservedSlugTests {
             case .addCommentByNewActor:
                 CommentTests.addComment(to: AddUpdateTaskTests.sigilRef(of: task), with: #"actor: "\#(name)""#)
             case .addTagByName: TagMutationTests.addTag(named: name)
-            case .addTagByID: Self.tagIDField(id: id)
-            case .addTagByURI: Self.tagIDField(id: Self.uri(of: LocalRef.tag, id: id))
+            case .addTagByID: Self.idField(MutationName.addTag, id: id, name: nil)
+            case .addTagByURI: Self.idField(MutationName.addTag, id: Self.uri(of: LocalRef.tag, id: id), name: nil)
             case .updateTagNameByURI:
                 TagMutationTests.updateTag(renaming: ColumnActorTests.id(of: TagMutationTests.bugTag), to: name)
             case .updateTagName: TagMutationTests.updateTag(to: name)
@@ -118,23 +118,17 @@ struct ReservedSlugTests {
             }
         }
 
-        /// Makes a field that makes a node with an id and the name ``legalName``.
+        /// Makes a field that makes a node with an id and, by default, the name ``legalName``. A tag gets no name: the
+        /// id of a tag is the key of its name, so the name comes from the id.
         ///
         /// - Parameters:
         ///   - mutation: The name of the mutation, for example `addColumn`.
         ///   - id: The id of the new node: a short form or a full URI.
+        ///   - name: The name of the new node, or `nil` for no `name` field.
         /// - Returns: The field.
-        private static func idField(_ mutation: String, id: String) -> String {
-            #"\#(mutation)(input: { id: "\#(id)", name: "\#(legalName)" }) { id }"#
-        }
-
-        /// Makes an `addTag` field with an id and no name. The id of a tag is the key of its name, so the name comes
-        /// from the id.
-        ///
-        /// - Parameter id: The id of the new tag: a short form or a full URI.
-        /// - Returns: The field.
-        private static func tagIDField(id: String) -> String {
-            #"\#(MutationName.addTag)(input: { id: "\#(id)" }) { id }"#
+        private static func idField(_ mutation: String, id: String, name: String? = legalName) -> String {
+            let nameField = name.map { name in #", name: "\#(name)""# } ?? ""
+            return #"\#(mutation)(input: { id: "\#(id)"\#(nameField) }) { id }"#
         }
 
         /// Gives the full URI of a node of the fixture board whose local id is an id and ``uriIDSuffix``.

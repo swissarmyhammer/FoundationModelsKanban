@@ -26,6 +26,12 @@ struct TransactionCheckTests {
     /// that the list of the transaction does not name.
     static let strayTestTaskCount = transactionFileCount + 1
 
+    /// The title that the lines with no list of files set. The load skips these lines, so no task gets it.
+    static let skippedTitle = "set by a line that does not decode"
+
+    /// The `files` value of a line that names a count of files in place of a list.
+    static let fileCountValue = #""files":2,"#
+
     // MARK: - Fixture
 
     /// A board fixture and the events of one transaction that sets ``transactionTitle`` on tasks of the board.
@@ -105,6 +111,19 @@ struct TransactionCheckTests {
         for event in events {
             try log.append(contentsOf: [event], toLogOf: event.patch.node)
         }
+    }
+
+    /// Appends lines as text to the log file of a node, one line for each text.
+    ///
+    /// - Parameters:
+    ///   - lines: The text of each line, with no line break.
+    ///   - ref: The local ref of the node.
+    ///   - log: The event log of the board.
+    static func appendLines(_ lines: [String], toLogOf ref: LocalRef, in log: EventLog) throws {
+        let handle = try FileHandle(forWritingTo: log.fileURL(for: ref))
+        defer { try? handle.close() }
+        try handle.seekToEnd()
+        try handle.write(contentsOf: Data(lines.map { line in line + "\n" }.joined().utf8))
     }
 
     /// Gives the title of a task in a graph.
@@ -197,6 +216,25 @@ struct TransactionCheckTests {
         try Self.expectTransactionTitle(on: fixture.tasks, in: loaded.graph)
         #expect(Set(fixture.events).isSubset(of: loaded.events))
         #expect(loaded.heldEvents.isEmpty)
+    }
+
+    @Test("At load, a line with no files list or with a file count is skipped, and the good line of the file applies")
+    func loadSkipsLinesWithNoFileList() async throws {
+        let board = try Self.makeBoard(taskCount: 1)
+        let task = try #require(board.tasks.first)
+        let good = try ReplayTests.line(
+            atStep: Self.transactionStep, patch: ReplayTests.titlePatch(setting: Self.transactionTitle, of: task))
+        let later = try [1, 2].map { offset in
+            try ReplayTests.line(
+                atStep: Self.transactionStep + offset, patch: ReplayTests.titlePatch(setting: Self.skippedTitle, of: task))
+        }
+        let filesField = #""files":["\#(task)"],"#
+        let noList = later[0].replacingOccurrences(of: filesField, with: "")
+        let fileCount = later[1].replacingOccurrences(of: filesField, with: Self.fileCountValue)
+        try #require(noList != later[0] && fileCount != later[1])
+        try Self.appendLines([good, noList, fileCount], toLogOf: task, in: board.log)
+        let loaded = try await BoardLoader(reading: board.log).load()
+        #expect(try Self.title(of: task, in: loaded.graph) == Self.transactionTitle)
     }
 
     @Test("At load, a node that only a cut-off transaction makes is not in the graph")

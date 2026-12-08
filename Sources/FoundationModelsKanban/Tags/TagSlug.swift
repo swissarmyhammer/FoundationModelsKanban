@@ -89,8 +89,8 @@ extension LocalRef {
     ///   ``KanbanError/reservedTagName`` for a tag, and ``KanbanError/reservedSlug(type:)`` for a column or an actor,
     ///   when the local id is ``Slug/reservedForBoard``.
     func checkSlugIsNotReserved() throws(KanbanError) {
-        if nodeType == .tag, let virtualTag = localID.flatMap(VirtualTag.init(named:)) {
-            throw .virtualTagName(tag: virtualTag)
+        if nodeType == .tag, let id = localID {
+            try TagName.checkIsNotVirtual(id)
         }
         guard localID == Slug.reservedForBoard else {
             return
@@ -163,12 +163,14 @@ struct TagName: Hashable, Sendable {
             .joined(separator: String(spaceReplacement))
     }
 
-    /// Checks that the name is not the name of a virtual tag by the tag rule (plan.md §6, ``VirtualTag/init(named:)``):
-    /// the filter `#<name>` matches only the virtual tag, so a real tag cannot have the name.
+    /// Checks that a text is not the name of a virtual tag by the tag rule (plan.md §6, ``VirtualTag/init(named:)``):
+    /// the filter `#<name>` matches only the virtual tag, so a real tag cannot have the name or the id. It is the one
+    /// check of the virtual tag names: of a tag name, and of a tag id (``LocalRef/checkSlugIsNotReserved()``).
     ///
-    /// - Throws: ``KanbanError/virtualTagName(tag:)`` with the virtual tag of the name.
-    func checkIsNotVirtual() throws(KanbanError) {
-        if let tag = VirtualTag(named: name) {
+    /// - Parameter text: The tag name or the tag id.
+    /// - Throws: ``KanbanError/virtualTagName(tag:)`` with the virtual tag of the text.
+    static func checkIsNotVirtual(_ text: String) throws(KanbanError) {
+        if let tag = VirtualTag(named: text) {
             throw .virtualTagName(tag: tag)
         }
     }

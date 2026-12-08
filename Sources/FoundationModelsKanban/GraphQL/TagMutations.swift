@@ -114,7 +114,7 @@ extension KanbanResolver {
             let givenName = try input.name.map(TagName.init(normalizing:))
             let idName: TagName? = input.id == nil ? nil : try TagName(normalizing: TagID.name(ofID: text))
             let name = try givenName ?? idName ?? TagName(normalizing: text)
-            try name.checkIsNotVirtual()
+            try TagName.checkIsNotVirtual(name.name)
             if let givenName, let idName, givenName.key != idName.key {
                 throw KanbanError.tagIDNotNameKey(expectedID: TagID.id(forKey: givenName.key))
             }
@@ -161,7 +161,7 @@ extension KanbanResolver {
             let ref = try resolver.nodeRef(for: input.id, ofType: .tag)
             let name = try input.name.ignoringNull.map(TagName.init(normalizing:))
             if case .changed(let newName) = name {
-                try newName.checkIsNotVirtual()
+                try TagName.checkIsNotVirtual(newName.name)
             }
             return try work.updateTag(ref, naming: name, color: input.color, body: input.body, at: time)
         }
