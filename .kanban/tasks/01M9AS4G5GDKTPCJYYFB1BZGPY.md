@@ -6,6 +6,10 @@ comments:
   id: 01m9asaq0axqjvqgnq29sv3v4z
   text: '2026-12-08: the coordinator accepted the tool plan (Extras docs/SHARED-SURFACES.md main 035050d, part 9 the order). Split into six tasks: ^3wdfva9 (group), ^z2tke57 (exposure and marks), ^n15s6zr (EmptyTrashTasksInput), ^1qmv827 (group check), ^66wzwkh (remove KanbanOperationTool and run kanban), ^22c7wgr (docs). All wait for step 3, which is HELD. None starts now.'
   timestamp: 2026-12-08T12:16:21.514782+00:00
+- actor: claude-code
+  id: 01m9b2r31kr4bj6vsw8hemsqcv
+  text: 'STEP 3 FIRST HALF RELEASED (coordinator, 2026-12-08 ~09:00 CST; /tmp/sah-shared/STEP3-first-half.md). Extras step 1 is complete on origin/main cd1567f: pin it or newer. To main, after pages8 (^wrkxh0c) and the registry step (^36r4bnk), in one lane: ^3wdfva9 the group (GraphQLCatalogGroupProviding, form `.catalog`, `kanbanChanged` and `cursor`, no enable/disable fields, a mutation that takes nothing has no argument, standard names keep standard meanings; example Marketplaces 8c23274); ^1qmv827 the group check `GraphQLCatalogGroupConformance.problems(group:tool:noun:columns:exceptions:operations:hostMakesKey:)` BESIDE the old check until step 4; the standard `search` uses the registry''s `searchPage` when the registry sends its id (`Page.init` public since Extras c92d66f); ^n15s6zr EmptyTrashInput → EmptyTrashTasksInput, a break: send the main id to testudoapp-a4 and kanbanviewkit-15; marks from the field view only if they change nothing for a model today. On a BRANCH only (push, do not merge): ^z2tke57 `exposure: .graphQL` on each kanban operation (an empty model view is legal, Extras 3161337 `hasModelOperations`), and any mark that hides an operation. ^66wzwkh stays HELD. A new requirement of the OLD check on the tool side is not built during the hold: it is a named known issue on the step 5 card. Send each main id and branch id to swissarmyhammer-f0; send Extras each thing of the type or the check that does not fit.'
+  timestamp: 2026-12-08T15:00:57.011762+00:00
 position_column: todo
 position_ordinal: 8c80
 title: The tool surface of 2026-12-08
