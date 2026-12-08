@@ -36,6 +36,45 @@ struct BoardFolderProofTests {
         }
     }
 
+    /// Reads the changes of a stream until a change of the sentinel task, with the time limit of ``FolderEventWait``.
+    ///
+    /// - Parameters:
+    ///   - changes: The stream of changes.
+    ///   - sentinel: The task whose change ends the read.
+    ///   - path: The path of the sentinel, for the failure message at the time limit.
+    /// - Returns: The changes before the change of the sentinel, in order.
+    static func changes(
+        in changes: AsyncStream<BoardFolderChange>,
+        before sentinel: ULID,
+        at path: URL
+    ) async throws -> [BoardFolderChange] {
+        let seen = Mutex<[BoardFolderChange]>([])
+        let id = sentinel.ulidString
+        _ = try await BoardFolderChangesTests.firstChange(
+            of: changes, waitingFor: "a change of the sentinel task \(id)", at: path
+        ) { change in
+            if case .tasksChanged(let ids) = change.kind, ids.contains(where: { changed in changed.hasSuffix(id) }) {
+                return true
+            }
+            seen.withLock { seen in seen.append(change) }
+            return false
+        }
+        return seen.withLock { seen in seen }
+    }
+
+    /// Gives the ids of the changed tasks of some changes.
+    ///
+    /// - Parameter changes: The changes.
+    /// - Returns: The ids, sorted in each change, in the order of the changes.
+    static func changedTasks(in changes: [BoardFolderChange]) -> [String] {
+        changes.flatMap { change -> [String] in
+            guard case .tasksChanged(let ids) = change.kind else {
+                return []
+            }
+            return ids.sorted()
+        }
+    }
+
     @Test("A write with no file event before the proof of the folder comes to the subscriber with the proof")
     func lostEventComesWithProof() async throws {
         let directory = try TemporaryDirectory()
@@ -102,19 +141,12 @@ struct BoardFolderProofTests {
         service.give(changeAt: file)
         // A sentinel: a change of a different task, after each batch of the two writes.
         let sentinel = try KanbanGraphTests.writeTask(titled: Self.sentinelTitle, mintingFrom: &fixture.ids, to: log)
-        service.give(changeAt: log.fileURL(for: .task(sentinel)))
-        var stampsOfTask: [BoardStamp?] = []
-        for await change in changes {
-            guard case .tasksChanged(let ids) = change.kind else {
-                continue
-            }
-            if ids.contains(where: { id in id.hasSuffix(sentinel.ulidString) }) {
-                break
-            }
-            if ids.contains(where: { id in id.hasSuffix(fixture.task.ulidString) }) {
-                stampsOfTask.append(change.stamp)
-            }
-        }
+        let sentinelFile = log.fileURL(for: .task(sentinel))
+        service.give(changeAt: sentinelFile)
+        let before = try await Self.changes(in: changes, before: sentinel, at: sentinelFile)
+        let stampsOfTask = before.filter { change in
+            Self.changedTasks(in: [change]).contains { id in id.hasSuffix(fixture.task.ulidString) }
+        }.map(\.stamp)
         let afterSentinel = host.boardStamp(ofFolder: directory.url)
         await host.close()
         // The last change of the task before the sentinel holds the stamp after the two writes. A batch can read the
@@ -140,26 +172,26 @@ struct BoardFolderProofTests {
         try BoardWatcherTests.writeLaterTitle(to: fixture.task, mintingFrom: &fixture.ids, in: log)
         service.give(changeAt: log.fileURL(for: .task(fixture.task)))
         await hold.gate.waitForArrival()
-        // During the held read, a new task file comes that the reader cannot read. The read again after the first
-        // read compares it, and fails.
+        // During the held read, a new task file comes. The read again after the first read reads it, and that one
+        // read fails: the seam of the loader throws, as for a file that cannot be read now.
         let locked = try KanbanGraphTests.writeTask(titled: Self.lockedTitle, mintingFrom: &fixture.ids, to: log)
-        let lockedFile = log.fileURL(for: .task(locked))
-        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: lockedFile.path)
+        hold.failFirstRead(of: .task(locked))
         hold.gate.release()
-        // The sentinel: the file can be read again, and its event comes after the batch of the first write.
-        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: lockedFile.path)
+        // The sentinel: the next event of the new file, after the batch of the first write. Its read does not fail.
+        let lockedFile = log.fileURL(for: .task(locked))
         service.give(changeAt: lockedFile)
-        var changedTasks: [String] = []
-        for await change in changes {
-            guard case .tasksChanged(let ids) = change.kind else {
-                continue
-            }
-            changedTasks += ids
-            if ids.contains(where: { id in id.hasSuffix(locked.ulidString) }) {
-                break
-            }
-        }
+        let before = try await Self.changes(in: changes, before: locked, at: lockedFile)
+        let boardStamp = host.boardStamp(ofFolder: directory.url)
         await host.close()
+        let changedTasks = Self.changedTasks(in: before)
+        let stampOfTask = before.last { change in
+            Self.changedTasks(in: [change]).contains { id in id.hasSuffix(fixture.task.ulidString) }
+        }?.stamp
+        // The read again failed, so the stamp of the change is not a stamp of the board: a reader that keeps it reads
+        // the board again.
+        #expect(stampOfTask != nil)
+        #expect(stampOfTask != boardStamp, "\(String(describing: stampOfTask))")
+        #expect(hold.failedReadCount == 1)
         #expect(changedTasks.contains { id in id.hasSuffix(fixture.task.ulidString) }, "\(changedTasks)")
     }
 
@@ -193,10 +225,38 @@ final class ReadHold: LoaderWorkerObserver {
 
     func workerDidFinish() {}
 
-    /// Holds the read when the hold is armed for the node, and disarms it.
+    /// The node whose next file read fails one time, or `nil`.
+    private let failingRef = Mutex<LocalRef?>(nil)
+
+    /// The number of reads that the hold made fail.
+    private let failures = Mutex(0)
+
+    /// The number of reads that the hold made fail.
+    var failedReadCount: Int {
+        failures.withLock { failures in failures }
+    }
+
+    /// Makes the next read of the file of a node fail one time, as a file that cannot be read now.
+    ///
+    /// - Parameter ref: The node.
+    func failFirstRead(of ref: LocalRef) {
+        failingRef.withLock { failing in failing = ref }
+    }
+
+    /// Holds the read when the hold is armed for the node, and disarms it. Fails the read one time when the test asked
+    /// for a failure of the read of the node.
     ///
     /// - Parameter ref: The node whose file the worker reads.
-    func workerWillRead(fileOf ref: LocalRef) {
+    /// - Throws: ``EventLogError/fileSystem(path:detail:)`` for the read that the test made fail.
+    func workerWillRead(fileOf ref: LocalRef) throws(EventLogError) {
+        let fails = failingRef.withLock { failing in
+            defer { if failing == ref { failing = nil } }
+            return failing == ref
+        }
+        if fails {
+            failures.withLock { failures in failures += 1 }
+            throw .fileSystem(path: "\(ref)", detail: "The test made this read fail.")
+        }
         let isHeld = armedRef.withLock { armed in
             defer { if armed == ref { armed = nil } }
             return armed == ref

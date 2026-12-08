@@ -52,8 +52,12 @@ protocol LoaderWorkerObserver: Sendable {
 
     /// Tells that a worker starts to read the log file of one node.
     ///
+    /// An error that the call throws is the error of the read: the loader stops as for a file that cannot be read. The
+    /// observers of the app throw nothing. A test throws to make one named read fail with no change of the file system.
+    ///
     /// - Parameter ref: The local ref of the node of the file.
-    func workerWillRead(fileOf ref: LocalRef)
+    /// - Throws: The error of the read, for a test.
+    func workerWillRead(fileOf ref: LocalRef) throws(EventLogError)
 }
 
 extension LoaderWorkerObserver {
@@ -263,7 +267,7 @@ extension BoardLoader {
         defer { observer?.workerDidFinish() }
         do {
             return try AnyIterator(queue.next).map { ref throws(EventLogError) in
-                observer?.workerWillRead(fileOf: ref)
+                try observer?.workerWillRead(fileOf: ref)
                 return StagedLog(ref: ref, log: try log.readLog(of: ref))
             }
         } catch {

@@ -54,11 +54,19 @@ extension BoardStamp {
         self.init(digesting: entries)
     }
 
+    /// The first line of the text of an unconfirmed stamp (``init(digesting:confirmed:)``). No path of an entry is
+    /// empty, so no confirmed stamp has this line.
+    private static let unconfirmedLine = "\(fieldSeparator)unconfirmed\(entrySeparator)"
+
     /// Makes the stamp of a set of entries.
     ///
-    /// - Parameter entries: The stamp of each item, by its path relative to the `.kanban/` directory.
-    init(digesting entries: [String: FileStamp]) {
-        let text = entries.sorted { first, second in first.key < second.key }
+    /// - Parameters:
+    ///   - entries: The stamp of each item, by its path relative to the `.kanban/` directory.
+    ///   - confirmed: `false` for a stamp that no read of the board gives: the stamp of a change whose read did not
+    ///     read each changed file. It is never equal to ``BoardStamp/init(ofBoardAt:)``, so a reader that keeps it reads
+    ///     the board again at its next check. The default is `true`.
+    init(digesting entries: [String: FileStamp], confirmed: Bool = true) {
+        let text = (confirmed ? "" : Self.unconfirmedLine) + entries.sorted { first, second in first.key < second.key }
             .map { path, stamp in path + Self.fieldSeparator + stamp.digestText + Self.entrySeparator }
             .joined()
         value = SHA256.hash(data: Data(text.utf8)).map { byte in String(format: Self.byteFormat, byte) }.joined()

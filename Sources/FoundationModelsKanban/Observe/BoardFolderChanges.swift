@@ -18,7 +18,9 @@ public struct BoardFolderChange: Hashable, Sendable {
     /// ``Kind/boardRemoved``. The stream reads the stamp after the merge of the iCloud conflict versions of the batch,
     /// before and after it reads the changed log files, and reads again while a write came during the read. Thus the
     /// stamp is the stamp of a read that holds each write of the change, and when nothing changed after the change, it
-    /// is equal to the stamp that ``KanbanHost/boardStamp(ofFolder:)`` gives now.
+    /// is equal to the stamp that ``KanbanHost/boardStamp(ofFolder:)`` gives now. When the stream cannot read a changed
+    /// file, or `.kanban/` goes away during the read, the stamp is one that no read of the board gives, so a caller
+    /// that keeps it reads the board again at its next check.
     public let stamp: BoardStamp?
 
     /// What changed.
@@ -324,9 +326,11 @@ struct BoardFolderReader: Sendable {
     ///   after the changes that it read before.
     /// - When `.kanban/` came, the reader loads the board and gives the changes of a new board.
     /// - Else the reader applies the changed files to the live graph, and compares the graph before and after.
-    /// - When a repeat cannot read a file, the reader keeps the changes that it read before, with the stamp of the
-    ///   last read of the entries, and records the failure with swift-log. The board in memory keeps the old signature
-    ///   of that file, so the next event of the file gives its change.
+    /// - When a repeat cannot read a file, the reader keeps the changes that it read before, and records the failure
+    ///   with swift-log. Their stamp is not confirmed (``BoardStamp/init(digesting:confirmed:)``): it is never equal to
+    ///   a stamp of the board, so a reader that keeps it reads the board again at its next check. The board in memory
+    ///   keeps the old signature of that file, so the next event of the file gives its change too.
+    /// - When `.kanban/` goes away during a repeat, the changes before have a stamp that is not confirmed too.
     ///
     /// - Parameter paths: The changed paths of the board.
     /// - Returns: The changes, or an empty list when the board did not change.
@@ -337,10 +341,13 @@ struct BoardFolderReader: Sendable {
             return forgetBoard().map { kind in BoardFolderChange(folder: folder, stamp: nil, kind: kind) }
         }
         var kinds = try await kinds(afterBoardPaths: paths)
+        // `true` while the content of the reads holds each write of the last read of the entries.
+        var isConfirmed = true
         while true {
             guard let next = BoardStamp.entries(ofBoardAt: folder) else {
-                // `.kanban/` went away during the read: the changes before, then the remove.
-                let stamp = BoardStamp(digesting: entries)
+                // `.kanban/` went away during the read: the changes before, then the remove. The content can be newer
+                // than the entries of the read before, so their stamp is not confirmed.
+                let stamp = BoardStamp(digesting: entries, confirmed: false)
                 return kinds.map { kind in BoardFolderChange(folder: folder, stamp: stamp, kind: kind) }
                     + forgetBoard().map { kind in BoardFolderChange(folder: folder, stamp: nil, kind: kind) }
             }
@@ -356,10 +363,11 @@ struct BoardFolderReader: Sendable {
                     "The change stream of a board folder cannot read again the files that changed during a read",
                     metadata: ["folder": "\(folder.path)", "paths": "\(changed.map(\.path))", "error": "\(error)"]
                 )
+                isConfirmed = false
                 break
             }
         }
-        let stamp = BoardStamp(digesting: entries)
+        let stamp = BoardStamp(digesting: entries, confirmed: isConfirmed)
         return kinds.map { kind in BoardFolderChange(folder: folder, stamp: stamp, kind: kind) }
     }
 
@@ -377,15 +385,25 @@ struct BoardFolderReader: Sendable {
         to new: [String: FileStamp],
         in log: EventLog
     ) -> [URL] {
-        let keys = Set(old.keys).union(new.keys).filter { key in old[key] != new[key] }
-        guard !keys.isEmpty else {
-            return []
-        }
-        let paths = keys.sorted().map { key in log.directory.appending(path: key) }
+        let keys = Set(old.keys).union(new.keys).filter { key in !isSameEntry(old[key], new[key]) }
         if keys.contains(where: { key in old[key]?.isDirectory == true || new[key]?.isDirectory == true }) {
             return [log.directory]
         }
-        return paths
+        return keys.sorted().map { key in log.directory.appending(path: key) }
+    }
+
+    /// Tells if two stamps of one key are of the same entry. A directory stays the same entry while it is the same
+    /// item, also when a file in it is new or gone (``FileStamp/isSameEntry(as:)``): the files show that change.
+    ///
+    /// - Parameters:
+    ///   - old: The stamp of the first read, or `nil` when the key was not there.
+    ///   - new: The stamp of the second read, or `nil` when the key is not there.
+    /// - Returns: `true` when the entry is the same.
+    private static func isSameEntry(_ old: FileStamp?, _ new: FileStamp?) -> Bool {
+        guard let old, let new else {
+            return old == nil && new == nil
+        }
+        return new.isSameEntry(as: old)
     }
 
     /// Reads one batch of paths of a board whose `.kanban/` folder is there, and gives what changed.
