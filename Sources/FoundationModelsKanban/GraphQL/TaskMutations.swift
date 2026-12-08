@@ -398,16 +398,17 @@ extension RefResolver {
     }
 
     /// Changes the forgiving ref of one tag to the tag that it names (plan.md §6.1). A URI must name a tag of the
-    /// graph. A text names the tag with that exact id when the graph has it, also an old id (`c` of `C#`) and a suffix
-    /// id (`c~2`); the stored local form `tag/<id>`, as the log stores a tag ref, does the same with its `<id>` part
-    /// (divergence.md R18a). The type segment ignores case. Else the text is a tag name, also when it holds a `/`, for
-    /// example `area/backend`, and a graph finds its tag by its key (``Graph/tagRef(forKey:)``). The tag name of a
-    /// stored local form is the text of its id (``TagID/name(ofID:)``).
+    /// graph. The stored local form `tag/<id>`, as the log stores a tag ref, names the tag with that exact id when the
+    /// graph has it, also a suffix id (`c~2`) (divergence.md R18a). The type segment ignores case. Each other text is
+    /// a tag name, also when it holds a `/`, for example `area/backend`, and a graph finds its tag by its key only
+    /// (``Graph/tagRef(forKey:)``): the id of a tag is not a compare key, so `c` names the tag of the key `c`, not the
+    /// tag `C#` with the id `c`. The tag name of a stored local form with no tag is the decoded text of its id
+    /// (``TagID/name(ofID:)``).
     ///
     /// - Parameters:
-    ///   - name: The id, the tag name, the stored local form `tag/<id>`, or the tag URI.
+    ///   - name: The tag name, the stored local form `tag/<id>`, or the tag URI.
     ///   - includesTombstones: `true` when a URI can name a tombstoned tag.
-    /// - Returns: The tag node that a URI or an id names, or the tag name of each other text.
+    /// - Returns: The tag node that a URI or a stored local form names, or the tag name of each other text.
     /// - Throws: ``KanbanError/notFound(type:reference:)`` when a URI names no tag that the lookup accepts.
     ///   ``KanbanError/invalidTagName(name:)`` with the text as the caller wrote it, when the name has no key.
     func tag(named name: String, includingTombstones includesTombstones: Bool) throws(KanbanError) -> TagReference {
@@ -415,8 +416,7 @@ extension RefResolver {
             return .node(try nodeRef(for: NodeID(text: name), ofType: .tag, includingTombstones: includesTombstones))
         }
         let storedID = Self.localID(inStoredLocalForm: name, ofType: .tag)
-        let ref = LocalRef.tag(slug: storedID ?? name)
-        if graph.hasNode(ref) {
+        if let ref = storedID.map(LocalRef.tag(slug:)), graph.hasNode(ref) {
             return .stored(ref)
         }
         do {
@@ -427,13 +427,13 @@ extension RefResolver {
     }
 }
 
-/// The tag that one forgiving tag ref names: an id, a tag name, the stored local form `tag/<id>`, or a tag URI
+/// The tag that one forgiving tag ref names: a tag name, the stored local form `tag/<id>`, or a tag URI
 /// (plan.md §6.1, divergence.md R18a).
 enum TagReference {
     /// A tag node of the graph, that a URI names.
     case node(LocalRef)
 
-    /// A tag node of the graph, that an id or the stored local form `tag/<id>` names, live or tombstoned.
+    /// A tag node of the graph, that the stored local form `tag/<id>` names, live or tombstoned.
     case stored(LocalRef)
 
     /// A tag name. The board can have no tag with its key.

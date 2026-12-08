@@ -161,7 +161,7 @@ enum SchemaDescription {
     static let boardActor = singleItem(of: "actor", forms: "its slug, its name, actor/<slug>")
 
     /// The `Board.tag` field (EXTRAS-9 rule 5).
-    static let boardTag = singleItem(of: "tag", forms: "its name, its id, tag/<id>")
+    static let boardTag = singleItem(of: "tag", forms: "its name, tag/<id>")
 
     /// Gives the description of a single-item field of the board (EXTRAS-9 rule 5).
     ///

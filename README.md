@@ -534,9 +534,15 @@ is the one definition of the syntax. These are the facts of a board:
   `. , ; : ! ? ) ] } " '` at its end are not part of the tag.
 - The id of a new tag is the key of its name, with each character other than
   `a-z`, `0-9` and `-` percent-encoded: the tag `c++` has the id `c%2B%2B`, in
-  its URI and in its file name. A tag keeps its id, and a name finds the tag by
-  its key. A ref finds the tag with that exact id first, so an old id (`c` of
-  `C#`) and a suffix id (`c~2`) still name their tag.
+  its URI and in its file name. A tag keeps its id. A name finds a tag by its
+  key only: the id of a tag is not a compare key, so `c` names the tag with the
+  key `c`, and never a tag `C#` with the id `c`. An id names a tag only in the
+  stored form `tag/<id>` or in the tag URI: the tag with that exact id, else
+  the tag of the key of the decoded id, so `tag/c` names `C#` and `tag/C%23`
+  names the tag of the key `c#`.
+- When two tags have one key, a lookup of the key takes a live tag first, then
+  the tag whose id is the encoded key, then the lowest id in byte order. Thus
+  the result does not come from the order of the log.
 - There is no migration of an old board. A `#marker` in a body and a `#tag` in
   a filter find a tag only by its key. So an old marker or filter whose key
   changed no longer finds its tag, and the task loses that tag at read time:

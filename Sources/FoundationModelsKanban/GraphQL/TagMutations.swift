@@ -24,10 +24,11 @@ extension MutationName {
 
 /// The `input` object of `addTag` (plan.md §4.2). The input gives the id, the name, or the two.
 private struct AddTagInput: NewNodeBodyInput, TargetBoardInput {
-    /// The id of the tag, or `nil` for the tag of the key of ``name``. The id is this text, the `<id>` part of the
-    /// stored form `tag/<id>`, or the local id of a full tag URI of the board (plan.md §3.2). A tag with that id is
-    /// the tag; else the tag of the key of the text of the id (``Graph/tagID(forID:named:)``). A name whose key
-    /// another tag has gives `DUPLICATE_ID`.
+    /// The id of the tag, or `nil` for the tag of the key of ``name``. The `<id>` part of the stored form `tag/<id>`,
+    /// or the local id of a full tag URI of the board (plan.md §3.2), is an id: a tag with that id is the tag, else
+    /// the tag of the key of the decoded id (``Graph/tagID(forID:named:)``). Each other text is a name: the tag of the
+    /// key of the decoded text, never a tag by its id (``Graph/tagID(forNameKey:named:)``). When no tag is found, a
+    /// name whose key another tag has gives `DUPLICATE_ID`.
     let id: NodeID?
 
     /// The tag name, or `nil` for the text of ``id`` (``RefResolver/newNodeKey(for:ofType:)``, ``TagID/name(ofID:)``):
@@ -87,8 +88,8 @@ extension KanbanResolver {
     /// Resolves `Mutation.addTag`: makes a tag with a `set` of the name and the color, and an `edit` of the body, in
     /// one patch (plan.md §4.2). The color is the auto color of the id when the input gives no color.
     ///
-    /// The mutation is idempotent: when the board has the tag of the id (``Graph/tagID(forID:named:)``), or, with no
-    /// id, the tag of the key of the name, the mutation follows the rename redirect, and returns the tag at the end of the chain
+    /// The mutation is idempotent: when the board has the tag of the id ref (``Graph/tagID(forID:named:)``), or the
+    /// tag of the key of the id text or, with no id, of the name (``Graph/tagID(forNameKey:named:)``), the mutation follows the rename redirect, and returns the tag at the end of the chain
     /// with no change. A tombstone at the end of the chain gets a `delete: false` patch. A new tag gets the id of the
     /// key (``Graph/tagID(forKey:)``).
     ///
@@ -98,8 +99,8 @@ extension KanbanResolver {
     ///     and no name.
     /// - Returns: The tag. The GraphQL field is nullable, so that an error gives `null` for this field only.
     /// - Throws: ``KanbanError/notFound(type:reference:)`` when the id is a URI that does not name a tag of the
-    ///   board. ``KanbanError/duplicateID(type:id:)`` when the input gives an id that no tag has and a name whose key
-    ///   a tag has (``Graph/tagID(forID:named:)``). ``KanbanError/invalidTagName(name:)`` when the id or the name has
+    ///   board. ``KanbanError/duplicateID(type:id:)`` when the input gives an id that names no tag and a name whose
+    ///   key a tag has (``Graph/tagID(forID:named:)``, ``Graph/tagID(forNameKey:named:)``). ``KanbanError/invalidTagName(name:)`` when the id or the name has
     ///   no key, or when the input gives no id and no name. ``KanbanError/reservedTagName`` when a new tag would get the id ``Slug/reservedForBoard``.
     ///   ``KanbanError/virtualTagName(tag:)`` when a new tag would get the name of a virtual tag as its id.
     fileprivate func addTag(
@@ -112,9 +113,13 @@ extension KanbanResolver {
             let text = try resolver.newNodeKey(for: input.id, named: input.name ?? "", ofType: .tag)
             let givenName = try input.name.map(TagName.init(normalizing:))
             let name = try givenName ?? TagName(normalizing: TagID.name(ofID: text))
-            let id =
-                try input.id == nil
-                ? work.graph.tagID(forKey: name.key) : work.graph.tagID(forID: text, named: givenName)
+            let id: String
+            if let given = input.id, !RefResolver.isShortForm(given.text) {
+                id = try work.graph.tagID(forID: text, named: givenName)
+            } else {
+                let textName = try input.id == nil ? name : TagName(normalizing: TagID.name(ofID: text))
+                id = try work.graph.tagID(forNameKey: textName.key, named: givenName)
+            }
             let values = [
                 PropertyName.name: PatchValue.string(name.name),
                 PropertyName.color: .string(input.color ?? AutoColor.color(forText: id)),

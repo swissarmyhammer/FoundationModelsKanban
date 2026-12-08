@@ -353,9 +353,9 @@ extension SchemaDescription {
 
     /// The tag forms of a list of tags in an `input` type.
     static let tagForms = """
-        Each tag is an id, a tag name, the stored form tag/<id>, or a tag URI. A text that is the id of a tag names \
-        that tag. Two names with the same key are one tag: letter case does not count, and a space, - and _ are the \
-        same.
+        Each tag is a tag name, the stored form tag/<id>, or a tag URI. A name names the tag of its key only, never \
+        a tag by its id: give an id as tag/<id>. Two names with the same key are one tag: letter case does not \
+        count, and a space, - and _ are the same.
         """
 
     // MARK: - Board input
@@ -774,9 +774,11 @@ extension SchemaDescription {
 
     /// The `id` field of `AddTagInput`.
     static let newTagID = """
-        The id of the tag: a full URI, the stored form tag/<id>, or a text. A tag with that id is the tag; else the \
-        tag with the key of the text. When no tag has the id, a name whose key a tag has gives DUPLICATE_ID. No id \
-        gives the tag with the key of the name field. A new tag gets the key as \
+        The id of the tag: a full URI, the stored form tag/<id>, or a text. For a URI or tag/<id>, a tag with that \
+        id is the tag; else the tag with the key of the decoded id. A text is a name: the tag with the key of the \
+        text, with its percent-encoding decoded, never a tag by its id. When no tag is found, a name field whose \
+        key a tag has gives DUPLICATE_ID with the id of that tag. No id gives the tag with the key of the name \
+        field. A new tag gets the key as \
         its id, with each character other than a-z, 0-9 and - percent-encoded: c++ gives c%2B%2B. When a tag with \
         a different key has that id, the new tag gets the first free suffix, for example c~2.
         """
@@ -798,7 +800,10 @@ extension SchemaDescription {
         """
 
     /// The forms of a ref to one tag (``RefResolver``).
-    private static let tagReferenceForms = "a full URI, the stored form tag/<id>, the id, or a tag name"
+    private static let tagReferenceForms = """
+        a full URI, the stored form tag/<id>, or a tag name. A name names the tag of its key only, never a tag by its \
+        id
+        """
 
     /// The `id` field of `UpdateTagInput`.
     static let tagReference = "The tag: \(tagReferenceForms). \(renamedTagRule)"

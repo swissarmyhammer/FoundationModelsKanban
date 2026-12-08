@@ -224,7 +224,7 @@ return { titles, prefix: prefix.errors[0].extensions.code };
 - Two tasks can have the same short id or the same title slug. Then the ref names the first match: a live task before a task in the Trash, then the lowest ULID. The response gives a warning.
 - A ULID prefix that two or more tasks have gives `AMBIGUOUS_ID`. The message lists the matching ids. Send the full id.
 - A column or an actor ref is its slug or its name, for example `doing` or `Doing`.
-- A tag ref is its id or its name. The exact id wins: `c~2` names the tag with that id. Two names with the same key are one tag: `Bug Fix`, `bug_fix` and `bug-fix` name one tag, and `c++`, `c#` and `c` are three tags.
+- A tag ref is its name, `tag/<id>`, or its URI. A name finds a tag by its key only: `c` names the tag `c`, never a tag `C#` with the id `c`. To give an id, write `tag/<id>`: `tag/c~2` names the tag with the id `c~2`. When two tags have one key, a live tag comes first, then the tag whose id is the key, then the lowest id. Two names with the same key are one tag: `Bug Fix`, `bug_fix` and `bug-fix` name one tag, and `c++`, `c#` and `c` are three tags.
 
 ## Dependencies
 
@@ -419,7 +419,7 @@ return { warnings: r.extensions.warnings.map(w => w.code), todo: todo.data.board
 
 - `tagTask` and `untagTask` add and remove tags. `addTask` takes the first `tags` of a new task. `updateTask` takes `addTags` and `removeTags`, and changes only the tags that it names. A tag that the board does not have is made.
 - A `#tag` in the body is also a tag. `untagTask` also removes it from the body.
-- A `#tag` marker starts at the start of a line, or after a space, an opening bracket or a quote. It ends at the next space, and the characters `. , ; : ! ? ) ] } " '` at its end are not part of the tag. So `#bug,` and `(#bug)` are the tag `bug`, and `#c++` is `c++`. A tag whose name ends in one of those characters cannot be a marker: use `tagTask`.
+- A `#tag` marker starts at the start of a line, or after a space, an opening bracket or a quote. It ends at the next space, and the characters `. , ; : ! ? ) ] } " '` at its end are not part of the tag. So `#bug,` and `(#bug)` are the tag `bug`, `#done.` is the tag `done`, and `#c++` is `c++`. The key of a tag name keeps a mark at its end, so the tag `done.` is not the tag `done`, and no marker names it: use `tagTask`.
 - `updateTag` with a `name` of a new key renames a tag. The old name then points to the new tag. A name with the same key changes only the display name.
 
 ```js

@@ -14,10 +14,11 @@ import FoundationModelsExtras
 ///   `fix-login-bug` (divergence.md C3, E4). A title slug that more than one task has names the first match, the same
 ///   as a shared short id, with a ``sharedTitleSlugWarningCode`` warning.
 /// - For a column or an actor: the slug, or a name that gives the slug (``Slug/normalizedText(of:)``).
-/// - For a tag: the id of the tag, or a tag name, compared by the key of the one tag rule (``TagName``). A short form,
-///   a URI and the stored local form `tag/<id>` name the tag with that exact id first, also an old id (`c` of `C#`)
-///   and a suffix id (`c~2`), and then the tag of the key of the text (``Graph/tagSlot(forReference:)``). The resolve
-///   then follows the rename redirect (plan.md §6.2), so a ref to an old tag gives the tag at the end of the rename
+/// - For a tag: a short form is a tag name, compared by the key of the one tag rule only (``TagName``,
+///   ``Graph/tagSlot(forName:)``): the id of a tag is not a compare key, so `c` does not name the tag `C#` with the id
+///   `c`. An id names a tag only in a URI or in the stored local form `tag/<id>`: the tag with that exact id, also a
+///   suffix id (`c~2`), else the tag of the key of the decoded id (``Graph/tagSlot(forID:)``). The resolve then
+///   follows the rename redirect (plan.md §6.2), so a ref to a renamed tag gives the tag at the end of the rename
 ///   chain.
 /// - For the board: the key of the board. The host of the key ignores case (``BoardKey/normalizedText(of:)``).
 /// - The stored local form `<type>/<id>` that the log stores (``LocalRef``, divergence.md R18), for example
@@ -77,8 +78,10 @@ struct RefResolver: Sendable {
     ) throws(KanbanError) -> StoredRef {
         let lookup = Lookup(reference: reference, type: type, includesTombstones: includesTombstones)
         switch try target(of: reference, in: lookup) {
-        case .shortForm(let key), .sameBoard(let key, _):
+        case .shortForm(let key):
             return .local(try localRef(forKey: key, in: lookup))
+        case .sameBoard(let key, _):
+            return .local(try localRef(forKey: key, in: lookup.namingByID()))
         case .otherBoard(let uri):
             return try remoteRef(to: uri, acceptingRemote: acceptsRemote, in: lookup)
         }
@@ -128,7 +131,7 @@ struct RefResolver: Sendable {
             return try anyLocalRef(forKey: key, writtenAs: reference)
         case .sameBoard(let key, let type)?:
             let lookup = Lookup(reference: reference, type: type, includesTombstones: true)
-            return try candidateRef(forKey: key, in: lookup)
+            return try candidateRef(forKey: key, in: lookup.namingByID())
         case .otherBoard?, nil:
             return nil
         }
@@ -180,6 +183,11 @@ extension RefResolver {
         /// `true` when a task ref that is no ULID form can name a task by the slug of its title (divergence.md C3).
         let matchesTitleSlug: Bool
 
+        /// `true` when the key is an id: the local id of a URI, or the `<id>` part of the stored local form
+        /// `<type>/<id>`. `false` for a short form. A tag short form is a tag name, and an id names a tag only in a
+        /// URI or in the stored local form (``Graph/tagSlot(forName:)``, ``Graph/tagSlot(forID:)``).
+        private(set) var namesByID = false
+
         /// Makes a resolve.
         ///
         /// - Parameters:
@@ -202,6 +210,16 @@ extension RefResolver {
             self.includesTombstones = includesTombstones
             self.ulidTypes = ulidTypes ?? [type]
             self.matchesTitleSlug = matchesTitleSlug
+        }
+
+        /// Gives the same resolve of a key that is an id: the local id of a URI, or the `<id>` part of the stored
+        /// local form.
+        ///
+        /// - Returns: The resolve, with ``namesByID`` set.
+        func namingByID() -> Lookup {
+            var lookup = self
+            lookup.namesByID = true
+            return lookup
         }
 
         /// The `NOT_FOUND` error of the ref.
@@ -231,6 +249,17 @@ extension RefResolver {
             return nil
         }
         return key
+    }
+
+    /// Tells if a ref is a short form: not a full URI, and not the stored local form `<type>/<id>`.
+    ///
+    /// - Parameter reference: The ref as the caller wrote it.
+    /// - Returns: `true` when the ref is a short form.
+    static func isShortForm(_ reference: String) -> Bool {
+        if case .shortForm = RefText(reference) {
+            return true
+        }
+        return false
     }
 
     /// The text of a ref without white space at the two ends, sorted by its form.
@@ -456,17 +485,18 @@ extension RefResolver {
         return firstMatch(among: owners, writtenAs: lookup.reference, sharing: .titleSlug)
     }
 
-    /// Finds the tag that an id or a tag name names, after the rename redirect: the tag with that exact id first,
-    /// then the tag of the key of the text (``Graph/tagSlot(forReference:)``).
+    /// Finds the tag that an id or a tag name names, after the rename redirect. A short form is a tag name, and names
+    /// the tag of its key only (``Graph/tagSlot(forName:)``). The id of a URI or of the stored local form `tag/<id>`
+    /// names the tag with that exact id, else the tag of the key of the decoded id (``Graph/tagSlot(forID:)``).
     ///
     /// - Parameters:
-    ///   - name: The id, or the tag name.
+    ///   - name: The tag name of a short form, or the id of a URI or of the stored local form.
     ///   - lookup: The resolve.
     /// - Returns: The local ref of the tag at the end of the rename chain, or `nil` when no tag has the id or the key,
     ///   or the chain ends with no tag or at a tombstone that the lookup does not accept.
     private func tagRef(named name: String, in lookup: Lookup) -> LocalRef? {
         guard
-            let slot = graph.tagSlot(forReference: name),
+            let slot = lookup.namesByID ? graph.tagSlot(forID: name) : graph.tagSlot(forName: name),
             let target = graph.renameTarget(ofTagAt: slot)
         else {
             return nil

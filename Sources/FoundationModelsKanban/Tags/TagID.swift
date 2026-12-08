@@ -49,28 +49,79 @@ enum TagID {
     }
 }
 
+/// The order of one tag among the tags of one key (``Graph/tagSlot(forKey:)``): a live tag first; then the tag whose
+/// id is the encoded key; then the lowest id in byte order (UTF-8).
+private struct TagOrder: Comparable {
+    /// `true` when the tag is in the Trash.
+    let isTrashed: Bool
+
+    /// `true` when the id of the tag is not the encoded key (``TagID/id(forKey:)``).
+    let isNotEncodedKey: Bool
+
+    /// The id of the tag.
+    let id: String
+
+    /// Compares two orders: the liveness first, then the encoded key, then the bytes of the id.
+    ///
+    /// - Parameters:
+    ///   - lhs: The first order.
+    ///   - rhs: The second order.
+    /// - Returns: `true` when the tag of `lhs` comes first.
+    static func < (lhs: TagOrder, rhs: TagOrder) -> Bool {
+        if lhs.isTrashed != rhs.isTrashed {
+            return rhs.isTrashed
+        }
+        if lhs.isNotEncodedKey != rhs.isNotEncodedKey {
+            return rhs.isNotEncodedKey
+        }
+        return lhs.id.utf8.lexicographicallyPrecedes(rhs.id.utf8)
+    }
+}
+
 extension Graph {
-    /// Gives the slot of the tag that has a key: the first tag with the key, in slot order, live or tombstoned.
+    /// Gives the slot of the tag that has a key, live or tombstoned. When two tags have the key, the order is fixed:
+    /// a live tag first; then the tag whose id is the encoded key (``TagID/id(forKey:)``); then the lowest id in byte
+    /// order. Thus the result does not come from the load order of the log.
     ///
     /// - Parameter key: The tag key, for example `bug-fix`.
     /// - Returns: The slot, or `nil` when no tag has the key.
     func tagSlot(forKey key: String) -> Int? {
-        tagSlots(withKey: key).first
+        let encodedKey = TagID.id(forKey: key)
+        return tagSlots(withKey: key).min { first, second in
+            tagOrder(ofSlot: first, encodedKey: encodedKey) < tagOrder(ofSlot: second, encodedKey: encodedKey)
+        }
     }
 
-    /// Gives the slot of the tag that a ref text names: the tag with that exact id first, so an old id (`c` of `C#`)
-    /// and a suffix id (`c~2`) name their own tag. Else the tag of the key of the text as a name (``tagSlot(forKey:)``),
-    /// and last the tag of the key of the text as an id with its percent-encoding decoded (``TagID/name(ofID:)``), so
-    /// `c%2B%2B` names the tag `c++` also when its id is not that text.
+    /// Gives the order of the tag in a slot among the tags of one key (``tagSlot(forKey:)``).
     ///
-    /// - Parameter text: The ref text: an id, or a tag name, for example `c~2`, `Bug Fix` or `c%2B%2B`.
-    /// - Returns: The slot, or `nil` when no tag has the id or either key.
-    func tagSlot(forReference text: String) -> Int? {
-        let ref = LocalRef.tag(slug: text)
-        guard hasNode(ref) else {
-            return [text, TagID.name(ofID: text)].lazy.compactMap(TagKey.normalized).compactMap(tagSlot(forKey:)).first
-        }
-        return slot(for: ref)
+    /// - Parameters:
+    ///   - slot: The slot of a tag.
+    ///   - encodedKey: The id of a new tag with the key (``TagID/id(forKey:)``).
+    /// - Returns: The order: a lower order comes first.
+    private func tagOrder(ofSlot slot: Int, encodedKey: String) -> TagOrder {
+        let id = node(at: slot, as: TagNode.self)?.slug ?? ""
+        return TagOrder(isTrashed: !isLive(TagNode.self, at: slot), isNotEncodedKey: id != encodedKey, id: id)
+    }
+
+    /// Gives the slot of the tag that a name names: the tag of the key of the name (``tagSlot(forKey:)``). The id of
+    /// a tag is not a compare key, so the text `c` does not name the tag `C#` with the id `c`.
+    ///
+    /// - Parameter text: The tag name, for example `Bug Fix`.
+    /// - Returns: The slot, or `nil` when the name has no key or no tag has the key.
+    func tagSlot(forName text: String) -> Int? {
+        TagKey.normalized(text).flatMap(tagSlot(forKey:))
+    }
+
+    /// Gives the slot of the tag that an id names: the `<id>` part of the stored form `tag/<id>`, or the local id of a
+    /// tag URI. The tag with that exact id comes first, also a suffix id (`c~2`). Else the id is decoded
+    /// (``TagID/name(ofID:)``), and the tag of the key of the decoded text is the tag, so `C%23` names the tag `C#`
+    /// with the id `c%23`.
+    ///
+    /// - Parameter id: The id, for example `c~2` or `c%2B%2B`.
+    /// - Returns: The slot, or `nil` when no tag has the id or the key of the decoded text.
+    func tagSlot(forID id: String) -> Int? {
+        let ref = LocalRef.tag(slug: id)
+        return hasNode(ref) ? slot(for: ref) : tagSlot(forName: TagID.name(ofID: id))
     }
 
     /// Gives the local ref of the tag of a key: the tag that has the key (``tagSlot(forKey:)``), else the ref of a new
@@ -101,28 +152,58 @@ extension Graph {
         return candidate
     }
 
-    /// Gives the id of the tag that an id input of a mutation names: the id itself when the graph has a tag with it,
-    /// else the id of the tag of the key of the text of the id (``tagID(forKey:)``).
+    /// Gives the id of the tag that an id ref of a mutation names: the `<id>` part of the stored form `tag/<id>`, or
+    /// the local id of a tag URI. It is the id itself when the graph has a tag with it, else the id of the tag of the
+    /// key of the decoded text of the id (``tagID(forKey:)``).
     ///
     /// The input can also give a name. A name whose key a tag of the graph has, when no tag has the id, would make a
     /// second tag with that key. Thus it gives ``KanbanError/duplicateID(type:id:)`` with the id of that tag, the same
     /// as a column or an actor whose slug a node has.
     ///
     /// - Parameters:
-    ///   - id: The id as the input gives it, for example `Bug Fix` or `c%2B%2B`.
+    ///   - id: The id of the ref, for example `c~2` or `c%2B%2B`.
     ///   - name: The tag name that the input gives, or `nil` when it gives none.
     /// - Returns: The id of the tag.
     /// - Throws: ``KanbanError/duplicateID(type:id:)`` when no tag has the id and a tag, live or in the Trash, has the
-    ///   key of the name. ``KanbanError/invalidTagName(name:)`` when no tag has the id, and the text of the id has no
-    ///   key.
+    ///   key of the name. ``KanbanError/invalidTagName(name:)`` when no tag has the id, and the decoded text of the id
+    ///   has no key.
     func tagID(forID id: String, named name: TagName?) throws(KanbanError) -> String {
         guard !hasNode(.tag(slug: id)) else {
             return id
         }
+        try checkNoTag(hasKeyOf: name)
+        return tagID(forKey: try TagName(normalizing: TagID.name(ofID: id)).key)
+    }
+
+    /// Gives the id of the tag that a name text of a mutation names: the id of the tag of the key of the text, else
+    /// the id of a new tag with the key (``tagID(forKey:)``). The id of a tag is not a compare key, so the text `c`
+    /// does not name the tag `C#` with the id `c`.
+    ///
+    /// The input can also give a name. When no tag has the key of the text, a name whose key a tag has gives
+    /// ``KanbanError/duplicateID(type:id:)`` with the id of that tag, the same as ``tagID(forID:named:)``.
+    ///
+    /// - Parameters:
+    ///   - key: The key of the name text, for example `c`.
+    ///   - name: The tag name that the input gives, or `nil` when it gives none.
+    /// - Returns: The id of the tag.
+    /// - Throws: ``KanbanError/duplicateID(type:id:)`` when no tag has the key and a tag, live or in the Trash, has the
+    ///   key of the name.
+    func tagID(forNameKey key: String, named name: TagName?) throws(KanbanError) -> String {
+        if tagSlot(forKey: key) == nil {
+            try checkNoTag(hasKeyOf: name)
+        }
+        return tagID(forKey: key)
+    }
+
+    /// Checks that no tag has the key of a name, so that a new tag with that name makes no second tag of the key.
+    ///
+    /// - Parameter name: The tag name, or `nil` for no check.
+    /// - Throws: ``KanbanError/duplicateID(type:id:)`` with the id of the tag, live or in the Trash, that has the key
+    ///   of the name (``tagSlot(forKey:)``).
+    private func checkNoTag(hasKeyOf name: TagName?) throws(KanbanError) {
         let owner = name.flatMap { name in tagSlot(forKey: name.key) }.flatMap { slot in node(at: slot, as: TagNode.self) }
         if let owner {
             throw .duplicateID(type: .tag, id: owner.slug)
         }
-        return tagID(forKey: try TagName(normalizing: TagID.name(ofID: id)).key)
     }
 }

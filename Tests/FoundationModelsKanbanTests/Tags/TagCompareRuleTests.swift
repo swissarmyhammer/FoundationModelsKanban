@@ -93,10 +93,10 @@ struct TagCompareRuleTests {
         RefResolver(graph: graph(withTags: refTags), boardKey: KanbanGraphTests.boardKey.description)
     }
 
-    @Test("A bare id names the tag with that exact id first", arguments: refTags.map(\.id))
-    func bareIDNamesItsTag(id: String) throws {
+    @Test("The stored form tag/<id> names the tag with that exact id", arguments: refTags.map(\.id))
+    func storedFormNamesItsTag(id: String) throws {
         let resolver = Self.refResolver()
-        #expect(try resolver.storedRef(for: id, ofType: .tag) == .local(.tag(slug: id)))
+        #expect(try resolver.storedRef(for: "tag/\(id)", ofType: .tag) == .local(.tag(slug: id)))
     }
 
     @Test("A name that is no id names the tag of its key")
@@ -164,7 +164,7 @@ struct TagCompareRuleEndpointTests {
         #expect(error == .duplicateID(type: .tag, id: "bug"))
     }
 
-    @Test("tagTask with the suffix id c~2 adds that tag and makes no new tag")
+    @Test("tagTask with the stored form tag/c~2 adds that tag and makes no new tag")
     func tagTaskWithSuffixIDFindsTheTag() async throws {
         let directory = try TemporaryDirectory()
         let fixture = try ColumnActorTests.makeFixtureGraph(in: directory)
@@ -173,7 +173,7 @@ struct TagCompareRuleEndpointTests {
             #"b: addTag(input: { name: "c" }) { id }"#
         )
         _ = try await KanbanGraphTests.execute(setup, on: fixture.graph)
-        let field = ReservedSlugTests.Refusal.tagTask.field(on: fixture.task, naming: "c~2")
+        let field = ReservedSlugTests.Refusal.tagTask.field(on: fixture.task, naming: "tag/c~2")
         _ = try await KanbanGraphTests.execute(AddUpdateTaskTests.mutation(of: field), on: fixture.graph)
         let response = try await KanbanGraphTests.execute(
             "{ board { tags { name } tasks { items { tags { name } } } } }",
