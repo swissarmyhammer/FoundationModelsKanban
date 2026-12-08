@@ -228,9 +228,13 @@ struct EmptyTrashTests {
     }
 
     /// The nodes that `emptyTrash` never removes, each with the setup fields that make it, or `nil` for a node of the
-    /// fixture: a column and a tag in the Trash, a live actor, a live column, and a live tag.
+    /// fixture: a column and a tag in the Trash, an actor in the Trash, a live actor, a live column, and a live tag.
     static let unpurgeableNodes =
         trashedColumnAndTag.map { node in UnpurgeableNode(setup: node.setup, ref: node.ref) } + [
+        UnpurgeableNode(
+            setup: #"addActor(input: { name: "\#(actorSlug)" }) { id } trashActor(input: { id: "\#(actorSlug)" }) { id }"#,
+            ref: .actor(slug: actorSlug)
+        ),
         UnpurgeableNode(setup: #"addActor(input: { name: "\#(actorSlug)" }) { id }"#, ref: .actor(slug: actorSlug)),
         UnpurgeableNode(setup: nil, ref: KanbanGraphTests.todoColumn),
         UnpurgeableNode(setup: #"addTag(input: { name: "\#(tagSlug)" }) { id }"#, ref: .tag(slug: tagSlug)),
@@ -246,7 +250,7 @@ struct EmptyTrashTests {
 
         /// The name of the case in the test output.
         var testDescription: String {
-            "\(ref)\(setup == nil ? "" : " after setup")"
+            "\(ref) after \(setup ?? "no setup")"
         }
     }
 
