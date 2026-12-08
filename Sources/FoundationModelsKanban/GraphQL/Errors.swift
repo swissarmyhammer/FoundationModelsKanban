@@ -42,7 +42,7 @@ enum KanbanError: CodedError, Hashable {
     /// `DUPLICATE_ID`: the board already has a node of the type with the id.
     case duplicateID(type: PatchNodeType, id: String)
 
-    /// `COLUMN_NOT_EMPTY`: the column has live tasks, so the call cannot delete it.
+    /// `COLUMN_NOT_EMPTY`: the column has live tasks, so the call cannot move it to the Trash.
     case columnNotEmpty(column: String, liveTaskCount: Int)
 
     /// `DEPENDENCY_CYCLE`: a `dependsOn` edge makes a cycle. The path goes from a task along the cycle and back to
@@ -268,8 +268,8 @@ extension KanbanError {
             "The board already has the \(Self.noun(for: type)) with the id \"\(id)\". Use a different id, "
                 + "or update that \(Self.noun(for: type))."
         case .columnNotEmpty(let column, let liveTaskCount):
-            "The column \"\(column)\" has \(liveTaskCount) live tasks. Move or delete these tasks, "
-                + "and then delete the column again."
+            "The column \"\(column)\" has \(liveTaskCount) live tasks. Move or trash these tasks, "
+                + "and then trash the column again."
         case .dependencyCycle(let path):
             "The dependency makes a cycle: \(path.joined(separator: Self.pathSeparator)). "
                 + "Remove one dependency of the cycle."

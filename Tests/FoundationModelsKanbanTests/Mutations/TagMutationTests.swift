@@ -578,10 +578,7 @@ struct TagMutationTests {
         let directory = try TemporaryDirectory()
         let added = try await Self.addedTask(with: #"body: "\#(Self.markedBody)""#, in: directory)
         let response = try await CommentTests.run(Self.trashTag(selecting: "{ trashedAt }"), on: added.graph)
-        #expect(
-            KanbanGraphTests.withoutTransaction(response)
-                == #"{"data":{"trashTag":{"trashedAt":"\#(KanbanGraphTests.time.rfc3339)"}}}"#
-        )
+        #expect(KanbanGraphTests.withoutTransaction(response) == TrashTests.trashedResponse(of: "trashTag"))
         #expect(try ColumnActorTests.lastPatch(of: Self.bugTag, isDelete: true, in: directory))
         let selection = "{ body tags { name } }"
         let task = try await CommentTests.respond(toQueryOf: added.task, selecting: selection, on: added.graph)
@@ -609,7 +606,7 @@ struct TagMutationTests {
             Self.bugField("restoreTag", selecting: "{ name trashedAt }")
         )
         let response = try await ColumnActorTests.respond(to: mutation, onFixtureIn: directory)
-        let undeleted = #"{"name":"\#(Self.bug)","trashedAt":null}"#
+        let undeleted = TrashTests.liveJSON(Self.bug)
         #expect(
             KanbanGraphTests.withoutTransaction(response)
                 == #"{"data":{"addTag":\#(Self.bugJSON),"restoreTag":\#(undeleted),"trashTag":\#(Self.bugIDJSON)}}"#

@@ -11,8 +11,8 @@ public enum BoardRead: Sendable, Hashable, Codable {
 
 /// The columns and the tasks of one board at the time of a read, as plain values (TestudoApp D214).
 ///
-/// A snapshot holds no live state. It does not change when the board changes. A deleted column, a deleted task, and a
-/// deleted comment are not in it.
+/// A snapshot holds no live state. It does not change when the board changes. A column, a task, and a comment in the
+/// Trash are not in it.
 public struct BoardSnapshot: Sendable, Hashable, Codable {
     /// The live columns of the board, in board order.
     public let columns: [Column]
@@ -75,10 +75,10 @@ public struct BoardSnapshot: Sendable, Hashable, Codable {
 
         /// The tasks that the task depends on: its `dependsOn` edges and the dependency markers of its body.
         ///
-        /// - A live task of this board gives its ULID text. A deleted task of this board, and a ref to a task that
-        ///   this board does not have, are not in the list.
+        /// - A live task of this board gives its ULID text. A task of this board in the Trash, and a ref to a task
+        ///   that this board does not have, are not in the list.
         /// - A task of a different board gives its full URI text. The read loads no other board, so it cannot tell
-        ///   if that task is deleted.
+        ///   if that task is in the Trash.
         /// - A dependency marker resolves in this board when its board key is the key that the board log recorded
         ///   at the last write. After a change of the git key with no later write, a marker with the new key gives
         ///   its URI text.
@@ -102,8 +102,8 @@ public struct BoardSnapshot: Sendable, Hashable, Codable {
         /// The ULID of the comment, as text.
         public let id: String
 
-        /// The actor that wrote the comment, also when that actor is deleted, or `nil` when the board does not have
-        /// the actor.
+        /// The actor that wrote the comment, also when that actor is in the Trash, or `nil` when the board does not
+        /// have the actor.
         public let author: Actor?
 
         /// The Markdown body of the comment.
@@ -219,7 +219,7 @@ extension BoardSnapshot.Task {
     /// - Parameters:
     ///   - slot: The slot of the task.
     ///   - readiness: The readiness of the board. It holds the graph and the column order.
-    /// - Returns: `nil` when the slot holds no task, or holds a deleted task.
+    /// - Returns: `nil` when the slot holds no task, or holds a task in the Trash.
     init?(at slot: Int, by readiness: Readiness) {
         let graph = readiness.graph
         guard let task = graph.node(at: slot, as: TaskNode.self), !task.fields.isDeleted else {
@@ -250,8 +250,8 @@ extension BoardSnapshot.Task {
     ///   - target: The target of the dependency.
     ///   - graph: The graph of the board.
     /// - Returns: The ULID text of a live task of this board, the full URI text of a task of a different board, or
-    ///   `nil` when the target is a deleted task, a node that is not a task, or a ref that this board does not have.
-    ///   GraphQL `Task.dependsOn` also leaves out a ref that this board does not have.
+    ///   `nil` when the target is a task in the Trash, a node that is not a task, or a ref that this board does not
+    ///   have. GraphQL `Task.dependsOn` also leaves out a ref that this board does not have.
     static func taskID(at target: EdgeTarget, in graph: Graph) -> String? {
         switch target {
         case .slot(let slot):

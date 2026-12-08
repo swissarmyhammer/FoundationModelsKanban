@@ -291,8 +291,8 @@ struct KanbanErrorTests {
         let error = KanbanError.columnNotEmpty(column: "doing", liveTaskCount: Self.liveTaskCount)
         #expect(
             error.message
-                == "The column \"doing\" has 3 live tasks. Move or delete these tasks, "
-                + "and then delete the column again."
+                == "The column \"doing\" has 3 live tasks. Move or trash these tasks, "
+                + "and then trash the column again."
         )
     }
 

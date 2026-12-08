@@ -112,10 +112,14 @@ struct KanbanOperationToolTests {
     /// The problems that the check of Extras d5228b8 gives for the stated operation `remove task` → `trash task`: it
     /// still asks the aliases of the contract of the verb `remove` in the noun table, not of the stated verb `trash`.
     /// The noun table gives them to `trash` (decision of the user, 2026-12-07), because an alias of two verbs reaches
-    /// only one of them in the tool. A pending Extras step reads the aliases of the stated verb; then this list goes.
-    static let pendingVerbAliasProblems = Set(["delete", "rm", "del"].map { alias in
+    /// only one of them in the tool.
+    ///
+    /// The pending Extras step K1 (the catalog check reads the aliases of the stated verb) removes these problems.
+    /// ``conforms()`` asserts that the problems are exactly this list, so it fails when K1 lands. Then remove this
+    /// list, and assert that there is no problem.
+    static let pendingVerbAliasProblems = ["delete", "rm", "del"].map { alias in
         "The table of the noun task has no alias \(alias) of the verb remove."
-    })
+    }.sorted()
 
     @Test("The tool and the endpoint conform to the catalog contract of the noun task")
     func conforms() async throws {
@@ -135,7 +139,7 @@ struct KanbanOperationToolTests {
             operations: [Self.contractRemove: Self.trashOperation],
             fields: [Self.contractRemoveField: MutationName.trashTask], hostMakesKey: true, ownAccess: ownAccess)
         await tool.graph.close()
-        #expect(problems.filter { problem in !Self.pendingVerbAliasProblems.contains(problem) } == [])
+        #expect(problems.sorted() == Self.pendingVerbAliasProblems)
     }
 
     @Test("Each operation that changes something has a first sentence, and no read-only operation has a write verb")
@@ -395,6 +399,9 @@ struct KanbanOperationToolTests {
         #expect(try Self.value("trashedAt", in: trashed) is String, "\(trashed)")
     }
 
+    /// Tests only the canonical operation `restore task`. The tool has no operation alias of the restore verb: it never
+    /// had `undelete task`. The aliases of the restore mutations (`undelete`, `unarchive` and `recover`) are in the
+    /// tests of ``NameMatcherTests`` for each noun, and in ``TrashTests/restoreTaskNames`` for a task.
     @Test("restore task puts a task back from the Trash")
     func restoreTask() async throws {
         let directory = try TemporaryDirectory()

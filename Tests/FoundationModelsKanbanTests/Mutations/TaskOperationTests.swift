@@ -876,10 +876,7 @@ struct TaskOperationTests {
         let fixture = try ColumnActorTests.makeFixtureGraph(in: directory)
         let delete = Self.taskField("trashTask", of: fixture.task, selecting: "{ trashedAt }")
         let response = try await CommentTests.run(delete, on: fixture.graph)
-        #expect(
-            KanbanGraphTests.withoutTransaction(response)
-                == #"{"data":{"trashTask":{"trashedAt":"\#(KanbanGraphTests.time.rfc3339)"}}}"#
-        )
+        #expect(KanbanGraphTests.withoutTransaction(response) == TrashTests.trashedResponse(of: "trashTask"))
         #expect(try ColumnActorTests.lastPatch(of: .task(fixture.task), isDelete: true, in: directory))
         #expect(try await Self.listedTasks(on: fixture.graph).isEmpty)
         #expect(try await Self.listedTasks(by: Self.deletedTasksQuery, on: fixture.graph) == [fixture.task])
@@ -908,8 +905,7 @@ struct TaskOperationTests {
     func undeleteLiveTask() async throws {
         let undelete = try Self.fixtureField("restoreTask", selecting: "{ title trashedAt }")
         let response = try await Self.respondWritingNothing(toField: undelete, in: try TemporaryDirectory())
-        let json = #"{"title":"\#(KanbanGraphTests.taskTitle)","trashedAt":null}"#
-        #expect(response == #"{"data":{"restoreTask":\#(json)}}"#)
+        #expect(response == TrashTests.liveResponse(of: "restoreTask", KanbanGraphTests.taskTitle, as: "title"))
     }
 
     @Test("After trashTask, a task that depends on the deleted task has no dependency and is ready")

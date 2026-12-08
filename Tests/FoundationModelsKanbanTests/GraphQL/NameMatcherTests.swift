@@ -155,6 +155,18 @@ struct NameMatcherTests {
     }
 
     @Test(
+        "The restore verb synonyms give the restore mutation of each noun",
+        arguments: [
+            ("undeleteColumn", "restoreColumn"), ("undeleteActor", "restoreActor"),
+            ("undeleteComment", "restoreComment"), ("unarchiveColumn", "restoreColumn"),
+            ("recoverActor", "restoreActor"), ("recoverComment", "restoreComment"), ("unarchiveTag", "restoreTag"),
+        ]
+    )
+    func restoreSynonymsGiveRestoreOfEachNoun(name: String, expected: String) {
+        #expect(Self.mutationMatch(for: name) == .found(canonical: expected))
+    }
+
+    @Test(
         "archive is not a verb of a trash: an archive is a different fact, so archive and a noun give no mutation",
         arguments: ["archiveTask", "taskArchive", "archiveTasks"]
     )

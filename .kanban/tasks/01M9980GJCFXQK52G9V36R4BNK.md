@@ -140,8 +140,34 @@ comments:
     - Not done (T2): emptyTrash, purge, doctor line. plan.md not edited (divergence.md §37 supersedes it, as §33 does).
     - next: /review
   timestamp: 2026-12-08T01:10:19.365115+00:00
+- actor: claude-code
+  id: 01m99kdbs3xpx1zq29x0mvwh1n
+  text: 'Extras (foundationmodelsextras-4c, 2026-12-08) agreed: when a verb is stated (`operations:`/`fields:`), the catalog check reads the aliases of the STATED verb (`trash`), not the contract verb (`remove`). It comes in Extras K1, the catalog Trash column, which also moves delete/rm/del from `remove` to `trash` in `makeCatalog(…, trash: true)`. K1 lands after lane D. When its main id comes: remove `pendingVerbAliasProblems` from `conforms()`, and move to `makeCatalog(…, trash: true)` in place of our own lines in the noun table.'
+  timestamp: 2026-12-08T01:13:42.435124+00:00
+- actor: claude-code
+  id: 01m99m411c15yhbgehgcv9mvtx
+  text: |-
+    ### review — findings (T1, 41da86a..3a6eef1)
+    - evidence: `review sha 41da86a..3a6eef1` → 8 findings (8 confirmed, 8 refuted): NameMatcherTests.swift:148, ColumnActorTests.swift:497, :513, :579, :674, CommentTests.swift:337, KanbanOperationToolTests.swift:138, :398. Coordinator check: 1 finding, Errors.swift:271 (COLUMN_NOT_EMPTY text says "delete"). Filtered run `/tmp/sah-build swift test --filter "TrashTests|KanbanOperationToolTests"` → 31 tests in 2 suites passed.
+    - Checked and correct: the code changes are renames only (mutations, input types, `ids` list field with `id` and the other list names as aliases, `trashedAt`, key `trashed`, TRASHED tag/kind, ChangeFilter); old mutation names reach the new ones (remove*/delete* field aliases, remove/delete/rm/del → trash for the five nouns, undelete/unarchive/recover → restore); `archive` reaches nothing (no entry in the Extras general tables); the tool ops `remove/delete/rm/del task` reach `trash task` (trashTaskNames). The tool never had `undelete task`, so the tool restore aliases are not an old name lost. README, SKILL.md and divergence §37 name old names only as aliases.
+    - `is:deleted`: lists no task and names `deleted` in `unknownKeys` (TrashTests:211). This is what the card asks ("no old form"), and divergence §37 says it.
+    - `pendingVerbAliasProblems`: it does not hide a real defect now (trashTaskNames proves delete/rm/del reach `trash task`). It is not the narrowest form: it never asserts that the three problems are there, so it stays silent when Extras changes. The finding at KanbanOperationToolTests.swift:138 is the fix.
+    - next: /implement the open items, then /review again.
+  timestamp: 2026-12-08T01:26:05.100704+00:00
+- actor: claude-code
+  id: 01m99naz9dvjk6hfhv8e6zdbs2
+  text: |-
+    ### implement — changed (the 9 findings of the T1 review)
+    - evidence: `/tmp/sah-build swift test` → "✔ Test run with 2094 tests in 181 suites passed after 33.730 seconds." RED seen first for the COLUMN_NOT_EMPTY text (KanbanErrorTests).
+    - Shared helpers in TrashTests: `trashedJSON`, `trashedResponse(of:)`, `liveJSON(_:as:)`, `liveResponse(of:_:as:)`; used in ColumnActorTests, CommentTests, TagMutationTests, TaskOperationTests, TrashTests. `ColumnActorTests.makeGraphWithTrashedAlice(in:)` holds the add-then-trash setup.
+    - NameMatcherTests: new parameterized test of undelete/unarchive/recover for column, actor, comment, tag.
+    - `conforms()` asserts problems == exactly the 3 pending ones (sorted), so it fails when Extras K1 lands; then remove `pendingVerbAliasProblems`.
+    - `restore task` test doc names NameMatcherTests and TrashTests.restoreTaskNames; no tool alias added.
+    - User-facing texts: Errors.swift COLUMN_NOT_EMPTY text and its doc; the `run kanban` tool description ("remove each node" → move to the Trash, remove a checklist item); BoardSnapshot public docs ("deleted" → "in the Trash").
+    - Found and NOT changed (a contract name, needs a decision): the GraphQL field `Change.removed` (its description already says "moved to the Trash"). `BoardFolderChange.tasksRemoved` means a removed log file, not the Trash.
+  timestamp: 2026-12-08T01:47:21.261101+00:00
 position_column: doing
-position_ordinal: '8180'
+position_ordinal: '80'
 title: 'Trash: trash, restore and empty trash for the nouns of a board'
 ---
 Decision of the user (2026-12-07), from the coordinator. The Mac metaphor of a Trash:
@@ -164,3 +190,30 @@ The facts and the design are in the two messages to the coordinator of 2026-12-0
 - Open questions: the filter key and the virtual tag name; `trash<Noun>` canonical in the contract; whether the purge record wins over a later edit on another branch; actors; the scope of `emptyTrash` (one board).
 
 Do this after the fixes of ^82cjrrr. It comes before ^rwsx52k and ^3nj9ye9. #contract
+
+## Review Findings (2026-12-07 19:11)
+
+> Scope: `review sha 41da86a..3a6eef1` — reviewed the diffs only — lines this change added or modified. 78 file(s) reviewed, 15 not reviewed.
+
+> 10 file(s) not reviewed — excluded by an ignore rule:
+> - `.kanban/ (from .reviewignore)` — 10 file(s)
+
+> 5 file(s) not reviewed — no validator matched:
+> - `Documentation/kanban/SKILL.md` — no validator matches this file
+> - `Package.resolved` — no validator matches this file
+> - `README.md` — no validator matches this file
+> - `Tests/Fixtures/kanban.graphql` — no validator matches this file
+> - `divergence.md` — no validator matches this file
+
+- [x] `Tests/FoundationModelsKanbanTests/GraphQL/NameMatcherTests.swift:148` `completeness/inverse-operation-coverage` — The restore side of the alias table is tested for only two nouns. The change declares undelete*, unarchive* and recover* as aliases of restore*, and the mutations list adds restoreColumn, restoreActor, restoreComment and restoreTag. Only undeleteTask, unarchiveTask, recoverTask and undeleteTag are asserted. The trash side is covered across task, tag, comment, column and actor (e.g. deleteColumn, removeActor, delComment, rmTag). An alias that resolves for one noun but not another, such as undeleteColumn or recoverActor, would pass these tests. Add one restore-alias case per remaining noun: undeleteColumn, undeleteActor and undeleteComment to restoreColumn, restoreActor and restoreComment. Add one unarchive or recover case for a non-task noun. This locks the alias table for each noun, not just for task and tag.
+- [x] `Tests/FoundationModelsKanbanTests/Mutations/ColumnActorTests.swift:497` `duplication/duplication` — The restore-response JSON shape `{"name":...,"trashedAt":null}` is built as a local literal here, and the same shape is built again in TagMutationTests.swift:612 and inline in ColumnActorTests.swift:680. The three copies differ only by the name value, and a change to the restore response shape would have to be made in each. Add one helper, for example `static func liveJSON(name: String) -> String` returning `{"name":"<name>","trashedAt":null}`, in a shared test helper. Call it from all three sites with the name value.
+- [x] `Tests/FoundationModelsKanbanTests/Mutations/ColumnActorTests.swift:513` `duplication/duplication` — The expected restore response builds a local `{"name":...,"trashedAt":null}` literal and wraps it in `{"data":{"restoreColumn":...}}`. That is the same live-object shape as ColumnActorTests.swift:497, TagMutationTests.swift:612 and line 680, and it is duplicated again here. Replace the local literal with the shared live-object helper proposed for ColumnActorTests.swift:497, called with `KanbanGraphTests.todoName`.
+- [x] `Tests/FoundationModelsKanbanTests/Mutations/ColumnActorTests.swift:579` `duplication/duplication` — The three-line setup (`makeFixtureGraph`, `execute(addAlice)`, then `execute("mutation { trashActor(...) { id } }")`) is repeated verbatim in `restoreActor` at lines 672-674. The copies must stay in sync, and a change to the fixture or the trash step has to be made in both places. Extract a helper such as `makeGraphWithTrashedAlice(in directory:) async throws -> KanbanGraph` that builds the fixture, adds alice, and trashes her. Call it from both tests and delete the inline copies.
+- [x] `Tests/FoundationModelsKanbanTests/Mutations/ColumnActorTests.swift:674` `duplication/duplication` — The same trash-alice setup appears here as in `addActorEnsureUndeletes`. Both are marked lines the change wrote, so the pair is a changed-set duplicate. Use the shared helper proposed for line 579 in both tests, and delete this copy of the three-line setup.
+- [x] `Tests/FoundationModelsKanbanTests/Mutations/CommentTests.swift:337` `duplication/duplication` — The expected trash response `{"data":{"trashComment":{"trashedAt":...}}}` repeats the tombstone shape built in ColumnActorTests.swift:661 and TagMutationTests.swift:583. It differs only by the mutation key. Build the expected string from the shared tombstone helper proposed for ColumnActorTests.swift:661, with the mutation key as the only varying part.
+- [x] `Tests/FoundationModelsKanbanTests/Tool/KanbanOperationToolTests.swift:138` `test-integrity/no-test-cheating` — The catalog conformance assertion is weakened. It now drops three named problems from the result before comparing against an empty list, so the `conforms` test passes even when the tool misses the `delete`, `rm`, and `del` aliases of the verb `remove`. The mandate treats a loosened assertion as an integrity violation, and the exclusion is not one of the listed exceptions (it is not a pending-file test). Keep the full `problems == []` assertion and mark the conformance test as known-failing with a linked issue (for example a `.disabled("Extras aliases pending, #<issue>")` trait or an explicit `withKnownIssue` around these three expected messages). That keeps the gap visible in the test run. Alternatively, have the tool accept the aliases now so the list is not needed.
+- [x] `Tests/FoundationModelsKanbanTests/Tool/KanbanOperationToolTests.swift:398` `completeness/inverse-operation-coverage` — The change makes undelete*, unarchive* and recover* aliases of restore*, but only the canonical `restore task` is exercised. The trash side has a parameterized test (`trashTaskNames`, lines 384-396) that covers each alias of the trash verb, so the restore direction of the same alias contract is unproven. An alias table that is wrong for `unarchive` or `recover` would pass this suite. Make `restoreTask` parameterized over `["restore task", "undelete task", "unarchive task", "recover task"]`, mirroring `trashTaskNames`, so each restore alias is asserted to return a null `trashedAt`. If those aliases are already covered in another suite, cite that suite in the test or the change description.
+
+### Checks of the coordinator (2026-12-07 19:25)
+
+- [x] `Sources/FoundationModelsKanban/GraphQL/Errors.swift:271` — The text of `COLUMN_NOT_EMPTY` still names the old verb: "Move or delete these tasks, and then delete the column again." `trashColumn` gives this error, so the text does not tell what really happens. Say that the tasks must move to another column or to the Trash, and that the column then goes to the Trash. Correct the doc comment of the case at `Errors.swift:45` ("so the call cannot delete it") the same way.

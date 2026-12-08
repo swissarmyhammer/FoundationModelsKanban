@@ -338,8 +338,9 @@ extension UntagTask {
 @Operation(
     verb: "run", noun: "kanban",
     description: """
-        Runs one GraphQL document on the board, for each other work: it can read, change, and remove each node of \
-        the board, for example moveTask, completeTask, a column, a comment, or undoChange. Gives {data, errors}.
+        Runs one GraphQL document on the board, for each other work: it can read and change each node of the \
+        board, move it to the Trash, and remove a checklist item, for example moveTask, completeTask, a column, a \
+        comment, or undoChange. Gives {data, errors}.
         """,
     facts: [.read, .change, .delete])
 struct RunKanban {

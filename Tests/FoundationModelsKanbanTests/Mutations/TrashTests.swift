@@ -43,6 +43,40 @@ struct TrashTests {
 
     // MARK: - Helpers
 
+    /// The JSON object of a node in the Trash that selects only `trashedAt`: the fixed time of the test call.
+    static let trashedJSON = #"{"trashedAt":"\#(KanbanGraphTests.time.rfc3339)"}"#
+
+    /// Makes the expected response of one trash mutation that selects only `trashedAt`.
+    ///
+    /// - Parameter mutation: The name of the mutation, for example `trashComment`.
+    /// - Returns: The response JSON text, without the transaction.
+    static func trashedResponse(of mutation: String) -> String {
+        #"{"data":{"\#(mutation)":\#(trashedJSON)}}"#
+    }
+
+    /// Makes the JSON object of a live node that selects one text property and `trashedAt`.
+    ///
+    /// The response sorts the keys, so the property must sort before `trashedAt`, as `body`, `name` and `title` do.
+    ///
+    /// - Parameters:
+    ///   - value: The value of the property.
+    ///   - property: The name of the property. The default is `name`.
+    /// - Returns: The JSON object, with `trashedAt` null.
+    static func liveJSON(_ value: String, as property: String = "name") -> String {
+        #"{"\#(property)":"\#(value)","trashedAt":null}"#
+    }
+
+    /// Makes the expected response of one mutation that gives a live node, for example a restore.
+    ///
+    /// - Parameters:
+    ///   - mutation: The name of the mutation, for example `restoreColumn`.
+    ///   - value: The value of the property that the mutation selects with `trashedAt`.
+    ///   - property: The name of the property. The default is `name`.
+    /// - Returns: The response JSON text, without the transaction.
+    static func liveResponse(of mutation: String, _ value: String, as property: String = "name") -> String {
+        #"{"data":{"\#(mutation)":\#(liveJSON(value, as: property))}}"#
+    }
+
     /// Makes a field of a list mutation that names one task in its list field.
     ///
     /// - Parameters:
@@ -106,10 +140,7 @@ struct TrashTests {
         let fixture = try ColumnActorTests.makeFixtureGraph(in: directory)
         let field = TaskOperationTests.taskField("trashTask", of: fixture.task, selecting: Self.trashedSelection)
         let response = try await CommentTests.run(field, on: fixture.graph)
-        #expect(
-            KanbanGraphTests.withoutTransaction(response)
-                == #"{"data":{"trashTask":{"trashedAt":"\#(KanbanGraphTests.time.rfc3339)"}}}"#
-        )
+        #expect(KanbanGraphTests.withoutTransaction(response) == Self.trashedResponse(of: "trashTask"))
     }
 
     @Test("Each name of the restore of one task writes delete false", arguments: restoreTaskNames)

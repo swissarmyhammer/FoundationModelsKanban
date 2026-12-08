@@ -333,8 +333,7 @@ struct CommentTests {
         let delete = Self.nodeField(MutationName.trashComment, naming: comment, selecting: "{ trashedAt }")
         let response = try await Self.run(delete, on: added.graph)
         #expect(
-            KanbanGraphTests.withoutTransaction(response)
-                == #"{"data":{"trashComment":{"trashedAt":"\#(KanbanGraphTests.time.rfc3339)"}}}"#
+            KanbanGraphTests.withoutTransaction(response) == TrashTests.trashedResponse(of: MutationName.trashComment)
         )
         #expect(try ColumnActorTests.lastPatch(of: .comment(added.comment), isDelete: true, in: directory))
         let listed = try await Self.commentBodies(of: added.task, on: added.graph)
@@ -351,7 +350,7 @@ struct CommentTests {
         let response = try await Self.run(undelete, on: added.graph)
         #expect(
             KanbanGraphTests.withoutTransaction(response)
-                == #"{"data":{"restoreComment":{"body":"\#(Self.body)","trashedAt":null}}}"#
+                == TrashTests.liveResponse(of: MutationName.restoreComment, Self.body, as: "body")
         )
         #expect(try ColumnActorTests.lastPatch(of: .comment(added.comment), isDelete: false, in: directory))
         let listed = try await Self.commentBodies(of: added.task, on: added.graph)
