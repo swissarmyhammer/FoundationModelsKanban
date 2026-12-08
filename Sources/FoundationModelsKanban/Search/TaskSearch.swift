@@ -55,7 +55,7 @@ struct TaskSearch: Sendable {
     /// the view of the call has. The searcher indexes only the tasks that changed.
     ///
     /// The page is the standard page of the registry (`MetadataSearcher.searchPage`), the one form of the standard
-    /// `search` field of a catalog group. The filter only tests: each task must pass it, also each plain word in it,
+    /// `search` field of a catalog group. It also gives the row of the unified search of each item, and the total. The filter only tests: each task must pass it, also each plain word in it,
     /// and it does not rank. The registry applies it before the rank and the limit, so the page is full when enough
     /// tasks pass. The cursor holds the two queries and the list of the board (``list(of:)``), so a cursor of another
     /// board gives `INVALID_CURSOR`. `unknownKeys` has the keys of the two queries.
@@ -85,10 +85,15 @@ struct TaskSearch: Sendable {
                 after: after,
                 list: Self.list(of: view),
                 snippet: nil
-            ).map(\.item)
+            )
             let tasks = Dictionary(uniqueKeysWithValues: view.liveTasks.map { task in (task.id.text, task) })
+            // A hit and its row are kept or dropped together, so the rows are in the order of the items.
+            let found = page.items.compactMap { hit in
+                tasks[hit.item.id].map { task in (TaskHit(task: task), hit.row(noun: KanbanNoun.taskNouns)) }
+            }
             return TaskSearchPage(
-                items: page.items.compactMap { item in tasks[item.id].map(TaskHit.init(task:)) },
+                items: found.map(\.0),
+                rows: found.map(\.1),
                 nextCursor: page.nextCursor,
                 unknownKeys: page.unknownKeys,
                 total: page.total
@@ -114,6 +119,10 @@ struct TaskSearch: Sendable {
 struct TaskSearchPage: Sendable {
     /// The tasks that the search found, the best match first.
     let items: [TaskHit]
+
+    /// The row of the unified search of each item (`SearchHit.row(noun:)` of the registry, the shared `SearchRow` of
+    /// FoundationModelsExtras), in the order of ``items``, with the noun `tasks`.
+    let rows: [SearchRow]
 
     /// The cursor of the next page, or `nil` on the last page.
     let nextCursor: String?

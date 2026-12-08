@@ -261,6 +261,35 @@ struct TaskPageTests {
         #expect(tasks[GraphQLPage.totalField] as? Int == Self.addedTitles.count)
     }
 
+    @Test("searchTasks gives one row of the unified search for each item, in the same order, with the noun tasks")
+    func searchRows() async throws {
+        let directory = try TemporaryDirectory()
+        let graph = try await Self.makeGraph(in: directory)
+        let response = try await KanbanGraphTests.execute(
+            "{ searchTasks(\(Self.searchArguments), first: 3) { items { task { id } } rows { id noun } } }", on: graph)
+        await graph.close()
+        let page = try #require(try KanbanGraphTests.data(of: response)["searchTasks"] as? [String: Any], "\(response)")
+        let items = try #require(page[GraphQLPage.itemsField] as? [[String: Any]], "\(response)")
+        let rows = try #require(page["rows"] as? [[String: Any]], "\(response)")
+        let itemIDs = items.compactMap { item in (item["task"] as? [String: Any])?["id"] as? String }
+        #expect(rows.map { row in [row["id"] as? String, row["noun"] as? String] } == itemIDs.map { id in [id, "tasks"] })
+    }
+
+    @Test("searchTasks gives in total the count of the tasks that match, on a page of fewer tasks")
+    func searchTotal() async throws {
+        let directory = try TemporaryDirectory()
+        let graph = try await Self.makeGraph(in: directory)
+        let response = try await KanbanGraphTests.execute(
+            "{ page: searchTasks(\(Self.searchArguments), first: 3) { total } "
+                + "all: searchTasks(\(Self.searchArguments), first: 100) { items { task { id } } } }",
+            on: graph)
+        await graph.close()
+        let data = try KanbanGraphTests.data(of: response)
+        let page = try #require(data["page"] as? [String: Any], "\(response)")
+        let all = try #require((data["all"] as? [String: Any])?[GraphQLPage.itemsField] as? [Any], "\(response)")
+        #expect(page[GraphQLPage.totalField] as? Int == all.count)
+    }
+
     // MARK: - History
 
     @Test("history gives the newest changes, and after gives the older changes with no change two times")

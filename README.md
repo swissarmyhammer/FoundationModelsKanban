@@ -495,6 +495,11 @@ A search takes the same syntax in `query`:
 { board { searchTasks(query: "login #bug") { items { task { id title } } nextCursor unknownKeys } } }
 ```
 
+A search page also gives `rows`, one row of the unified search for each item in
+the same order: the shared `SearchRow { id noun title snippet matchedKeys }`
+of FoundationModelsExtras, with the noun `tasks`. A host shows these rows in
+the section `tasks` of its one search.
+
 The `tasks` fields (of the board, a column, an actor, and a tag),
 `searchTasks`, `history`, `Task.timeline`, the `columns`, `actors`, `tags`, and
 `virtualTags` of the board, `boards`, and `checkLinks` give a page of 10 items:

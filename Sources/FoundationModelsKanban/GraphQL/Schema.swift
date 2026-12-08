@@ -1183,7 +1183,7 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
         }
     }
 
-    /// Adds the `Task`, `Comment`, `Progress`, `TaskPage`, `TaskHit`, and `TaskSearchPage` types.
+    /// Adds the `Task`, `Comment`, `Progress`, `TaskPage`, `TaskHit`, `TaskSearchPage`, and `SearchRow` types.
     ///
     /// - Returns: This builder, for method chaining.
     private func addTaskTypes() -> Self {
@@ -1235,8 +1235,10 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
                 Field("nextCursor", at: \.nextCursor).description(SchemaDescription.searchNextCursor)
                 Field("unknownKeys", at: \.unknownKeys).description(SchemaDescription.searchUnknownKeys)
                 Field(GraphQLPage.totalField, at: \.total).description(SchemaDescription.searchTotal)
+                Field(SearchRowType.rowsField, at: \.rows).description(SchemaDescription.searchRows)
             }
             .description(SchemaDescription.taskSearchPage)
+            Self.searchRowType()
         }
     }
 

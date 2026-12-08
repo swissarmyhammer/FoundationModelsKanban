@@ -362,6 +362,7 @@ On a board:
 - `searchTasks` ranks, and a plain word of its `query` only ranks there. A `filter` tests each item, so the text must have each plain word; this is also true for the `filter` of `searchTasks`. Thus `tasks` and `searchTasks` can give different tasks for the same words.
 - A list with no filter gives each task that is not in the Trash, also the done tasks, in board order. Use `!#DONE` for the open tasks. `is:trashed` lists the Trash. Each list has one order: the tasks in the Trash that the filter keeps come first, the newest trash id first; then the live tasks in board order. The cursor keeps this order across the pages. A task in the Trash has `trashedAt` and `trashID`.
 - A filter that is empty or only white space is no filter.
+- A page of `searchTasks` also gives `rows`: one row for each item, in the same order, with `id`, `noun` (`tasks`), `title`, `snippet`, and `matchedKeys`.
 - `searchTasks` never gives a task in the Trash. A query or a filter of `searchTasks` that names `trashed` gives `INVALID_QUERY`: "The Trash is a list: use list tasks with is:trashed."
 - The column, the assignees, and the tags of a task also give `<noun>.id` (the full id) and `<noun>.name` (the name), for example `column.name:"In Progress"` and `tag.name:bug`.
 - A query or a filter that does not parse gives `INVALID_QUERY`, with the place of the problem in `start` and `end`.
