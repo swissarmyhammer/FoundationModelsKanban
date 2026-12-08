@@ -253,9 +253,10 @@ struct BoardsPageTests {
     }
 
     /// The number of times that the body of the task of ``checkLinksWalkGivesEachSameLink()`` holds one task URL.
-    static let sameLinkCount = 2
+    /// Three same links give two cursors after a same link, so the check that each cursor is unique can fail.
+    static let sameLinkCount = 3
 
-    @Test("Pages of 1 over checkLinks give each of two same body links one time, each with its own cursor")
+    @Test("Pages of 1 over checkLinks give each of three same body links one time, each with its own cursor")
     func checkLinksWalkGivesEachSameLink() async throws {
         let directory = try TemporaryDirectory()
         _ = try KanbanGraphTests.writeFixture(inRepoAt: directory.url)
