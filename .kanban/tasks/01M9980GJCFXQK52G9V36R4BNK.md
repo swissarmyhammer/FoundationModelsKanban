@@ -166,6 +166,19 @@ comments:
     - User-facing texts: Errors.swift COLUMN_NOT_EMPTY text and its doc; the `run kanban` tool description ("remove each node" → move to the Trash, remove a checklist item); BoardSnapshot public docs ("deleted" → "in the Trash").
     - Found and NOT changed (a contract name, needs a decision): the GraphQL field `Change.removed` (its description already says "moved to the Trash"). `BoardFolderChange.tasksRemoved` means a removed log file, not the Trash.
   timestamp: 2026-12-08T01:47:21.261101+00:00
+- actor: claude-code
+  id: 01m99ncgbqwqzn3c4nnxeejm36
+  text: |-
+    ### commit — changed
+    - evidence: T1 is on main at 1bf7c36 (fast-forward from 41da86a). 3a6eef1 "feat(graphql)!: the Trash names: trash and restore in place of remove and undelete" + 1bf7c36 "test(graphql): the findings of the review of the Trash names" (all 9 findings ticked).
+    - full run at 1bf7c36: 2094 tests in 181 suites passed.
+    - KanbanViewKit and the coordinator have the lines.
+    - next: the card stays open for T2 (`emptyTrash`, the purge, `dependsOn` with trashed tasks) and the registry step (live-only index, `nouns: "tasks"`, the registry default, `listPage`, the newest-first order with `trashID`). Open question to the coordinator: rename `Change.removed`?
+  timestamp: 2026-12-08T01:48:11.511078+00:00
+- actor: claude-code
+  id: 01m99npvdfwjp7p865jfrzp089
+  text: 'Extras K1 is on main at 97e4e5f (foundationmodelsextras-4c, 2026-12-08). It has `makeCatalog(…, trash: true)`, the column `.trash`, and `emptyTrash(input: EmptyTrashInput)` with `ids` (alias `id`). The check now reads the aliases of a stated verb. Lane F (^k2df97n) takes it: the pin, the trash verbs from `makeCatalog`, and the filter removed. T2 builds `emptyTrash` on it after lane F.'
+  timestamp: 2026-12-08T01:53:50.511790+00:00
 position_column: doing
 position_ordinal: '80'
 title: 'Trash: trash, restore and empty trash for the nouns of a board'
