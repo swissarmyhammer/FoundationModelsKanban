@@ -415,10 +415,10 @@ struct NodeQueryTests {
         try fixture.delete(nodeAt: .actor(slug: ReadinessFixture.author))
         let commentID = QueryFixture.id(of: "comment/\(ReadinessFixture.firstComment)")
         let response = try await fixture.respond(
-            to: #"{ board { actors { name } } "#
+            to: #"{ board { actors { items { name } } } "#
                 + #"node(id: "\#(commentID)") { ... on Comment { author { name trashedAt } } } }"#
         )
-        let expected = #"{"data":{"board":{"actors":[]},"node":{"author":"#
+        let expected = #"{"data":{"board":{"actors":{"items":[]}},"node":{"author":"#
             + #"{"name":"\#(QueryFixture.actorName)","trashedAt":"\#(Self.deletedTime)"}}}}"#
         #expect(response == expected)
     }

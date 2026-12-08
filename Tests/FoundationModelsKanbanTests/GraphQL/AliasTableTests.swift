@@ -257,9 +257,9 @@ struct AliasTableTests {
     @Test("limit and cursor on the tasks of a column, an actor, and a tag give first and after",
           arguments: ["columns", "actors", "tags"])
     func nodeTaskListPagingGetsCanonicalNames(list: String) throws {
-        let document = #"{ board { \#(list) { tasks(limit: 1, cursor: "x") { nextCursor } } } }"#
+        let document = #"{ board { \#(list) { items { tasks(limit: 1, cursor: "x") { nextCursor } } } } }"#
         let rewritten = try Self.rewritten(from: document)
-        #expect(rewritten.text == #"{ board { \#(list) { tasks(first: 1, after: "x") { nextCursor } } } }"#)
+        #expect(rewritten.text == #"{ board { \#(list) { items { tasks(first: 1, after: "x") { nextCursor } } } } }"#)
     }
 
     @Test("total on the board summary stays total")

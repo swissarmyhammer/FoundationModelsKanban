@@ -122,6 +122,24 @@ extension PageList {
 
         /// The timeline of a task.
         case timeline
+
+        /// The live columns of a board.
+        case columns
+
+        /// The live actors of a board.
+        case actors
+
+        /// The tags that a board lists.
+        case tags
+
+        /// The virtual tags of a board.
+        case virtualTags
+
+        /// The boards that the scan finds.
+        case boards
+
+        /// The checked links of some boards.
+        case checkLinks
     }
 
     /// Makes the identity of a list of the endpoint, so that a cursor of one list is not a cursor of another list
@@ -189,7 +207,69 @@ enum KanbanPaging {
         first: Int?,
         after: String?
     ) throws(KanbanError) -> Page<Item> {
-        let order = PageOrder<Item>(descending: descending) { item in .text(orderText(item)) }
+        try page(
+            of: items,
+            id: id,
+            list: list,
+            descending: descending,
+            orderValue: { item in .text(orderText(item)) },
+            first: first,
+            after: after
+        )
+    }
+
+    /// Sorts a list in the ascending order of the pair (order value, id), and cuts one page of it. The order of the
+    /// list is then a keyset: an item that is added or that goes away between two calls does not move the other items
+    /// of the next page.
+    ///
+    /// - Parameters:
+    ///   - items: The present list, in any order.
+    ///   - id: Gives the id of an item. Two items of the list have two different ids.
+    ///   - list: The identity of the list.
+    ///   - orderValue: Gives the order value of an item.
+    ///   - arguments: The `first` and `after` arguments.
+    /// - Returns: The page.
+    /// - Throws: ``KanbanError/page(_:)`` for a page size below 1, or a text that is not a cursor of this list.
+    static func sortedPage<Item: Sendable>(
+        of items: [Item],
+        id: (Item) -> String,
+        list: PageList,
+        orderValue: @escaping @Sendable (Item) -> PageOrderValue,
+        arguments: some PagedArguments
+    ) throws(KanbanError) -> Page<Item> {
+        let sorted = items.sorted { lhs, rhs in (orderValue(lhs), id(lhs)) < (orderValue(rhs), id(rhs)) }
+        return try page(
+            of: sorted,
+            id: id,
+            list: list,
+            orderValue: orderValue,
+            first: arguments.first,
+            after: arguments.after
+        )
+    }
+
+    /// Cuts one page of a list whose order value is of any kind of the toolkit.
+    ///
+    /// - Parameters:
+    ///   - items: The present list, in its order.
+    ///   - id: Gives the id of an item.
+    ///   - list: The identity of the list.
+    ///   - descending: `true` when the largest order value comes first. The default is ascending.
+    ///   - orderValue: Gives the order value of an item.
+    ///   - first: The `first` argument, or `nil` for ``ListPaging/defaultSize``.
+    ///   - after: The `after` argument, or `nil` for the first page.
+    /// - Returns: The page.
+    /// - Throws: ``KanbanError/page(_:)`` for a page size below 1, or a text that is not a cursor of this list.
+    private static func page<Item: Sendable>(
+        of items: [Item],
+        id: (Item) -> String,
+        list: PageList,
+        descending: Bool = false,
+        orderValue: @escaping @Sendable (Item) -> PageOrderValue,
+        first: Int?,
+        after: String?
+    ) throws(KanbanError) -> Page<Item> {
+        let order = PageOrder<Item>(descending: descending, value: orderValue)
         do throws(PageError) {
             let request = try PageRequest(size: first, cursor: after)
             return try ListPaging.page(of: items, id: id, order: order, request: request, list: list)

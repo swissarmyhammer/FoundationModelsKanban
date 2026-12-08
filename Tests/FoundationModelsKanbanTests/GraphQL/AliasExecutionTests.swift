@@ -56,7 +56,7 @@ struct AliasExecutionTests {
     private static let commentBody = "x"
 
     /// The query that gives the name of each live column and the ids of its tasks, in the order of the board.
-    private static let columnOrderQuery = "{ board { columns { name tasks { items { id } } } } }"
+    private static let columnOrderQuery = "{ board { columns { items { name tasks { items { id } } } } } }"
 
     // MARK: - Helpers
 
@@ -142,7 +142,7 @@ struct AliasExecutionTests {
     /// - Returns: The column objects of the response.
     private static func columns(on graph: KanbanGraph) async throws -> [[String: Any]] {
         let response = try await KanbanGraphTests.execute(columnOrderQuery, on: graph)
-        return try #require(try value(at: "board", "columns", in: response) as? [[String: Any]])
+        return try #require(try value(at: "board", "columns", "items", in: response) as? [[String: Any]])
     }
 
     /// Gives the names of the live columns of the board, in the order of the board.

@@ -222,14 +222,15 @@ struct ReservedSlugTests {
         }
         let graph = try KanbanGraphTests.makeGraph(at: directory.url)
         let response = try await KanbanGraphTests.execute(
-            "{ board { columns { name } actors { name } tags { name } } }",
+            "{ board { columns { items { name } } actors { items { name } } tags { items { name } } } }",
             on: graph
         )
         let todo = KanbanGraphTests.todoName
         let main = Self.legalName
         #expect(
-            response == #"{"data":{"board":{"actors":[{"name":"\#(main)"}],"#
-                + #""columns":[{"name":"\#(todo)"},{"name":"\#(main)"}],"tags":[{"name":"\#(main)"}]}}}"#
+            response == #"{"data":{"board":{"actors":{"items":[{"name":"\#(main)"}]},"#
+                + #""columns":{"items":[{"name":"\#(todo)"},{"name":"\#(main)"}]},"#
+                + #""tags":{"items":[{"name":"\#(main)"}]}}}}"#
         )
     }
 }

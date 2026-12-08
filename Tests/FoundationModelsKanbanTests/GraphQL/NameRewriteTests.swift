@@ -23,10 +23,10 @@ struct NameRewriteTests {
     private static let firstMoveKey = "_kanbanRoot0"
 
     /// A query with the root field `tasks` in an inline fragment on the query type.
-    private static let inlineFragmentQuery = "{ ... on Query { columns { name } } }"
+    private static let inlineFragmentQuery = "{ ... on Query { columns { items { name } } } }"
 
     /// A query with the root field `columns` in a fragment definition on the query type.
-    private static let fragmentDefinitionQuery = "{ ...Q } fragment Q on Query { columns { name } }"
+    private static let fragmentDefinitionQuery = "{ ...Q } fragment Q on Query { columns { items { name } } }"
 
     /// A filter that does not parse.
     static let invalidFilter = "&&"
@@ -303,11 +303,12 @@ struct NameRewriteTests {
         "A root query field in an inline fragment or a fragment definition on the query type moves into board",
         arguments: [
             (Self.inlineFragmentQuery,
-             "{ ... on Query { \(Self.firstMoveKey): board { columns { name } } } }", ["columns"]),
-            ("{ ... { columns { name } } }",
-             "{ ... { \(Self.firstMoveKey): board { columns { name } } } }", ["columns"]),
+             "{ ... on Query { \(Self.firstMoveKey): board { columns { items { name } } } } }", ["columns"]),
+            ("{ ... { columns { items { name } } } }",
+             "{ ... { \(Self.firstMoveKey): board { columns { items { name } } } } }", ["columns"]),
             (Self.fragmentDefinitionQuery,
-             "{ ...Q } fragment Q on Query { \(Self.firstMoveKey): board { columns { name } } }", ["Q", "columns"]),
+             "{ ...Q } fragment Q on Query { \(Self.firstMoveKey): board { columns { items { name } } } }",
+             ["Q", "columns"]),
         ]
     )
     func fragmentRootFieldMovesIntoBoard(document: String, text: String, path: [String]) throws {
@@ -321,7 +322,7 @@ struct NameRewriteTests {
         arguments: [Self.inlineFragmentQuery, Self.fragmentDefinitionQuery]
     )
     func fragmentRootFieldGivesRootResult(document: String) async throws {
-        let fragmentData = try await Self.expectSameData(of: document, as: "{ columns { name } }")
+        let fragmentData = try await Self.expectSameData(of: document, as: "{ columns { items { name } } }")
         #expect(fragmentData.keys.sorted() == ["columns"])
     }
 
@@ -348,10 +349,11 @@ struct NameRewriteTests {
     @Test(
         "A root query verb in an inline fragment or a fragment definition on the query type moves into board",
         arguments: [
-            ("{ ... on Query { listColumns { name } } }",
-             "{ ... on Query { \(Self.firstMoveKey): board { listColumns: columns { name } } } }", ["listColumns"]),
-            ("{ ...Q } fragment Q on Query { listColumns { name } }",
-             "{ ...Q } fragment Q on Query { \(Self.firstMoveKey): board { listColumns: columns { name } } }",
+            ("{ ... on Query { listColumns { items { name } } } }",
+             "{ ... on Query { \(Self.firstMoveKey): board { listColumns: columns { items { name } } } } }",
+             ["listColumns"]),
+            ("{ ...Q } fragment Q on Query { listColumns { items { name } } }",
+             "{ ...Q } fragment Q on Query { \(Self.firstMoveKey): board { listColumns: columns { items { name } } } }",
              ["Q", "listColumns"]),
         ]
     )

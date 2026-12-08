@@ -187,8 +187,8 @@ enum SchemaDescription {
 
     /// The `Board.virtualTags` field (divergence.md Q19).
     static let boardVirtualTags = """
-        Each virtual tag, with its name, color, and description. A virtual tag is not stored: the board calculates \
-        it for each task. See Task.virtualTags.
+        One page of the virtual tags, with the name, color, and description of each one, in a fixed order: READY \
+        first. A virtual tag is not stored: the board calculates it for each task. See Task.virtualTags.
         """
 
     /// The `BoardSummary.totalActors` field (divergence.md Q19).
@@ -309,9 +309,9 @@ enum SchemaDescription {
 
     /// The `Query.checkLinks` field (divergence.md M9).
     static let checkLinks = """
-        Reads each stored link of the boards and gives its class. The links are the dependsOn edges, the assignee \
-        URIs, and the task URLs in the body of each live task, and the moved line of each task in the Trash. Reads \
-        only.
+        Reads the stored links of the boards and gives one page of them, each with its class, in the order of the \
+        board, the task, the field, and the target. The links are the dependsOn edges, the assignee URIs, and the \
+        task URLs in the body of each live task, and the moved line of each task in the Trash. Reads only.
         """
 
     /// The `LinkCheck.board` field.

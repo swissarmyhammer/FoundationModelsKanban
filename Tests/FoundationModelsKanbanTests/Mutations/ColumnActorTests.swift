@@ -539,9 +539,9 @@ struct ColumnActorTests {
         let directory = try TemporaryDirectory()
         let graph = try Self.makeFixtureGraph(in: directory).graph
         _ = try await KanbanGraphTests.execute(Self.addAlice, on: graph)
-        let response = try await KanbanGraphTests.execute("{ board { actors { id } } }", on: graph)
+        let response = try await KanbanGraphTests.execute("{ board { actors { items { id } } } }", on: graph)
         let actors = [Self.alice, ReplayTests.actor].map(AddUpdateTaskTests.idJSON).joined(separator: ",")
-        #expect(response == #"{"data":{"board":{"actors":[\#(actors)]}}}"#)
+        #expect(response == #"{"data":{"board":{"actors":{"items":[\#(actors)]}}}}"#)
     }
 
     @Test("addActor with the slug of an actor that exists gives DUPLICATE_ID and writes nothing")

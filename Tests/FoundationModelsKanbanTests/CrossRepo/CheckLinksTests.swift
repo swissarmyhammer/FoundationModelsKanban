@@ -1,4 +1,5 @@
 import Foundation
+import FoundationModelsExtras
 import Testing
 import ULID
 
@@ -11,8 +12,8 @@ import ULID
 /// Each test makes real git repos in a ``GitSandbox``. The engines read the worktree tops and the board keys from git.
 @Suite("checkLinks, and old board names at read time", .watcherBudget)
 struct CheckLinksTests {
-    /// The selection of each link of `Query.checkLinks`.
-    static let checkSelection = "{ board node field target status currentName }"
+    /// The selection of the first page of `Query.checkLinks`: each link, and the cursor of the next page.
+    static let checkSelection = "{ items { board node field target status currentName } nextCursor }"
 
     // MARK: - Helpers
 
@@ -73,14 +74,15 @@ struct CheckLinksTests {
     /// - Parameters:
     ///   - arguments: The arguments of the field, for example `(boards: ["lib"])`, or the empty text.
     ///   - graph: The engine.
-    /// - Returns: The links of the response, and the response JSON text.
-    /// - Throws: An error when the response has no list of links.
+    /// - Returns: The links of the first page of the response, and the response JSON text.
+    /// - Throws: An error when the response has no page of links.
     static func checks(
         with arguments: String = "",
         on graph: KanbanGraph
     ) async throws -> (checks: [Check], response: String) {
         let response = try await KanbanGraphTests.execute("{ checkLinks\(arguments) \(checkSelection) }", on: graph)
-        let objects = try #require(KanbanGraphTests.data(of: response)["checkLinks"] as? [[String: Any]], "\(response)")
+        let page = try #require(KanbanGraphTests.data(of: response)["checkLinks"] as? [String: Any], "\(response)")
+        let objects = try #require(page[GraphQLPage.itemsField] as? [[String: Any]], "\(response)")
         return (try objects.map(Check.init), response)
     }
 

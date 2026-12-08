@@ -47,7 +47,7 @@ struct ReadmeExamplesTests {
     private static let addTaskVariablesText = #"variables: ["title": "\#(taskTitle)"]"#
 
     /// The query of example 2 that reads the columns of the board.
-    private static let columnsQuery = "{ board { columns { name } } }"
+    private static let columnsQuery = "{ board { columns { items { name } nextCursor } } }"
 
     /// The mutation of example 5. It adds a second task with the tag `bug`, so the subscription gets one event.
     private static let secondBugMutation = """
@@ -306,7 +306,7 @@ struct ReadmeExamplesTests {
         let names = DefaultColumn.all.map { column in #"{"name":"\#(column.name)"}"# }.joined(separator: ",")
         #expect(!madeByQuery)
         #expect(FileManager.default.fileExists(atPath: board.boardDirectory.path))
-        #expect(columns == #"{"data":{"board":{"columns":[\#(names)]}}}"#)
+        #expect(columns == #"{"data":{"board":{"columns":{"items":[\#(names)],"nextCursor":null}}}}"#)
         try Self.expectReadmeShows(columns)
     }
 

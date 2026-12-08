@@ -69,9 +69,10 @@ public struct KanbanTool: GraphQLEndpointTool {
         moveTask, change the board. Each mutation takes one required input object: verbNoun(input: { ... }), for \
         example initBoard(input: {}) or undoChange(input: { txn: <id> }). To learn the schema, query __schema or \
         __type. Send the variables as a JSON object, or as a string that holds a JSON object. The tasks fields (of the \
-        board, a column, an actor, or a tag), searchTasks, history, and timeline give a page of 10 items: items and \
-        nextCursor. Each other list, for example columns or dependsOn, is a plain list. Give first for another size, and give nextCursor as after for the next \
-        page. Example: \
+        board, a column, an actor, or a tag), searchTasks, history, timeline, the columns, actors, tags, and \
+        virtualTags of the board, boards, and checkLinks give a page of 10 items: items and nextCursor. The lists of a \
+        task, for example dependsOn, are plain lists. Give first for another size; there is no maximum, so a first \
+        larger than the list gives the whole list in one call. Give nextCursor as after for the next page. Example: \
         \(KanbanTool.exampleQuery) \
         To see the changes, query board history. Its filter keeps the updates whose node matches: type:task for a node \
         type, ^id for one node. Example: \(KanbanTool.historyExample) \

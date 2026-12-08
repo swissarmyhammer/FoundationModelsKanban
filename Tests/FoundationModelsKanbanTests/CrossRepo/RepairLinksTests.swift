@@ -276,7 +276,8 @@ struct RepairLinksTests {
         let after = try await CheckLinksTests.checks(on: app)
         await app.close()
         let statuses = before.checks.map(\.status)
-        #expect(statuses == [LinkStatus.oldName, LinkStatus.ok].map(\.rawValue), "\(before.response)")
+        // The links come in the order of the URI of the task that holds each link, not in the order of the adds.
+        #expect(statuses == [LinkStatus.ok, LinkStatus.oldName].map(\.rawValue), "\(before.response)")
         let oldNameLinks = before.checks.filter { link in link.status == LinkStatus.oldName.rawValue }
         let expected = oldNameLinks.map { link in Repair(check: link, newTarget: newTarget) }
         #expect(result.repairs == expected, "\(result.response)")
@@ -297,7 +298,8 @@ struct RepairLinksTests {
         let app = try GitGraphFixture.makeGraph(at: renamed.repos.app)
         let result = try await Self.expectUndoPutsBack(on: app)
         await app.close()
-        let fields = [LinkField.dependsOn, LinkField.body].map(\.rawValue)
+        // The links of one task come in the order of the field text: BODY before DEPENDS_ON.
+        let fields = [LinkField.body, LinkField.dependsOn].map(\.rawValue)
         #expect(result.before.map(\.field) == fields)
         let newTarget = try Self.uri(renamed.target, withKey: renamed.newKey)
         #expect(result.repaired.map(\.newTarget) == [newTarget, newTarget])

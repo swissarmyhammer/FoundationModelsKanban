@@ -86,7 +86,7 @@ struct QueryResolverTests {
     func eachIDIsAFullURI() async throws {
         let response = try await QueryFixture().respond(
             to: """
-                { board { id columns { id } actors { id } tags { id }
+                { board { id columns { items { id } } actors { items { id } } tags { items { id } }
                     task(id: "\(ReadinessFixture.first)") { id column { id } comments { id task { id } } } } }
                 """
         )
@@ -96,9 +96,9 @@ struct QueryResolverTests {
         let firstID = QueryFixture.id(ofTask: ReadinessFixture.first)
         let commentID = QueryFixture.id(of: "comment/\(ReadinessFixture.firstComment)")
         let expected = #"{"data":{"board":{"id":"\#(QueryFixture.id(of: "board"))","#
-            + #""columns":[\#(columns.joined(separator: ","))],"#
-            + #""actors":[{"id":"\#(QueryFixture.id(of: "actor/\(ReadinessFixture.author)"))"}],"#
-            + #""tags":[{"id":"\#(QueryFixture.id(of: "tag/\(QueryFixture.tagSlug)"))"}],"#
+            + #""columns":{"items":[\#(columns.joined(separator: ","))]},"#
+            + #""actors":{"items":[{"id":"\#(QueryFixture.id(of: "actor/\(ReadinessFixture.author)"))"}]},"#
+            + #""tags":{"items":[{"id":"\#(QueryFixture.id(of: "tag/\(QueryFixture.tagSlug)"))"}]},"#
             + #""task":{"id":"\#(firstID)","column":{"id":"\#(QueryFixture.id(of: "column/doing"))"},"#
             + #""comments":[{"id":"\#(commentID)","task":{"id":"\#(firstID)"}}]}}}}"#
         #expect(response == expected)
@@ -181,8 +181,8 @@ struct QueryResolverTests {
     @Test("A column, an actor, and a tag list their tasks")
     func columnActorAndTagListTheirTasks() async throws {
         let response = try await QueryFixture().respond(
-            to: "{ board { columns { name order tasks { items { title } } } "
-                + "actors { tasks { items { title } } } tags { tasks { items { title } } } } }"
+            to: "{ board { columns { items { name order tasks { items { title } } } } "
+                + "actors { items { tasks { items { title } } } } tags { items { tasks { items { title } } } } } }"
         )
         let columnTitles = [
             ReadinessFixture.todo: [QueryFixture.secondTitle], ReadinessFixture.doing: [QueryFixture.firstTitle],
@@ -192,8 +192,8 @@ struct QueryResolverTests {
             let tasks = columnTitles[slug, default: []].map { title in #"{"title":"\#(title)"}"# }
             return #"{"name":"","order":\#(order),"tasks":{"items":[\#(tasks.joined(separator: ","))]}}"#
         }
-        let firstTask = #"[{"tasks":{"items":[{"title":"\#(QueryFixture.firstTitle)"}]}}]"#
-        let expected = #"{"data":{"board":{"columns":[\#(columns.joined(separator: ","))],"#
+        let firstTask = #"{"items":[{"tasks":{"items":[{"title":"\#(QueryFixture.firstTitle)"}]}}]}"#
+        let expected = #"{"data":{"board":{"columns":{"items":[\#(columns.joined(separator: ","))]},"#
             + #""actors":\#(firstTask),"tags":\#(firstTask)}}}"#
         #expect(response == expected)
     }

@@ -215,9 +215,9 @@ struct RustFieldTests {
     @Test("Each column gives taskCount and readyCount of its live tasks")
     func columnGivesTaskAndReadyCounts() async throws {
         let directory = try TemporaryDirectory()
-        let query = "{ board { columns { taskCount readyCount } } }"
+        let query = "{ board { columns { items { taskCount readyCount } } } }"
         let response = try await ColumnActorTests.respond(to: query, onFixtureIn: directory)
-        #expect(response == #"{"data":{"board":{"columns":[{"readyCount":1,"taskCount":1}]}}}"#)
+        #expect(response == #"{"data":{"board":{"columns":{"items":[{"readyCount":1,"taskCount":1}]}}}}"#)
     }
 
     @Test("Progress.percent is the fraction times 100")
@@ -242,10 +242,10 @@ struct RustFieldTests {
     @Test("Board.virtualTags gives the name, the color, and the description of each virtual tag")
     func boardGivesVirtualTagMetadata() async throws {
         let directory = try TemporaryDirectory()
-        let query = "{ board { virtualTags { name color description } } }"
+        let query = "{ board { virtualTags { items { name color description } } } }"
         let data = try KanbanGraphTests.data(of: try await ColumnActorTests.respond(to: query, onFixtureIn: directory))
         let board = try #require(data["board"] as? [String: Any])
-        let tags = try #require(board["virtualTags"] as? [[String: String]])
+        let tags = try #require((board["virtualTags"] as? [String: Any])?["items"] as? [[String: String]])
         let expected = VirtualTag.allCases.map { tag in
             ["name": tag.rawValue, "color": tag.color, "description": tag.explanation]
         }

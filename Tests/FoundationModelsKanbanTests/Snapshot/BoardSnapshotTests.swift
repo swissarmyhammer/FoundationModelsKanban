@@ -91,7 +91,7 @@ struct BoardSnapshotTests {
     /// The GraphQL query of a session that reads each field of the snapshot.
     static let boardQuery = """
         { board {
-          columns { id name order }
+          columns(first: \(pageSize)) { items { id name order } }
           tasks(first: \(pageSize)) { items {
             id shortId title body created updated virtualTags
             column { id } tags { name } assignees { id name } dependsOn { id }
@@ -162,7 +162,7 @@ struct BoardSnapshotTests {
         let response = try await KanbanGraphTests.execute(boardQuery, on: graph)
         let board = try JSONDecoder().decode(BoardResponse.self, from: Data(response.utf8)).data.board
         return BoardSnapshot(
-            columns: try board.columns.map { column in
+            columns: try board.columns.items.map { column in
                 BoardSnapshot.Column(id: try localID(of: column.id), name: column.name, order: column.order)
             },
             tasks: try board.tasks.items.map { task in try expectedTask(from: task) },
@@ -571,6 +571,12 @@ extension BoardSnapshotTests {
             let order: Int
         }
 
+        /// The page of the columns.
+        struct Columns: Decodable {
+            /// The columns of the page.
+            let items: [Column]
+        }
+
         /// The page of the task list.
         struct Tasks: Decodable {
             /// The tasks of the page.
@@ -580,7 +586,7 @@ extension BoardSnapshotTests {
         /// The board.
         struct Board: Decodable {
             /// The columns of the board.
-            let columns: [Column]
+            let columns: Columns
 
             /// The tasks of the board.
             let tasks: Tasks

@@ -667,8 +667,8 @@ struct TagMutationTests {
     func renamedTagIsListedOnce() async throws {
         let directory = try TemporaryDirectory()
         let graph = try await Self.graph(after: Self.renameBugToDefect, in: directory)
-        let response = try await KanbanGraphTests.execute("{ board { tags { name } } }", on: graph)
-        #expect(response == #"{"data":{"board":{"tags":[{"name":"\#(Self.defect)"}]}}}"#)
+        let response = try await KanbanGraphTests.execute("{ board { tags { items { name } } } }", on: graph)
+        #expect(response == #"{"data":{"board":{"tags":{"items":[{"name":"\#(Self.defect)"}]}}}}"#)
     }
 
     @Test(

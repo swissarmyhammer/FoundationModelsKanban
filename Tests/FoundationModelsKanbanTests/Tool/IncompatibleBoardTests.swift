@@ -1,4 +1,5 @@
 import Foundation
+import FoundationModelsExtras
 import Testing
 import ULID
 
@@ -58,7 +59,7 @@ struct IncompatibleBoardTests {
     static let listedWarningCode = "INCOMPATIBLE_BOARD"
 
     /// The query of the path of each board of `Query.boards`.
-    static let boardsQuery = "{ boards { path } }"
+    static let boardsQuery = "{ boards { items { path } } }"
 
     // MARK: - Fixture
 
@@ -318,7 +319,8 @@ struct IncompatibleBoardTests {
         let graph = try GitGraphFixture.makeGraph(at: repos.app)
         let response = try await KanbanGraphTests.execute(Self.boardsQuery, on: graph)
         await graph.close()
-        let boards = try #require(KanbanGraphTests.data(of: response)["boards"] as? [[String: Any]], "\(response)")
+        let page = try #require(KanbanGraphTests.data(of: response)["boards"] as? [String: Any], "\(response)")
+        let boards = try #require(page[GraphQLPage.itemsField] as? [[String: Any]], "\(response)")
         #expect(boards.compactMap { board in board["path"] as? String } == [repos.app.path], "\(response)")
         let warnings = try ResponseWarningsTests.warnings(of: response)
         #expect(warnings.map(\.code) == [Self.listedWarningCode], "\(response)")
@@ -345,7 +347,7 @@ struct IncompatibleBoardTests {
         let repos = try await Self.makeReposWithRustLib()
         let graph = try GitGraphFixture.makeGraph(at: repos.app)
         let named = #"related: board(id: "\#(try CrossRepoWriteTests.libKey())") { name }"#
-        let response = try await KanbanGraphTests.execute("{ boards { path } \(named) }", on: graph)
+        let response = try await KanbanGraphTests.execute("{ boards { items { path } } \(named) }", on: graph)
         await graph.close()
         #expect(response == (try Self.libIncompatibleResponse(in: repos)))
     }

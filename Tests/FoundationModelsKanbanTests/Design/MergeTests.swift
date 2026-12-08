@@ -447,7 +447,8 @@ extension Design {
         @Test("After a merge that makes a rename cycle, Board.tags lists each tag where a walk stops")
         func renameCycleListsEachStop() async throws {
             let merged = try await Self.renameCycleBoard(of: try AddUpdateTaskTests.fixtureTask())
-            let tags = try await Self.data(of: "{ board { tags { id } } }", in: merged)["board"]["tags"]
+            let board = try await Self.data(of: "{ board { tags { items { id } } } }", in: merged)["board"]
+            let tags = board["tags"]["items"]
             #expect(Self.ids(in: tags) == Self.tagIDs(TagMutationTests.bug, TagMutationTests.defect))
         }
     }

@@ -37,11 +37,11 @@ struct BoardMutationTests {
         .column(slug: "todo"), .column(slug: "doing"), .column(slug: "review"), .column(slug: "done"),
     ]
 
-    /// The JSON of the four default columns in a response that selects `columns { name order }`.
-    static let defaultColumnsJSON = #"[{"name":"To Do","order":0},{"name":"Doing","order":1},"#
-        + #"{"name":"Review","order":2},{"name":"Done","order":3}]"#
+    /// The JSON of the page of the four default columns in a response that selects `columns { items { name order } }`.
+    static let defaultColumnsJSON = #"{"items":[{"name":"To Do","order":0},{"name":"Doing","order":1},"#
+        + #"{"name":"Review","order":2},{"name":"Done","order":3}]}"#
 
-    /// The JSON of the session actor of ``KanbanGraphTests`` in a response that selects `actors { id name }`.
+    /// The JSON of the session actor of ``KanbanGraphTests`` in a response that selects `actors { items { id name } }`.
     static let sessionActorJSON = actorsJSON(of: KanbanGraphTests.sessionActor)
 
     /// The local refs of the nodes that the auto-init writes: the board, the four default columns, and the session
@@ -97,13 +97,13 @@ struct BoardMutationTests {
         )
     }
 
-    /// Gives the JSON of one actor in a response that selects `actors { id name }`.
+    /// Gives the JSON of one actor in a response that selects `actors { items { id name } }`.
     ///
     /// - Parameter actor: The actor.
-    /// - Returns: The JSON list that holds the actor.
+    /// - Returns: The JSON page that holds the actor.
     static func actorsJSON(of actor: SessionActor) -> String {
         let id = NodeURI(boardKey: KanbanGraphTests.boardKey.description, ref: actor.ref).description
-        return #"[{"id":"\#(id)","name":"\#(actor.name)"}]"#
+        return #"{"items":[{"id":"\#(id)","name":"\#(actor.name)"}]}"#
     }
 
     /// Runs one mutation on the empty repo of a temporary directory, with a session actor.
@@ -129,7 +129,7 @@ struct BoardMutationTests {
     func firstMutationInitializesBoard() async throws {
         let directory = try TemporaryDirectory()
         let mutation = #"mutation { updateBoard(input: { body: "Plan" }) "#
-            + "{ name body columns { name order } actors { id name } } }"
+            + "{ name body columns { items { name order } } actors { items { id name } } } }"
         let (root, response) = try await Self.execute(mutation, onEmptyRepoIn: directory)
         let board = #"{"actors":\#(Self.sessionActorJSON),"body":"Plan","columns":\#(Self.defaultColumnsJSON),"#
             + #""name":"\#(KanbanGraphTests.emptyRepoName)"}"#
@@ -140,7 +140,7 @@ struct BoardMutationTests {
     @Test("A query in an empty repo shows the 4 default columns that the first mutation writes, and writes no file")
     func queryInEmptyRepoShowsDefaultColumns() async throws {
         let directory = try TemporaryDirectory()
-        let query = "{ board { name columns { name order } } }"
+        let query = "{ board { name columns { items { name order } } } }"
         let (root, response) = try await Self.execute(query, onEmptyRepoIn: directory)
         let board = #"{"columns":\#(Self.defaultColumnsJSON),"name":"\#(KanbanGraphTests.emptyRepoName)"}"#
         #expect(response == #"{"data":{"board":\#(board)}}"#)
@@ -159,7 +159,7 @@ struct BoardMutationTests {
     @Test("A new engine reads the board, the columns, and the actor that the auto-init wrote")
     func autoInitIsWrittenToTheLog() async throws {
         let directory = try TemporaryDirectory()
-        let selection = "name columns { name order } actors { id name }"
+        let selection = "name columns { items { name order } } actors { items { id name } }"
         let (root, response) = try await Self.execute(
             "mutation { initBoard(input: {}) { \(selection) } }",
             onEmptyRepoIn: directory
@@ -177,7 +177,7 @@ struct BoardMutationTests {
     func initBoardWithEmptyInput() async throws {
         let directory = try TemporaryDirectory()
         let (root, response) = try await Self.execute(
-            "mutation { initBoard(input: {}) { name columns { name order } } }",
+            "mutation { initBoard(input: {}) { name columns { items { name order } } } }",
             onEmptyRepoIn: directory
         )
         let board = #"{"columns":\#(Self.defaultColumnsJSON),"name":"\#(KanbanGraphTests.emptyRepoName)"}"#
@@ -210,9 +210,9 @@ struct BoardMutationTests {
         let refsBefore = try Self.storedRefs(inRepoAt: directory.url)
         let boardEventsBefore = try Self.events(of: .board, inRepoAt: directory.url)
         let input = #"input: { name: "\#(KanbanGraphTests.boardName)", body: "\#(Self.boardBody)" }"#
-        let mutation = "mutation { initBoard(\(input)) { name body columns { name } } }"
+        let mutation = "mutation { initBoard(\(input)) { name body columns { items { name } } } }"
         let response = try await KanbanGraphTests.execute(mutation, on: KanbanGraphTests.makeGraph(at: directory.url))
-        let columns = #"[{"name":"\#(KanbanGraphTests.todoName)"}]"#
+        let columns = #"{"items":[{"name":"\#(KanbanGraphTests.todoName)"}]}"#
         let board = #"{"body":"\#(Self.boardBody)","columns":\#(columns),"#
             + #""name":"\#(KanbanGraphTests.boardName)"}"#
         #expect(KanbanGraphTests.withoutTransaction(response) == #"{"data":{"initBoard":\#(board)}}"#)
@@ -293,7 +293,7 @@ struct BoardMutationTests {
         let directory = try TemporaryDirectory()
         let actor = try KanbanGraph.sessionActor(named: Self.namedActor)
         let (root, response) = try await Self.execute(
-            "mutation { initBoard(input: {}) { actors { id name } } }",
+            "mutation { initBoard(input: {}) { actors { items { id name } } } }",
             actingAs: actor,
             onEmptyRepoIn: directory
         )
@@ -311,7 +311,7 @@ struct BoardMutationTests {
         let directory = try TemporaryDirectory()
         let actor = try KanbanGraph.sessionActor(named: nil)
         let (_, response) = try await Self.execute(
-            "mutation { initBoard(input: {}) { actors { id name } } }",
+            "mutation { initBoard(input: {}) { actors { items { id name } } } }",
             actingAs: actor,
             onEmptyRepoIn: directory
         )

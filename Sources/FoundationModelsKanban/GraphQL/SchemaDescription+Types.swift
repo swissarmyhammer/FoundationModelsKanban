@@ -33,9 +33,10 @@ extension SchemaDescription {
 
     /// The `Query.boards` field (``BoardLocator/places(around:)``).
     static let queryBoards = """
-        Each board that the scan finds, with its path, in scan order: each repo or board folder one level down in the \
-        parent folder of the current repo, the current repo included, then in each search root of the config. A \
-        board that cannot be read is not in the list, and the response gives a warning that names it.
+        One page of the boards that the scan finds, with their paths, in the order of the board key, then of the \
+        path. The scan looks at each repo or board folder one level down in the parent folder of the current repo, \
+        the current repo included, then in each search root of the config. A board that cannot be read is not in the \
+        list, and the response gives a warning that names it.
         """
 
     /// The `enabled` argument of `Query.boards`.
@@ -94,13 +95,19 @@ extension SchemaDescription {
     static let boardNameField = "The display name of the board."
 
     /// The `Board.columns` field.
-    static let boardColumns = "The live columns, in board order: the first column first, the terminal column last."
+    static let boardColumns = """
+        One page of the live columns, in board order: by order, then by id. The first column comes first, the \
+        terminal column last.
+        """
 
     /// The `Board.actors` field.
-    static let boardActors = "The live actors of the board."
+    static let boardActors = "One page of the live actors of the board, in the order of their ids."
 
     /// The `Board.tags` field.
-    static let boardTags = "The live tags of the board. A renamed tag is not in the list; the tag of its new name is."
+    static let boardTags = """
+        One page of the live tags of the board, in the order of their ids. A renamed tag is not in the list; the tag \
+        of its new name is.
+        """
 
     /// The `Board.tasks` field.
     static let boardTasks = "One page of the tasks that the filter selects, in board order."
@@ -297,6 +304,28 @@ extension SchemaDescription {
 
     /// The `TaskPage` type.
     static let taskPage = "One page of a list of tasks, in board order."
+
+    /// The `ColumnPage` type.
+    static let columnPage = "One page of the columns of a board, in board order."
+
+    /// The `ActorPage` type.
+    static let actorPage = "One page of the actors of a board, in the order of their ids."
+
+    /// The `TagPage` type.
+    static let tagPage = "One page of the tags of a board, in the order of their ids."
+
+    /// The `VirtualTagPage` type.
+    static let virtualTagPage = "One page of the virtual tags."
+
+    /// The `BoardPage` type.
+    static let boardPage = """
+        One page of the boards that the scan finds, in the order of the board key, then of the path.
+        """
+
+    /// The `LinkCheckPage` type.
+    static let linkCheckPage = """
+        One page of the checked links, in the order of the board, the task, the field, and the target.
+        """
 
     /// The `ChangePage` type.
     static let changePage = "One page of the history of a board, newest first."

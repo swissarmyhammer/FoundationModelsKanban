@@ -136,7 +136,8 @@ struct TagLookupEndpointTests {
             in: try TemporaryDirectory()
         )
         let tasks = #"{"items":[{"tags":[{"name":"c"}]}]}"#
-        #expect(response == #"{"data":{"board":{"tags":[{"name":"C#"},{"name":"c"}],"tasks":\#(tasks)}}}"#)
+        let tags = #"{"items":[{"name":"C#"},{"name":"c"}]}"#
+        #expect(response == #"{"data":{"board":{"tags":\#(tags),"tasks":\#(tasks)}}}"#)
     }
 
     @Test("tagTask with the stored form tag/c adds the tag C#")
@@ -146,7 +147,7 @@ struct TagLookupEndpointTests {
             in: try TemporaryDirectory()
         )
         let tasks = #"{"items":[{"tags":[{"name":"C#"}]}]}"#
-        #expect(response == #"{"data":{"board":{"tags":[{"name":"C#"}],"tasks":\#(tasks)}}}"#)
+        #expect(response == #"{"data":{"board":{"tags":{"items":[{"name":"C#"}]},"tasks":\#(tasks)}}}"#)
     }
 
     @Test("addTag with the bare id c makes the tag c with the id c~2, not the tag C#")

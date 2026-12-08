@@ -1,4 +1,5 @@
 import Foundation
+import FoundationModelsExtras
 import Testing
 import ULID
 
@@ -87,7 +88,7 @@ struct CrossRepoReadTests {
         return board[field] as? String
     }
 
-    /// Reads the path of each board of `Query.boards`.
+    /// Reads the path of each board of the first page of `Query.boards`.
     ///
     /// - Parameters:
     ///   - arguments: The arguments of the field, for example `(enabled: true)`, or the empty text.
@@ -95,8 +96,9 @@ struct CrossRepoReadTests {
     /// - Returns: The paths, in the order of the list.
     /// - Throws: An error when the response has no list.
     static func boardPaths(with arguments: String = "", on graph: KanbanGraph) async throws -> [String] {
-        let response = try await KanbanGraphTests.execute("{ boards\(arguments) { path } }", on: graph)
-        let boards = try #require(KanbanGraphTests.data(of: response)["boards"] as? [[String: Any]], "\(response)")
+        let response = try await KanbanGraphTests.execute("{ boards\(arguments) { items { path } } }", on: graph)
+        let page = try #require(KanbanGraphTests.data(of: response)["boards"] as? [String: Any], "\(response)")
+        let boards = try #require(page[GraphQLPage.itemsField] as? [[String: Any]], "\(response)")
         return boards.compactMap { board in board["path"] as? String }
     }
 
@@ -171,7 +173,9 @@ struct CrossRepoReadTests {
         let app = try await sandbox.makeRepo(named: BoardLocatorTests.appName, origin: BoardLocatorTests.appOrigin)
         let lib = try GitSandbox.makeFolder(named: BoardLocatorTests.libName, in: sandbox.root)
         _ = try KanbanGraphTests.writeFixture(inRepoAt: lib)
-        #expect(try await Self.boardPaths(on: GitGraphFixture.makeGraph(at: app)) == [app.path, lib.path])
+        // The boards come in the order of their keys: the key of the folder is its board ID, a ULID, which sorts
+        // before the git key of the repo.
+        #expect(try await Self.boardPaths(on: GitGraphFixture.makeGraph(at: app)) == [lib.path, app.path])
     }
 
     @Test("A dependency on a task of a board that the scan cannot find counts as not done, with no error")
@@ -296,12 +300,12 @@ struct CrossRepoReadTests {
 
     // MARK: - Board list
 
-    @Test("boards lists each copy of each repo with its path, in scan order")
+    @Test("boards lists each copy of each repo with its path, in the order of the key, then of the path")
     func boardsListsEachCopy() async throws {
         let sandbox = try GitSandbox()
         let repos = try await BoardLocatorTests.TwoCopies.make(in: sandbox)
         let graph = try GitGraphFixture.makeGraph(at: repos.current)
-        let expected = [repos.worktree, repos.current, repos.firstCopy, repos.secondCopy].map(\.path)
+        let expected = [repos.worktree, repos.current, repos.firstCopy, repos.secondCopy].map(\.path).sorted()
         #expect(try await Self.boardPaths(on: graph) == expected)
     }
 
@@ -312,7 +316,7 @@ struct CrossRepoReadTests {
         _ = try KanbanGraphTests.writeFixture(inRepoAt: repos.secondCopy)
         let graph = try GitGraphFixture.makeGraph(at: repos.current)
         #expect(try await Self.boardPaths(with: "(enabled: true)", on: graph) == [repos.secondCopy.path])
-        let notEnabled = [repos.worktree, repos.current, repos.firstCopy].map(\.path)
+        let notEnabled = [repos.worktree, repos.current, repos.firstCopy].map(\.path).sorted()
         #expect(try await Self.boardPaths(with: "(enabled: false)", on: graph) == notEnabled)
     }
 }

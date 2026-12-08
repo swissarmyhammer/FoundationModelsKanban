@@ -735,10 +735,17 @@ struct FilterArguments: Codable, Sendable {
     let filter: String?
 }
 
-/// The arguments of `Query.boards` (plan.md §6.6).
+/// The arguments of `Query.boards` (plan.md §6.6): the enabled state of the boards to list, and the page.
 struct BoardsArguments: Codable, Sendable {
     /// `true` for the enabled boards only, `false` for the boards that are not enabled only, or `nil` for all boards.
     let enabled: Bool?
+
+    /// The most boards of the page, or `nil` for ``ListPaging/defaultSize``. A value below 1 gives
+    /// `INVALID_PAGE_SIZE`.
+    let first: Int?
+
+    /// The `nextCursor` of the page before, or `nil` for the first page.
+    let after: String?
 }
 
 // MARK: - Root resolver
@@ -764,20 +771,50 @@ struct KanbanResolver: Sendable {
         }
     }
 
-    /// Resolves `Query.boards`: each copy of each repo that the scan finds, with its path, in scan order (plan.md
-    /// §6.6). A copy whose board cannot be read is not in the list, and the response has a warning that names it. For
-    /// a board of the old Rust kanban, the warning is `INCOMPATIBLE_BOARD`, and the call does not stop
-    /// (divergence.md Q6).
+    /// Resolves `Query.boards`: one page of the copies of each repo that the scan finds, with their paths (plan.md
+    /// §6.6). The order is the key of the board, then its path, so that the copies of one repo come together. A copy
+    /// whose board cannot be read is not in the list, and the response has a warning that names it. For a board of
+    /// the old Rust kanban, the warning is `INCOMPATIBLE_BOARD`, and the call does not stop (divergence.md Q6).
+    ///
+    /// A cursor of another list stops the call before the scan, so that a wrong cursor costs no scan and no load.
     ///
     /// - Parameters:
     ///   - context: The context of the call.
-    ///   - arguments: The enabled state of the boards to list, or no value for all boards.
-    /// - Returns: The boards. The list is empty in a run that the engine runs again after it scans.
+    ///   - arguments: The enabled state of the boards to list, or no value for all boards, and the page.
+    /// - Returns: The page. It is empty in a run that the engine runs again after it scans. The value is never `nil`.
+    ///   The optional type makes the GraphQL field nullable, so that a wrong page size or cursor gives `null` for this
+    ///   field only.
     /// - Throws: ``KanbanError/notFound(type:reference:)`` when a graph has no board node. A loaded board always has
-    ///   one.
-    func boards(context: KanbanContext, arguments: BoardsArguments) async throws(KanbanError) -> [BoardObject] {
+    ///   one. ``KanbanError/page(_:)`` for a page size below 1 or a text that is not a cursor of the list.
+    func boards(context: KanbanContext, arguments: BoardsArguments) async throws(KanbanError) -> Page<BoardObject>? {
+        let list = PageList(kind: .boards, parts: [arguments.enabled.map(String.init) ?? ""])
+        _ = try Self.boardPage(of: [], list: list, arguments: arguments)
         let views = await context.store.listedViews(enabled: arguments.enabled) ?? []
-        return try views.map { view throws(KanbanError) in try BoardObject(in: view) }
+        let boards = try views.map { view throws(KanbanError) in try BoardObject(in: view) }
+        return try Self.boardPage(of: boards, list: list, arguments: arguments)
+    }
+
+    /// Cuts one page of the boards of `Query.boards`, in the order of the key of each board, then of its path. A
+    /// board in memory only has no path; its key is then its id.
+    ///
+    /// - Parameters:
+    ///   - boards: The boards, in any order.
+    ///   - list: The identity of the list.
+    ///   - arguments: The page size and the cursor before the page.
+    /// - Returns: The page.
+    /// - Throws: ``KanbanError/page(_:)`` for a page size below 1 or a text that is not a cursor of the list.
+    private static func boardPage(
+        of boards: [BoardObject],
+        list: PageList,
+        arguments: BoardsArguments
+    ) throws(KanbanError) -> Page<BoardObject> {
+        try KanbanPaging.sortedPage(
+            of: boards,
+            id: { board in board.path ?? board.key },
+            list: list,
+            orderValue: { board in .text(board.key) },
+            arguments: arguments
+        )
     }
 
     /// Resolves `Query.node`: one node of any type by its full URI or a short form, live or tombstoned (plan.md
@@ -983,10 +1020,14 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
                 .description(SchemaDescription.queryNodes)
                 Field(BoardStore.boardsField, at: KanbanResolver.boards) {
                     Argument("enabled", at: \.enabled).description(SchemaDescription.boardsEnabled)
+                    Self.firstArgument()
+                    Self.afterArgument()
                 }
                 .description(SchemaDescription.queryBoards)
                 Field("checkLinks", at: KanbanResolver.checkLinks) {
                     Argument("boards", at: \.boards).description(SchemaDescription.boardsToCheck)
+                    Self.firstArgument()
+                    Self.afterArgument()
                 }
                 .description(SchemaDescription.checkLinks)
                 Field("cursor", at: KanbanResolver.cursor) {
@@ -1041,9 +1082,9 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
                 Field("names", at: \.names).description(SchemaDescription.boardNames)
                 Field("name", at: \.name).description(SchemaDescription.boardNameField)
                 Field("model", at: \.model).description(SchemaDescription.boardModel)
-                Field("columns", at: \.columns).description(SchemaDescription.boardColumns)
-                Field("actors", at: \.actors).description(SchemaDescription.boardActors)
-                Field("tags", at: \.tags).description(SchemaDescription.boardTags)
+                Self.pagedField("columns", at: BoardObject.columns, description: SchemaDescription.boardColumns)
+                Self.pagedField("actors", at: BoardObject.actors, description: SchemaDescription.boardActors)
+                Self.pagedField("tags", at: BoardObject.tags, description: SchemaDescription.boardTags)
                 Self.singleItemField("task", at: BoardObject.task, description: SchemaDescription.boardTask)
                 Self.singleItemField("column", at: BoardObject.column, description: SchemaDescription.boardColumn)
                 Self.singleItemField("actor", at: BoardObject.actor, description: SchemaDescription.boardActor)
@@ -1061,7 +1102,11 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
                 }
                 .description(SchemaDescription.boardSearchTasks)
                 Field("summary", at: \.summary).description(SchemaDescription.boardSummary)
-                Field("virtualTags", at: \.virtualTags).description(SchemaDescription.boardVirtualTags)
+                Self.pagedField(
+                    "virtualTags",
+                    at: BoardObject.virtualTags,
+                    description: SchemaDescription.boardVirtualTags
+                )
                 Field("path", at: \.path).description(SchemaDescription.boardPath)
                 Field("history", at: BoardObject.history) {
                     Argument("filter", at: \.filter).description(SchemaDescription.updateFilter)
@@ -1103,12 +1148,33 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
                 Field("totalActors", at: \.totalActors).description(SchemaDescription.summaryTotalActors)
             }
             .description(SchemaDescription.boardSummary)
-            Type(VirtualTag.self) {
+            Type(VirtualTag.self, as: GraphQLTypeName.virtualTag) {
                 Field("name", at: \.rawValue).description(SchemaDescription.virtualTagName)
                 Field("color", at: \.color).description(SchemaDescription.virtualTagColor)
                 Field("description", at: \.explanation).description(SchemaDescription.virtualTagDescription)
             }
             .description(SchemaDescription.virtualTag)
+            Self.pageType(
+                of: ColumnObject.self,
+                itemType: GraphQLTypeName.column,
+                description: SchemaDescription.columnPage
+            )
+            Self.pageType(
+                of: ActorObject.self,
+                itemType: GraphQLTypeName.actor,
+                description: SchemaDescription.actorPage
+            )
+            Self.pageType(of: TagObject.self, itemType: GraphQLTypeName.tag, description: SchemaDescription.tagPage)
+            Self.pageType(
+                of: VirtualTag.self,
+                itemType: GraphQLTypeName.virtualTag,
+                description: SchemaDescription.virtualTagPage
+            )
+            Self.pageType(
+                of: BoardObject.self,
+                itemType: GraphQLTypeName.board,
+                description: SchemaDescription.boardPage
+            )
         }
     }
 
@@ -1262,6 +1328,27 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
         .description(description)
     }
 
+    /// Gives a field that gives a page of the toolkit and has only the arguments `first` and `after`: a list of the
+    /// board with no filter.
+    ///
+    /// - Parameters:
+    ///   - name: The name of the field.
+    ///   - resolver: The resolver of the field.
+    ///   - description: The description of the field.
+    /// - Returns: The field. Its type is nullable, so that a wrong page size or cursor gives `null` for the field
+    ///   only, and the other fields keep their data.
+    private static func pagedField<Object: Sendable, Item: Sendable>(
+        _ name: String,
+        at resolver: @escaping @Sendable (Object) -> (KanbanContext, PageArguments) throws -> Page<Item>?,
+        description: String
+    ) -> FieldComponent<Object, KanbanContext> {
+        Field(name, at: resolver) {
+            firstArgument()
+            afterArgument()
+        }
+        .description(description)
+    }
+
     /// Gives the GraphQL type of a page of the toolkit (``Page``, ``GraphQLPage``): `<Item>Page` with `items` and
     /// `nextCursor`.
     ///
@@ -1317,6 +1404,10 @@ extension HistoryArguments: PagedArguments {}
 
 extension TimelineArguments: PagedArguments {}
 
+extension BoardsArguments: PagedArguments {}
+
+extension CheckLinksArguments: PagedArguments {}
+
 /// The GraphQL names of the types whose Swift names are different (plan.md §4.1).
 enum GraphQLTypeName {
     /// The name of the interface of all node types.
@@ -1342,6 +1433,9 @@ enum GraphQLTypeName {
 
     /// The name of the checklist progress type of a task.
     static let progress = "Progress"
+
+    /// The name of the type of a virtual tag: the items of `Board.virtualTags`.
+    static let virtualTag = "VirtualTag"
 
     /// The name of the type of the caller of a call: `Query.viewer` (divergence.md §26).
     static let viewer = "Viewer"

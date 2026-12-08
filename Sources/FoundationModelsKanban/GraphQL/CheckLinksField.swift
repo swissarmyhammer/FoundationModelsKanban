@@ -1,27 +1,47 @@
+import FoundationModelsExtras
 import Graphiti
 
-/// The arguments of `Query.checkLinks` (divergence.md M9).
+/// The arguments of `Query.checkLinks` (divergence.md M9): the boards whose links to check, and the page.
 struct CheckLinksArguments: Codable, Sendable {
     /// The boards whose links to check: each a board key, a repo directory name, a path, or the URI of a board. `nil`
     /// or an empty list checks the current board.
     let boards: [String]?
+
+    /// The most links of the page, or `nil` for ``ListPaging/defaultSize``. A value below 1 gives `INVALID_PAGE_SIZE`.
+    let first: Int?
+
+    /// The `nextCursor` of the page before, or `nil` for the first page.
+    let after: String?
 }
 
 extension KanbanResolver {
-    /// Resolves `Query.checkLinks`: each stored link of the named boards, with its class (divergence.md M9). The field
-    /// reads only, and writes nothing.
+    /// Resolves `Query.checkLinks`: one page of the stored links of the named boards, each with its class
+    /// (divergence.md M9). The field reads only, and writes nothing.
+    ///
+    /// The order is a keyset: the key of the board, the URI of the task that holds the link, the field, the URI of
+    /// the target (``LinkCheck/orderText``), and then the count of the same link before it (``LinkCheck/pageID``).
+    /// The identity of the list is the set of the keys of the checked boards, so that two refs that name one board
+    /// give one list.
     ///
     /// - Parameters:
     ///   - context: The context of the call.
-    ///   - arguments: The boards to check. No `boards` checks the current board.
-    /// - Returns: The links. The list is empty in a run that the engine runs again after it loads a board. The
-    ///   optional type makes the GraphQL field nullable, so that an error gives `null` for this field only.
+    ///   - arguments: The boards to check, and the page. No `boards` checks the current board.
+    /// - Returns: The page. It is empty in a run that the engine runs again after it loads a board. The optional type
+    ///   makes the GraphQL field nullable, so that an error gives `null` for this field only.
     /// - Throws: ``KanbanError/boardNotFound(reference:searchRoots:)`` when the scan finds no board for a board ref.
+    ///   ``KanbanError/page(_:)`` for a page size below 1 or a text that is not a cursor of the list.
     func checkLinks(
         context: KanbanContext,
         arguments: CheckLinksArguments
-    ) async throws(KanbanError) -> [LinkCheck]? {
-        try await context.store.linkChecks(ofBoards: arguments.boards) ?? []
+    ) async throws(KanbanError) -> Page<LinkCheck>? {
+        let checked = try await context.store.linkChecks(ofBoards: arguments.boards)
+        return try KanbanPaging.sortedPage(
+            of: LinkCheck.counted(checked?.links ?? []),
+            id: \.pageID,
+            list: PageList(kind: .checkLinks, parts: (checked?.boards ?? []).sorted()),
+            orderValue: { link in .text(link.orderText) },
+            arguments: arguments
+        )
     }
 }
 
@@ -31,18 +51,20 @@ extension BoardStore {
     /// (``Graph/storedLinks(inBoard:)``). A board that two refs name is checked one time.
     ///
     /// - Parameter references: The board refs, or `nil` or an empty list for the current board.
-    /// - Returns: The links, by board in the order of the refs, or `nil` when the engine did not load a board yet. The
-    ///   store then records the requests, and the call runs again after the load.
+    /// - Returns: The keys of the checked boards, each one time, and the links, by board in the order of the refs, or
+    ///   `nil` when the engine did not load a board yet. The store then records the requests, and the call runs again
+    ///   after the load.
     /// - Throws: ``KanbanError/boardNotFound(reference:searchRoots:)`` when the scan finds no board for a ref.
-    func linkChecks(ofBoards references: [String]?) throws(KanbanError) -> [LinkCheck]? {
+    func linkChecks(ofBoards references: [String]?) throws(KanbanError) -> (boards: [String], links: [LinkCheck])? {
         let views = try Self.boardReferences(references).map { reference throws(KanbanError) in
             try view(ofBoard: reference)
         }
-        let checks = views.compactMap(\.self).firstByKey(\.boardKey).map { view in checkedLinks(of: view) }
+        let boardViews = views.compactMap(\.self).firstByKey(\.boardKey)
+        let checks = boardViews.map { view in checkedLinks(of: view) }
         guard views.allValues() != nil, let boards = checks.allValues() else {
             return nil
         }
-        return boards.flatMap { links in links.map(\.check) }
+        return (boardViews.map(\.boardKey), boards.flatMap { links in links.map(\.check) })
     }
 
     /// Gives the board refs of a field that names the boards of its links: `checkLinks` and `repairLinks`
@@ -96,7 +118,8 @@ extension BoardStore {
 // MARK: - Schema
 
 extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanContext {
-    /// Adds the `LinkCheck` type of `Query.checkLinks`, and the `LinkField` and `LinkStatus` enums (divergence.md M9).
+    /// Adds the `LinkCheck` and `LinkCheckPage` types of `Query.checkLinks`, and the `LinkField` and `LinkStatus` enums
+    /// (divergence.md M9).
     ///
     /// - Returns: This builder, for method chaining.
     func addLinkCheckTypes() -> Self {
@@ -110,6 +133,7 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
                 fields: Self.linkCheckFields(of: \.self)
             )
             .description(SchemaDescription.linkCheck)
+            Self.pageType(of: LinkCheck.self, itemType: "LinkCheck", description: SchemaDescription.linkCheckPage)
         }
     }
 

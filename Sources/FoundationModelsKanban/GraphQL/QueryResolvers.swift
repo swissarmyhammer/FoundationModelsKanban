@@ -339,27 +339,6 @@ extension BoardObject {
         state.model
     }
 
-    /// Each virtual tag, with its color and its description, in the order of ``VirtualTag/allCases``
-    /// (divergence.md Q19).
-    var virtualTags: [VirtualTag] {
-        VirtualTag.allCases
-    }
-
-    /// The live columns, in board order.
-    var columns: [ColumnObject] {
-        view.liveObjects(at: view.readiness.columnOrder.slots)
-    }
-
-    /// The live actors, in slot order.
-    var actors: [ActorObject] {
-        view.liveObjects(at: view.graph.allSlots)
-    }
-
-    /// The tags that the board lists: each live tag that is not renamed (plan.md §6.2), in slot order.
-    var tags: [TagObject] {
-        view.liveObjects(at: view.graph.boardTagSlots)
-    }
-
     /// The counts of the live tasks.
     var summary: BoardSummary {
         view.readiness.summary

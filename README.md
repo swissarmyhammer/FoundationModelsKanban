@@ -138,14 +138,14 @@ them:
 
 ```swift
 let columns = try await graph.execute(query: """
-    { board { columns { name } } }
+    { board { columns { items { name } nextCursor } } }
     """, variables: [:], operationName: nil)
 ```
 
 The response:
 
 ```json
-{"data":{"board":{"columns":[{"name":"To Do"},{"name":"Doing"},{"name":"Review"},{"name":"Done"}]}}}
+{"data":{"board":{"columns":{"items":[{"name":"To Do"},{"name":"Doing"},{"name":"Review"},{"name":"Done"}],"nextCursor":null}}}}
 ```
 
 Each list takes one `filter` (see [Filters](#filters)). These queries read the
@@ -459,14 +459,21 @@ A search takes the same syntax in `query`:
 ```
 
 The `tasks` fields (of the board, a column, an actor, and a tag),
-`searchTasks`, `history`, and `Task.timeline` give a page of 10 items: `items`
-and `nextCursor`. Each other list is a plain list, for example `columns`,
-`actors`, `tags`, and the `comments`, `tags`, `dependsOn`, and `blockedBy` of a
-task.
-Give `first` for another size; there is no maximum. Give the `nextCursor` of a
-page as `after` to get the next page. `tasks` (also of a column, an actor, and
-a tag) gives a `TaskPage`, `history` a `ChangePage`, and `Task.timeline` a
-`TimelineEntryPage`. A cursor that is not a cursor of the list, also a cursor
+`searchTasks`, `history`, `Task.timeline`, the `columns`, `actors`, `tags`, and
+`virtualTags` of the board, `boards`, and `checkLinks` give a page of 10 items:
+`items` and `nextCursor`. The lists of a task, for example `comments`, `tags`,
+`dependsOn`, and `blockedBy`, are plain lists.
+Give `first` for another size; there is no maximum, so a caller that needs the
+whole list gives a larger `first` in one call. Give the `nextCursor` of a page
+as `after` to get the next page. `tasks` (also of a column, an actor, and a tag)
+gives a `TaskPage`, `history` a `ChangePage`, `Task.timeline` a
+`TimelineEntryPage`, `columns` a `ColumnPage`, `actors` an `ActorPage`, `tags` a
+`TagPage`, `virtualTags` a `VirtualTagPage`, `boards` a `BoardPage`, and
+`checkLinks` a `LinkCheckPage`. The columns come in board order (by `order`,
+then by id), the actors and the tags in the order of their ids, the virtual
+tags in a fixed order, the boards in the order of the board key and then of the
+path, and the links in the order of the board, the task, the field, and the
+target. A cursor that is not a cursor of the list, also a cursor
 of another list or of another filter, gives `INVALID_CURSOR`, and a `first`
 below 1 gives `INVALID_PAGE_SIZE`. One known issue: a `searchTasks` cursor of
 one board still opens the same search on another board, until the registry adds

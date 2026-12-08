@@ -88,17 +88,35 @@ type Board implements Node {
   model: String
 
   """
-  The live columns, in board order: the first column first, the terminal column last.
+  One page of the live columns, in board order: by order, then by id. The first column comes first, the terminal column last.
   """
-  columns: [Column!]!
+  columns(
+    """The most items of the page. The default is 10."""
+    first: Int = 10
 
-  """The live actors of the board."""
-  actors: [Actor!]!
+    """The nextCursor of the page before. Leave it out for the first page."""
+    after: String
+  ): ColumnPage
+
+  """One page of the live actors of the board, in the order of their ids."""
+  actors(
+    """The most items of the page. The default is 10."""
+    first: Int = 10
+
+    """The nextCursor of the page before. Leave it out for the first page."""
+    after: String
+  ): ActorPage
 
   """
-  The live tags of the board. A renamed tag is not in the list; the tag of its new name is.
+  One page of the live tags of the board, in the order of their ids. A renamed tag is not in the list; the tag of its new name is.
   """
-  tags: [Tag!]!
+  tags(
+    """The most items of the page. The default is 10."""
+    first: Int = 10
+
+    """The nextCursor of the page before. Leave it out for the first page."""
+    after: String
+  ): TagPage
 
   """
   One live task of the board by its id: its ULID, a ULID prefix, ^<short id>, its title slug, task/<ULID>, or the full kanban:// URI. Null, with no error, when no live task has the id.
@@ -181,9 +199,15 @@ type Board implements Node {
   summary: BoardSummary!
 
   """
-  Each virtual tag, with its name, color, and description. A virtual tag is not stored: the board calculates it for each task. See Task.virtualTags.
+  One page of the virtual tags, with the name, color, and description of each one, in a fixed order: READY first. A virtual tag is not stored: the board calculates it for each task. See Task.virtualTags.
   """
-  virtualTags: [VirtualTag!]!
+  virtualTags(
+    """The most items of the page. The default is 10."""
+    first: Int = 10
+
+    """The nextCursor of the page before. Leave it out for the first page."""
+    after: String
+  ): VirtualTagPage
 
   """
   The root folder of the repo of the board. Null for a board in memory only.
@@ -439,6 +463,63 @@ type VirtualTag {
 
   """The meaning of the virtual tag in one sentence."""
   description: String!
+}
+
+"""One page of the columns of a board, in board order."""
+type ColumnPage {
+  """The items of the page, in the order of the list."""
+  items: [Column!]!
+
+  """
+  The cursor of the next page, for the argument after. Null on the last page.
+  """
+  nextCursor: String
+}
+
+"""One page of the actors of a board, in the order of their ids."""
+type ActorPage {
+  """The items of the page, in the order of the list."""
+  items: [Actor!]!
+
+  """
+  The cursor of the next page, for the argument after. Null on the last page.
+  """
+  nextCursor: String
+}
+
+"""One page of the tags of a board, in the order of their ids."""
+type TagPage {
+  """The items of the page, in the order of the list."""
+  items: [Tag!]!
+
+  """
+  The cursor of the next page, for the argument after. Null on the last page.
+  """
+  nextCursor: String
+}
+
+"""One page of the virtual tags."""
+type VirtualTagPage {
+  """The items of the page, in the order of the list."""
+  items: [VirtualTag!]!
+
+  """
+  The cursor of the next page, for the argument after. Null on the last page.
+  """
+  nextCursor: String
+}
+
+"""
+One page of the boards that the scan finds, in the order of the board key, then of the path.
+"""
+type BoardPage {
+  """The items of the page, in the order of the list."""
+  items: [Board!]!
+
+  """
+  The cursor of the next page, for the argument after. Null on the last page.
+  """
+  nextCursor: String
 }
 
 """
@@ -951,6 +1032,19 @@ type LinkCheck {
   The current key of the board that the link names. Null for a DANGLING link.
   """
   currentName: String
+}
+
+"""
+One page of the checked links, in the order of the board, the task, the field, and the target.
+"""
+type LinkCheckPage {
+  """The items of the page, in the order of the list."""
+  items: [LinkCheck!]!
+
+  """
+  The cursor of the next page, for the argument after. Null on the last page.
+  """
+  nextCursor: String
 }
 
 """The caller of a call."""
@@ -1927,24 +2021,36 @@ type Query {
   ): [Node!]
 
   """
-  Each board that the scan finds, with its path, in scan order: each repo or board folder one level down in the parent folder of the current repo, the current repo included, then in each search root of the config. A board that cannot be read is not in the list, and the response gives a warning that names it.
+  One page of the boards that the scan finds, with their paths, in the order of the board key, then of the path. The scan looks at each repo or board folder one level down in the parent folder of the current repo, the current repo included, then in each search root of the config. A board that cannot be read is not in the list, and the response gives a warning that names it.
   """
   boards(
     """
     True lists only the copies that have a board log (.kanban/board.jsonl), false lists only the copies that do not. No value lists each copy.
     """
     enabled: Boolean
-  ): [Board!]!
+
+    """The most items of the page. The default is 10."""
+    first: Int = 10
+
+    """The nextCursor of the page before. Leave it out for the first page."""
+    after: String
+  ): BoardPage
 
   """
-  Reads each stored link of the boards and gives its class. The links are the dependsOn edges, the assignee URIs, and the task URLs in the body of each live task, and the moved line of each task in the Trash. Reads only.
+  Reads the stored links of the boards and gives one page of them, each with its class, in the order of the board, the task, the field, and the target. The links are the dependsOn edges, the assignee URIs, and the task URLs in the body of each live task, and the moved line of each task in the Trash. Reads only.
   """
   checkLinks(
     """
     The boards whose links to check. Each item is a board ref. A board key, a repo directory name, a repo path, or a kanban://<board-key> URI. No value, or an empty list, checks the current board.
     """
     boards: [String!]
-  ): [LinkCheck!]
+
+    """The most items of the page. The default is 10."""
+    first: Int = 10
+
+    """The nextCursor of the page before. Leave it out for the first page."""
+    after: String
+  ): LinkCheckPage
 
   """
   The cursor of the board as this query reads it. The board of this query and this cursor are read from one value, so no change comes between the two reads. Give it as after to changes to get each change after this read.

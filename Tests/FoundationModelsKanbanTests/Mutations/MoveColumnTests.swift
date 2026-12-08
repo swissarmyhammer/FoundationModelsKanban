@@ -62,7 +62,7 @@ struct MoveColumnTests {
     private static let secondUnknownColumn = "gone"
 
     /// The query that lists the live columns of the board, in board order, with their orders.
-    private static let columnsQuery = "{ board { columns { id order } } }"
+    private static let columnsQuery = "{ board { columns { items { id order } } } }"
 
     // MARK: - Helpers
 
@@ -127,7 +127,8 @@ struct MoveColumnTests {
     /// - Returns: The response JSON text.
     private static func columnsResponse(_ columns: [(String, Int)]) -> String {
         let objects = columns.map { slug, order in columnJSON(slug, order: order) }
-        return TaskOperationTests.dataResponse(of: #""board":{"columns":[\#(objects.joined(separator: ","))]}"#)
+        let items = objects.joined(separator: ",")
+        return TaskOperationTests.dataResponse(of: #""board":{"columns":{"items":[\#(items)]}}"#)
     }
 
     /// Runs ``columnsQuery`` on an engine.

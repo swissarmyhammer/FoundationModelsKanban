@@ -48,7 +48,7 @@ struct ScanCacheTests {
     static let nextTaskQuery = "{ board { nextTask { title } } }"
 
     /// A query of the path of each copy of `Query.boards`.
-    static let boardsQuery = "{ boards { path } }"
+    static let boardsQuery = "{ boards { items { path } } }"
 
     // MARK: - Unknown key
 

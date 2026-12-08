@@ -37,7 +37,7 @@ struct StoredTagRefTests {
     /// - Parameter slug: The slug of the tag that the task filter selects.
     /// - Returns: The query.
     static func tagsQuery(selecting slug: String) -> String {
-        ##"{ board { tags { name } tasks(filter: "#\##(slug)") { items { tags { name } } } } }"##
+        ##"{ board { tags { items { name } } tasks(filter: "#\##(slug)") { items { tags { name } } } } }"##
     }
 
     /// Gives the response of ``tagsQuery(selecting:)`` when the board has one tag.
@@ -49,7 +49,7 @@ struct StoredTagRefTests {
     static func tagsResponse(named name: String, isOnTask: Bool = true) -> String {
         let tags = #"[{"name":"\#(name)"}]"#
         let items = isOnTask ? #"{"tags":\#(tags)}"# : ""
-        return #"{"data":{"board":{"tags":\#(tags),"tasks":{"items":[\#(items)]}}}}"#
+        return #"{"data":{"board":{"tags":{"items":\#(tags)},"tasks":{"items":[\#(items)]}}}}"#
     }
 
     /// Runs mutation fields on the fixture repo, and then runs a query of the tags of the board.

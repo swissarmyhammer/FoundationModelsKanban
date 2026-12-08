@@ -145,16 +145,16 @@ struct CrossRepoTransferTests {
         return try KanbanGraphTests.object(named: "node", in: response)
     }
 
-    /// Reads the tag names of the related board.
+    /// Reads the tag names of the first page of the tags of the related board.
     ///
     /// - Parameter graph: The engine of the current repo.
-    /// - Returns: The names of the live tags.
+    /// - Returns: The names of the live tags of the first page.
     /// - Throws: An error when the response has no board.
     static func libTagNames(on graph: KanbanGraph) async throws -> [String] {
-        let query = #"{ board(id: "\#(try CrossRepoWriteTests.libKey())") { \#(tagNamesSelection) } }"#
+        let query = #"{ board(id: "\#(try CrossRepoWriteTests.libKey())") { tags { items { name } } } }"#
         let response = try await KanbanGraphTests.execute(query, on: graph)
         let board = try KanbanGraphTests.object(named: "board", in: response)
-        return try names(in: board["tags"])
+        return try names(in: (board["tags"] as? [String: Any])?["items"])
     }
 
     /// Gives the names of a list of tags of a response.

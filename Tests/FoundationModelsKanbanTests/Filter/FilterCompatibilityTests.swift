@@ -265,9 +265,9 @@ struct FilterCompatibilityTests {
     @Test("The tasks field of a column, an actor, and a tag takes a filter")
     func nodeTaskFieldsTakeFilter() async throws {
         let response = try await fixture.respond(
-            to: ##"{ board { columns { tasks(filter: "#bug") { items { shortId } } } "##
-                + ##"actors { tasks(filter: "#bug") { items { shortId } } } "##
-                + ##"tags { tasks(filter: "@alice") { items { shortId } } } } }"##
+            to: ##"{ board { columns { items { tasks(filter: "#bug") { items { shortId } } } } "##
+                + ##"actors { items { tasks(filter: "#bug") { items { shortId } } } } "##
+                + ##"tags { items { tasks(filter: "@alice") { items { shortId } } } } } }"##
         )
         let columns = Self.taskLists(of: [[Self.fixLogin, Self.blockedBug], [Self.crashOnSave], [], [Self.oldBug]])
         let aliceBugs = [Self.fixLogin, Self.blockedBug, Self.oldBug]
@@ -280,8 +280,8 @@ struct FilterCompatibilityTests {
     @Test("The tasks field of a column, an actor, and a tag with no filter lists the done tasks too")
     func nodeTaskFieldsWithNoFilterListDoneTasks() async throws {
         let response = try await fixture.respond(
-            to: "{ board { columns { tasks { items { shortId } } } actors { tasks { items { shortId } } } "
-                + "tags { tasks { items { shortId } } } } }"
+            to: "{ board { columns { items { tasks { items { shortId } } } } "
+                + "actors { items { tasks { items { shortId } } } } tags { items { tasks { items { shortId } } } } } }"
         )
         let columns = Self.taskLists(of: [Self.todoTasks, [Self.crashOnSave], [Self.polishUI], [Self.oldBug]])
         let actors = Self.taskLists(of: [Self.aliceTasks, [Self.crashOnSave]])
@@ -293,15 +293,15 @@ struct FilterCompatibilityTests {
     @Test("The tasks field of an actor and a tag with the filter #DONE lists only the done tasks")
     func nodeTaskFieldsNameDone() async throws {
         let response = try await fixture.respond(
-            to: ##"{ board { actors { tasks(filter: "#DONE") { items { shortId } } } "##
-                + ##"tags { tasks(filter: "#DONE") { items { shortId } } } } }"##
+            to: ##"{ board { actors { items { tasks(filter: "#DONE") { items { shortId } } } } "##
+                + ##"tags { items { tasks(filter: "#DONE") { items { shortId } } } } } }"##
         )
         let actors = Self.taskLists(of: [[Self.oldBug], []])
         let tags = Self.taskLists(of: [[Self.oldBug], [], []])
         #expect(response == #"{"data":{"board":{"actors":\#(actors),"tags":\#(tags)}}}"#)
     }
 
-    /// Gives the JSON of a list of nodes, each with a `tasks` list of short ids.
+    /// Gives the JSON of a page of nodes, each with a `tasks` list of short ids.
     ///
     /// - Parameter lists: The ULID texts of the tasks of each node, in the order of the nodes.
     /// - Returns: The JSON text, for example `[{"tasks":{"items":[{"shortId":"…"}]}}]`.
@@ -310,7 +310,7 @@ struct FilterCompatibilityTests {
             let shortIDs = tasks.map { text in #"{"shortId":"\#(ShortID(ofULIDString: text).value)"}"# }
             return #"{"tasks":{"items":[\#(shortIDs.joined(separator: ","))]}}"#
         }
-        return "[\(nodes.joined(separator: ","))]"
+        return #"{"items":[\#(nodes.joined(separator: ","))]}"#
     }
 
     @Test("A filter that does not parse gives null for Board.tasks, and the board keeps its other fields")
@@ -322,14 +322,14 @@ struct FilterCompatibilityTests {
 
     @Test("A filter that does not parse gives null for the tasks of a column, and the board keeps its other fields")
     func invalidFilterKeepsColumns() async throws {
-        let query = #"{ board { name columns { tasks(filter: "&&") { items { id } } } } }"#
+        let query = #"{ board { name columns { items { tasks(filter: "&&") { items { id } } } } } }"#
         let response = try await fixture.respond(to: query)
         let nullTasks = Array(repeating: #"{"tasks":null}"#, count: ReadinessFixture.defaultColumns.count)
         let expected = #"{"data":{"board":{"name":"\#(QueryFixture.boardName)","#
-            + #""columns":[\#(nullTasks.joined(separator: ","))]}},"#
+            + #""columns":{"items":[\#(nullTasks.joined(separator: ","))]}}},"#
         #expect(response.hasPrefix(expected))
         let error = try await fixture.kanbanError(
-            of: #"{ board { columns { tasks(filter: "&&") { items { id } } } } }"#
+            of: #"{ board { columns { items { tasks(filter: "&&") { items { id } } } } } }"#
         )
         #expect(error.code == "INVALID_FILTER")
     }

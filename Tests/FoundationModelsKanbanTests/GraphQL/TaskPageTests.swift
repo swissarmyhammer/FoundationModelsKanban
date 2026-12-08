@@ -184,11 +184,13 @@ struct TaskPageTests {
         let directory = try TemporaryDirectory()
         let graph = try await Self.makeGraph(in: directory)
         let response = try await KanbanGraphTests.execute(
-            "{ board { columns { tasks { items { id } nextCursor } all: tasks(first: 100) { items { id } nextCursor } } } }",
+            "{ board { columns { items { tasks { items { id } nextCursor } "
+                + "all: tasks(first: 100) { items { id } nextCursor } } } } }",
             on: graph)
         await graph.close()
         let board = try KanbanGraphTests.object(named: "board", in: response)
-        let column = try #require((board["columns"] as? [[String: Any]])?.first, "\(response)")
+        let columns = (board["columns"] as? [String: Any])?[GraphQLPage.itemsField] as? [[String: Any]]
+        let column = try #require(columns?.first, "\(response)")
         try Self.expectPartAndWhole(of: column, response: response)
     }
 
