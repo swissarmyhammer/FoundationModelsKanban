@@ -465,7 +465,9 @@ page as `after` to get the next page. `tasks` (also of a column, an actor, and
 a tag) gives a `TaskPage`, `history` a `ChangePage`, and `Task.timeline` a
 `TimelineEntryPage`. A cursor that is not a cursor of the list, also a cursor
 of another list or of another filter, gives `INVALID_CURSOR`, and a `first`
-below 1 gives `INVALID_PAGE_SIZE`.
+below 1 gives `INVALID_PAGE_SIZE`. One known issue: a `searchTasks` cursor of
+one board still opens the same search on another board, until the registry adds
+a list identity to its search cursor (divergence.md §38).
 
 `tasks`, `task`, and `searchTasks` are also root fields, with the names of the
 catalog contract of the noun `task`. Each one takes `board` (a board key, a repo

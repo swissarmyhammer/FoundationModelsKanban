@@ -316,7 +316,7 @@ BLOCKING is not a virtual tag: `#BLOCKING` is an ordinary tag filter. To find th
 
 ## Pages
 
-`tasks` (also the `tasks` of a column, an actor, or a tag), `searchTasks`, `history`, and `Task.timeline` give a page of 10 items: `items`, and `nextCursor` while more items follow. Each other list is a plain list, for example `columns`, `actors`, and `tags` of a board, and `comments`, `tags`, `dependsOn`, and `blockedBy` of a task. Give `first` for another page size; there is no maximum. Give the `nextCursor` of a page as `after` to get the next page. A cursor that is not a cursor of the list, also a cursor of another list or of another filter, gives `INVALID_CURSOR`, and a `first` below 1 gives `INVALID_PAGE_SIZE`.
+`tasks` (also the `tasks` of a column, an actor, or a tag), `searchTasks`, `history`, and `Task.timeline` give a page of 10 items: `items`, and `nextCursor` while more items follow. Each other list is a plain list, for example `columns`, `actors`, and `tags` of a board, and `comments`, `tags`, `dependsOn`, and `blockedBy` of a task. Give `first` for another page size; there is no maximum. Give the `nextCursor` of a page as `after` to get the next page. A cursor that is not a cursor of the list, also a cursor of another list or of another filter, gives `INVALID_CURSOR`, and a `first` below 1 gives `INVALID_PAGE_SIZE`. One known issue: a `searchTasks` cursor of one board still opens the same search on another board, until the registry adds a list identity to its search cursor. Send a cursor only to the board that gave it.
 
 ## Filters
 

@@ -51,8 +51,33 @@ comments:
     - evidence: 814b4ce on lane/F, pushed to origin/lane/F.
     - next: /review.
   timestamp: 2026-12-08T03:18:43.238477+00:00
-position_column: doing
-position_ordinal: '8180'
+- actor: claude-code
+  id: 01m99v06056xdf3sjxttvb7c1r
+  text: |-
+    ### review — findings
+    - evidence: `review sha 694d1d0..7d53876` (engine 1 finding, 2 refuted) + a check by hand of each changed line in the worktree lane/F. 4 findings: KanbanNameRules.swift:32 (reuse), KanbanNameRules.swift:32 (`putBack` dead verb synonym), TaskNounTests.swift:162 (no tests for untrash*/putBackTask), README.md:467 + Documentation/kanban/SKILL.md:319 (INVALID_CURSOR text vs the known issue).
+    - checked clean: each old alias reaches the same mutation; page aliases are the same sets; no list key, alias string or trash verb line of Extras stays; each cross-list cursor test still gives INVALID_CURSOR; root `tasks` and `board { tasks }` keep one PageList; an old cursor (version 1) is refused by PageCursor(parsing:); withKnownIssue covers only the "with another board" problem and fails when it passes; the two cut tests take their room from the page of one task.
+    - next: fix the 4 findings on lane/F, then /review again.
+  timestamp: 2026-12-08T03:26:19.141606+00:00
+- actor: claude-code
+  id: 01m99vrag7svgkgskkdqk8a78z
+  text: |-
+    Review findings fixed (on top of 7d53876):
+    1. reuse: one helper `KanbanVerbs.verbMap(of:)` builds both `synonyms` and `trashSynonyms`.
+    2. putBack: the helper keeps only aliases of one word (`isOneWord`), so `putBack` is not a verb synonym; `putBackTask` stays as the shared root field alias. Doc comment and divergence §38 say the same. Tests: verbSynonyms["putBack"] == nil (RED then GREEN), putBackColumn gives no mutation, putBackTask gives restoreTask.
+    3. tests: `untrash` in TaskNounTests.verbAliases; NameMatcherTests untrashTask, putBackTask, untrashColumn/Comment/Tag/Actor; TrashTests execution for untrashTask, putBackTask, untrashTasks, and untrashColumn/Comment/Tag/Actor (setup moved into one helper addOtherNodes).
+    4. docs: README pages paragraph and SKILL.md Pages name the known issue of the searchTasks cursor across boards.
+    Filtered: 79 tests in 4 suites passed.
+  timestamp: 2026-12-08T03:39:30.183164+00:00
+- actor: claude-code
+  id: 01m99w0ht5f5g912pt86vqh3wx
+  text: |-
+    ### implement — changed
+    - evidence: full run `/tmp/sah-build swift test`: "Test run with 2079 tests in 177 suites passed after 60.397 seconds with 1 known issue." All 4 review findings ticked.
+    - next: commit on lane/F and push.
+  timestamp: 2026-12-08T03:43:59.813674+00:00
+position_column: review
+position_ordinal: '80'
 title: The verb aliases into the noun table, and the shared page aliases
 ---
 Lane F (coordinator, 2026-12-07), after Trash T1 (on main at 1bf7c36).
@@ -62,3 +87,12 @@ Lane F (coordinator, 2026-12-07), after Trash T1 (on main at 1bf7c36).
 3. No pin change.
 4. When Extras K1 lands (`makeCatalog(…, trash: true)`), the trash verbs move to it. That is NOT part of this card; see ^36r4bnk.
 #contract
+
+## Review Findings (2026-12-07 21:22)
+
+> Scope: `review sha 694d1d0..7d53876` (commit 7d53876 on `lane/F`, worktree FoundationModelsKanban-lanes/F) — the diffs only. The engine ran in the main checkout; each file:line below is checked against the worktree. The last three items come from the check by hand of the changed lines.
+
+- [x] `Sources/FoundationModelsKanban/GraphQL/KanbanNameRules.swift:32` `reuse/reuse` — The new `KanbanVerbs.synonyms` inverts the `verbs` map of the noun table `KanbanNoun.task` into an alias-to-verb dictionary with `Dictionary(uniqueKeysWithValues:)` over `flatMap`. The same file already builds that inversion for the Trash verb in `trashSynonyms` (lines 43-47), from the same `KanbanNoun.task.verbs` table, with the same `Dictionary(uniqueKeysWithValues:)` shape. Two copies of one capability, both reading the noun table, can drift apart when one gains a fix or a guard. Extract one private helper that takes a list of verbs and returns the alias-to-verb map, for example `aliasMap(of verbs: [String], in noun: NounAliasTable) -> [String: String]`. Build `synonyms` and `trashSynonyms` from it. If `trashSynonyms` is kept as is, the helper can still serve the new code, which keeps one implementation of the inversion.
+- [x] `Sources/FoundationModelsKanban/GraphQL/KanbanNameRules.swift:32` `hand/correctness` — `synonyms` puts `putBack` → `restore` in `verbSynonyms` (from the shared aliases of `restore`). The name matcher of Extras reads only the first word of a mutation name as its verb (`NameMatcher.canonicalVerb(of:before:rules:)` gets `order.prefix(1)`), so the key `putBack` is never reached: `putBackColumn` gives no mutation. The doc comment (lines 28-30) says each alias of the table verbs gives that verb, and `divergence.md:1449` says `putBack` is not a verb synonym; the code and the two texts disagree. Leave out each alias of more than one word when the synonyms are built (or state it in the comment), and add a test that `putBackColumn` gives no mutation and `putBackTask` gives `restoreTask`.
+- [x] `Tests/FoundationModelsKanbanTests/GraphQL/TaskNounTests.swift:162` `hand/tests` — The change makes new names reach a restore, and no test covers them: `untrashTask`, `untrashTasks`, `putBackTask` (root field alias of the shared table), and `untrashColumn`, `untrashComment`, `untrashTag`, `untrashActor` (the global verb synonym `untrash` that `KanbanVerbs.synonyms` now derives). `verbAliases` here has no `untrash`, and `NameMatcherTests` (restore synonyms of each noun) and `TrashTests.restoreTaskNames` / `restoreTasksNames` were not changed. `divergence.md:1449` and `README.md:483-484` state these names. Add them to the name tests and to the execution tests of the Trash.
+- [x] `README.md:467` and `Documentation/kanban/SKILL.md:319` `hand/docs` — Both say that a cursor of another list gives `INVALID_CURSOR`, with no exception. This change records the known issue that a `searchTasks` cursor of one board runs on another board and gives no error (`divergence.md` §38, `TaskPageTests.rootSearchConforms`). The two docs must tell what really happens until the registry adds `search(list:)`: name the exception, or point to §38.

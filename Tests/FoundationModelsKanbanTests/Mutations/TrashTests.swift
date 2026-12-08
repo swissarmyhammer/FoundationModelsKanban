@@ -21,13 +21,15 @@ struct TrashTests {
     static let trashTaskNames = ["trashTask", "removeTask", "deleteTask", "rmTask", "delTask"]
 
     /// Each name that puts one task back from the Trash: the canonical name and the verbs that reach it.
-    static let restoreTaskNames = ["restoreTask", "undeleteTask", "unarchiveTask", "recoverTask"]
+    static let restoreTaskNames = [
+        "restoreTask", "untrashTask", "putBackTask", "undeleteTask", "unarchiveTask", "recoverTask",
+    ]
 
     /// Each name that moves a list of tasks to the Trash.
     static let trashTasksNames = ["trashTasks", "removeTasks", "deleteTasks", "rmTasks", "delTasks"]
 
     /// Each name that puts a list of tasks back from the Trash.
-    static let restoreTasksNames = ["restoreTasks", "undeleteTasks", "unarchiveTasks", "recoverTasks"]
+    static let restoreTasksNames = ["restoreTasks", "untrashTasks", "undeleteTasks", "unarchiveTasks", "recoverTasks"]
 
     /// The virtual tag of a task in the Trash.
     private static let trashedTag = "TRASHED"
@@ -182,6 +184,22 @@ struct TrashTests {
         #expect(response.contains(rewrite), "\(response)")
     }
 
+    /// Adds a node of each other noun to the fixture board: the empty column ``emptyColumn``, the tag ``tagSlug``, the
+    /// actor ``actorSlug``, and a comment on the fixture task.
+    ///
+    /// - Parameter fixture: The engine and the fixture task.
+    /// - Returns: The id of the comment.
+    private static func addOtherNodes(to fixture: (graph: KanbanGraph, task: ULID)) async throws -> String {
+        let setup = AddUpdateTaskTests.mutation(
+            of: ColumnActorTests.addColumnField(named: emptyColumn),
+            #"addTag(input: { name: "\#(tagSlug)" }) { id }"#,
+            #"addActor(input: { name: "\#(actorSlug)" }) { id }"#,
+            CommentTests.addComment(to: AddUpdateTaskTests.sigilRef(of: fixture.task))
+        )
+        let added = try KanbanGraphTests.data(of: await KanbanGraphTests.execute(setup, on: fixture.graph))
+        return try #require((added["addComment"] as? [String: Any])?["id"] as? String)
+    }
+
     // MARK: - The other nouns
 
     @Test(
@@ -194,17 +212,28 @@ struct TrashTests {
     func otherNounAliasReachesTrash(name: String, node: String) async throws {
         let directory = try TemporaryDirectory()
         let fixture = try ColumnActorTests.makeFixtureGraph(in: directory)
-        let setup = AddUpdateTaskTests.mutation(
-            of: ColumnActorTests.addColumnField(named: Self.emptyColumn),
-            #"addTag(input: { name: "\#(Self.tagSlug)" }) { id }"#,
-            #"addActor(input: { name: "\#(Self.actorSlug)" }) { id }"#,
-            CommentTests.addComment(to: AddUpdateTaskTests.sigilRef(of: fixture.task))
-        )
-        let added = try KanbanGraphTests.data(of: await KanbanGraphTests.execute(setup, on: fixture.graph))
-        let comment = try #require((added["addComment"] as? [String: Any])?["id"] as? String)
+        let comment = try await Self.addOtherNodes(to: fixture)
         let field = CommentTests.nodeField(name, naming: node.isEmpty ? comment : node, selecting: Self.trashedSelection)
         let response = try await CommentTests.run(field, on: fixture.graph)
         #expect(try KanbanGraphTests.object(named: name, in: response)["trashedAt"] is String, "\(response)")
+    }
+
+    @Test(
+        "untrashColumn, untrashComment, untrashTag, and untrashActor reach the restore of their noun",
+        arguments: [
+            ("untrashColumn", "trashColumn", emptyColumn), ("untrashComment", "trashComment", ""),
+            ("untrashTag", "trashTag", tagSlug), ("untrashActor", "trashActor", actorSlug),
+        ]
+    )
+    func otherNounUntrashReachesRestore(name: String, trash: String, node: String) async throws {
+        let directory = try TemporaryDirectory()
+        let fixture = try ColumnActorTests.makeFixtureGraph(in: directory)
+        let comment = try await Self.addOtherNodes(to: fixture)
+        let reference = node.isEmpty ? comment : node
+        _ = try await CommentTests.run(CommentTests.nodeField(trash, naming: reference), on: fixture.graph)
+        let field = CommentTests.nodeField(name, naming: reference, selecting: Self.trashedSelection)
+        let response = try await CommentTests.run(field, on: fixture.graph)
+        #expect(try KanbanGraphTests.object(named: name, in: response)["trashedAt"] is NSNull, "\(response)")
     }
 
     // MARK: - The filter key and the virtual tag

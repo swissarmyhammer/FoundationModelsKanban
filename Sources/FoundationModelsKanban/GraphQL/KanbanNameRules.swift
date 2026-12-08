@@ -26,25 +26,41 @@ private enum KanbanVerbs {
     ]
 
     /// The verb synonyms of a top-level mutation that the Rust kanban has and the general table does not: each alias
-    /// of a verb of ``tableVerbs`` in the noun table gives that verb, for example `done` gives `complete` and `label`
-    /// gives `tag`. The noun table is the one place of these aliases. The Rust alias `create` → `init` is in
-    /// ``nounSynonyms``, for the noun `board` only.
-    static let synonyms = Dictionary(
-        uniqueKeysWithValues: tableVerbs.flatMap { verb in
-            (KanbanNoun.task.verbs[verb] ?? []).map { alias in (alias, verb) }
-        }
-    )
+    /// of one word of a verb of ``tableVerbs`` in the noun table gives that verb, for example `done` gives `complete`,
+    /// `label` gives `tag`, and `untrash` gives `restore`. The noun table is the one place of these aliases. The Rust
+    /// alias `create` → `init` is in ``nounSynonyms``, for the noun `board` only.
+    static let synonyms = verbMap(of: tableVerbs)
 
     /// The nouns of a board that go to the Trash: their remove is `trash<Noun>` (decision of the user, 2026-12-07).
     private static let trashNouns = ["task", "column", "comment", "tag", "actor"]
 
     /// The verbs that give `trash` before a noun of ``trashNouns``: the aliases of `trash` in the noun table of a
     /// task, which are the verb `remove` of the contract and its general aliases.
-    private static let trashSynonyms = Dictionary(
-        uniqueKeysWithValues: (KanbanNoun.task.verbs[KanbanNoun.trashVerb] ?? []).map { verb in
-            (verb, KanbanNoun.trashVerb)
-        }
-    )
+    private static let trashSynonyms = verbMap(of: [KanbanNoun.trashVerb])
+
+    /// Gives the verb of each alias of one word of some verbs of the noun table ``KanbanNoun/task``.
+    ///
+    /// The name matcher of the toolkit reads only the first word of a mutation name as its verb, so an alias of more
+    /// than one word, for example `putBack`, can never be a verb synonym. It is not in the map. The noun table gives
+    /// such an alias with the noun as a root field alias, for example `putBackTask`.
+    ///
+    /// - Parameter verbs: The verbs of the noun table.
+    /// - Returns: The verb of each alias of one word, by the alias.
+    private static func verbMap(of verbs: [String]) -> [String: String] {
+        Dictionary(
+            uniqueKeysWithValues: verbs.flatMap { verb in
+                (KanbanNoun.task.verbs[verb] ?? []).filter(isOneWord).map { alias in (alias, verb) }
+            }
+        )
+    }
+
+    /// Tells if a verb alias is one word: it has only lowercase letters, so lowerCamelCase gives it no second word.
+    ///
+    /// - Parameter alias: The alias, in lowerCamelCase.
+    /// - Returns: `true` for one word.
+    private static func isOneWord(_ alias: String) -> Bool {
+        alias.allSatisfy(\.isLowercase)
+    }
 
     /// The verb synonyms of a top-level mutation for one noun. The schema has `initBoard` and no `addBoard`, so
     /// `createBoard` and `newBoard` give `initBoard` (divergence.md Q11). A noun of ``trashNouns`` has `trash<Noun>`

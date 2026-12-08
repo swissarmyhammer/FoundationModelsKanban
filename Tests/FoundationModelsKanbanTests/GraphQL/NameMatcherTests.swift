@@ -146,6 +146,7 @@ struct NameMatcherTests {
             ("doneTask", "completeTask"), ("finishTask", "completeTask"), ("closeTask", "completeTask"),
             ("labelTask", "tagTask"), ("unlabelTask", "untagTask"), ("undeleteTask", "restoreTask"),
             ("unarchiveTask", "restoreTask"), ("recoverTask", "restoreTask"), ("undeleteTag", "restoreTag"),
+            ("untrashTask", "restoreTask"), ("putBackTask", "restoreTask"),
             ("boardInit", "initBoard"),
             ("tag_edit", "updateTag"), ("createTasks", "addTask"),
         ]
@@ -160,10 +161,17 @@ struct NameMatcherTests {
             ("undeleteColumn", "restoreColumn"), ("undeleteActor", "restoreActor"),
             ("undeleteComment", "restoreComment"), ("unarchiveColumn", "restoreColumn"),
             ("recoverActor", "restoreActor"), ("recoverComment", "restoreComment"), ("unarchiveTag", "restoreTag"),
+            ("untrashColumn", "restoreColumn"), ("untrashComment", "restoreComment"), ("untrashTag", "restoreTag"),
+            ("untrashActor", "restoreActor"),
         ]
     )
     func restoreSynonymsGiveRestoreOfEachNoun(name: String, expected: String) {
         #expect(Self.mutationMatch(for: name) == .found(canonical: expected))
+    }
+
+    @Test("putBack is no verb synonym: putBackColumn gives no mutation, and only the root field alias putBackTask exists")
+    func putBackColumnGivesNoMutation() {
+        #expect(Self.mutationMatch(for: "putBackColumn") == .notFound)
     }
 
     @Test(

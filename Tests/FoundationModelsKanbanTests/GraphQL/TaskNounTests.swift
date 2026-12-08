@@ -161,7 +161,7 @@ struct TaskNounTests {
     /// Each verb alias of the endpoint, and the verb that it gives.
     static let verbAliases = [
         ("done", "complete"), ("finish", "complete"), ("close", "complete"), ("label", "tag"), ("unlabel", "untag"),
-        ("undelete", "restore"), ("unarchive", "restore"), ("recover", "restore"),
+        ("untrash", "restore"), ("undelete", "restore"), ("unarchive", "restore"), ("recover", "restore"),
     ]
 
     @Test("The noun table has each verb alias of the endpoint", arguments: verbAliases)
@@ -172,6 +172,11 @@ struct TaskNounTests {
     @Test("The noun table gives the restore verb the aliases of the shared Trash, before the aliases of the board")
     func restoreAliasesStartWithSharedTrash() {
         #expect(KanbanNoun.task.verbs["restore"] == ["untrash", "putBack", "undelete", "unarchive", "recover"])
+    }
+
+    @Test("An alias of more than one word, putBack, is not a verb synonym, because the name matcher reads one word")
+    func putBackIsNoVerbSynonym() {
+        #expect(GraphQLNameRules.kanban.verbSynonyms["putBack"] == nil)
     }
 
     @Test("The name rules give the verb of each verb alias of the noun table", arguments: verbAliases)
