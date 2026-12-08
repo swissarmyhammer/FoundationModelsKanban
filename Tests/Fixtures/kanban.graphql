@@ -501,6 +501,11 @@ type ColumnPage {
   The cursor of the next page, for the argument after. Null on the last page.
   """
   nextCursor: String
+
+  """
+  The count of the items of the whole list that match the request, on each page.
+  """
+  total: Int
 }
 
 """One page of the actors of a board, in the order of their ids."""
@@ -512,6 +517,11 @@ type ActorPage {
   The cursor of the next page, for the argument after. Null on the last page.
   """
   nextCursor: String
+
+  """
+  The count of the items of the whole list that match the request, on each page.
+  """
+  total: Int
 }
 
 """One page of the tags of a board, in the order of their ids."""
@@ -523,6 +533,11 @@ type TagPage {
   The cursor of the next page, for the argument after. Null on the last page.
   """
   nextCursor: String
+
+  """
+  The count of the items of the whole list that match the request, on each page.
+  """
+  total: Int
 }
 
 """One page of the virtual tags."""
@@ -534,6 +549,11 @@ type VirtualTagPage {
   The cursor of the next page, for the argument after. Null on the last page.
   """
   nextCursor: String
+
+  """
+  The count of the items of the whole list that match the request, on each page.
+  """
+  total: Int
 }
 
 """
@@ -547,6 +567,11 @@ type BoardPage {
   The cursor of the next page, for the argument after. Null on the last page.
   """
   nextCursor: String
+
+  """
+  The count of the items of the whole list that match the request, on each page.
+  """
+  total: Int
 }
 
 """
@@ -741,6 +766,11 @@ type TaskPage {
   The metadata keys of the filter that no task of the list has. They tell why a page is empty, so only an empty first page with a filter has them.
   """
   unknownKeys: [String!]!
+
+  """
+  The count of the items of the whole list that match the request, on each page.
+  """
+  total: Int
 }
 
 """One task that a search found."""
@@ -761,6 +791,11 @@ type TaskSearchPage {
   The metadata keys of the query that no task has. They tell why a page is empty.
   """
   unknownKeys: [String!]!
+
+  """
+  The count of the tasks that match the query and the filter, on each page.
+  """
+  total: Int
 }
 
 """The type of a node."""
@@ -810,6 +845,11 @@ type ChangePage {
   The cursor of the next page, for the argument after. Null on the last page.
   """
   nextCursor: String
+
+  """
+  The count of the items of the whole list that match the request, on each page.
+  """
+  total: Int
 }
 
 """
@@ -1006,6 +1046,11 @@ type TimelineEntryPage {
   The cursor of the next page, for the argument after. Null on the last page.
   """
   nextCursor: String
+
+  """
+  The count of the items of the whole list that match the request, on each page.
+  """
+  total: Int
 }
 
 """The field of a task that holds a stored link."""
@@ -1084,6 +1129,11 @@ type LinkCheckPage {
   The cursor of the next page, for the argument after. Null on the last page.
   """
   nextCursor: String
+
+  """
+  The count of the items of the whole list that match the request, on each page.
+  """
+  total: Int
 }
 
 """The caller of a call."""
@@ -1544,7 +1594,7 @@ input RestoreTasksInput {
 }
 
 """The input of emptyTrash."""
-input EmptyTrashInput {
+input EmptyTrashTasksInput {
   """
   The tasks to remove for good: full ids or short ids. Each one must be in the Trash. An id of a column, a tag, or an actor gives NOT_PURGEABLE. Leave it out, as in input: {}, to remove each task and comment in the Trash of the board.
   """
@@ -2393,7 +2443,7 @@ type Mutation {
     """
     The input object of the call. Its type tells what each field does. The input is required: a call that sets no field sends input: {}.
     """
-    input: EmptyTrashInput!
+    input: EmptyTrashTasksInput!
   ): EmptyTrashPayload
 
   """

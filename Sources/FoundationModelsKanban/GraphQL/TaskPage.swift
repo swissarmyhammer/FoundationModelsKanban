@@ -18,6 +18,11 @@ struct TaskPage: Sendable {
     /// The metadata keys of the filter that no task of the list has. Only an empty first page with a filter has them
     /// (`SearchQuery.listPage` of the registry).
     let unknownKeys: [String]
+
+    /// The count of the tasks of the whole list that the filter keeps (`Page.total` of the toolkit). The list counts
+    /// them before it cuts the page, so the value is never `nil`. The optional type makes the GraphQL field nullable,
+    /// as the shared page type has it.
+    let total: Int?
 }
 
 extension TaskPage {
@@ -75,7 +80,9 @@ extension TaskPage {
         } catch let error as PageError {
             throw KanbanError.page(error)
         }
-        self.init(items: page.items.map(\.task), nextCursor: page.nextCursor, unknownKeys: page.unknownKeys)
+        self.init(
+            items: page.items.map(\.task), nextCursor: page.nextCursor, unknownKeys: page.unknownKeys,
+            total: page.total)
     }
 }
 

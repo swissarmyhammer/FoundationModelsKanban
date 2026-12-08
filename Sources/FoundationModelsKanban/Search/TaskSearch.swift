@@ -54,10 +54,11 @@ struct TaskSearch: Sendable {
     /// The catalog gets the tasks of the view first. A virtual tag of a task can depend on a related board, which only
     /// the view of the call has. The searcher indexes only the tasks that changed.
     ///
-    /// The filter only tests: each task must pass it, also each plain word in it, and it does not rank. The registry
-    /// applies it before the rank and the limit, so the page is full when enough tasks pass. The cursor holds the two
-    /// queries and the list of the board (``list(of:)``), so a cursor of another board gives `INVALID_CURSOR`.
-    /// `unknownKeys` has the keys of the two queries.
+    /// The page is the standard page of the registry (`MetadataSearcher.searchPage`), the one form of the standard
+    /// `search` field of a catalog group. The filter only tests: each task must pass it, also each plain word in it,
+    /// and it does not rank. The registry applies it before the rank and the limit, so the page is full when enough
+    /// tasks pass. The cursor holds the two queries and the list of the board (``list(of:)``), so a cursor of another
+    /// board gives `INVALID_CURSOR`. `unknownKeys` has the keys of the two queries.
     ///
     /// - Parameters:
     ///   - query: The query of the call.
@@ -75,28 +76,25 @@ struct TaskSearch: Sendable {
         first: Int,
         after: String?
     ) async throws -> TaskSearchPage {
-        let cursor = after.flatMap(SearchCursor.init)
-        if after != nil, cursor == nil {
-            throw KanbanError.page(.invalidCursor)
-        }
         await update(from: view)
         do {
-            let page = try await searcher.search(
+            let page = try await searcher.searchPage(
                 query: query.query,
                 filter: filter?.query,
-                limit: first,
-                snippet: nil,
-                cursor: cursor,
-                list: Self.list(of: view)
-            )
+                first: first,
+                after: after,
+                list: Self.list(of: view),
+                snippet: nil
+            ).map(\.item)
             let tasks = Dictionary(uniqueKeysWithValues: view.liveTasks.map { task in (task.id.text, task) })
             return TaskSearchPage(
-                items: page.hits.compactMap { hit in tasks[hit.id].map(TaskHit.init(task:)) },
-                nextCursor: page.next?.description,
-                unknownKeys: page.unknownKeys
+                items: page.items.compactMap { item in tasks[item.id].map(TaskHit.init(task:)) },
+                nextCursor: page.nextCursor,
+                unknownKeys: page.unknownKeys,
+                total: page.total
             )
-        } catch is SearchCursorMismatch {
-            throw KanbanError.page(.invalidCursor)
+        } catch let error as PageError {
+            throw KanbanError.page(error)
         } catch let error as SearchQueryError {
             throw KanbanError.query(error)
         }
@@ -122,6 +120,10 @@ struct TaskSearchPage: Sendable {
 
     /// The metadata keys of the query that no task has.
     let unknownKeys: [String]
+
+    /// The count of the tasks that match the query and the filter: `Page.total` of the page of the registry. The
+    /// optional type makes the GraphQL field nullable, as the shared page type has it.
+    let total: Int?
 }
 
 /// One task that a search found, as the GraphQL `TaskHit` type (plan.md §6.4, result). It has no score.

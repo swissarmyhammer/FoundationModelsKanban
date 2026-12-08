@@ -1223,6 +1223,7 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
                 Field(GraphQLPage.itemsField, at: \.items).description(SchemaDescription.pageItems)
                 Field(GraphQLPage.nextCursorField, at: \.nextCursor).description(SchemaDescription.pageNextCursor)
                 Field("unknownKeys", at: \.unknownKeys).description(SchemaDescription.listUnknownKeys)
+                Field(GraphQLPage.totalField, at: \.total).description(SchemaDescription.pageTotal)
             }
             .description(SchemaDescription.taskPage)
             Type(TaskHit.self) {
@@ -1233,6 +1234,7 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
                 Field("items", at: \.items).description(SchemaDescription.searchItems)
                 Field("nextCursor", at: \.nextCursor).description(SchemaDescription.searchNextCursor)
                 Field("unknownKeys", at: \.unknownKeys).description(SchemaDescription.searchUnknownKeys)
+                Field(GraphQLPage.totalField, at: \.total).description(SchemaDescription.searchTotal)
             }
             .description(SchemaDescription.taskSearchPage)
         }
@@ -1362,8 +1364,8 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
         ]
     }
 
-    /// Gives the GraphQL type of a page of the toolkit (``Page``, ``GraphQLPage``): `<Item>Page` with `items` and
-    /// `nextCursor`.
+    /// Gives the GraphQL type of a page of the toolkit (``Page``, ``GraphQLPage``): `<Item>Page` with `items`,
+    /// `nextCursor`, and `total`.
     ///
     /// - Parameters:
     ///   - item: The Swift type of the items.
@@ -1378,6 +1380,7 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
         Graphiti.`Type`(Page<Item>.self, as: GraphQLPage.typeName(itemType: itemType)) {
             Field(GraphQLPage.itemsField, at: \.items).description(SchemaDescription.pageItems)
             Field(GraphQLPage.nextCursorField, at: \.nextCursor).description(SchemaDescription.pageNextCursor)
+            Field(GraphQLPage.totalField, at: \.total).description(SchemaDescription.pageTotal)
         }
         .description(description)
     }

@@ -249,6 +249,18 @@ struct TaskPageTests {
         #expect(plain["unknownKeys"] as? [String] == [])
     }
 
+    @Test("tasks gives in total the count of the whole list that the filter keeps, on a page of fewer tasks")
+    func totalOfList() async throws {
+        let directory = try TemporaryDirectory()
+        let graph = try await Self.makeGraph(in: directory)
+        let response = try await KanbanGraphTests.execute(
+            ##"{ board { tasks(filter: "#\##(Self.tag)", first: 3) { total } } }"##, on: graph)
+        await graph.close()
+        let board = try KanbanGraphTests.object(named: "board", in: response)
+        let tasks = try #require(board["tasks"] as? [String: Any], "\(response)")
+        #expect(tasks[GraphQLPage.totalField] as? Int == Self.addedTitles.count)
+    }
+
     // MARK: - History
 
     @Test("history gives the newest changes, and after gives the older changes with no change two times")

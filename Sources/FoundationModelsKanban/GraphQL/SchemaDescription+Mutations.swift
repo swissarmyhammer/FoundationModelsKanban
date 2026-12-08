@@ -228,10 +228,10 @@ extension SchemaDescription {
         dependency on a removed task does not stop a task.
         """
 
-    /// The `EmptyTrashInput` type (divergence.md §39).
+    /// The `EmptyTrashTasksInput` type (divergence.md §39).
     static let emptyTrashInput = "The input of emptyTrash."
 
-    /// The `ids` field of `EmptyTrashInput` (divergence.md §39).
+    /// The `ids` field of `EmptyTrashTasksInput` (divergence.md §39).
     static let emptyTrashIDs = """
         The tasks to remove for good: full ids or short ids. Each one must be in the Trash. An id of a column, a tag, \
         or an actor gives NOT_PURGEABLE. Leave it out, as in input: {}, to remove each task and comment in the Trash \

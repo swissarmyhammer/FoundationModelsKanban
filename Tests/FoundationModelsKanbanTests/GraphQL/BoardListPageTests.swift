@@ -109,36 +109,45 @@ struct BoardListPageTests {
 
     // MARK: - The virtual tags
 
-    @Test("virtualTags gives each virtual tag on the default page, in the order of the cases, with no cursor")
-    func virtualTagsDefaultPage() async throws {
+    @Test("virtualTags passes the page check of the toolkit for a list shorter than a page")
+    func virtualTagsConform() async throws {
+        let directory = try TemporaryDirectory()
+        let graph = try await Self.makeGraph(in: directory)
+        let problems = await GraphQLPageConformance.problems(
+            ofList: "virtualTags", on: BoardFieldEndpoint(graph: graph, field: "virtualTags"), id: "name",
+            otherLists: Self.otherLists)
+        await graph.close()
+        #expect(problems == [])
+    }
+
+    @Test("virtualTags gives each virtual tag on the default page, in the order of the cases")
+    func virtualTagsOrder() async throws {
         let directory = try TemporaryDirectory()
         let graph = try await Self.makeGraph(in: directory)
         let page = try await Self.page(of: "virtualTags", selecting: "name", on: graph)
         await graph.close()
         #expect(page.ids == VirtualTag.allCases.map(\.rawValue))
-        #expect(page.nextCursor == nil)
     }
 
-    @Test("virtualTags in pages of 3 follows nextCursor to the end and gives each tag one time")
-    func virtualTagsWalk() async throws {
+    @Test("virtualTags gives in total the count of each virtual tag, on a page of fewer tags")
+    func virtualTagsTotal() async throws {
         let directory = try TemporaryDirectory()
         let graph = try await Self.makeGraph(in: directory)
-        let names = try await Self.walk("virtualTags", size: 3, selecting: "name", on: graph)
+        let response = try await KanbanGraphTests.execute("{ board { virtualTags(first: 1) { total } } }", on: graph)
         await graph.close()
-        #expect(names == VirtualTag.allCases.map(\.rawValue))
+        let board = try KanbanGraphTests.object(named: "board", in: response)
+        let page = try #require(board["virtualTags"] as? [String: Any], "\(response)")
+        #expect(page[GraphQLPage.totalField] as? Int == VirtualTag.allCases.count)
     }
 
-    @Test(
-        "virtualTags gives INVALID_PAGE_SIZE for first 0 and INVALID_CURSOR for a text that is not a cursor",
-        arguments: [("first: 0", PageError.pageSizeBelowOne), (#"after: "no cursor""#, .invalidCursor)]
-    )
-    func virtualTagsErrors(arguments: String, error: PageError) async throws {
+    @Test("virtualTags gives INVALID_CURSOR for a text that is not a cursor")
+    func virtualTagsTextThatIsNoCursor() async throws {
         let directory = try TemporaryDirectory()
         let graph = try await Self.makeGraph(in: directory)
         let codes = try await TaskPageTests.codes(
-            of: "{ board { virtualTags(\(arguments)) { items { name } } } }", on: graph)
+            of: #"{ board { virtualTags(after: "no cursor") { items { name } } } }"#, on: graph)
         await graph.close()
-        #expect(codes == [error.code])
+        #expect(codes == [PageError.invalidCursor.code])
     }
 
     // MARK: - The cursor of another list

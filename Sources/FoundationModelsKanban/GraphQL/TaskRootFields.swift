@@ -10,7 +10,7 @@ extension KanbanResolver {
     ///   board gives no view, for example a related board that cannot be read.
     func tasks(context: KanbanContext, arguments: TasksArguments) async throws -> TaskPage {
         try await readableBoard(arguments.board, context: context).tasks(context: context, arguments: arguments)
-            ?? TaskPage(items: [], nextCursor: nil, unknownKeys: [])
+            ?? TaskPage(items: [], nextCursor: nil, unknownKeys: [], total: 0)
     }
 
     /// Resolves `Query.task` (catalog contract): `Board.task` of the board that `board` names, or of the current board.
@@ -36,7 +36,7 @@ extension KanbanResolver {
     ///   board gives no view.
     func searchTasks(context: KanbanContext, arguments: SearchTasksArguments) async throws -> TaskSearchPage {
         try await readableBoard(arguments.board, context: context).searchTasks(context: context, arguments: arguments)
-            ?? TaskSearchPage(items: [], nextCursor: nil, unknownKeys: [])
+            ?? TaskSearchPage(items: [], nextCursor: nil, unknownKeys: [], total: 0)
     }
 
     /// Gives the board of a root field that must not give `null` (catalog contract: `<Noun>Page!`). A board that gives

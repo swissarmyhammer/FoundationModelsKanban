@@ -96,9 +96,9 @@ struct KanbanOperationToolTests {
     /// The problems of the column `.trash` of the catalog contract that later steps of the Trash correct, each with
     /// its reason (card ^36r4bnk). The test fails when one of them goes away, so that the list then gets shorter.
     ///
-    /// - `trashID` of `restore task`: no `trashID` parameter will come. It is the same exception as the input field of
-    ///   `restoreTask` (``trashExceptions``): a node has one copy in the Trash, so a trash id selects nothing. The row
-    ///   moves to the exceptions with the tool, at the second half of step 3 of the coordinator.
+    /// - `trashID` of `restore task`: no `trashID` parameter will come, for the reason of the stated omission of the
+    ///   input field of `restoreTask` (``noTrashIDReason``). A stated omission covers an input field only, so the
+    ///   parameter of the tool stays here until the tool goes (card ^66wzwkh).
     /// - `uncovered`: the board has no layers, so no lower copy of a task can show after a trash. The field waits for
     ///   a decision of the coordinator.
     /// - `empty trash`: the tool gets no new operation until the coordinator decides (hold of 2026-12-08). The
@@ -109,12 +109,15 @@ struct KanbanOperationToolTests {
         "The tool has no operation empty trash.",
     ]
 
-    /// The problems of the column `.trash` that the board states as exceptions, by the problem, with the reason
-    /// (decision of the coordinator, 2026-12-08). The shared check has no `exceptions:` for a row of the contract, so
-    /// the test states them. `trashID` of `Task` is an output field only.
-    static let trashExceptions = [
-        "The field Mutation.restoreTask has no input field trashID.":
-            "A node has one copy in the Trash, so a trash id selects nothing."
+    /// The reason why `restoreTask` has no input field `trashID` (decision of the coordinator, 2026-12-08). `trashID`
+    /// of `Task` is an output field only.
+    static let noTrashIDReason = "A node has one copy in the Trash, so a trash id selects nothing."
+
+    /// The `op` choices that a model sees (`ModelOperationName` of Extras): the noun of the tool is `kanban`, so only
+    /// `run kanban` drops its noun, and each operation of the noun `task` keeps it.
+    static let modelOps = [
+        "list tasks", "show task", "search tasks", "add task", "edit task", "trash task", "restore task", "tag task",
+        "untag task", "run",
     ]
 
     @Test("The tool and the endpoint conform to the catalog contract of the noun task")
@@ -123,10 +126,44 @@ struct KanbanOperationToolTests {
         let tool = try await Self.makeTool(in: directory)
         let problems = await GraphQLCatalogConformance.problems(
             tool: tool.operationTool, endpoint: tool.graph, rules: .kanban, noun: KanbanNoun.task,
-            columns: [.search, .trash], hostMakesKey: true)
+            columns: [.search, .trash], hostMakesKey: true,
+            omittedInputs: [
+                GraphQLCatalogOmittedInput(field: "restoreTask", input: "trashID", reason: Self.noTrashIDReason)
+            ])
         await tool.graph.close()
-        #expect(problems.filter { problem in Self.trashExceptions[problem] == nil } == Self.pendingTrashProblems)
-        #expect(Set(problems).isSuperset(of: Self.trashExceptions.keys))
+        #expect(problems == Self.pendingTrashProblems)
+    }
+
+    @Test("The group kanban and the tool pass the group check of the noun task, with the stated omission of trashID")
+    func groupConforms() async throws {
+        let directory = try TemporaryDirectory()
+        let tool = try await Self.makeTool(in: directory)
+        let problems = await GraphQLCatalogGroupConformance.problems(
+            group: tool.graph.catalogGroup, tool: tool, noun: KanbanNoun.task, columns: KanbanGraph.catalogColumns,
+            hostMakesKey: true,
+            omittedInputs: [GraphQLCatalogOmittedInput(field: "restore", input: "trashID", reason: Self.noTrashIDReason)])
+        await tool.graph.close()
+        #expect(problems == [])
+    }
+
+    @Test("The op choices of the tool are the model forms: run for run kanban, and the task operations with their noun")
+    func modelOpChoices() async throws {
+        let directory = try TemporaryDirectory()
+        let tool = try await Self.makeTool(in: directory)
+        let schema = String(decoding: try JSONEncoder().encode(tool.parameters), as: UTF8.self)
+        await tool.graph.close()
+        let choices = Self.modelOps.map { op in #""\#(op)""# }
+        #expect(choices.allSatisfy(schema.contains) && !schema.contains(#""run kanban""#))
+    }
+
+    @Test("The input of emptyTrash has the name of the unified namespace, EmptyTrashTasksInput")
+    func emptyTrashInputName() async throws {
+        let directory = try TemporaryDirectory()
+        let tool = try await Self.makeTool(in: directory)
+        let lines = GraphQLCatalogGroupConformance.diagnostics(
+            group: tool.graph.catalogGroup, tool: tool, noun: KanbanNoun.task)
+        await tool.graph.close()
+        #expect(lines.filter { line in line.contains("EmptyTrashInput") } == [])
     }
 
     @Test("Each operation that changes something has a first sentence, and no read-only operation has a write verb")

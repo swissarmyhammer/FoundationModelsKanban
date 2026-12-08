@@ -13,8 +13,9 @@ extension MutationName {
 /// The GraphQL names of the types of `emptyTrash`: the shared names of `docs/SHARED-SURFACES.md` of
 /// FoundationModelsExtras.
 private enum EmptyTrashTypeName {
-    /// The `input` type.
-    static let input = "EmptyTrashInput"
+    /// The `input` type: `EmptyTrash<Nouns>Input` of the unified namespace, with the plural of the noun `task`, so
+    /// that it does not clash with the input of `emptyTrash` of another group in the one schema of a host.
+    static let input = "EmptyTrashTasksInput"
 
     /// The type of the answer.
     static let payload = "EmptyTrashPayload"
@@ -26,7 +27,7 @@ private enum EmptyTrashTypeName {
 /// (divergence.md §39). The `input` is required, as rule 7 asks of each mutation, and each field is optional, so
 /// `input: {}` removes each task and comment in the Trash of the current board. The board has no layers, so the input
 /// has no `layer`. The shared table of Extras gives `id` as an alias of `ids`.
-private struct EmptyTrashInput: TargetBoardInput {
+private struct EmptyTrashTasksInput: TargetBoardInput {
     /// The tasks to remove for good: full URIs or short forms, in any order, or `nil` for each task and comment in the
     /// Trash of the board. Each task must be in the Trash.
     let ids: [NodeID]?
@@ -66,7 +67,7 @@ extension KanbanResolver {
     ///   then runs again after the load, and the response of that run replaces this error.
     fileprivate func emptyTrash(
         context: KanbanContext,
-        arguments: InputArguments<EmptyTrashInput>
+        arguments: InputArguments<EmptyTrashTasksInput>
     ) async throws -> EmptyTrashPayload? {
         let input = arguments.input
         let changed = try await context.runMutation(named: MutationName.emptyTrash, on: .named(input.board)) {
@@ -162,7 +163,7 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
     /// - Returns: This builder, for method chaining.
     func addEmptyTrashMutation() -> Self {
         add {
-            Input(EmptyTrashInput.self, as: EmptyTrashTypeName.input) {
+            Input(EmptyTrashTasksInput.self, as: EmptyTrashTypeName.input) {
                 InputField("ids", at: \.ids).description(SchemaDescription.emptyTrashIDs)
                 Self.makeTargetBoardField()
             }

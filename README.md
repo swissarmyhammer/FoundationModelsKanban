@@ -179,8 +179,9 @@ let nodeChanges = try await graph.execute(query: """
 a host gives to a model. It has the operations of a task (`list tasks`,
 `show task`, `search tasks`, `add task`, `edit task`, `trash task`,
 `restore task`, `tag task`, `untag task`) and `run kanban`, which runs one
-GraphQL document. The tool has no operation that empties the Trash: a model
-runs `emptyTrash` with `run kanban`. `trash task` moves a task to the Trash, and `remove task`,
+GraphQL document. The noun of the tool is `kanban`, so the model sees the `op`
+choice `run` for `run kanban`, and the tool accepts the two forms. The tool has
+no operation that empties the Trash: a model runs `emptyTrash` with `run`. `trash task` moves a task to the Trash, and `remove task`,
 `delete task`, `rm task`, and `del task` are its other names. `untrash task`,
 `putBack task`, `undelete task`, `unarchive task`, and `recover task` are other
 names of `restore task`, and `label task` and `unlabel task` are other names of
@@ -210,6 +211,42 @@ version `2`, and the scope `sessionFolder`. A host gives it to a client, with th
 `GraphQLViewer` of the client in each `execute` and `subscribe` call. There is
 one kind of connection: a client with a valid token has full access. A call with
 a viewer and a call with no viewer reach each board.
+
+`KanbanOperationTool` is also a `GraphQLCatalogGroupProviding` of
+FoundationModelsExtras. Its `graphQLGroups` is a list of one:
+`KanbanGraph.catalogGroup`, the group `kanban` of the one GraphQL endpoint that a
+host composes (Extras `docs/SHARED-SURFACES.md`, "The unified namespace"). The
+group has the form `catalog`, and its noun is `task`. Each field of the group
+runs a root field of `KanbanGraph`, so the endpoint and its schema do not
+change:
+
+| Group field | Root field of the endpoint |
+|---|---|
+| `query { kanban { list } }` | `tasks` |
+| `query { kanban { show } }` | `task` |
+| `query { kanban { search } }` | `searchTasks` |
+| `query { kanban { cursor } }` | `cursor` |
+| `mutation { kanban { add } }` | `addTask` |
+| `mutation { kanban { update } }` | `updateTask` |
+| `mutation { kanban { trash } }` | `trashTask` |
+| `mutation { kanban { restore } }` | `restoreTask` |
+| `mutation { kanban { emptyTrash } }` | `emptyTrash` |
+| `subscription { kanbanChanged }` | `changes` |
+
+- Each other root field is a field of the group. The group declares its verb
+  and its noun. A field of the noun `task` has its verb as its name: `move`,
+  `complete`, `assign`, `unassign`, `tag`, `untag`, `copy`, and `reject`, for
+  example `mutation { kanban { move(input: { id, column }) { id } } }`. Each
+  other field keeps its name, for example `query { kanban { board { name } } }`
+  and `mutation { kanban { addColumn(input: { name }) { id } } }`. `trashTasks`
+  and `restoreTasks` take a list, so they are not the standard `trash` and
+  `restore`, and `moveTasks` keeps its name, because `move` is `moveTask`.
+- Each field keeps the optional `board` argument of its root field. No `board`
+  reads the current board.
+- The group has no `enable`, no `disable`, no `remove`, and no `diagnostics`.
+- The group gives this engine for each session. The scope is `sessionFolder`,
+  so the host makes the group of its one schema with its own map from a session
+  to the engine of its folder (`GraphQLCatalogGroup.with(endpoint:)`).
 
 ### 4. Code mode
 
@@ -461,7 +498,9 @@ A search takes the same syntax in `query`:
 The `tasks` fields (of the board, a column, an actor, and a tag),
 `searchTasks`, `history`, `Task.timeline`, the `columns`, `actors`, `tags`, and
 `virtualTags` of the board, `boards`, and `checkLinks` give a page of 10 items:
-`items` and `nextCursor`. The lists of a task, for example `comments`, `tags`,
+`items`, `nextCursor`, and `total`, the count of the items of the whole list
+that match the filter (for `searchTasks`, the query and the filter), on each
+page. The lists of a task, for example `comments`, `tags`,
 `dependsOn`, and `blockedBy`, are plain lists.
 Give `first` for another size; there is no maximum, so a caller that needs the
 whole list gives a larger `first` in one call. Give the `nextCursor` of a page
@@ -500,7 +539,10 @@ time when the node went to the Trash.
 
 `emptyTrash(input: { ids, board })` removes the tasks and the comments in the
 Trash of one board for good, and gives `EmptyTrashPayload { count ids }`. The
-`input` is required, and each of its fields is optional. It cannot be undone:
+`input` is required, and each of its fields is optional. Its type is
+`EmptyTrashTasksInput`, the name `EmptyTrash<Nouns>Input` of the unified
+namespace, so a document with a variable writes
+`mutation($input: EmptyTrashTasksInput!) { emptyTrash(input: $input) { count } }`. It cannot be undone:
 `undoChange` never reverses it. With no `ids`, for example
 `emptyTrash(input: {})`, it removes each task in the Trash with its comments,
 and each comment in the Trash. With `ids` (`id` is an alias), it removes only

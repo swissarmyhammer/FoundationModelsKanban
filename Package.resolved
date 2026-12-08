@@ -16,7 +16,7 @@
       "location" : "git@github.com:swissarmyhammer/FolderWatch.git",
       "state" : {
         "branch" : "main",
-        "revision" : "3ffa3410f2b6987384a1f85229765f6f78343380"
+        "revision" : "33b82eb76225a3d9e42f650f83bf471617b63b74"
       }
     },
     {
@@ -52,7 +52,7 @@
       "location" : "git@github.com:swissarmyhammer/FoundationModelsExtras.git",
       "state" : {
         "branch" : "main",
-        "revision" : "25d493e3b7acee9a44b4c7e3320bd5d2a5f9d55a"
+        "revision" : "376065eb66df8c39454778399455c5bdfaf7097d"
       }
     },
     {
@@ -79,7 +79,7 @@
       "location" : "git@github.com:swissarmyhammer/FoundationModelsMetadataRegistry.git",
       "state" : {
         "branch" : "main",
-        "revision" : "136be3b53deba2c775db8f9e8bcc253d1c97534c"
+        "revision" : "7b6da5ae82a568791d1425aac9418a09a0bc24dd"
       }
     },
     {
