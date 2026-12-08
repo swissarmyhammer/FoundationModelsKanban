@@ -34,8 +34,12 @@ comments:
   id: 01m99tc6akcexppte2bhe01gy8
   text: '2026-12-08: the measurement for this card is in the comment above, and the coordinator has it. Lane E''s code part (Extras `PageList` in place of our own list key) is now in lane F (^k2df97n): the Extras pin 97e4e5f made `list:` required, so lane F did it. The branch `lane/pages-8` is dropped. The search cursor defect that the shared check found is marked as a known issue in lane F, until the registry adds `search(list:)`. This card waits for the coordinator''s decision on the pages of these lists.'
   timestamp: 2026-12-08T03:15:24.115479+00:00
-position_column: todo
-position_ordinal: '8780'
+- actor: claude-code
+  id: 01m9ap6ygxm3ftezxb8jq800kg
+  text: '2026-12-08, the user''s decision (through the coordinator): "remember pagination is a parameter and should be standardized. ten was suggested as a default, not a fixed number so agents can ask for more." So these lists ARE pages with the one standard page parameters (Extras PageRequest: first, after), default ten; a caller that needs the whole list asks a larger size in one call. Shared page code and check only; no maximum of our own. Built in lane/pages8 (worktree FoundationModelsKanban-lanes/pages8). Send KanbanViewKit the SDL lines when it is on main.'
+  timestamp: 2026-12-08T11:21:52.413431+00:00
+position_column: doing
+position_ordinal: '8180'
 title: Pages for Board.columns, actors, tags, virtualTags, Query.boards and checkLinks
 ---
 Card 8 of the design of the task operations. After the cutover, not in it (coordinator, 2026-12-07). These are lists, so the page rule applies, but a board view needs them all. First measure the cost of the second read for each view, and give it to the coordinator.

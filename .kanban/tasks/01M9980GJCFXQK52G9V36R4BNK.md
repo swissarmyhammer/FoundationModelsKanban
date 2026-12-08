@@ -275,8 +275,71 @@ comments:
     - Wrong / open: an edit of the old tag that sorts AFTER the new create (by id) is read as part of the new node, because a fold by id cannot tell which lineage a non-create event belongs to unless each event names its create (an `of: <create id>` envelope field, a format change); two Macs that both make the same slug after the purge give two creates, which the fold merges into one node (the same as today without a purge); a "create" is a convention (first set of the node), so a manual line that edits a missing node also starts a node.
     - Exact form would need: each column/tag event to carry the id of its create event (or the purge to bump a per-slug generation that each later event records). Without that, the rule is right for creates at any clock and for late edits that sort before the new create.
   timestamp: 2026-12-08T05:40:57.208992+00:00
-position_column: review
-position_ordinal: '80'
+- actor: claude-code
+  id: 01m9a2q0m1kvcwv23mf0585a1q
+  text: |-
+    ### commit — changed
+    - evidence: lane/T2 b521295 "fix(trash): the findings of the second review of emptyTrash" (on e7f4a8b), pushed. 6 findings ticked.
+    - next: the coordinator decides the column/tag purge rule (proposal above), the doctor line, `layer`, filtered feeds; then /review.
+  timestamp: 2026-12-08T05:41:07.329098+00:00
+- actor: claude-code
+  id: 01m9a2qqw1qc1ae4n0pbgrqq36
+  text: |-
+    T2 at b521295 on `lane/T2`. The full run gives 2147 tests in 181 suites passed, 1 known issue. All 26 findings of the two reviews are fixed. The results are nullable, on Extras fcc36a2.
+    It waits for the coordinator on:
+    1. Columns and tags in the purge: (a) the `last` rule, as built now; (b) the incarnation rule, which is not exact without a change of the file format; (c) never purge them. The proposal is (c).
+    2. The home of the doctor line.
+    3. `layer`: the proposal is to leave it out.
+    4. Filtered feeds: the proposal is that a purge matches by the `type:` of a removed id.
+    After the decision on (1): a third, short review of that change, then main and the lines to KanbanViewKit.
+  timestamp: 2026-12-08T05:41:31.137068+00:00
+- actor: claude-code
+  id: 01m9aq67f5pyd5tk2hhgqg290j
+  text: |-
+    T2 decisions of the coordinator (2026-12-08), being built on lane/T2:
+    1. emptyTrash removes ONLY tasks and comments. The column/tag purge (referenced-set search, `last` rule, `wroteAgain`, `removedLogs`) is gone; the record is `{ref, txns}`; each event of a purged ref is purged at any id. An id in `ids` that names no task but a column, a tag, or an actor (live or trashed) gives NOT_PURGEABLE (new code, named in the SDL description) and writes nothing.
+    2. `layer`: Extras builds the Trash parameters from `columns.parts([layer], ifContains: .layer)`; Kanban states `[.search, .trash]` (no `.layer`), so the shared check asks for `ids` only on emptyTrash and accepts the input with no `layer`.
+    3. `{board}`: covered by EmptyTrashTests.boardFieldNamesBoard.
+    4. Filtered feeds were NOT built: a purged node had no update, so a filter dropped the emptyTrash change. Built now: ChangeFilter tests each purged id with `NodeSearchItem(purged:)` (ids + type); `removed` keeps only the matching ids.
+    5. Coordinator: `KanbanHost.purgedFiles(inFolder:) async throws -> [URL]`, one rule `PurgeRecord.returnedFiles(among:of:)` shared with the load's swift-log record.
+    6. New rule "no backward compatibility": removed the T2 purge rule for count-only transaction lines (and its test).
+    7. HOLD: the `empty trash` tool operation is removed from lane/T2; b521295 pushed as `lane/T2-tool` keeps it. The conformance test lists "The tool has no operation empty trash." as pending.
+  timestamp: 2026-12-08T11:38:57.381459+00:00
+- actor: claude-code
+  id: 01m9aqnx8x2bcf52ddb387r9q8
+  text: 'Registry for the registry step (2026-12-08): main 1c5f597 has `nouns:` (`.trashIsAList`, INVALID_QUERY); f653f8b has `listPage`, which fills `unknownKeys`; 26fcbdd has (1) the key `id` for each item, with the display name under `SearchMetadata.Key.name`, and (2) `SearchMetadata.noun(_:id:name:)`, which gives `<noun>.id`, `<noun>.name` and `<noun>` (it matches the name or the id). Use it for references of a task (column, actors, tags) in the search metadata. The cursor change (`list: PageList? = nil`) is in progress. Pin ONE time, when its id comes.'
+  timestamp: 2026-12-08T11:47:31.229034+00:00
+- actor: claude-code
+  id: 01m9avmv95cx8nh8227f2f6e89
+  text: |-
+    ### implement — changed
+    - evidence: lane/T2 7d62ba9 "fix(trash)!: emptyTrash removes only tasks and comments; the tool waits for a decision", pushed (b521295..7d62ba9). `/tmp/sah-build swift test` → "Test run with 2149 tests in 181 suites passed after 75.796 seconds with 1 known issue." (TaskPageTests searchTasks, unchanged). RED seen first for keep/restore column+tag, NOT_PURGEABLE, only-tasks payload, filtered history by type, purgedFiles of a returned file.
+    - lane/T2-tool = b521295 (keeps the `empty trash` tool operation).
+    - Public API: `public nonisolated func purgedFiles(inFolder folder: URL) async throws -> [URL]` on KanbanHost.
+    - next: /review of b521295..7d62ba9.
+  timestamp: 2026-12-08T12:56:50.725644+00:00
+- actor: claude-code
+  id: 01m9aw2ebyebc32ebby1kjjq6j
+  text: |-
+    ### review — findings (T2 decisions, b521295..7d62ba9, lane/T2)
+    - evidence: `review sha b521295..7d62ba9` → 0 findings (0 confirmed, 2 refuted); the code-hygiene rules could not read the 4 files that exist only on lane/T2, so the reviewer read them in the worktree. Hand review against the 7 decisions: 2 findings: SchemaDescription.swift:99 (the shared `updateFilter` text tells `Change.updates(filter:)` that it keeps ids in `Change.removed` and keeps a change, which that field does not do), EmptyTrashTests.swift:234 (NOT_PURGEABLE has no test for an actor id, a live column or tag id, or a list with a trashed task and a column id). Decisions 1-6 are correct in the code; the docs are correct except the first finding. No build or test run in this pass.
+    - next: /implement the 2 open items on lane/T2, then /review again.
+  timestamp: 2026-12-08T13:04:16.254374+00:00
+- actor: claude-code
+  id: 01m9ax7kdn95kg384rc0bayfkm
+  text: |-
+    ### implement — changed (the 2 findings of the third review)
+    - evidence: lane/T2 8899f02 "fix(trash): the findings of the third review of emptyTrash" + 69cc748 "test(trash): NOT_PURGEABLE for an actor in the Trash too", pushed (7d62ba9..69cc748). Full run at 8899f02: `/tmp/sah-build swift test` → "Test run with 2150 tests in 181 suites passed after 42.835 seconds with 1 known issue." (TaskPageTests searchTasks, unchanged). 69cc748 adds one test case only: `/tmp/sah-build swift test --filter EmptyTrashTests` → "Test run with 43 tests in 1 suite passed after 1.545 seconds."
+    - SchemaDescription.swift:99: `updateFilterRule` (shared), `updateFilter` (history, changes: with the Change.removed clauses), `changeUpdatesFilter` (Change.updates: without them); golden SDL line 749 recorded again.
+    - EmptyTrashTests: `unpurgeableIDGivesNotPurgeable` over a column and a tag in the Trash, an actor in the Trash, a live actor, a live column, a live tag; `trashedTaskAndColumnKeepTask` (ids [task in the Trash, column] → NOT_PURGEABLE, writes nothing, task log file stays).
+    - Both findings ticked.
+  timestamp: 2026-12-08T13:24:33.845932+00:00
+- actor: claude-code
+  id: 01m9axnee8q2sdm7vyzt1nh6km
+  text: 'T2 is on main at 69cc748 (fast-forward of lane/T2). Full run on main: 2150 tests in 181 suites passed, with 1 known issue. The worktree and lane/T2 are removed. lane/T2-tool (the held `empty trash` operation) stays, and ^66wzwkh deletes it. Still open on this card: the registry step (live-only search index, `nouns: "tasks"`, `listPage`, INVALID_QUERY, `trashID`, newest-first by `Trash.isNewer`, `SearchMetadata.noun`, and removal of the search known issue). It waits for the registry''s `search(list:)` id.'
+  timestamp: 2026-12-08T13:32:07.496667+00:00
+position_column: todo
+position_ordinal: '9480'
 title: 'Trash: trash, restore and empty trash for the nouns of a board'
 ---
 Decision of the user (2026-12-07), from the coordinator. The Mac metaphor of a Trash:
@@ -382,3 +445,20 @@ Checked and correct: the purge record is appended (fsync) before any file remova
 - [x] `Sources/FoundationModelsKanban/Tool/Commit.swift:338` — `writtenTransaction` counts each related board with patches as a write of the run transaction. `emptyTrash(input: { board: "<a related board>" })` alone writes only the `emptyTrash` transaction of that board, so `extensions.txn` names the run transaction, which no line has, and which is not the `txn` of the change in the feed. Count a related board as a write of the run only when it kept an event of the run transaction, else give its `emptyTrash` transaction, and add a test with `board` of a related board.
 
 Checked and correct: the fixed point of `checkTransactions` ends (a larger record only makes more transactions complete, and the merge keeps the larger `last` and the union of `txns`, so the record only grows) and gives one result in each order of files (sets, and a merge that does not depend on order); the count rule cannot make an incomplete transaction look complete, because `txns` holds only transactions that had a line in the node (except the same-document case of the finding at `Commit.swift:1080`), and `written` is a set, so a purged file that is still there counts one time; `Map.withSortedKeys` changes no stored meaning, no BoardStamp (it hashes file stamps, not lines) and no client output (no JSON property reaches a client); it fixes only the key order of an object in a line that the engine encodes again from a read (a copied line of `collectBoards`), which had no fixed order before; `FileEventLogWriter` has no removal of its own, so production calls `EventLog.removeLog(of:)` as in 262083e; the tests `countTransactionWithPurgedFileApplies`, `heldPurgeRecordDoesNotApply` and `remadeInSameDocumentIsLive` each fail with their rule turned off (read by hand). The old `add purged` form of 262083e is no longer read; 262083e was never on main, so no board has it. Filtered run: `/tmp/sah-build swift test --filter "EmptyTrashTests|TrashDependencyTests|LiveGraphApplyTests|UndeleteCycleTests"` → 51 tests in 4 suites passed.
+
+## Review Findings (2026-12-08 06:57)
+
+> Scope: `review sha b521295..7d62ba9` (the third, short review of T2: the decisions of the coordinator of 2026-12-08, branch `lane/T2`) — reviewed the diffs only — lines this change added or modified. 21 file(s) reviewed, 4 not reviewed. The engine found 0 findings (0 confirmed, 2 refuted). The engine ran in the main checkout, so the code-hygiene rules (disallowed-constructs, function-length, idioms, magic-numbers, missing-docs) found no file for `Derived/TrashPurge.swift`, `Events/PurgeRecord.swift`, `GraphQL/EmptyTrashMutation.swift` and `EmptyTrashTests.swift`; the reviewer read these files in the worktree `FoundationModelsKanban-lanes/T2`.
+
+> 4 file(s) not reviewed — no validator matched:
+> - `Documentation/kanban/SKILL.md` — no validator matches this file
+> - `README.md` — no validator matches this file
+> - `Tests/Fixtures/kanban.graphql` — no validator matches this file
+> - `divergence.md` — no validator matches this file
+
+### Checks of the reviewer (2026-12-08 06:57, by hand in the worktree, against the 7 decisions)
+
+- [x] `Sources/FoundationModelsKanban/GraphQL/SchemaDescription.swift:99` — `SchemaDescription.updateFilter` is the description of three `filter` arguments: `Board.history`, `Subscription.changes`, and `Change.updates` (`Change.swift`, `addChangeTypes`; `Tests/Fixtures/kanban.graphql:749`). The new sentence "its id stays in Change.removed when its id and its type match, for example type:task, and a change stays when an update or such an id stays" is true only for `history` and `changes` (`ChangeFilter.applied(to:readingNodesOf:)`). `Change.updates(filter:)` (`Change.updates(context:arguments:)`) filters only the updates: it does not change `Change.removed`, and it does not remove a change. So the SDL text of `Change.updates(filter:)` says what the code does not do (decision 7). Give `Change.updates` a description without the clauses about `Change.removed` and about a change that stays (put them only in the descriptions of `history` and `changes`), and record the SDL golden file again.
+- [x] `Tests/FoundationModelsKanbanTests/Mutations/EmptyTrashTests.swift:234` — `NOT_PURGEABLE` is tested only with the id of a column or a tag IN THE TRASH (`trashedColumnAndTag`). Decision 1 and divergence.md §39 say that the id of an actor, and the id of a live column or tag, also give `NOT_PURGEABLE` and write nothing (`Graph.unpurgeableTypes` holds `.actor`, and `namesUnpurgeableNode` resolves with `includingTombstones: true`). No test gives an actor id, the id of a live column or tag, or a list with a task in the Trash and a column id (the case in which "writes nothing" means that the task is not purged). Add these cases (an actor in the Trash, a live actor, a live column, a live tag) to the parameterized test, and one test with `ids: [<task in the Trash>, <column>]` that checks `NOT_PURGEABLE` and that the log file of the task is still there.
+
+Checked and correct: (1) `purgeRefs` gives only tasks and comments; no search of referenced columns and tags is left; a column and a tag in the Trash keep their files and come back with restore (`keepsTrashedColumnAndTag`, `restoresAfterEmptyTrash`); `input: {}` gives only tasks and comments in `count` and `ids` (`emptyInputGivesOnlyTasks`); an actor is never removed; `NOT_PURGEABLE` is checked before the task refs, and the error goes through `runWritingNothing`. (2) `EmptyTrashInput` has `ids` and `board`, no `layer`; `emptyTrash(input: EmptyTrashInput!)`. (3) `ChangeFilter.applied` tests each purged id with `NodeSearchItem(purged:)` (full URI and local ref as `id`, `type` = `pathSegment`, the same value as a live node); `removed` = kept trashed ids + kept purged ids; `History` and `ChangeFeed` both call `applied`. (4) `KanbanHost.purgedFiles(inFolder:)` and the load's swift-log record both call `PurgeRecord.returnedFiles(among:of:)`; it writes nothing and prints nothing. (5) `EmptyTrash` operation, its description and `AnyOperation(EmptyTrash.self)` are gone; the conformance test lists "The tool has no operation empty trash."; the tool description, README.md and SKILL.md send a model to `emptyTrash` through `run kanban`. (6) `last`, `refsMadeOnce`, `removes(_:)`, `wroteAgain`, `removedLogs` and the count-only purge rule are gone, with no reader of the old form; each event of a purged ref is purged at any id (`PurgedLogs.emptied`, `LiveGraph.adopt`). (7) README.md, SKILL.md, divergence.md §39, the schema descriptions of `emptyTrash`, `EmptyTrashInput.ids` and `EmptyTrashPayload`, and the SDL golden file say what the code does, in ASD-STE100 Simplified Technical English, except the finding at `SchemaDescription.swift:99`. No build or test was run in this pass (the implement step reports 2149 tests in 181 suites passed, 1 known issue).

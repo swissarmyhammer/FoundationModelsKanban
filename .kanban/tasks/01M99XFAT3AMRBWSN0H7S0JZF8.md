@@ -1,8 +1,17 @@
 ---
 assignees:
 - claude-code
-position_column: todo
-position_ordinal: '8980'
+comments:
+- actor: claude-code
+  id: 01m9anvpsb5hebegycb46ppswz
+  text: '2026-12-08 05:15 CST: the proposal (b) went to the coordinator again. It changes the user''s text, so it waits for the user''s answer; the 15-minute rule does not apply.'
+  timestamp: 2026-12-08T11:15:44.043621+00:00
+- actor: claude-code
+  id: 01m9apctd4v48gvbyrzx8fw6st
+  text: 'Closed by the user''s decision (2026-12-08): "again, there is no need for backward compatibility". No doctor --fix, no rewrite, no reader for the old form. A marker is read by the new tag rule only; one that points at no tag by the new rule is plain text.'
+  timestamp: 2026-12-08T11:25:04.804542+00:00
+position_column: done
+position_ordinal: ffe580
 title: 'Old boards: a tag marker whose key changed under the new tag rule'
 ---
 After ^3nj9ye9 (on main at d20ab0c), an OLD board can lose tags when it is read. An `#marker` in a description whose key changed under the new rule finds no tag, so the task loses that tag. Examples:
