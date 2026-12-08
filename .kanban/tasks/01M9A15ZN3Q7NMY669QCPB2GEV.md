@@ -56,8 +56,22 @@ comments:
     - evidence: `review sha ba1c250..258deaa` (run from the main checkout; the worktree shares the objects) → 2 findings (2 confirmed, 4 refuted): Sources/FoundationModelsKanban/GraphQL/TagMutations.swift:120, Tests/FoundationModelsKanbanTests/Tags/TagLookupTests.swift:116. Not reviewed (no validator matches): Documentation/kanban/SKILL.md, README.md, Tests/Fixtures/kanban.graphql. Five code-hygiene tool rules could not read TagLookupTests.swift, because the file is only in the worktree.
     - next: /implement the 2 findings in lane/tags2, then /review again
   timestamp: 2026-12-08T11:47:54.999196+00:00
-position_column: review
-position_ordinal: '8180'
+- actor: claude-code
+  id: 01m9aya6z70k8az0ym0qfvqanr
+  text: |-
+    ### implement — changed
+    - Coordinator decisions: the doctor line is dropped; the docs give the fixed order with no cause.
+    - The 2 review findings are fixed and ticked. addTag computes `idName` one time. `TagCompareRuleEndpointTests.tagNamesQuery` is the one shared query.
+    - I read the diffs of README.md, SKILL.md and kanban.graphql against rules A to C and STE, and corrected them. The README example is now `tag/c%23` (by id) and `tag/C%23` (by the decoded key). The order rule names the encoded key and the byte order. "A name names" is now "A name gives". "When no tag is found" is now "When the call finds no tag".
+    - evidence: commit 16c8037 on lane/tags2 (pushed). `/tmp/sah-build swift test` gives "Test run with 2109 tests in 181 suites passed after 102.142 seconds with 1 known issue."
+    - next: /review
+  timestamp: 2026-12-08T13:43:27.975510+00:00
+- actor: claude-code
+  id: 01m9ayv3kb8ntg5gkr085ps0wj
+  text: 'On main at 76767d2 (804c287 + 76767d2, rebased on dd8b30b). Full run of the rebased lane: 2162 tests in 183 suites passed, with 1 known issue. The worktree and lane/tags2 are removed. KanbanViewKit has the commit.'
+  timestamp: 2026-12-08T13:52:41.579412+00:00
+position_column: done
+position_ordinal: ffe680
 title: 'Tag lookup: a name-only form, and a fixed order when two tags have one key'
 ---
 From KanbanViewKit (2026-12-08), after ^3nj9ye9. Today `Graph.tagSlot(forReference:)` (Tags/TagID.swift:68) tries the exact id first, then the key of the text as a name, then the key of the decoded id. `tagSlot(forKey:)` gives the FIRST slot with the key, live or tombstoned.
@@ -93,5 +107,5 @@ Proposals, to the coordinator; do nothing until the decision:
 > ⚠️ tool rule 'code-hygiene/missing-docs-swift' declined an item — it judged the rest of the code, and this it could not judge:
 > missing-docs-swift found no file at Tests/FoundationModelsKanbanTests/Tags/TagLookupTests.swift, so its declarations are unread
 
-- [ ] `Sources/FoundationModelsKanban/GraphQL/TagMutations.swift:120` `reuse/reuse` — The `addTag` body computes `TagName(normalizing: TagID.name(ofID: text))` again in the else branch, although line 115 already computes that same value as `name` for the same `text`. The function derives the name of the id twice, and the two copies can drift apart. Compute the id's name once, as a separate `let idName = try TagName(normalizing: TagID.name(ofID: text))`, and use it both for the fallback `name` at line 115 and for `textName` at line 120. Or reuse `name` directly where the logic allows.
-- [ ] `Tests/FoundationModelsKanbanTests/Tags/TagLookupTests.swift:116` `reuse/reuse` — The new `tagNamesQuery` constant repeats the board tag-name query literal that `TagCompareRuleTests` already writes inline for the same purpose. The query now lives in two places in the same change set. Move the query to one shared constant, for example on `TagCompareRuleEndpointTests` or `KanbanGraphTests`, and have both suites refer to it. Do not add a third literal.
+- [x] `Sources/FoundationModelsKanban/GraphQL/TagMutations.swift:120` `reuse/reuse` — The `addTag` body computes `TagName(normalizing: TagID.name(ofID: text))` again in the else branch, although line 115 already computes that same value as `name` for the same `text`. The function derives the name of the id twice, and the two copies can drift apart. Compute the id's name once, as a separate `let idName = try TagName(normalizing: TagID.name(ofID: text))`, and use it both for the fallback `name` at line 115 and for `textName` at line 120. Or reuse `name` directly where the logic allows.
+- [x] `Tests/FoundationModelsKanbanTests/Tags/TagLookupTests.swift:116` `reuse/reuse` — The new `tagNamesQuery` constant repeats the board tag-name query literal that `TagCompareRuleTests` already writes inline for the same purpose. The query now lives in two places in the same change set. Move the query to one shared constant, for example on `TagCompareRuleEndpointTests` or `KanbanGraphTests`, and have both suites refer to it. Do not add a third literal.

@@ -38,6 +38,17 @@ comments:
   id: 01m9ap6ygxm3ftezxb8jq800kg
   text: '2026-12-08, the user''s decision (through the coordinator): "remember pagination is a parameter and should be standardized. ten was suggested as a default, not a fixed number so agents can ask for more." So these lists ARE pages with the one standard page parameters (Extras PageRequest: first, after), default ten; a caller that needs the whole list asks a larger size in one call. Shared page code and check only; no maximum of our own. Built in lane/pages8 (worktree FoundationModelsKanban-lanes/pages8). Send KanbanViewKit the SDL lines when it is on main.'
   timestamp: 2026-12-08T11:21:52.413431+00:00
+- actor: claude-code
+  id: 01m9aypz6t083j06zmp6sfbmgt
+  text: |-
+    Lane pages8 (worktree FoundationModelsKanban-lanes/pages8): the six lists are pages now (RED then GREEN on the new BoardListPageTests and BoardsPageTests, 8 tests). Discoveries:
+    - The shared code has no maximum size: `PageRequest.init(size:cursor:)` checks only `size >= 1` (Extras ListPaging.swift, PageRequest; its doc says "There is no largest size").
+    - `GraphQLPageConformance` checks only root query fields. For Board.columns/actors/tags the test wraps the engine in `BoardFieldEndpoint` (test target), which sends the field inside `board { }`.
+    - `GraphQLPageConformance` needs 11 items, and there are only 8 virtual tags (a fixed set). So the shared check cannot run on Board.virtualTags; it has its own tests (default page, pages of 3 to the end, errors, cursor of another list).
+    - `Page` of Extras has no public init and no map, so the item of a page must be the GraphQL item itself. checkLinks can hold the same link two times (one URL two times in a body), so `LinkCheck` got an `occurrence` count, and the page id is that count after the order text.
+    - `BoardKey(rootCommit:)` keeps only 12 digits, so the board fixture takes the end of the folder name (a UUID) as the key.
+    - `Query.boards` checks the cursor before the scan, so a cursor of another list (for example from the page check of `tasks`) costs no scan of the folder of the test folders.
+  timestamp: 2026-12-08T13:50:26.010773+00:00
 position_column: doing
 position_ordinal: '8180'
 title: Pages for Board.columns, actors, tags, virtualTags, Query.boards and checkLinks
