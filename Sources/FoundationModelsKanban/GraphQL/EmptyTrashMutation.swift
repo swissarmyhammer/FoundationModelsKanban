@@ -57,7 +57,8 @@ extension KanbanResolver {
     ///   - context: The context of the call.
     ///   - arguments: The tasks and the board. No `ids` gives each node in the Trash of the board.
     /// - Returns: The count and the id of each removed node. A Trash with nothing to remove writes nothing and gives
-    ///   the count 0.
+    ///   the count 0. The GraphQL field is nullable (Extras fcc36a2), so that an error gives `null` for this field
+    ///   only, and the other fields of the document keep their answers.
     /// - Throws: ``KanbanError/notInTrash(references:)`` when `ids` names a live task. The errors of
     ///   ``RefResolver/taskRefs(for:includingTombstones:)`` when `ids` names no task. Then the call writes nothing.
     ///   ``KanbanError/notFound(type:reference:)`` when the engine did not load the board of the field yet: the call
@@ -65,7 +66,7 @@ extension KanbanResolver {
     fileprivate func emptyTrash(
         context: KanbanContext,
         arguments: InputArguments<EmptyTrashInput>
-    ) async throws -> EmptyTrashPayload {
+    ) async throws -> EmptyTrashPayload? {
         let input = arguments.input
         let changed = try await context.runMutation(named: MutationName.emptyTrash, on: .named(input.board)) {
             work, resolver, time in
@@ -133,7 +134,7 @@ extension WorkingCopy {
 extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanContext {
     /// Adds `emptyTrash`, its `input` type, and the type of its answer (divergence.md §39). The shape is the shared
     /// shape of `docs/SHARED-SURFACES.md` of FoundationModelsExtras: the `input` is required with each field optional,
-    /// and the answer is not null.
+    /// and the answer is nullable, so that an error gives `null` for this field only.
     ///
     /// - Returns: This builder, for method chaining.
     func addEmptyTrashMutation() -> Self {

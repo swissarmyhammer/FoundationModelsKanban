@@ -90,14 +90,9 @@ struct UndeleteCycleTests {
     ///
     /// - Parameters:
     ///   - name: The name of the mutation field.
-    ///   - isNullable: Whether the type of the field can be null. `restoreTask` gives a task that is never null.
     ///   - field: The field, made from the tasks of the example.
     /// - Throws: An error when the example cannot be made, or a log cannot be read.
-    static func expectOneBoardCycle(
-        of name: String,
-        isNullable: Bool = true,
-        running field: (Example) -> String
-    ) async throws {
+    static func expectOneBoardCycle(of name: String, running field: (Example) -> String) async throws {
         let made = try await makeOneBoardExample()
         let root = made.directory.url
         let before = try Design.PortabilityTests.logTexts(inRepoAt: root)
@@ -105,8 +100,7 @@ struct UndeleteCycleTests {
             of: name,
             in: try await CommentTests.run(field(made.example), on: made.graph),
             giving: try cycle(of: made.example, showingC: try AddUpdateTaskTests.firstTaskRef(in: made.example.c)),
-            coded: "DEPENDENCY_CYCLE",
-            isNullable: isNullable
+            coded: "DEPENDENCY_CYCLE"
         )
         #expect(try Design.PortabilityTests.logTexts(inRepoAt: root) == before)
         try expectStillDeleted(made.example, inRepoAt: root)
@@ -143,8 +137,7 @@ struct UndeleteCycleTests {
 
     @Test("restoreTask of B after C depends on A gives DEPENDENCY_CYCLE, writes nothing, and B stays deleted")
     func undeleteThatClosesCycleIsRefused() async throws {
-        try await Self.expectOneBoardCycle(
-            of: MutationName.restoreTask, isNullable: false, running: Self.undeleteField(of:))
+        try await Self.expectOneBoardCycle(of: MutationName.restoreTask, running: Self.undeleteField(of:))
     }
 
     @Test("undo of the delete of B after C depends on A gives DEPENDENCY_CYCLE and writes nothing")
@@ -165,8 +158,7 @@ struct UndeleteCycleTests {
             of: MutationName.restoreTask,
             in: try await CommentTests.run(Self.undeleteField(of: example), on: app),
             giving: try Self.cycle(of: example, showingC: c),
-            coded: "DEPENDENCY_CYCLE",
-            isNullable: false
+            coded: "DEPENDENCY_CYCLE"
         )
         #expect(try Self.logTexts(of: repos) == before)
         try Self.expectStillDeleted(example, inRepoAt: repos.app)

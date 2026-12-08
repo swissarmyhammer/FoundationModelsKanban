@@ -33,12 +33,18 @@ struct PurgedNode: Hashable, Sendable {
         self.transactions = transactions
     }
 
-    /// Tells if the purge removed an event: an event of the node with an id up to ``last``.
+    /// The node types whose ref nothing makes again: a task and a comment have a ULID ref. Each event of such a purged
+    /// node is purged, at any id, so a late event from a second Mac, for example a restore or an edit, cannot bring the
+    /// node back (decision of the coordinator, 2026-12-08).
+    private static let refsMadeOnce: Set<PatchNodeType> = [.task, .comment]
+
+    /// Tells if the purge removed an event. For a task and a comment, each event of the node. For a column and a tag,
+    /// whose slug a new node can take again, each event of the node with an id up to ``last``.
     ///
     /// - Parameter event: An event of the node.
-    /// - Returns: `true` when the event was in the node when the purge removed it.
+    /// - Returns: `true` when the load reads the event as purged.
     func removes(_ event: Event) -> Bool {
-        event.id <= last
+        Self.refsMadeOnce.contains(event.patch.node.nodeType) || event.id <= last
     }
 
     /// Joins two records of one node, for example of a node that was purged, made again, and purged again.

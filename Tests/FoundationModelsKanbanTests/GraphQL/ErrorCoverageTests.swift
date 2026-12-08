@@ -204,8 +204,7 @@ struct ErrorCoverageTests {
         let deleteTodo = try Self.deleteTodoField()
         let response = try await Self.respond(toMutationOf: deleteTodo.field)
         let expected = deleteTodo.expected
-        try Self.expectFailure(
-            of: "trashColumn", in: response, giving: expected, coded: "COLUMN_NOT_EMPTY", isNullable: false)
+        try Self.expectFailure(of: "trashColumn", in: response, giving: expected, coded: "COLUMN_NOT_EMPTY")
     }
 
     @Test("DEPENDENCY_CYCLE comes back with its message, the path, and extensions.code")
@@ -330,16 +329,16 @@ struct ErrorCoverageTests {
     @Test("When the second of two mutation fields fails, the first writes its patches and returns its data")
     func firstFieldKeepsItsResultWhenSecondFails() async throws {
         let directory = try TemporaryDirectory()
-        let todo = KanbanGraphTests.todoColumn.localID ?? ""
-        let move = #"moveColumn(input: { id: "\#(todo)" }) { id }"#
-        let mutation = AddUpdateTaskTests.mutation(of: ColumnActorTests.addQA, move)
+        let deleteTodo = try Self.deleteTodoField()
+        let mutation = AddUpdateTaskTests.mutation(of: ColumnActorTests.addQA, deleteTodo.field)
         let response = try await ColumnActorTests.respond(to: mutation, onFixtureIn: directory)
         let added = try KanbanGraphTests.data(of: response)["addColumn"] as? [String: String]
         #expect(added == ["id": ColumnActorTests.id(of: ColumnActorTests.qaColumn)])
-        let expected = KanbanError.missingColumnPlacement(column: todo)
-        try Self.expectFailure(of: MutationName.moveColumn, in: response, giving: expected, coded: "MISSING_PLACEMENT")
+        let expected = deleteTodo.expected
+        try Self.expectFailure(of: "trashColumn", in: response, giving: expected, coded: "COLUMN_NOT_EMPTY")
         #expect(try ColumnActorTests.patches(of: ColumnActorTests.qaColumn, in: directory).map(\.node) == [
             ColumnActorTests.qaColumn,
         ])
+        #expect(try !ColumnActorTests.lastPatch(of: KanbanGraphTests.todoColumn, isDelete: true, in: directory))
     }
 }

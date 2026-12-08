@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 import ULID
 
@@ -34,15 +35,7 @@ struct EmptyTrashTests {
     ///   - key: The name of the list field as the call writes it. The default is the canonical `ids`.
     /// - Returns: The field.
     static func emptyTrashField(naming refs: [String], key: String = "ids") -> String {
-        "emptyTrash(input: { \(key): \(list(of: refs)) }) \(payloadSelection)"
-    }
-
-    /// Makes the GraphQL list of some refs, each in quotes.
-    ///
-    /// - Parameter refs: The refs as the call writes them.
-    /// - Returns: The list, for example `["^a", "^b"]`.
-    static func list(of refs: [String]) -> String {
-        "[" + refs.map { ref in #""\#(ref)""# }.joined(separator: ", ") + "]"
+        "emptyTrash(input: { \(key): \(AddUpdateTaskTests.list(of: refs)) }) \(payloadSelection)"
     }
 
     /// Gives the full URI of a node of the fixture board.
@@ -221,7 +214,7 @@ struct EmptyTrashTests {
         let fixture = try ColumnActorTests.makeFixtureGraph(in: directory)
         let other = try await Self.addTask(on: fixture.graph)
         let refs = [AddUpdateTaskTests.sigilRef(of: fixture.task), Self.uri(of: other)]
-        _ = try await CommentTests.run("trashTasks(input: { ids: \(Self.list(of: refs)) }) { id }", on: fixture.graph)
+        _ = try await CommentTests.run("trashTasks(input: { ids: \(AddUpdateTaskTests.list(of: refs)) }) { id }", on: fixture.graph)
         _ = try await CommentTests.run(Self.emptyTrashField(naming: [refs[0]]), on: fixture.graph)
         #expect(Self.hasLogFile(of: other, in: directory))
     }
@@ -297,7 +290,7 @@ struct EmptyTrashTests {
         let fixture = try ColumnActorTests.makeFixtureGraph(in: directory)
         let other = try await Self.addTask(on: fixture.graph)
         let refs = [AddUpdateTaskTests.sigilRef(of: fixture.task), Self.uri(of: other)]
-        let move = #"moveTasks(input: { id: \#(Self.list(of: refs)), column: "done" }) { id }"#
+        let move = #"moveTasks(input: { id: \#(AddUpdateTaskTests.list(of: refs)), column: "done" }) { id }"#
         _ = try await CommentTests.run(move, on: fixture.graph)
         _ = try await CommentTests.run(TaskOperationTests.taskField("trashTask", of: fixture.task), on: fixture.graph)
         _ = try await CommentTests.run(Self.emptyTrashField, on: fixture.graph)
@@ -490,6 +483,7 @@ struct EmptyTrashTests {
     ///   - files: The files of the transaction that the line records.
     ///   - ids: The source of the event id.
     ///   - log: The event log of the board.
+    ///   - isWritten: `true` to append the line, `false` to only make the event, for a line that comes later.
     /// - Returns: The event.
     @discardableResult
     static func append(
@@ -497,12 +491,15 @@ struct EmptyTrashTests {
         in txn: ULID,
         recording files: TransactionFiles?,
         mintingFrom ids: inout FixedULIDSource,
-        to log: EventLog
+        to log: EventLog,
+        writing isWritten: Bool = true
     ) throws -> Event {
         let event = Event(
             id: ids.makeULID(), txn: txn, ops: [KanbanGraphTests.fixtureOperation], at: KanbanGraphTests.time,
             actor: ReplayTests.actor, files: files, patch: patch)
-        try log.append(contentsOf: [event], toLogOf: patch.node)
+        if isWritten {
+            try log.append(contentsOf: [event], toLogOf: patch.node)
+        }
         return event
     }
 
@@ -602,7 +599,7 @@ struct EmptyTrashTests {
         let graph = try KanbanGraphTests.makeGraph(at: directory.url, writingLogsWith: writer)
         let other = try await Self.addTask(on: graph)
         let refs = [AddUpdateTaskTests.sigilRef(of: task), Self.uri(of: other)]
-        _ = try await CommentTests.run("trashTasks(input: { ids: \(Self.list(of: refs)) }) { id }", on: graph)
+        _ = try await CommentTests.run("trashTasks(input: { ids: \(AddUpdateTaskTests.list(of: refs)) }) { id }", on: graph)
         let response = try await CommentTests.run(Self.emptyTrashField, on: graph)
         await graph.close()
         let listed = try await KanbanGraphTests.response(
@@ -634,5 +631,146 @@ struct EmptyTrashTests {
         let events = try await SubscriptionTests.events(2, of: stream, afterChangeAt: directory.url)
         await fixture.graph.close()
         #expect(!events.joined().contains(Self.uri(of: .task(fixture.task))), "\(events)")
+    }
+
+    // MARK: - The second review
+
+    /// The step of the time of an event that a second Mac writes after each event of the tests.
+    private static let laterMacStep = 100_000
+
+    /// Makes an event of one patch with ids from a source.
+    ///
+    /// - Parameters:
+    ///   - patch: The patch.
+    ///   - ids: The source of the event id and of the transaction.
+    ///   - files: The files of the transaction that the line records.
+    /// - Returns: The event.
+    static func event(
+        of patch: PatchInput,
+        mintingFrom ids: inout FixedULIDSource,
+        recording files: TransactionFiles? = nil
+    ) -> Event {
+        Event(
+            id: ids.makeULID(), txn: ids.makeULID(), ops: [KanbanGraphTests.fixtureOperation], at: KanbanGraphTests.time,
+            actor: ReplayTests.actor, files: files, patch: patch)
+    }
+
+    @Test("A late edit of a purged task from a second Mac comes back by a merge, and the task stays purged")
+    func lateEventOfPurgedTaskStaysPurged() async throws {
+        let directory = try TemporaryDirectory()
+        let fixture = try await Self.trashedFixture(in: directory)
+        let log = EventLog(repositoryAt: directory.url)
+        let file = log.fileURL(for: .task(fixture.task))
+        let secondMacLines = try Data(contentsOf: file)
+        _ = try await CommentTests.run(Self.emptyTrashField, on: fixture.graph)
+        await fixture.graph.close()
+        var later = FixedULIDSource(at: ReplayTests.date(atStep: Self.laterMacStep))
+        let edit = Self.event(
+            of: try ReplayTests.titlePatch(setting: KanbanGraphTests.laterTitle, of: .task(fixture.task)),
+            mintingFrom: &later)
+        try secondMacLines.write(to: file)
+        try log.append(contentsOf: [edit], toLogOf: .task(fixture.task))
+        let loaded = try await BoardLoader(reading: log).load()
+        #expect(loaded.graph.slot(for: .task(fixture.task)).flatMap(loaded.graph.node(at:)) == nil)
+    }
+
+    @Test("A held transaction of a purged task and a task that stays applies when its missing file comes")
+    func heldTransactionOfPurgedTaskApplies() async throws {
+        let directory = try TemporaryDirectory()
+        var (task, ids) = try KanbanGraphTests.writeFixture(inRepoAt: directory.url)
+        let log = EventLog(repositoryAt: directory.url)
+        let stays = LocalRef.task(try KanbanGraphTests.writeTask(titled: "Stays", mintingFrom: &ids, to: log))
+        let trash = Self.event(of: try PatchInput(node: .task(task), delete: true), mintingFrom: &ids)
+        try log.append(contentsOf: [trash], toLogOf: .task(task))
+        let missing = LocalRef.task(ids.makeULID())
+        let files = TransactionFiles.named([.task(task), stays, missing])
+        let txn = ids.makeULID()
+        var lateLine: Event?
+        for ref in [LocalRef.task(task), stays, missing] {
+            let patch = try ReplayTests.titlePatch(setting: KanbanGraphTests.laterTitle, of: ref)
+            let event = try Self.append(
+                patch, in: txn, recording: files, mintingFrom: &ids, to: log, writing: ref != missing)
+            lateLine = ref == missing ? event : lateLine
+        }
+        let graph = try KanbanGraphTests.makeGraph(at: directory.url)
+        _ = try await CommentTests.run(Self.emptyTrashField, on: graph)
+        await graph.close()
+        try log.append(contentsOf: [try #require(lateLine)], toLogOf: missing)
+        let loaded = try await BoardLoader(reading: log).load()
+        #expect(try LiveGraphApplyTests.task(stays, in: loaded.graph).title == KanbanGraphTests.laterTitle)
+    }
+
+    /// A log writer that writes until its first append to `board.jsonl`, and then fails each later append and each
+    /// abort record, as a crash of the process after that append does.
+    final class CrashAfterBoardWriter: EventLogWriter, Sendable {
+        /// `true` after the first append to `board.jsonl`.
+        private let hasWrittenBoard = Mutex(false)
+
+        /// Appends events, or fails after the first append to `board.jsonl`.
+        ///
+        /// - Parameters:
+        ///   - events: The events.
+        ///   - ref: The local ref of the node.
+        ///   - log: The event log of the board.
+        func append(contentsOf events: [Event], toLogOf ref: LocalRef, in log: EventLog) throws(EventLogError) {
+            guard !hasWrittenBoard.withLock({ $0 }) else {
+                throw .fileSystem(path: log.fileURL(for: ref).path, detail: "The test crashes the process.")
+            }
+            try FileEventLogWriter().append(contentsOf: events, toLogOf: ref, in: log)
+            if ref == .board {
+                hasWrittenBoard.withLock { $0 = true }
+            }
+        }
+
+        /// Fails: the process crashed, so it writes no abort record.
+        ///
+        /// - Parameters:
+        ///   - txn: The transaction.
+        ///   - ref: The local ref of the node.
+        ///   - log: The event log of the board.
+        func appendAbort(of txn: ULID, toLogOf ref: LocalRef, in log: EventLog) throws(EventLogError) {
+            throw .fileSystem(path: log.fileURL(for: ref).path, detail: "The test crashes the process.")
+        }
+    }
+
+    @Test("A crash after the first board line of a document with emptyTrash leaves no purge on the disk")
+    func crashAfterBoardLineLeavesNoPurge() async throws {
+        let directory = try TemporaryDirectory()
+        let task = try KanbanGraphTests.writeFixture(inRepoAt: directory.url).task
+        let graph = try KanbanGraphTests.makeGraph(at: directory.url, writingLogsWith: CrashAfterBoardWriter())
+        let document = AddUpdateTaskTests.mutation(
+            of: #"updateBoard(input: { name: "\#(KanbanGraphTests.laterTitle)" }) { name }"#,
+            TaskOperationTests.taskField("trashTask", of: task), Self.emptyTrashField)
+        await #expect(throws: EventLogError.self) {
+            try await KanbanGraphTests.execute(document, on: graph)
+        }
+        await graph.close()
+        let loaded = try await BoardLoader(reading: EventLog(repositoryAt: directory.url)).load()
+        #expect(loaded.graph.slot(for: .task(task)).flatMap(loaded.graph.node(at:)) != nil)
+    }
+
+    @Test("After trashTask and emptyTrash in one document, the commit reads no file as changed")
+    func oneDocumentLeavesNoChangedFile() async throws {
+        let directory = try TemporaryDirectory()
+        let task = try KanbanGraphTests.writeFixture(inRepoAt: directory.url).task
+        var session = try await CommitTests.makeSession(of: EventLog(repositoryAt: directory.url))
+        let document = AddUpdateTaskTests.mutation(of: TaskOperationTests.taskField("trashTask", of: task), Self.emptyTrashField)
+        _ = try await ColumnActorTests.result(of: document, in: &session)
+        #expect(try session.live.changedRefs().isEmpty)
+    }
+
+    @Test("extensions.txn of emptyTrash of a related board is the txn of its change in the history of that board")
+    func relatedBoardEmptyTrashGivesItsTransaction() async throws {
+        let repos = try await CrossRepoFixture.SideBySide.make()
+        let app = try GitGraphFixture.makeGraph(at: repos.app)
+        let task = try await CrossRepoWriteTests.addLibTask(on: app)
+        _ = try await CommentTests.run(CommentTests.nodeField(MutationName.trashTask, naming: task), on: app)
+        let lib = try CrossRepoWriteTests.libKey()
+        let response = try await CommentTests.run(#"emptyTrash(input: { board: "\#(lib)" }) { count }"#, on: app)
+        let history = try await KanbanGraphTests.execute(
+            #"{ board(id: "\#(lib)") { history(first: 1) { items { txn } } } }"#, on: app)
+        await app.close()
+        let extensions = try #require(KanbanGraphTests.object(of: response)["extensions"] as? [String: Any])
+        #expect(history.contains(#""txn":"\#(try #require(extensions["txn"] as? String))""#), "\(history)")
     }
 }

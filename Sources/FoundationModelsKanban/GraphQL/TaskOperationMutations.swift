@@ -380,7 +380,7 @@ extension KanbanResolver {
     fileprivate func trashTask(
         context: KanbanContext,
         arguments: InputArguments<NodeReferenceInput<TrashTaskMutation>>
-    ) async throws -> TaskObject {
+    ) async throws -> TaskObject? {
         try await changeDeleted(to: true, ofType: .task, context: context, arguments)
     }
 
@@ -397,7 +397,7 @@ extension KanbanResolver {
     fileprivate func restoreTask(
         context: KanbanContext,
         arguments: InputArguments<NodeReferenceInput<RestoreTaskMutation>>
-    ) async throws -> TaskObject {
+    ) async throws -> TaskObject? {
         try await changeDeleted(to: false, ofType: .task, context: context, arguments)
     }
 }

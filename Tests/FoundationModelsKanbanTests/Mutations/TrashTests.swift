@@ -288,4 +288,16 @@ struct TrashTests {
         let tags = try #require(KanbanGraphTests.object(named: "trashTask", in: response)["virtualTags"] as? [String])
         #expect(tags.contains(Self.trashedTag), "\(response)")
     }
+
+    @Test("trashTask of an unknown id gives null for its field, and a second field that writes keeps its answer")
+    func failedTrashKeepsOtherAnswer() async throws {
+        let directory = try TemporaryDirectory()
+        let fixture = try ColumnActorTests.makeFixtureGraph(in: directory)
+        let document = AddUpdateTaskTests.mutation(
+            of: CommentTests.nodeField("trashTask", naming: "^zzzzzzz"), ColumnActorTests.addColumnField(named: Self.emptyColumn))
+        let response = try await KanbanGraphTests.execute(document, on: fixture.graph)
+        let data = try KanbanGraphTests.data(of: response)
+        #expect(data["trashTask"] is NSNull, "\(response)")
+        #expect(data[Self.emptyColumn] as? [String: String] == ["id": ColumnActorTests.id(of: .column(slug: Self.emptyColumn))])
+    }
 }

@@ -168,7 +168,7 @@ extension KanbanResolver {
     fileprivate func trashTag(
         context: KanbanContext,
         arguments: InputArguments<NodeReferenceInput<TrashTagMutation>>
-    ) async throws -> TagObject {
+    ) async throws -> TagObject? {
         try await changeDeleted(to: true, ofType: .tag, context: context, arguments)
     }
 
@@ -182,7 +182,7 @@ extension KanbanResolver {
     fileprivate func restoreTag(
         context: KanbanContext,
         arguments: InputArguments<NodeReferenceInput<RestoreTagMutation>>
-    ) async throws -> TagObject {
+    ) async throws -> TagObject? {
         try await changeDeleted(to: false, ofType: .tag, context: context, arguments)
     }
 }

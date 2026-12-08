@@ -482,8 +482,7 @@ of that board. No `board` reads the current board:
 { tasks(filter: "#bug") { items { id title } nextCursor } }
 ```
 
-`trashTask(input: { id })` moves a task to the Trash and gives the task, never
-null, and
+`trashTask(input: { id })` moves a task to the Trash, and
 `trashTasks(input: { ids })` does the same for a list (`id` is an alias of
 `ids`). `restoreTask` and `restoreTasks` put the tasks back. `removeTask`,
 `deleteTask`, `removeTasks`, and `deleteTasks` are aliases of the trash, and
