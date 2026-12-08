@@ -106,13 +106,14 @@ extension BoardQuery? {
     ///
     /// - Parameters:
     ///   - item: The item of the node.
-    ///   - showsTrash: `true` when the default query does not apply, so a task in the Trash can pass.
+    ///   - showsTrash: `true` when no default applies, so a task in the Trash can pass. The query then uses
+    ///     `SearchQuery.matches(_:)`, the one test of the registry with no Trash default. With a default query, the
+    ///     registry also hides an item in the Trash.
     /// - Returns: `true` when the node passes. With no query, only the default query applies.
     func matches(_ item: NodeSearchItem, showingTrash showsTrash: Bool = false) -> Bool {
-        let defaultQuery = showsTrash ? nil : BoardQuery.defaultQuery
         guard let query = self?.query else {
-            return defaultQuery?.matches(item) ?? true
+            return showsTrash || BoardQuery.defaultQuery.matches(item)
         }
-        return query.matches(item, defaultQuery: defaultQuery)
+        return showsTrash ? query.matches(item) : query.matches(item, defaultQuery: BoardQuery.defaultQuery)
     }
 }
