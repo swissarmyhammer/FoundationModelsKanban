@@ -47,9 +47,6 @@ enum KanbanFieldAliases {
         refAliases(ofType: type) + ["slug", "name"]
     }
 
-    /// The aliases of the page size of a list: `limit`, the name of the page size in the model tool (catalog contract).
-    private static let pageSize = ["limit"]
-
     /// The aliases of the column of a task.
     static let column = ["state", "status", "lane", "col", "columnId", "to", "toColumn"]
 
@@ -214,8 +211,8 @@ enum KanbanFieldAliases {
     /// name can be the bare verb (EXTRAS-9 rule 7): `undo` names `undoChange`.
     private static let byType: [String: [String: [String]]] = [
         // `find` is an alias of the search on each noun (catalog contract). The noun table gives `findTasks` at the
-        // root, and this gives it in `board { … }`.
-        "Board": ["searchTasks": ["findTasks"]],
+        // root, and this gives the same aliases in `board { … }`.
+        "Board": ["searchTasks": KanbanNoun.searchFieldAliases],
         "Task": [
             "column": ["status", "state", "lane"],
             "timeline": ["history", "activity", "events", "log", "taskHistory"],
@@ -288,7 +285,9 @@ enum KanbanFieldAliases {
     ]
 
     /// The aliases of the arguments of each field, by the coordinate `Type.field`. A mutation has no argument but
-    /// `input`, so the aliases of its fields are in ``byType``, by the name of its `input` type.
+    /// `input`, so the aliases of its fields are in ``byType``, by the name of its `input` type. A list in pages takes
+    /// the page aliases of the shared noun table (``KanbanNoun/pageArguments``), and the search of tasks takes its
+    /// aliases from the same table (``KanbanNoun/searchArguments``).
     private static let byField: [String: [String: [String]]] = [
         "Query.board": ["id": ["path", "board", "key", "repo"]],
         "Query.checkLinks": ["boards": linkBoards],
@@ -297,13 +296,13 @@ enum KanbanFieldAliases {
         "Board.column": ["id": itemAliases(ofType: "column")],
         "Board.actor": ["id": itemAliases(ofType: "actor")],
         "Board.tag": ["id": itemAliases(ofType: "tag")],
-        "Board.tasks": ["first": pageSize, "after": ["cursor"]],
-        "Board.searchTasks": ["query": ["text", "q"], "first": pageSize, "after": ["cursor"]],
-        "Board.history": ["first": pageSize, "after": ["cursor"]],
-        "Column.tasks": ["first": pageSize, "after": ["cursor"]],
-        "Actor.tasks": ["first": pageSize, "after": ["cursor"]],
-        "Tag.tasks": ["first": pageSize, "after": ["cursor"]],
-        "Task.timeline": ["first": pageSize, "after": ["cursor"]],
+        "Board.tasks": KanbanNoun.pageArguments,
+        "Board.searchTasks": KanbanNoun.searchArguments,
+        "Board.history": KanbanNoun.pageArguments,
+        "Column.tasks": KanbanNoun.pageArguments,
+        "Actor.tasks": KanbanNoun.pageArguments,
+        "Tag.tasks": KanbanNoun.pageArguments,
+        "Task.timeline": KanbanNoun.pageArguments,
     ]
 
     /// The alias tables of the public schema, for the toolkit name rewrite.

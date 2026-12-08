@@ -15,6 +15,42 @@ comments:
   id: 01m99npsg7wqchyt2vfh428pk7
   text: 'Scope change (2026-12-08): Extras K1 is on main at 97e4e5f. This lane pins Extras to exactly 97e4e5f. It takes the trash verbs and their aliases from `makeCatalog(…, trash: true)`, and removes Kanban''s own lines for them. It moves only the verbs that K1 does not give into the noun table. It removes `pendingVerbAliasProblems` and the filter in `conforms()`: `problems == []`. `emptyTrash` stays for Trash T2.'
   timestamp: 2026-12-08T01:53:48.551538+00:00
+- actor: claude-code
+  id: 01m99pc6ewx3xqkpfhfvskkynr
+  text: |-
+    Brief change from the coordinator: pin Extras to 97e4e5f (K1), take trash verbs from makeCatalog(…, trash: true), drop pendingVerbAliasProblems.
+    - Pinned: Package.resolved Extras d5228b8 -> 97e4e5f0c46140d012651b108f9ab1615cafe25b; `swift package resolve` moved no other package.
+    - K1 also gives tag:[label], untag:[unlabel] and restore:[untrash, putBack]. So Kanban adds only complete:[done, finish, close] and undelete/unarchive/recover after the shared restore aliases.
+    - NounAliasTable.Search is still internal at 97e4e5f; FieldAliases reads the shared table's Query.tasks / Query.searchTasks arguments and rootFields instead.
+    - 97e4e5f changed ListPaging.page (new `list: PageList` param) and PageCursor(list:). Kanban did not compile (TaskTimeline.swift). Adapted: Kanban's own PageList struct removed; an extension of Extras' PageList with init(kind:parts:); the key prefix in order values removed (the shared check replaces it); TaskTimeline cursor passes list.key.
+    - Lost the first RED run output (piped through head, and the build failed anyway on the paging change).
+  timestamp: 2026-12-08T02:05:29.948873+00:00
+- actor: claude-code
+  id: 01m99tavbzmk3czbv26zhzb7bw
+  text: |-
+    ### implement — stuck
+    - evidence: filtered runs `/tmp/sah-build swift test --filter "TaskPageTests|KanbanOperationToolTests|TaskNounTests|NameMatcherTests|AliasTableTests|TrashTests|NameRewriteTests|TaskTimelineTests"`. All pass except one: TaskPageTests "The root field searchTasks passes the page check of the toolkit" -> problem text: "The cursor of a page sent to searchTasks with another board gave the codes [], not INVALID_CURSOR."
+    - cause: Extras 97e4e5f's GraphQLPageConformance now sends the cursor of a list to the same field with another value of each argument (here `board`). The search cursor is the registry's SearchCursor, whose fingerprint holds only the query and the filter, not the board. So a search cursor of board A runs on board B. Fixing it needs a decision on the search cursor form (for example: wrap the registry cursor in the shared PageCursor with a PageList(kind: search, parts: [boardKey]), or a registry change). Not decided, so I stopped.
+    - the catalog check (conforms) gives problems == [] with makeCatalog(…, trash: true); it did NOT ask for emptyTrash.
+    - other fallout of the pin, fixed: ListPaging.page needs `list:` (Kanban PageList -> extension of the shared PageList); the page check needs otherValues/otherLists (tests give them; a key reader gives the other board its own key); the two cut-page tool tests derived their room from the old, longer cursor (now derived from the page of one task).
+    - nothing committed: the tree is not green. Full run not done.
+    - next: a person decides the board in the search cursor; then fix, run the full suite once, commit and push lane/F.
+  timestamp: 2026-12-08T03:14:40.127613+00:00
+- actor: claude-code
+  id: 01m99thrmmc5vmmc2xm15djz56
+  text: |-
+    ### implement — changed
+    - decision of the coordinator: the registry fixes the search cursor (`search(list:)`); Kanban does not wrap it. Until then the `searchTasks`-with-another-board part of the page check is in `withKnownIssue` (TaskPageTests.rootSearchConforms), which fails when the registry fix makes it pass.
+    - evidence: full run `/tmp/sah-build swift test`: "Test run with 2099 tests in 181 suites passed after 65.568 seconds with 1 known issue." No warning in the sources.
+    - next: commit on lane/F and push; then /review.
+  timestamp: 2026-12-08T03:18:26.708130+00:00
+- actor: claude-code
+  id: 01m99tj8s69q81xvzsntqb13e5
+  text: |-
+    ### commit — changed
+    - evidence: 814b4ce on lane/F, pushed to origin/lane/F.
+    - next: /review.
+  timestamp: 2026-12-08T03:18:43.238477+00:00
 position_column: doing
 position_ordinal: '8180'
 title: The verb aliases into the noun table, and the shared page aliases

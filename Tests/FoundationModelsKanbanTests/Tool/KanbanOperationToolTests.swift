@@ -109,18 +109,6 @@ struct KanbanOperationToolTests {
     /// The mutation of the catalog contract that removes a task. The endpoint has it only as an alias of `trashTask`.
     static let contractRemoveField = "removeTask"
 
-    /// The problems that the check of Extras d5228b8 gives for the stated operation `remove task` → `trash task`: it
-    /// still asks the aliases of the contract of the verb `remove` in the noun table, not of the stated verb `trash`.
-    /// The noun table gives them to `trash` (decision of the user, 2026-12-07), because an alias of two verbs reaches
-    /// only one of them in the tool.
-    ///
-    /// The pending Extras step K1 (the catalog check reads the aliases of the stated verb) removes these problems.
-    /// ``conforms()`` asserts that the problems are exactly this list, so it fails when K1 lands. Then remove this
-    /// list, and assert that there is no problem.
-    static let pendingVerbAliasProblems = ["delete", "rm", "del"].map { alias in
-        "The table of the noun task has no alias \(alias) of the verb remove."
-    }.sorted()
-
     @Test("The tool and the endpoint conform to the catalog contract of the noun task")
     func conforms() async throws {
         let directory = try TemporaryDirectory()
@@ -139,7 +127,7 @@ struct KanbanOperationToolTests {
             operations: [Self.contractRemove: Self.trashOperation],
             fields: [Self.contractRemoveField: MutationName.trashTask], hostMakesKey: true, ownAccess: ownAccess)
         await tool.graph.close()
-        #expect(problems.sorted() == Self.pendingVerbAliasProblems)
+        #expect(problems == [])
     }
 
     @Test("Each operation that changes something has a first sentence, and no read-only operation has a write verb")
@@ -271,8 +259,9 @@ struct KanbanOperationToolTests {
         let tool = try await Self.makeTool(in: directory)
         let all = try await Self.answer(#"{"op": "list tasks", "limit": 100}"#, of: tool)
         let ids = try #require(try Self.value("items", in: all) as? [[String: Any]]).compactMap { $0["id"] as? String }
-        // The room of the page with no items: the cut part of the task is all that the room leaves for it.
-        let room = 420
+        // One less than the page of the one task, so the task has no room, and the cut part of the task is all that
+        // the room leaves for it.
+        let room = try await Self.answer(#"{"op": "list tasks", "limit": 1}"#, of: tool).count - 1
         let page = try await Self.answer(#"{"op": "list tasks", "limit": 3}"#, of: tool, room: room)
         let cut = try #require(try Self.value(KanbanToolContext.cutKey, in: page) as? String, "\(page)")
         let cursor = try #require(try Self.value("nextCursor", in: page) as? String, "\(page)")
@@ -292,7 +281,8 @@ struct KanbanOperationToolTests {
         let tool = try await Self.makeTool(in: directory)
         // About 4 characters a token, as a model counts: the count of two texts is not the sum of their counts.
         let count: @Sendable (String) -> Int = { text in text.utf8.count / 4 }
-        let room = 105
+        // One less than the count of the page of one task, so the one task has no room.
+        let room = count(try await Self.answer(#"{"op": "list tasks", "limit": 1}"#, of: tool)) - 1
         let page = try await Self.answer(#"{"op": "list tasks", "limit": 3}"#, of: tool, room: room, counting: count)
         await tool.graph.close()
         #expect(try Self.value(KanbanToolContext.cutKey, in: page) is String, "\(page)")
@@ -399,19 +389,49 @@ struct KanbanOperationToolTests {
         #expect(try Self.value("trashedAt", in: trashed) is String, "\(trashed)")
     }
 
-    /// Tests only the canonical operation `restore task`. The tool has no operation alias of the restore verb: it never
-    /// had `undelete task`. The aliases of the restore mutations (`undelete`, `unarchive` and `recover`) are in the
-    /// tests of ``NameMatcherTests`` for each noun, and in ``TrashTests/restoreTaskNames`` for a task.
-    @Test("restore task puts a task back from the Trash")
-    func restoreTask() async throws {
+    /// The noun table gives the verb `restore` the aliases `untrash` and `putBack` of the shared Trash, and `undelete`,
+    /// `unarchive` and `recover` of the board, so each one is a name of `restore task`. The aliases of the restore mutations are in the tests of ``NameMatcherTests`` for each noun,
+    /// and in ``TrashTests/restoreTaskNames`` for a task.
+    @Test(
+        "Each name of restore task puts a task back from the Trash",
+        arguments: [
+            "restore task", "untrash task", "putBack task", "undelete task", "unarchive task", "recover task",
+        ]
+    )
+    func restoreTaskNames(op: String) async throws {
         let directory = try TemporaryDirectory()
         let tool = try await Self.makeTool(in: directory)
         let added = try await Self.answer(#"{"op": "add task", "title": "Put me back"}"#, of: tool)
         let id = try #require(try Self.value("id", in: added) as? String)
         _ = try await Self.answer(#"{"op": "trash task", "id": "\#(id)"}"#, of: tool)
-        let restored = try await Self.answer(#"{"op": "restore task", "id": "\#(id)"}"#, of: tool)
+        let restored = try await Self.answer(#"{"op": "\#(op)", "id": "\#(id)"}"#, of: tool)
         await tool.graph.close()
         #expect(try Self.value("trashedAt", in: restored) is NSNull, "\(restored)")
+    }
+
+    @Test("label task is a name of tag task: it adds the tags to the task")
+    func labelTaskTags() async throws {
+        let directory = try TemporaryDirectory()
+        let tool = try await Self.makeTool(in: directory)
+        let added = try await Self.answer(#"{"op": "add task", "title": "Label me"}"#, of: tool)
+        let id = try #require(try Self.value("id", in: added) as? String)
+        let labeled = try await Self.answer(#"{"op": "label task", "id": "\#(id)", "tags": ["a"]}"#, of: tool)
+        await tool.graph.close()
+        let tags = try #require(try Self.value("tags", in: labeled) as? [[String: Any]]).compactMap { $0["name"] as? String }
+        #expect(tags == ["a"], "\(labeled)")
+    }
+
+    @Test("unlabel task is a name of untag task: it removes the tags from the task")
+    func unlabelTaskUntags() async throws {
+        let directory = try TemporaryDirectory()
+        let tool = try await Self.makeTool(in: directory)
+        let added = try await Self.answer(#"{"op": "add task", "title": "Unlabel me"}"#, of: tool)
+        let id = try #require(try Self.value("id", in: added) as? String)
+        _ = try await Self.answer(#"{"op": "tag task", "id": "\#(id)", "tags": ["a", "b"]}"#, of: tool)
+        let unlabeled = try await Self.answer(#"{"op": "unlabel task", "id": "\#(id)", "tags": ["a"]}"#, of: tool)
+        await tool.graph.close()
+        let tags = try #require(try Self.value("tags", in: unlabeled) as? [[String: Any]]).compactMap { $0["name"] as? String }
+        #expect(tags == ["b"], "\(unlabeled)")
     }
 
     // MARK: - run kanban

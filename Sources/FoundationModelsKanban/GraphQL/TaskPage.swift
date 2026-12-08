@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 import FoundationModelsExtras
 import FoundationModelsMetadataRegistry
@@ -23,9 +22,9 @@ struct TaskPage: Sendable {
 extension TaskSelection {
     /// Gives one page of the selected tasks of a board, in board order.
     ///
-    /// The cursor is a keyset of the toolkit (``ListPaging/page(of:id:order:request:)``): the order value of the last
-    /// task of the page (``TaskPageOrder``) and its ULID. Thus a task that moves or goes away between two calls does
-    /// not move the other tasks of the next page.
+    /// The cursor is a keyset of the toolkit (``ListPaging/page(of:id:order:request:list:)``): the order value of the
+    /// last task of the page (``TaskPageOrder``) and its ULID. Thus a task that moves or goes away between two calls
+    /// does not move the other tasks of the next page.
     ///
     /// - Parameters:
     ///   - view: The read view of the board.
@@ -112,14 +111,8 @@ struct TaskPageOrder {
     }
 }
 
-/// The identity of one list of the endpoint, so that a cursor of one list is not a cursor of another list.
-///
-/// The toolkit checks only the kind of the order value of a cursor (``PageOrderValue``), and each list of this endpoint
-/// has a text order value. Thus each order value starts with ``key``: the SHA-256 hex of the JSON array of the kind and
-/// the parts of the list. Each item of one list has the same start, so the order does not change. A cursor whose order value does not
-/// start with the key of the list gives `INVALID_CURSOR` (catalog contract: "a cursor that is not a cursor of the list").
-struct PageList: Sendable {
-    /// The kind of a list.
+extension PageList {
+    /// The kind of a list of the endpoint: the name of its ``PageList``.
     enum Kind: String, Sendable {
         /// A list of tasks: of the board, or of a column, an actor, or a tag.
         case tasks
@@ -131,24 +124,19 @@ struct PageList: Sendable {
         case timeline
     }
 
-    /// The start of each order value of the list: the SHA-256 hex of the identity text, with a fixed length, so that
-    /// no key is the start of another key.
-    let key: String
-
-    /// Makes the identity of a list.
+    /// Makes the identity of a list of the endpoint, so that a cursor of one list is not a cursor of another list
+    /// (catalog contract: "a cursor that is not a cursor of the list" gives `INVALID_CURSOR`). Each cursor holds the
+    /// key of its list, and ``ListPaging/page(of:id:order:request:list:)`` of the toolkit checks it.
     ///
     /// - Parameters:
     ///   - kind: The kind of the list.
     ///   - parts: The values that make two lists of one kind different, for example the board key and the filter.
     init(kind: Kind, parts: [String]) {
-        // A JSON array of the parts: each part is a quoted string, so no two lists of parts give one text, also
-        // when a part (a filter, a since) holds any character. An array of strings always encodes.
-        let text = (try? JSONEncoder().encode([kind.rawValue] + parts)) ?? Data()
-        key = SHA256.hash(data: text).map { byte in KanbanPaging.hexByte(byte) }.joined()
+        self.init(kind.rawValue, parts: parts)
     }
 }
 
-/// The one way that the endpoint cuts a page: ``ListPaging/page(of:id:order:request:)`` of the toolkit, with its
+/// The one way that the endpoint cuts a page: ``ListPaging/page(of:id:order:request:list:)`` of the toolkit, with its
 /// errors as a ``KanbanError``.
 enum KanbanPaging {
     /// The radix of a hex text.
@@ -161,9 +149,6 @@ enum KanbanPaging {
     /// the same length and the text sorts as the number.
     private static let hexDigits = UInt64.bitWidth / bitsPerHexDigit
 
-    /// The number of hex digits of one byte.
-    private static let hexDigitsPerByte = UInt8.bitWidth / bitsPerHexDigit
-
     /// Gives the hex text of a number with ``hexDigits`` digits, so that two texts sort as their numbers. An order
     /// value of the toolkit is one value, so a list whose order has two parts joins them as one text.
     ///
@@ -171,14 +156,6 @@ enum KanbanPaging {
     /// - Returns: The text.
     static func sortableHex(_ number: UInt64) -> String {
         padded(String(number, radix: hexRadix), to: hexDigits)
-    }
-
-    /// Gives the hex text of one byte, with two digits.
-    ///
-    /// - Parameter byte: The byte.
-    /// - Returns: The text.
-    static func hexByte(_ byte: UInt8) -> String {
-        padded(String(byte, radix: hexRadix), to: hexDigitsPerByte)
     }
 
     /// Puts zeros before the digits of a number, so that the text has a length.
@@ -198,7 +175,7 @@ enum KanbanPaging {
     ///   - id: Gives the id of an item.
     ///   - list: The identity of the list.
     ///   - descending: `true` when the largest order text comes first. The default is ascending.
-    ///   - orderText: Gives the order text of an item. The page puts the key of the list before it.
+    ///   - orderText: Gives the order text of an item.
     ///   - first: The `first` argument, or `nil` for ``ListPaging/defaultSize``.
     ///   - after: The `after` argument, or `nil` for the first page.
     /// - Returns: The page.
@@ -212,16 +189,10 @@ enum KanbanPaging {
         first: Int?,
         after: String?
     ) throws(KanbanError) -> Page<Item> {
-        let key = list.key
-        let order = PageOrder<Item>(descending: descending) { item in .text(key + orderText(item)) }
+        let order = PageOrder<Item>(descending: descending) { item in .text(orderText(item)) }
         do throws(PageError) {
             let request = try PageRequest(size: first, cursor: after)
-            if let cursor = request.after {
-                guard case .text(let value)? = cursor.orderValue, value.hasPrefix(key) else {
-                    throw .invalidCursor
-                }
-            }
-            return try ListPaging.page(of: items, id: id, order: order, request: request)
+            return try ListPaging.page(of: items, id: id, order: order, request: request, list: list)
         } catch {
             throw .page(error)
         }

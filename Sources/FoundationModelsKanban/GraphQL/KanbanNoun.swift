@@ -10,17 +10,17 @@ enum KanbanNoun {
     /// - `name` is an alias of `title`, the display name of a task, and not of `id`.
     /// - The fields of a task have the aliases of the endpoint, for example `subject` for `title`.
     /// - The endpoint has no `diagnostics` query, because a task has no load finding of its own.
-    /// - `trash` is the verb that moves a task to the Trash, in place of `remove` (decision of the user, 2026-12-07).
-    ///   `remove`, `delete`, `rm` and `del` are its aliases, and `trashTask` has the aliases `removeTask` and
-    ///   `deleteTask`.
+    /// - The table is the table of a noun with a Trash (`makeCatalog(…, trash: true)` of Extras): `trash` moves a task
+    ///   to the Trash, in place of `remove` (decision of the user, 2026-12-07). The shared table gives `trash` the
+    ///   aliases `remove`, `delete`, `rm` and `del`, `trashTask` the aliases `removeTask` and `deleteTask`, `restore` the
+    ///   aliases `untrash` and `putBack`, and `tag` and `untag` the aliases `label` and `unlabel`.
+    /// - The verbs of the board that the shared table does not give are here: `complete` has the aliases `done`,
+    ///   `finish` and `close`, and `restore` also has `undelete`, `unarchive` and `recover` (plan.md §12, item 21).
+    ///   ``GraphQLNameRules/kanban`` reads these verbs, so this table is the one place of each verb alias.
     static let task: NounAliasTable = {
-        var table = NounAliasTable.makeCatalog(singular: taskNoun, plural: "tasks")
-        // The catalog table has `remove` with its aliases. `trash` takes its place, and `remove` and its aliases
-        // become the aliases of `trash`. The other verbs of the table stay.
-        let removeAliases = table.verbs.removeValue(forKey: removeVerb) ?? []
-        table.verbs[trashVerb] = [removeVerb] + removeAliases
-        let removeFieldAliases = table.rootFields[mutationRoot]?.removeValue(forKey: removeField) ?? []
-        table.rootFields[mutationRoot]?[MutationName.trashTask] = [removeField] + removeFieldAliases
+        var table = NounAliasTable.makeCatalog(singular: taskNoun, plural: taskNouns, trash: true)
+        table.verbs[completeVerb] = completeAliases
+        table.verbs[restoreVerb, default: []] += restoreAliases
         // The aliases of the fields of a task come from the one table of the endpoint (``KanbanFieldAliases``), so
         // that the tool and the endpoint accept the same names (catalog contract, rule 2).
         typealias Fields = KanbanFieldAliases
@@ -37,20 +37,47 @@ enum KanbanNoun {
         return table
     }()
 
+    /// The aliases of the page arguments of each list in pages: `limit` for `first` and `cursor` for `after`, the names
+    /// of a page in the model tool. The shared table of ``task`` gives them to the query `tasks`.
+    static let pageArguments = task.arguments["\(queryRoot).\(taskNouns)"] ?? [:]
+
+    /// The aliases of the arguments of the search of tasks: `text` and `q` for `query`, and the aliases of
+    /// ``pageArguments``. The shared table of ``task`` gives them to the query `searchTasks`.
+    static let searchArguments = task.arguments["\(queryRoot).\(searchField)"] ?? [:]
+
+    /// The aliases of the search of tasks, for example `findTasks`. The shared table of ``task`` gives them to the
+    /// query `searchTasks`.
+    static let searchFieldAliases = task.rootFields[queryRoot]?[searchField] ?? []
+
+    /// The query that searches the tasks.
+    private static let searchField = "searchTasks"
+
     /// The noun of ``task`` in the singular.
     private static let taskNoun = "task"
 
-    /// The verb of the catalog contract that removes an item. For a task, it is an alias of ``trashVerb``.
-    private static let removeVerb = "remove"
+    /// The noun of ``task`` in the plural.
+    private static let taskNouns = "tasks"
 
     /// The verb that moves a task to the Trash.
     static let trashVerb = "trash"
 
-    /// The root type of the mutations.
-    private static let mutationRoot = "Mutation"
+    /// The verb that puts a task back from the Trash.
+    static let restoreVerb = "restore"
 
-    /// The mutation of the catalog contract that removes a task. It is an alias of `trashTask`.
-    private static let removeField = "removeTask"
+    /// The aliases of ``restoreVerb`` that the board adds to the aliases of the shared Trash.
+    private static let restoreAliases = ["undelete", "unarchive", "recover"]
+
+    /// The verb that moves a task to the last column.
+    static let completeVerb = "complete"
+
+    /// The aliases of ``completeVerb``.
+    private static let completeAliases = ["done", "finish", "close"]
+
+    /// The verb that adds tags to a task.
+    static let tagVerb = "tag"
+
+    /// The verb that removes tags from a task.
+    static let untagVerb = "untag"
 
     /// The canonical name of the key of an item.
     private static let idParameter = "id"

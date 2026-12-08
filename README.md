@@ -180,7 +180,10 @@ a host gives to a model. It has the operations of a task (`list tasks`,
 `show task`, `search tasks`, `add task`, `edit task`, `trash task`,
 `restore task`, `tag task`, `untag task`) and `run kanban`, which runs one
 GraphQL document. `trash task` moves a task to the Trash, and `remove task`,
-`delete task`, `rm task`, and `del task` are its other names.
+`delete task`, `rm task`, and `del task` are its other names. `untrash task`,
+`putBack task`, `undelete task`, `unarchive task`, and `recover task` are other
+names of `restore task`, and `label task` and `unlabel task` are other names of
+`tag task` and `untag task`.
 Each operation runs one GraphQL document on the engine that you give it, so the
 tool and the endpoint give the same answers:
 
@@ -477,7 +480,8 @@ of that board. No `board` reads the current board:
 `trashTasks(input: { ids })` does the same for a list (`id` is an alias of
 `ids`). `restoreTask` and `restoreTasks` put the tasks back. `removeTask`,
 `deleteTask`, `removeTasks`, and `deleteTasks` are aliases of the trash, and
-`undelete`, `unarchive`, and `recover` are other verbs of the restore. A column,
+`untrash`, `undelete`, `unarchive`, and `recover` are other verbs of the restore.
+`putBackTask` is another name of `restoreTask`. A column,
 a comment, a tag, and an actor have `trash<Noun>` and `restore<Noun>` too. Only
 an empty column can go to the Trash. The `trashedAt` field of each node gives the
 time when the node went to the Trash.

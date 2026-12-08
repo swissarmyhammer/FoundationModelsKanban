@@ -71,7 +71,7 @@ struct TimelinePlace: Sendable {
 
     /// The cursor of the page that starts after the entry, in the cursor form of the toolkit.
     var cursor: String {
-        PageCursor(id: pageID, orderValue: .text(list.key + txnText)).text
+        PageCursor(id: pageID, orderValue: .text(txnText), list: list.key).text
     }
 }
 

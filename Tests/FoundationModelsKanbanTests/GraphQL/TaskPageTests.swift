@@ -27,11 +27,16 @@ struct TaskPageTests {
 
     /// Makes an engine over the fixture repo with ``GraphQLPageConformance/itemCount`` tasks.
     ///
-    /// - Parameter directory: The repo directory.
+    /// - Parameters:
+    ///   - directory: The repo directory.
+    ///   - keyReader: Gives the key of a board. The default is ``KanbanGraphTests/fakeKey(ofRepoAt:)``.
     /// - Returns: The engine.
-    static func makeGraph(in directory: TemporaryDirectory) async throws -> KanbanGraph {
+    static func makeGraph(
+        in directory: TemporaryDirectory,
+        readingKeyWith keyReader: @escaping BoardKeyReader = KanbanGraphTests.fakeKey
+    ) async throws -> KanbanGraph {
         _ = try KanbanGraphTests.writeFixture(inRepoAt: directory.url)
-        let graph = try KanbanGraphTests.makeGraph(at: directory.url)
+        let graph = try KanbanGraphTests.makeGraph(at: directory.url, readingKeyWith: keyReader)
         // One document for each task, so that the history has one transaction for each task: more than one page.
         let documents = [#"mutation { addActor(input: { id: "\#(actor)", name: "\#(actor)" }) { id } }"#]
             + addedTitles.map { title in
@@ -83,23 +88,70 @@ struct TaskPageTests {
 
     // MARK: - The check of the toolkit
 
+    /// The arguments of the search of the fixture: the word of each title.
+    static let searchArguments = #"query: "\#(titleWord)""#
+
+    /// The key of the other board of ``otherValues(otherBoard:)``.
+    static let otherBoardKey = BoardKey(rootCommit: "other")
+
+    /// Gives a key reader that gives ``otherBoardKey`` for the other board and the fake key for each other repo, so
+    /// that the two boards have different keys, as two repos with different root commits have.
+    ///
+    /// - Parameter otherBoard: The repo directory of the other board.
+    /// - Returns: The key reader.
+    static func keyReader(otherBoard: TemporaryDirectory) -> BoardKeyReader {
+        let otherName = otherBoard.url.lastPathComponent
+        return { root in
+            root.lastPathComponent == otherName ? otherBoardKey : KanbanGraphTests.fakeKey(ofRepoAt: root)
+        }
+    }
+
+    /// Writes the fixture board in another repo, and gives another value of each argument of the root lists, for the
+    /// check of the list of a cursor: the other board, another query, and another filter.
+    ///
+    /// - Parameter otherBoard: The repo directory of the other board. Its key must come from
+    ///   ``keyReader(otherBoard:)``.
+    /// - Returns: The GraphQL text of each value, by the argument.
+    static func otherValues(otherBoard: TemporaryDirectory) throws -> [String: String] {
+        _ = try KanbanGraphTests.writeFixture(inRepoAt: otherBoard.url)
+        return ["board": #""\#(otherBoard.url.path)""#, "query": #""other""#, "filter": ##""#\##(tag)""##]
+    }
+
     @Test("The root field tasks passes the page check of the toolkit")
     func rootTasksConform() async throws {
         let directory = try TemporaryDirectory()
-        let graph = try await Self.makeGraph(in: directory)
-        let problems = await GraphQLPageConformance.problems(ofList: "tasks", on: graph)
+        let otherBoard = try TemporaryDirectory()
+        let graph = try await Self.makeGraph(in: directory, readingKeyWith: Self.keyReader(otherBoard: otherBoard))
+        let problems = await GraphQLPageConformance.problems(
+            ofList: "tasks", on: graph, otherValues: try Self.otherValues(otherBoard: otherBoard),
+            otherLists: ["searchTasks": Self.searchArguments])
         await graph.close()
         #expect(problems == [])
     }
 
+    /// The words of a problem of the page check about the cursor of the list on another board.
+    static let otherBoardProblemWords = "with another board"
+
+    /// Checks the pages of `searchTasks`. The part of the check that sends the cursor to another board is a known
+    /// issue: the search cursor of the registry holds no list identity, so a cursor of one board runs on another board.
+    /// The registry adds `search(list:)`, and then this mark goes. `withKnownIssue` fails the test when that part
+    /// passes, so the mark cannot stay after the fix with no notice.
     @Test("The root field searchTasks passes the page check of the toolkit, with the id of the task of each hit")
     func rootSearchConforms() async throws {
         let directory = try TemporaryDirectory()
-        let graph = try await Self.makeGraph(in: directory)
+        let otherBoard = try TemporaryDirectory()
+        let graph = try await Self.makeGraph(in: directory, readingKeyWith: Self.keyReader(otherBoard: otherBoard))
         let problems = await GraphQLPageConformance.problems(
-            ofList: "searchTasks", on: graph, id: "task.id", arguments: #"query: "\#(Self.titleWord)""#)
+            ofList: "searchTasks", on: graph, id: "task.id", arguments: Self.searchArguments,
+            otherValues: try Self.otherValues(otherBoard: otherBoard))
         await graph.close()
-        #expect(problems == [])
+        let otherBoardProblems = problems.filter { problem in problem.contains(Self.otherBoardProblemWords) }
+        #expect(problems.filter { problem in !otherBoardProblems.contains(problem) } == [])
+        withKnownIssue(
+            "The registry search cursor holds no list identity; the registry adds `search(list:)`, then this mark goes"
+        ) {
+            #expect(otherBoardProblems == [])
+        }
     }
 
     // MARK: - The lists of a node

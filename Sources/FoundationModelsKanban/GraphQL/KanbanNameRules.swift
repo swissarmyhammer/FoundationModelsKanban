@@ -2,8 +2,8 @@ import FoundationModelsExtras
 
 extension GraphQLNameRules {
     /// The rules of the forgiving name rewrite of the public schema (plan.md §4.5): the alias tables of
-    /// ``KanbanFieldAliases`` and of the noun table ``KanbanNoun/task``, the Rust verbs, the query verbs of the board, the `board { … }` root container, and the
-    /// removed Rust parameters of ``RemovedParameter``.
+    /// ``KanbanFieldAliases`` and of the noun table ``KanbanNoun/task``, the verbs of the noun table, the query verbs
+    /// of the board, the `board { … }` root container, and the removed Rust parameters of ``RemovedParameter``.
     static let kanban = GraphQLNameRules(
         aliases: KanbanFieldAliases.table,
         nouns: [KanbanNoun.task],
@@ -17,16 +17,23 @@ extension GraphQLNameRules {
 
 /// The verbs that the kanban name rewrite adds to the general verbs of the toolkit.
 private enum KanbanVerbs {
-    /// The verb synonyms of a top-level mutation that the Rust kanban has and the general table does not:
-    /// `restore` puts a node back from the Trash, so `undelete`, `unarchive`, and `recover` map to `restore` (plan.md
-    /// §12, item 21; decision of the user, 2026-12-07). `archive` has no synonym: an archive is a different fact from
-    /// a trash (decision of the coordinator, 2026-12-07). The Rust alias `create` → `init` is in ``nounSynonyms``,
-    /// for the noun `board` only.
-    static let synonyms: [String: String] = [
-        "done": "complete", "finish": "complete", "close": "complete",
-        "label": "tag", "unlabel": "untag",
-        "undelete": "restore", "unarchive": "restore", "recover": "restore",
+    /// The verbs of the noun table ``KanbanNoun/task`` whose aliases give the verb before each noun of a board.
+    /// `restore` puts a node back from the Trash, so `undeleteColumn` gives `restoreColumn` (plan.md §12, item 21;
+    /// decision of the user, 2026-12-07). `archive` is no alias: an archive is a different fact from a trash (decision
+    /// of the coordinator, 2026-12-07).
+    private static let tableVerbs = [
+        KanbanNoun.completeVerb, KanbanNoun.tagVerb, KanbanNoun.untagVerb, KanbanNoun.restoreVerb,
     ]
+
+    /// The verb synonyms of a top-level mutation that the Rust kanban has and the general table does not: each alias
+    /// of a verb of ``tableVerbs`` in the noun table gives that verb, for example `done` gives `complete` and `label`
+    /// gives `tag`. The noun table is the one place of these aliases. The Rust alias `create` → `init` is in
+    /// ``nounSynonyms``, for the noun `board` only.
+    static let synonyms = Dictionary(
+        uniqueKeysWithValues: tableVerbs.flatMap { verb in
+            (KanbanNoun.task.verbs[verb] ?? []).map { alias in (alias, verb) }
+        }
+    )
 
     /// The nouns of a board that go to the Trash: their remove is `trash<Noun>` (decision of the user, 2026-12-07).
     private static let trashNouns = ["task", "column", "comment", "tag", "actor"]
