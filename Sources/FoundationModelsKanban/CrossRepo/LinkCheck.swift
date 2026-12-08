@@ -65,42 +65,6 @@ struct LinkCheck: Encodable, Sendable {
 
     /// The current key of the board that the link names, or `nil` when no reachable board has the name.
     let currentName: String?
-
-    /// The number of links before this link in the list of `Query.checkLinks` that have the same board, task, field,
-    /// and target: 0 for the first one. A body can hold one task URL two times, so this number makes the id of each
-    /// link in a page unique (``pageID``).
-    var occurrence = 0
-}
-
-extension LinkCheck {
-    /// The text between two parts of ``orderText``: a line break, which no part holds.
-    static let orderSeparator = "\n"
-
-    /// The order text of the link in the pages of `Query.checkLinks`: the key of the board, the URI of the task that
-    /// holds the link, the field, and the URI of the target.
-    var orderText: String {
-        [board, node.text, field.rawValue, target].joined(separator: Self.orderSeparator)
-    }
-
-    /// The id of the link in the pages of `Query.checkLinks`, after its ``orderText``: its ``occurrence``, as a text
-    /// that sorts as the number.
-    var pageID: String {
-        KanbanPaging.sortableHex(UInt64(occurrence))
-    }
-
-    /// Gives each link its ``occurrence``: the number of links before it with the same ``orderText``.
-    ///
-    /// - Parameter links: The links.
-    /// - Returns: The links in the same order, each with its occurrence.
-    static func counted(_ links: [LinkCheck]) -> [LinkCheck] {
-        var counts: [String: Int] = [:]
-        return links.map { link in
-            var counted = link
-            counted.occurrence = counts[link.orderText, default: 0]
-            counts[link.orderText] = counted.occurrence + 1
-            return counted
-        }
-    }
 }
 
 extension LinkCheck {

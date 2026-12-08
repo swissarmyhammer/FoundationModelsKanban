@@ -34,7 +34,9 @@ struct BoardListPageTests {
         let actors = addedNames("actor").map { name in
             #"\#(name): addActor(input: { id: "\#(name)", name: "\#(name)" }) { id }"#
         }
-        let tags = (["paged"] + addedNames("tag")).map { name in #"\#(name): addTag(input: { name: "\#(name)" }) { id }"# }
+        let tags = (["paged"] + addedNames("tag")).map { name in
+            #"\#(name): addTag(input: { name: "\#(name)" }) { id }"#
+        }
         let response = try await KanbanGraphTests.execute(
             "mutation { \((columns + actors + tags).joined(separator: " ")) }", on: graph)
         #expect(try KanbanGraphTests.object(of: response)["errors"] == nil, "\(response)")
@@ -133,7 +135,8 @@ struct BoardListPageTests {
     func virtualTagsErrors(arguments: String, error: PageError) async throws {
         let directory = try TemporaryDirectory()
         let graph = try await Self.makeGraph(in: directory)
-        let codes = try await TaskPageTests.codes(of: "{ board { virtualTags(\(arguments)) { items { name } } } }", on: graph)
+        let codes = try await TaskPageTests.codes(
+            of: "{ board { virtualTags(\(arguments)) { items { name } } } }", on: graph)
         await graph.close()
         #expect(codes == [error.code])
     }
@@ -248,6 +251,39 @@ struct BoardsPageTests {
         await boards.graph.close()
         #expect(problems == [])
     }
+
+    /// The number of times that the body of the task of ``checkLinksWalkGivesEachSameLink()`` holds one task URL.
+    static let sameLinkCount = 2
+
+    @Test("Pages of 1 over checkLinks give each of two same body links one time, each with its own cursor")
+    func checkLinksWalkGivesEachSameLink() async throws {
+        let directory = try TemporaryDirectory()
+        _ = try KanbanGraphTests.writeFixture(inRepoAt: directory.url)
+        let graph = try KanbanGraphTests.makeGraph(at: directory.url)
+        let target = try await CrossRepoFixture.addTask(with: "", on: graph)
+        let body = Array(repeating: target, count: Self.sameLinkCount).joined(separator: " and ")
+        _ = try await CrossRepoFixture.addTask(with: CheckLinksTests.bodyInput(body), on: graph)
+        var targets: [String] = []
+        var cursors: [String] = []
+        // Each page has one link, so the walk ends after one page for each link and the last page.
+        for _ in 0...GraphQLPageConformance.itemCount {
+            let after = cursors.last.map { cursor in #", after: "\#(cursor)""# } ?? ""
+            let response = try await KanbanGraphTests.execute(
+                "{ checkLinks(first: 1\(after)) { items { target } nextCursor } }", on: graph)
+            let page = try #require(KanbanGraphTests.data(of: response)["checkLinks"] as? [String: Any], "\(response)")
+            let items = try #require(page[GraphQLPage.itemsField] as? [[String: Any]], "\(response)")
+            targets += items.compactMap { item in item["target"] as? String }
+            let next = page[GraphQLPage.nextCursorField] as? String
+            if next == nil {
+                break
+            }
+            cursors += [next].compactMap(\.self)
+        }
+        await graph.close()
+        #expect(targets == Array(repeating: target, count: Self.sameLinkCount))
+        #expect(Set(cursors).count == cursors.count)
+        #expect(cursors.count == Self.sameLinkCount - 1)
+    }
 }
 
 // MARK: - The endpoint of a list of the board
@@ -296,7 +332,11 @@ struct BoardFieldEndpoint: GraphQLEndpoint {
                 query: query, variables: variables, operationName: operationName, viewer: viewer)
         }
         let response = try await graph.execute(
-            query: "{ board {\(query.dropFirst()) }", variables: variables, operationName: operationName, viewer: viewer)
+            query: "{ board {\(query.dropFirst()) }",
+            variables: variables,
+            operationName: operationName,
+            viewer: viewer
+        )
         var object = try KanbanGraphTests.object(of: response)
         let data = object["data"] as? [String: Any]
         object["data"] = (data?["board"] as? [String: Any]).map { board in [field: board[field] ?? NSNull()] }

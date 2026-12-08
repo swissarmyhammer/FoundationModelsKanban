@@ -19,7 +19,7 @@ extension KanbanResolver {
     /// (divergence.md M9). The field reads only, and writes nothing.
     ///
     /// The order is a keyset: the key of the board, the URI of the task that holds the link, the field, the URI of
-    /// the target (``LinkCheck/orderText``), and then the count of the same link before it (``LinkCheck/pageID``).
+    /// the target, and then the count of the same link before it (``CountedLinkCheck``).
     /// The identity of the list is the set of the keys of the checked boards, so that two refs that name one board
     /// give one list.
     ///
@@ -36,12 +36,62 @@ extension KanbanResolver {
     ) async throws(KanbanError) -> Page<LinkCheck>? {
         let checked = try await context.store.linkChecks(ofBoards: arguments.boards)
         return try KanbanPaging.sortedPage(
-            of: LinkCheck.counted(checked?.links ?? []),
+            of: CountedLinkCheck.counted(checked?.links ?? []),
             id: \.pageID,
             list: PageList(kind: .checkLinks, parts: (checked?.boards ?? []).sorted()),
             orderValue: { link in .text(link.orderText) },
             arguments: arguments
         )
+        .map(\.check)
+    }
+}
+
+/// One link of the list of `Query.checkLinks`, with the number of the same links before it, for the keyset of the
+/// pages. A body can hold one task URL two times, so the board, the task, the field, and the target alone do not make
+/// the id of a link unique.
+private struct CountedLinkCheck: Sendable {
+    /// The text between two parts of ``orderText``: a line break, which no part holds.
+    static let orderSeparator = "\n"
+
+    /// The checked link.
+    let check: LinkCheck
+
+    /// The number of links before this link in the list that have the same ``orderText``: 0 for the first one.
+    let occurrence: Int
+
+    /// The order text of the link: the key of the board, the URI of the task that holds the link, the field, and the
+    /// URI of the target.
+    var orderText: String {
+        Self.orderText(of: check)
+    }
+
+    /// The id of the link in the pages, after its ``orderText``: its ``occurrence``, as a text that sorts as the
+    /// number.
+    var pageID: String {
+        KanbanPaging.sortableHex(UInt64(occurrence))
+    }
+
+    /// Gives the order text of a checked link.
+    ///
+    /// - Parameter check: The checked link.
+    /// - Returns: The key of the board, the URI of the task, the field, and the URI of the target, joined by
+    ///   ``orderSeparator``.
+    static func orderText(of check: LinkCheck) -> String {
+        [check.board, check.node.text, check.field.rawValue, check.target].joined(separator: orderSeparator)
+    }
+
+    /// Gives each link its ``occurrence``: the number of links before it with the same order text.
+    ///
+    /// - Parameter links: The checked links.
+    /// - Returns: The counted links, in the same order.
+    static func counted(_ links: [LinkCheck]) -> [CountedLinkCheck] {
+        var counts: [String: Int] = [:]
+        return links.map { link in
+            let text = orderText(of: link)
+            let occurrence = counts[text, default: 0]
+            counts[text] = occurrence + 1
+            return CountedLinkCheck(check: link, occurrence: occurrence)
+        }
     }
 }
 

@@ -1018,43 +1018,44 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
                     Argument("ids", at: \.ids).description(SchemaDescription.nodeIDs)
                 }
                 .description(SchemaDescription.queryNodes)
-                Field(BoardStore.boardsField, at: KanbanResolver.boards) {
-                    Argument("enabled", at: \.enabled).description(SchemaDescription.boardsEnabled)
-                    Self.firstArgument()
-                    Self.afterArgument()
-                }
-                .description(SchemaDescription.queryBoards)
-                Field("checkLinks", at: KanbanResolver.checkLinks) {
-                    Argument("boards", at: \.boards).description(SchemaDescription.boardsToCheck)
-                    Self.firstArgument()
-                    Self.afterArgument()
-                }
-                .description(SchemaDescription.checkLinks)
+                Self.pageField(
+                    BoardStore.boardsField,
+                    at: KanbanResolver.boards,
+                    description: SchemaDescription.queryBoards,
+                    arguments: [Argument("enabled", at: \.enabled).description(SchemaDescription.boardsEnabled)]
+                )
+                Self.pageField(
+                    "checkLinks",
+                    at: KanbanResolver.checkLinks,
+                    description: SchemaDescription.checkLinks,
+                    arguments: [Argument("boards", at: \.boards).description(SchemaDescription.boardsToCheck)]
+                )
                 Field("cursor", at: KanbanResolver.cursor) {
                     Argument("board", at: \.board).description(SchemaDescription.cursorBoard)
                 }
                 .description(SchemaDescription.queryCursor)
                 Field("viewer", at: KanbanResolver.viewer).description(SchemaDescription.queryViewer)
-                Field("tasks", at: KanbanResolver.tasks) {
-                    Argument("board", at: \.board).description(SchemaDescription.taskBoard)
-                    Argument("filter", at: \.filter).description(SchemaDescription.taskFilter)
-                    Self.firstArgument()
-                    Self.afterArgument()
-                }
-                .description(SchemaDescription.queryTasks)
+                Self.pageField(
+                    "tasks",
+                    at: KanbanResolver.tasks,
+                    description: SchemaDescription.queryTasks,
+                    arguments: [
+                        Argument("board", at: \.board).description(SchemaDescription.taskBoard),
+                        Argument("filter", at: \.filter).description(SchemaDescription.taskFilter),
+                    ]
+                )
                 Field("task", at: KanbanResolver.task) {
                     Argument("board", at: \.board).description(SchemaDescription.taskBoard)
                     Argument("id", at: \.id).description(SchemaDescription.nodeID)
                 }
                 .description(SchemaDescription.queryTask)
-                Field("searchTasks", at: KanbanResolver.searchTasks) {
-                    Argument("board", at: \.board).description(SchemaDescription.taskBoard)
-                    Argument("query", at: \.query).description(SchemaDescription.searchQuery)
-                    Argument("filter", at: \.filter).description(SchemaDescription.searchFilter)
-                    Self.firstArgument()
-                    Self.afterArgument()
-                }
-                .description(SchemaDescription.querySearchTasks)
+                Self.pageField(
+                    "searchTasks",
+                    at: KanbanResolver.searchTasks,
+                    description: SchemaDescription.querySearchTasks,
+                    arguments: [Argument("board", at: \.board).description(SchemaDescription.taskBoard)]
+                        + Self.searchArguments()
+                )
             }
     }
 
@@ -1082,9 +1083,9 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
                 Field("names", at: \.names).description(SchemaDescription.boardNames)
                 Field("name", at: \.name).description(SchemaDescription.boardNameField)
                 Field("model", at: \.model).description(SchemaDescription.boardModel)
-                Self.pagedField("columns", at: BoardObject.columns, description: SchemaDescription.boardColumns)
-                Self.pagedField("actors", at: BoardObject.actors, description: SchemaDescription.boardActors)
-                Self.pagedField("tags", at: BoardObject.tags, description: SchemaDescription.boardTags)
+                Self.pageField("columns", at: BoardObject.columns, description: SchemaDescription.boardColumns)
+                Self.pageField("actors", at: BoardObject.actors, description: SchemaDescription.boardActors)
+                Self.pageField("tags", at: BoardObject.tags, description: SchemaDescription.boardTags)
                 Self.singleItemField("task", at: BoardObject.task, description: SchemaDescription.boardTask)
                 Self.singleItemField("column", at: BoardObject.column, description: SchemaDescription.boardColumn)
                 Self.singleItemField("actor", at: BoardObject.actor, description: SchemaDescription.boardActor)
@@ -1094,27 +1095,28 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
                     Argument("filter", at: \.filter).description(SchemaDescription.nextTaskFilter)
                 }
                 .description(SchemaDescription.nextTask)
-                Field("searchTasks", at: BoardObject.searchTasks) {
-                    Argument("query", at: \.query).description(SchemaDescription.searchQuery)
-                    Argument("filter", at: \.filter).description(SchemaDescription.searchFilter)
-                    Self.firstArgument()
-                    Self.afterArgument()
-                }
-                .description(SchemaDescription.boardSearchTasks)
+                Self.pageField(
+                    "searchTasks",
+                    at: BoardObject.searchTasks,
+                    description: SchemaDescription.boardSearchTasks,
+                    arguments: Self.searchArguments()
+                )
                 Field("summary", at: \.summary).description(SchemaDescription.boardSummary)
-                Self.pagedField(
+                Self.pageField(
                     "virtualTags",
                     at: BoardObject.virtualTags,
                     description: SchemaDescription.boardVirtualTags
                 )
                 Field("path", at: \.path).description(SchemaDescription.boardPath)
-                Field("history", at: BoardObject.history) {
-                    Argument("filter", at: \.filter).description(SchemaDescription.updateFilter)
-                    Argument("since", at: \.since).description(SchemaDescription.historySince)
-                    Self.firstArgument()
-                    Self.afterArgument()
-                }
-                .description(SchemaDescription.boardHistory)
+                Self.pageField(
+                    "history",
+                    at: BoardObject.history,
+                    description: SchemaDescription.boardHistory,
+                    arguments: [
+                        Argument("filter", at: \.filter).description(SchemaDescription.updateFilter),
+                        Argument("since", at: \.since).description(SchemaDescription.historySince),
+                    ]
+                )
                 Field("cursor", at: BoardObject.cursor).description(SchemaDescription.boardCursor)
             }
             Self.nodeType(ColumnObject.self, as: GraphQLTypeName.column, description: SchemaDescription.column) {
@@ -1200,11 +1202,7 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
                 Field("comments", at: \.comments).description(SchemaDescription.taskComments)
                 Field("started", at: \.started).description(SchemaDescription.taskStarted)
                 Field("completed", at: \.completed).description(SchemaDescription.taskCompleted)
-                Field("timeline", at: TaskObject.timeline) {
-                    Self.firstArgument()
-                    Self.afterArgument()
-                }
-                .description(SchemaDescription.taskTimeline)
+                Self.pageField("timeline", at: TaskObject.timeline, description: SchemaDescription.taskTimeline)
             }
             Self.nodeType(CommentObject.self, as: GraphQLTypeName.comment, description: SchemaDescription.comment) {
                 Field("shortId", at: \.shortID).description(SchemaDescription.shortID)
@@ -1320,33 +1318,44 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
         at resolver: @escaping @Sendable (Object) -> (KanbanContext, TasksArguments) throws -> TaskPage?,
         description: String
     ) -> FieldComponent<Object, KanbanContext> {
-        Field("tasks", at: resolver) {
-            Argument("filter", at: \.filter).description(SchemaDescription.taskFilter)
-            firstArgument()
-            afterArgument()
+        pageField(
+            "tasks",
+            at: resolver,
+            description: description,
+            arguments: [Argument("filter", at: \.filter).description(SchemaDescription.taskFilter)]
+        )
+    }
+
+    /// Gives a field that gives a page (``GraphQLPage``): the arguments of the field, then `first` and `after`. Each
+    /// list field of the endpoint comes from here, so that each one declares `first` and `after` in the same way.
+    ///
+    /// - Parameters:
+    ///   - name: The name of the field.
+    ///   - resolver: The resolver of the field. A resolver that is not `async` is also an `async` resolver.
+    ///   - description: The description of the field.
+    ///   - arguments: The arguments of the field before `first` and `after`. The default has none.
+    /// - Returns: The field.
+    private static func pageField<Object: Sendable, Arguments: PagedArguments, Result: Sendable>(
+        _ name: String,
+        at resolver: @escaping AsyncResolve<Object, KanbanContext, Arguments, Result>,
+        description: String,
+        arguments: [ArgumentComponent<Arguments>] = []
+    ) -> FieldComponent<Object, KanbanContext> {
+        Field(name, at: resolver) {
+            // The explicit `return` turns off the result builder, so the closure gives the array as it is.
+            return arguments + [firstArgument(), afterArgument()]
         }
         .description(description)
     }
 
-    /// Gives a field that gives a page of the toolkit and has only the arguments `first` and `after`: a list of the
-    /// board with no filter.
+    /// Gives the arguments `query` and `filter` of a search of tasks: `Board.searchTasks` and `Query.searchTasks`.
     ///
-    /// - Parameters:
-    ///   - name: The name of the field.
-    ///   - resolver: The resolver of the field.
-    ///   - description: The description of the field.
-    /// - Returns: The field. Its type is nullable, so that a wrong page size or cursor gives `null` for the field
-    ///   only, and the other fields keep their data.
-    private static func pagedField<Object: Sendable, Item: Sendable>(
-        _ name: String,
-        at resolver: @escaping @Sendable (Object) -> (KanbanContext, PageArguments) throws -> Page<Item>?,
-        description: String
-    ) -> FieldComponent<Object, KanbanContext> {
-        Field(name, at: resolver) {
-            firstArgument()
-            afterArgument()
-        }
-        .description(description)
+    /// - Returns: The arguments.
+    private static func searchArguments() -> [ArgumentComponent<SearchTasksArguments>] {
+        [
+            Argument("query", at: \.query).description(SchemaDescription.searchQuery),
+            Argument("filter", at: \.filter).description(SchemaDescription.searchFilter),
+        ]
     }
 
     /// Gives the GraphQL type of a page of the toolkit (``Page``, ``GraphQLPage``): `<Item>Page` with `items` and
