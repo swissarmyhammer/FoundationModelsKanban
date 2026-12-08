@@ -59,7 +59,8 @@ extension Optional where Wrapped == [String] {
         List the tasks of the board in board order, 10 on each page. A filter selects the tasks. The tasks in the \
         Trash that the filter keeps, for example with is:trashed, come first, the newest first.
         """,
-    isReadOnly: true)
+    isReadOnly: true,
+    exposure: .graphQL)
 struct ListTasks {
     @Guide(description: "Optional. Only the tasks that pass it. \(SearchQuery.syntaxSummary)")
     var filter: String?
@@ -95,7 +96,8 @@ extension KanbanToolContext {
 @Operation(
     verb: "show", noun: "task",
     description: "Show one task: its fields, its body, its dependencies, and its comments.",
-    isReadOnly: true)
+    isReadOnly: true,
+    exposure: .graphQL)
 struct ShowTask {
     /// The task. A call with no id gives the first page of the list, as `list tasks` does (catalog contract).
     @Guide(description: "\(KanbanToolSelection.idText) Leave it out for the first page of list tasks.")
@@ -118,7 +120,8 @@ extension ShowTask {
 @Operation(
     verb: "search", noun: "tasks",
     description: "Search the tasks of the board. The best match comes first. A plain word ranks the tasks.",
-    isReadOnly: true)
+    isReadOnly: true,
+    exposure: .graphQL)
 struct SearchTasks {
     @Guide(description: SearchQuery.syntaxSummary)
     var query: String
@@ -155,7 +158,8 @@ extension SearchTasks {
 @Operation(
     verb: "add", noun: "task",
     description: "Makes a new task at the end of its column, or of the first column. Each other task stays as it is.",
-    facts: [.change])
+    facts: [.change],
+    exposure: .graphQL)
 struct AddTask {
     @Guide(description: "The title of the task.")
     var title: String
@@ -198,7 +202,8 @@ extension AddTask {
         Changes the given fields of one task. Each field that the call leaves out stays as it is. A column moves the \
         task to the end of that column.
         """,
-    facts: [.change])
+    facts: [.change],
+    exposure: .graphQL)
 struct EditTask {
     @Guide(description: KanbanToolSelection.idText)
     var id: String
@@ -246,7 +251,8 @@ extension EditTask {
         Moves one task to the Trash. The lists no longer show it, and list tasks with the filter is:trashed shows the \
         Trash. restore task puts it back.
         """,
-    facts: [.change])
+    facts: [.change],
+    exposure: .graphQL)
 struct TrashTask {
     /// The task.
     @Guide(description: KanbanToolSelection.idText)
@@ -272,7 +278,8 @@ extension TrashTask {
 @Operation(
     verb: "restore", noun: "task",
     description: "Puts one task back from the Trash. A task that is not in the Trash does not change.",
-    facts: [.change])
+    facts: [.change],
+    exposure: .graphQL)
 struct RestoreTask {
     /// The task.
     @Guide(description: KanbanToolSelection.idText)
@@ -297,7 +304,8 @@ extension RestoreTask {
 @Operation(
     verb: "tag", noun: "task",
     description: "Adds tags to one task. The other tags of the task stay.",
-    facts: [.change])
+    facts: [.change],
+    exposure: .graphQL)
 struct TagTask {
     @Guide(description: KanbanToolSelection.idText)
     var id: String
@@ -318,7 +326,8 @@ extension TagTask {
 @Operation(
     verb: "untag", noun: "task",
     description: "Removes tags from one task, also their #markers in the body. The other tags of the task stay.",
-    facts: [.change])
+    facts: [.change],
+    exposure: .graphQL)
 struct UntagTask {
     @Guide(description: KanbanToolSelection.idText)
     var id: String
@@ -345,7 +354,8 @@ extension UntagTask {
         board, move it to the Trash, and remove a checklist item, for example moveTask, completeTask, a column, a \
         comment, or undoChange. Gives {data, errors}.
         """,
-    facts: [.read, .change, .delete])
+    facts: [.read, .change, .delete],
+    exposure: .graphQL)
 struct RunKanban {
     @Guide(description: "The GraphQL document, for example { board { name } }. To learn the schema, query __schema.")
     var query: String

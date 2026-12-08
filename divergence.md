@@ -1562,3 +1562,15 @@ A person can type English where a filter goes, for example "bugs that alice has 
   - `emptyTrash` has only `delete`, as the catalog contract states. `collectBoards` has `change` and `delete`: it removes each source `.kanban` folder, and `undoChange` does not reverse it.
 - **Not marked.** A field below a root field has no mark of its own. The board has only the content of the board, and each root field that reads it has its read operation.
 - **Tests.** `KanbanFieldMarksTests` (`tableIsBuiltOnce` counts the builds of the table) and `KanbanGroupTests.endpointValues`.
+
+## 46. The exposure of each operation: the board is GraphQL only
+
+**DECIDED (2026-12-08, card ^z2tke57; TestudoApp `features/catalog-contract.md`, "How a tool is offered to a model"; the exposure half of step 3, on the branch `lane/step3-exposure` until the coordinator releases it).** Where §42 and the README say that a model sees an `op` choice of the tool, this section is correct.
+
+- **The exposure.** Each operation of `KanbanOperationTool` states `exposure: .graphQL`: `list tasks`, `show task`, `search tasks`, `add task`, `edit task`, `trash task`, `restore task`, `tag task`, `untag task`, and `run kanban`. The descriptor of `run kanban` keeps the exposure when the tool gives it the shared GraphQL arguments.
+- **The model view is empty.** `operationTool.hasModelOperations` is `false`, so the one mount of a host gives a model no `kanban` tool, no `runCode` function, and no `searchTools` entry. A model call of the tool gives the corrective that names the group `kanban` and the `graphql` tool: the tool states `graphQLGroup: "kanban"` (Extras 5078c03), because the group is not the plural of the noun.
+- **The full list.** `perform(_:)` runs each operation of the full list (`OperationTool.perform`), as the resolver of a group field does. The tests of the operations run through `perform(_:)`.
+- **The marks do not change.** The exposure is not a fact, so the mark of each root field (§45) stays the same.
+- **The checks.** The group check gives no diagnostic: each operation states its exposure. The group check and the old check give the same results as in §42.
+- **Tests.** `KanbanOperationToolTests` (`eachOperationIsGraphQLOnly`, `noModelOperation`, `groupDiagnostics`, `modelCallGivesGraphQLCorrective`) and `KanbanSkillTests`.
+

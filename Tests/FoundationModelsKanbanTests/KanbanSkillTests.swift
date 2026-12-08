@@ -102,13 +102,14 @@ struct KanbanSkillTests {
             self.responses = responses
         }
 
-        /// Runs one call on ``tool``, and adds the response to ``responses``.
+        /// Runs one call on ``tool`` through its full list of operations (``KanbanOperationTool/perform(_:)``), because
+        /// each operation has the exposure `.graphQL`, and adds the response to ``responses``.
         ///
         /// - Parameter arguments: The arguments of the call.
         /// - Returns: The answer of ``KanbanOperationTool``.
         /// - Throws: The error of ``KanbanOperationTool``.
         func call(arguments: GeneratedContent) async throws -> String {
-            let response = try await tool.call(arguments: arguments)
+            let response = try await tool.perform(arguments)
             await responses.add(response)
             return response
         }
