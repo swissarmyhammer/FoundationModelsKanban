@@ -15,7 +15,7 @@ struct ScanChangeTests {
     static let placeRealPath = "/private/work/src"
 
     /// The scan place of the tests.
-    static let place = WatchedPlace(path: placePath, realPath: placeRealPath)
+    static let place = WatchedPlace(path: placePath, eventPath: placeRealPath)
 
     /// The canonical path of the related repo of the tests.
     static let libPath = "\(placePath)/lib"
@@ -128,8 +128,8 @@ struct ScanChangeTests {
         let directory = try TemporaryDirectory()
         let place = WatchedPlace(watching: directory.url)
         #expect(place.path == directory.url.canonicalPath)
-        #expect(place.realPath.hasSuffix(directory.url.lastPathComponent))
-        #expect(place.change(at: "\(place.realPath)/lib") == .repo("\(place.path)/lib"))
+        #expect(place.eventPath.hasSuffix(directory.url.lastPathComponent))
+        #expect(place.change(at: "\(place.eventPath)/lib") == .repo("\(place.path)/lib"))
     }
 
     // MARK: - Index

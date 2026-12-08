@@ -83,6 +83,18 @@ let libgit2Package = "swift-libgit2"
 // and FoundationModelsMultitool declare.
 let libgit2Version: Version = "1.9.7"
 
+// The shared folder watcher of the swissarmyhammer family: one FSEvents stream
+// for all the watched folders of a process, and the proof that the stream
+// gives the events of each folder (card ^rwsx52k). Each board, scan place, and
+// folder of a path ref of a host is a folder of one `FolderWatcher`, and the
+// host shares that watcher with the other packages of the process. The package
+// links swift-log with the same version floor as this manifest.
+let folderWatchPackage = "FolderWatch"
+
+// The product of `folderWatchPackage` with the fakes of the FSEvents service and
+// of the clock. Only the test target links it.
+let folderWatchTestSupportProduct = "FolderWatchTestSupport"
+
 // The URL base of the sibling packages of the swissarmyhammer family. The same
 // base as FoundationModelsCodeContext uses.
 let swissArmyHammerOrg = "git@github.com:swissarmyhammer/"
@@ -117,6 +129,7 @@ let package = Package(
         .package(url: "\(swissArmyHammerOrg)\(metadataRegistryPackage).git", branch: "main"),
         .package(url: "\(swissArmyHammerOrg)\(extrasPackage).git", branch: "main"),
         .package(url: "\(swissArmyHammerOrg)\(multitoolPackage).git", branch: "main"),
+        .package(url: "\(swissArmyHammerOrg)\(folderWatchPackage).git", branch: "main"),
     ],
     targets: [
         .target(
@@ -135,6 +148,8 @@ let package = Package(
                 .product(name: operationsProduct, package: extrasPackage),
                 // The C API of libgit2, for the read of the board key.
                 .product(name: "libgit2", package: libgit2Package),
+                // The file watchers of the boards: `FolderWatcher`, its batches, and the states of the folders.
+                .product(name: folderWatchPackage, package: folderWatchPackage),
             ],
             path: "Sources/\(packageName)"
         ),
@@ -157,6 +172,11 @@ let package = Package(
                 .product(name: extrasPackage, package: extrasPackage),
                 // The code mode tests run `KanbanTool` in a `MultiTool`.
                 .product(name: multitoolPackage, package: multitoolPackage),
+                // The watcher tests make their own `FolderWatcher` and read its batches and states.
+                .product(name: folderWatchPackage, package: folderWatchPackage),
+                // The fakes of the FSEvents service: the tests give each event themselves, so no test waits for
+                // fseventsd.
+                .product(name: folderWatchTestSupportProduct, package: folderWatchPackage),
             ],
             path: "Tests/\(packageName)Tests"
         ),

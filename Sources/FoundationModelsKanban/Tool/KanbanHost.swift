@@ -1,3 +1,4 @@
+import FolderWatch
 import Foundation
 import FoundationModels
 import FoundationModelsExtras
@@ -23,15 +24,20 @@ import Logging
 /// ```
 public actor KanbanHost {
     /// The host of the process. It is the only host: the host has no public initializer.
-    public static let shared = KanbanHost(configuration: HostConfiguration())
+    ///
+    /// Its folder watcher is the one ``FolderWatcher`` of the process, with the measured default grouping latency of
+    /// FolderWatch (``FolderWatcher/defaultGroupingLatency``). Give ``folderWatcher`` to each other package of the
+    /// process that watches folders, so that the process has one FSEvents stream.
+    public static let shared = KanbanHost(configuration: HostConfiguration(), watchingWith: FolderWatcher())
 
     /// The readers, the clock, the ULID source, the writer, and the observers of the boards of the host.
     nonisolated let configuration: HostConfiguration
 
-    /// The one FSEvents stream of each folder that a file watcher of the host watches: the board directories, the
-    /// scan places, the boards that could not load, and the folders that a path ref named (divergence.md §16). The
-    /// system gives few FSEvents streams to all processes together, so the host does not start one for each folder.
-    nonisolated let folderStreams: FolderStreams
+    /// The one folder watcher of the host: one FSEvents stream for each folder that a file watcher of the host watches,
+    /// the board directories, the scan places, the boards that could not load, and the folders that a path ref named
+    /// (divergence.md §16). fseventsd can refuse a stream when a process has too many, so the host does not start one
+    /// for each folder, and it shares the watcher with each other package of the process that gets it.
+    public nonisolated let folderWatcher: FolderWatcher
 
     /// Finds the related boards (plan.md §6.6). ``configure(locator:embedder:)`` can change it before the
     /// first session.
@@ -98,11 +104,13 @@ public actor KanbanHost {
     /// Makes a host. A process has one host, ``shared``. A test makes its own host, so that it can give fake readers
     /// and close the host at the end.
     ///
-    /// - Parameter configuration: The readers, the clock, the ULID source, the writer, the observers, and the FSEvents
-    ///   calls.
-    init(configuration: HostConfiguration) {
+    /// - Parameters:
+    ///   - configuration: The readers, the clock, the ULID source, the writer, and the observers.
+    ///   - folderWatcher: The folder watcher of the host. Hosts that share one watcher share one FSEvents stream. A
+    ///     close of the host stops the watches of the host, and the watcher stays for its other users.
+    init(configuration: HostConfiguration, watchingWith folderWatcher: FolderWatcher) {
         self.configuration = configuration
-        folderStreams = FolderStreams(service: configuration.folderEvents, reportingTo: Log.kanban)
+        self.folderWatcher = folderWatcher
         locator = configuration.locator
         embedder = configuration.embedder
     }
@@ -235,18 +243,19 @@ public actor KanbanHost {
         return feed.changes
     }
 
-    /// The state of each folder that a file watcher of the host watches now: whether an event proved that the system
-    /// gives the changes of the folder (``FolderWatchState``).
+    /// The state of each folder that the folder watcher of the host watches now (``FolderWatcher/states``): whether an
+    /// event proved that the system gives the changes of the folder (``FolderWatchState``).
     ///
     /// The folders are the `.kanban/` folder of each loaded board (or its repo folder until `.kanban/` is there), the
-    /// folder of each ``boardChanges(inFolder:)``, and the folders that the host watches to find related boards. Each
-    /// path has its symbolic links resolved, for example `/private/tmp/…` for `/tmp/…`.
+    /// folder of each ``boardChanges(inFolder:)``, the folders that the host watches to find related boards, and each
+    /// folder of each other package that shares ``folderWatcher``. Each path has the form that FSEvents gives
+    /// (``FolderWatcher/eventPath(of:)``), for example `/private/tmp/…/` for `/tmp/…`.
     ///
     /// While a folder is not live, a change of a different process can be missing until the proof comes. To get the
-    /// proof, the host sets the mode of the folder to its present mode. This is a write to a folder of the user: it
-    /// changes the status change time of the folder, and nothing else. See ``FolderWatchState``.
+    /// proof, the folder watcher sets the mode of the folder to its present mode. This is a write to a folder of the
+    /// user: it changes the status change time of the folder, and nothing else. See ``FolderWatchState``.
     public nonisolated var watchedFolders: [URL: FolderWatchState] {
-        folderStreams.states
+        folderWatcher.states
     }
 
     /// Gives ``watchedFolders`` now, and again after each change: a new folder, a folder that is not watched any more, or
@@ -256,7 +265,7 @@ public actor KanbanHost {
     /// - Returns: The states of all the watched folders. A slow reader gets only the newest states. The stream ends when
     ///   the caller cancels the task of its loop.
     public nonisolated func watchedFolderChanges() -> AsyncStream<[URL: FolderWatchState]> {
-        folderStreams.stateChanges()
+        folderWatcher.stateChanges()
     }
 
     /// Starts the change stream of the board of a folder (``boardChanges(inFolder:)``), and records its watcher, so
@@ -273,7 +282,7 @@ public actor KanbanHost {
         let feed = try await Self.mappingCallFailure {
             try await BoardFolderFeed.start(
                 watching: folder,
-                in: folderStreams,
+                in: folderWatcher,
                 reportingTo: configuration.workerObserver,
                 readingVersionsWith: configuration.fileVersions
             )
@@ -415,7 +424,7 @@ public actor KanbanHost {
             configuration: configuration,
             embedder: embedder,
             startsWatcher: !isClosed,
-            folderStreams: folderStreams,
+            folderWatcher: folderWatcher,
             publish: { [weak self] changed in await self?.publish(changed) },
             reportRetirement: { [weak self] engine in await self?.retire(engine) }
         )
@@ -529,7 +538,7 @@ public actor KanbanHost {
         of root: URL,
         _ identity: FolderIdentity
     ) async throws(FolderWatchError) -> BoardWatch {
-        let started = try await BoardWatcher.started(onBoardAt: root, in: folderStreams)
+        let started = try await BoardWatcher.started(onBoardAt: root, in: folderWatcher)
         return BoardWatch(of: started, heldWeaklyBy: self) { host, _ in
             await host.unloadableBoardDidChange(identity, at: root)
         }
@@ -537,6 +546,10 @@ public actor KanbanHost {
 
     /// Forgets the mark of a board that could not load, because its file watcher saw a change: the next related load
     /// of the board reads its files again. The watcher then stops.
+    ///
+    /// Each batch is a change, also a batch that asks for a compare: the next load reads the files, and finds what
+    /// changed. A path that comes in two batches is correct: the first batch forgets the mark, and the second finds no
+    /// mark.
     ///
     /// - Parameters:
     ///   - identity: The identity of the repo directory of the board.
@@ -772,6 +785,11 @@ public actor KanbanHost {
 
     /// Applies the changes of one batch of the file watcher of a scan place to the scan indexes.
     ///
+    /// A batch that asks for a compare holds the place itself (``BoardWatch/init(of:heldWeaklyBy:sendingBatchesTo:)``),
+    /// and that change makes each index of the place out of date. The place reads each path in the form that FSEvents
+    /// gives (``WatchedPlace``). A path that comes in two batches is correct: the second change makes the index out of
+    /// date again, which costs one more scan and loses no change.
+    ///
     /// - Parameters:
     ///   - place: The place.
     ///   - paths: The changed paths of the batch.
@@ -914,6 +932,10 @@ public actor KanbanHost {
     /// Forgets what git told about a folder that a path ref named, when one batch of its file watcher makes it out of
     /// date. The watcher then stops.
     ///
+    /// A batch that asks for a compare holds the watched parent folder, and the record compares the mark of its watched
+    /// repo (``PathRefRecord/isExpired(by:)``). A path that comes in two batches is correct: the record compares the
+    /// mark of the repo with its own mark, so the second batch finds the same answer, or no record after the first.
+    ///
     /// - Parameters:
     ///   - path: The canonical path of the folder that the path ref named.
     ///   - parent: The watched parent folder of the watched repo.
@@ -1007,6 +1029,10 @@ public actor KanbanHost {
     ///
     /// The method runs in the task of the watch, so it stops the watcher with no wait for the end of that task
     /// (``BoardWatch/stop()``).
+    ///
+    /// A batch that asks for a compare holds the watched parent folder, and reads the key when the root directory has a
+    /// `.git` entry. A path that comes in two batches is correct: after the key change, the watch is gone, and before
+    /// it, the second read of the key gives the same answer.
     ///
     /// - Parameters:
     ///   - identity: The identity of the root directory of the board.
@@ -1108,7 +1134,7 @@ public actor KanbanHost {
         of folder: URL,
         sendingBatchesTo receive: @escaping @Sendable (KanbanHost, [URL]) async -> Void
     ) async throws(FolderWatchError) -> BoardWatch {
-        let started = try await StartedWatcher(watching: folder, in: folderStreams)
+        let started = try await StartedWatcher(watching: folder, in: folderWatcher)
         return BoardWatch(of: started, heldWeaklyBy: self, sendingBatchesTo: receive)
     }
 
@@ -1241,7 +1267,8 @@ public actor KanbanHost {
 // MARK: - Configuration
 
 /// The parts of a ``KanbanHost`` that a test can change: the readers of git, the clock, the ULID source, the
-/// locator, the embedder, the writer of the logs, the observers, and the FSEvents calls.
+/// locator, the embedder, the writer of the logs, the observers, the size of the change logs, and the store of the
+/// iCloud conflict versions. The folder watcher is a parameter of ``KanbanHost`` itself.
 struct HostConfiguration: Sendable {
     /// Reads the key of the board of a repo.
     let keyReader: BoardKeyReader
@@ -1278,10 +1305,6 @@ struct HostConfiguration: Sendable {
     /// gets its git key, or `nil` for no calls.
     let scanObserver: (any BoardScanObserver)?
 
-    /// The FSEvents calls of the file watchers of the host. A test gives a fake, for example a service whose stream
-    /// start waits.
-    let folderEvents: any FolderEventService
-
     /// The number of the newest changes that the change log of each board keeps, so that a subscription resumes
     /// after a cursor that is at most this many changes old (KANBAN-7).
     let changeLogCapacity: Int
@@ -1311,8 +1334,8 @@ struct HostConfiguration: Sendable {
         }
     }
 
-    /// Makes a configuration. Each default is the value of the process: git, the system clock, random ULIDs, the log
-    /// files, and the FSEvents service of the system.
+    /// Makes a configuration. Each default is the value of the process: git, the system clock, random ULIDs, and the
+    /// log files.
     ///
     /// - Parameters:
     ///   - keyReader: Reads the key of the board of a repo.
@@ -1328,7 +1351,6 @@ struct HostConfiguration: Sendable {
     ///   - scanObserver: Gets a call when a scan starts, when the file watcher of a scan place sees a change, when the
     ///     host forgets what git told about a folder that a path ref named, and when a current board outside git gets
     ///     its git key, or `nil` for no calls.
-    ///   - folderEvents: The FSEvents calls of the file watchers of the host.
     ///   - changeLogCapacity: The number of the newest changes that the change log of each board keeps. It must be at
     ///     least 1.
     ///   - fileVersions: The store of the iCloud conflict versions of the board files.
@@ -1344,7 +1366,6 @@ struct HostConfiguration: Sendable {
         loadObserver: (any BoardLoadObserver)? = nil,
         workerObserver: (any LoaderWorkerObserver)? = nil,
         scanObserver: (any BoardScanObserver)? = nil,
-        folderEvents: any FolderEventService = SystemFolderEvents(),
         changeLogCapacity: Int = defaultChangeLogCapacity,
         fileVersions: any FileVersionSource = ICloudFileVersions()
     ) {
@@ -1359,7 +1380,6 @@ struct HostConfiguration: Sendable {
         self.loadObserver = loadObserver
         self.workerObserver = workerObserver
         self.scanObserver = scanObserver
-        self.folderEvents = folderEvents
         self.changeLogCapacity = changeLogCapacity
         self.fileVersions = fileVersions
     }

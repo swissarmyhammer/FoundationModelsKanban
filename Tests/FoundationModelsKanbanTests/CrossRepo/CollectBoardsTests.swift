@@ -1,3 +1,5 @@
+import FolderWatch
+import FolderWatchTestSupport
 import Foundation
 import Testing
 import ULID
@@ -361,7 +363,7 @@ struct CollectBoardsTests {
             readingKeyWith: BoardKey.read(fromRepoAt:),
             findingTopWith: BoardKey.worktreeTop(of:),
             mintingFrom: GitGraphFixture.thirdEngineIDs,
-            watchingWith: QuietFolderEvents()
+            watchingWith: FolderWatcher(events: QuietFolderEvents())
         )
     }
 

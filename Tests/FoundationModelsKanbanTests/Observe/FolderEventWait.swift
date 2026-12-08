@@ -1,10 +1,11 @@
+import FolderWatchTestSupport
 import Foundation
 
 /// Each wait of a test for the effect of a file event: a batch of a file watcher, a change of a scan place or of a path
 /// ref, or an event of the change feed that a watcher batch sends.
 ///
-/// The wait gives the event of the changed path itself (``GivenFolderEvents``), so no test waits for fseventsd. A test
-/// that needs the event of a second path gives that event before the wait.
+/// The wait gives the event of the changed path itself (``GivenFolderEvents/shared``), so no test waits for fseventsd.
+/// A test that needs the event of a second path gives that event before the wait.
 ///
 /// The wait has a time limit. When a defect loses the event, the test fails with a message that names the path and the
 /// change that it waited for, and the run continues.

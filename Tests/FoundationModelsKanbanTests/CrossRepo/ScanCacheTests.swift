@@ -1,3 +1,4 @@
+import FolderWatchTestSupport
 import Foundation
 import Synchronization
 import Testing

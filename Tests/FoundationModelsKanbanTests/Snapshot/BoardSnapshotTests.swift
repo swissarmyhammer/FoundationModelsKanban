@@ -1,3 +1,5 @@
+import FolderWatch
+import FolderWatchTestSupport
 import Foundation
 import FoundationModelsExtras
 import GraphQL
@@ -277,7 +279,7 @@ struct BoardSnapshotTests {
     ///   - events: Records each FSEvents stream start of the host.
     /// - Throws: An error of the read.
     static func read(_ folder: URL, recordingLoadsIn loads: LoadRecorder, events: QuietFolderEvents) async throws {
-        let host = HostFixture.makeHost(observingLoadsWith: loads, watchingWith: events)
+        let host = HostFixture.makeHost(observingLoadsWith: loads, watchingWith: FolderWatcher(events: events))
         _ = try await host.readBoard(inFolder: folder)
         await host.close()
     }

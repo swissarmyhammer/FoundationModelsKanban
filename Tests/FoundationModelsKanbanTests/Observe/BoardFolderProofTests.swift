@@ -1,3 +1,6 @@
+import CoreServices
+import FolderWatch
+import FolderWatchTestSupport
 import Foundation
 import Synchronization
 import Testing
@@ -83,7 +86,7 @@ struct BoardFolderProofTests {
         let directory = try TemporaryDirectory()
         var fixture = try KanbanGraphTests.writeFixture(inRepoAt: directory.url)
         let service = GivenFolderEvents()
-        let host = HostFixture.makeHost(watchingWith: service)
+        let host = HostFixture.makeHost(watchingWith: FolderWatcher(events: service))
         let changes = try await host.boardChanges(inFolder: directory.url)
         let log = EventLog(repositoryAt: directory.url)
         // The write gives no file event: the stream does not give the events of the folder yet.
@@ -101,17 +104,57 @@ struct BoardFolderProofTests {
         let directory = try TemporaryDirectory()
         var fixture = try KanbanGraphTests.writeFixture(inRepoAt: directory.url)
         let service = GivenFolderEvents()
-        let host = HostFixture.makeHost(watchingWith: service)
+        let host = HostFixture.makeHost(watchingWith: FolderWatcher(events: service))
         let changes = try await host.boardChanges(inFolder: directory.url)
         let log = EventLog(repositoryAt: directory.url)
         service.give(markerOf: directory.url)
         try BoardWatcherTests.writeLaterTitle(to: fixture.task, mintingFrom: &fixture.ids, in: log)
         // The event of the write is lost, and the stream tells it: a group with the flag of lost events.
-        service.give(lostEventsAt: directory.url)
+        Self.giveLostEvents(at: directory.url, by: service)
         let change = try await Self.change(of: fixture.task, in: changes, at: directory.url)
         #expect(change != nil)
         #expect(change?.stamp == host.boardStamp(ofFolder: directory.url))
         await host.close()
+    }
+
+    @Test("A change between the load of a board and the proof of its folder is found, with no event of the change")
+    func changeBeforeProofIsFound() async throws {
+        let directory = try TemporaryDirectory()
+        let task = try KanbanGraphTests.writeFixture(inRepoAt: directory.url).task
+        let service = GivenFolderEvents()
+        let recorder = BatchRecorder()
+        let host = HostFixture.makeHost(observingBatchesWith: recorder, watchingWith: FolderWatcher(events: service))
+        let graph = try await host.session(workingDirectory: directory.url, actor: nil)
+        let log = EventLog(repositoryAt: directory.url)
+        let folder = FolderWatcher.folderURL(ofEventPath: FolderWatcher.eventPath(of: log.directory))
+        #expect(host.watchedFolders[folder] == .notWatched(nil))
+        var ids = GitGraphFixture.secondEngineIDs
+        // The batch of this first change comes after the compare of the load, so that compare cannot find the next
+        // change.
+        let first = log.fileURL(for: .task(try KanbanGraphTests.writeTask(titled: "First", mintingFrom: &ids, to: log)))
+        service.give(changeAt: first)
+        #expect(try await BoardWatcherTests.hasBatch(in: recorder.batches, holding: first))
+        try BoardWatcherTests.writeLaterTitle(to: task, mintingFrom: &ids, in: log)
+        service.give(markerOf: log.directory)
+        #expect(host.watchedFolders[folder] == .live)
+        #expect(try await BoardWatcherTests.hasBatch(in: recorder.batches, holding: log.fileURL(for: .task(task))))
+        await graph.close()
+        await host.close()
+    }
+
+    /// The flags of a group whose events FSEvents dropped: the receiver must compare each file under the path.
+    static let lostEventFlags = FSEventStreamEventFlags(
+        kFSEventStreamEventFlagUserDropped | kFSEventStreamEventFlagMustScanSubDirs
+    )
+
+    /// Gives the event that tells that the stream lost events at a path: FSEvents dropped events, so each receiver
+    /// compares each file of its folder.
+    ///
+    /// - Parameters:
+    ///   - path: The path whose events were lost.
+    ///   - service: The service whose streams give the event.
+    static func giveLostEvents(at path: URL, by service: GivenFolderEvents) {
+        service.give([service.event(lostEventFlags, at: FolderWatcher.eventPath(of: path))])
     }
 
     // MARK: - The stamp of a change
@@ -122,7 +165,7 @@ struct BoardFolderProofTests {
         var fixture = try KanbanGraphTests.writeFixture(inRepoAt: directory.url)
         let service = GivenFolderEvents()
         let hold = ReadHold()
-        let host = HostFixture.makeHost(reportingWorkersTo: hold, watchingWith: service)
+        let host = HostFixture.makeHost(reportingWorkersTo: hold, watchingWith: FolderWatcher(events: service))
         let changes = try await host.boardChanges(inFolder: directory.url)
         let log = EventLog(repositoryAt: directory.url)
         let file = log.fileURL(for: .task(fixture.task))
@@ -166,7 +209,7 @@ struct BoardFolderProofTests {
         var fixture = try KanbanGraphTests.writeFixture(inRepoAt: directory.url)
         let service = GivenFolderEvents()
         let hold = ReadHold()
-        let host = HostFixture.makeHost(reportingWorkersTo: hold, watchingWith: service)
+        let host = HostFixture.makeHost(reportingWorkersTo: hold, watchingWith: FolderWatcher(events: service))
         let changes = try await host.boardChanges(inFolder: directory.url)
         let log = EventLog(repositoryAt: directory.url)
         service.give(markerOf: directory.url)

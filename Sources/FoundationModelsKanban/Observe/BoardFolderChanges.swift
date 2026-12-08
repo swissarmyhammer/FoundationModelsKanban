@@ -1,3 +1,4 @@
+import FolderWatch
 import Foundation
 import ULID
 
@@ -61,8 +62,8 @@ public struct BoardFolderChange: Hashable, Sendable {
 /// The feed opens no session and makes no ``BoardEngine``. It keeps its own ``LiveGraph`` of the board, and runs no
 /// git. Its only write is the merge of the iCloud conflict versions of a log file (TestudoApp D179), under the board
 /// lock, as in a session (``BoardFolderReader/changes(after:)``). A board with no conflict version gets no lock and no
-/// write. The watcher watches the folder that holds `.kanban/`, on the one
-/// ``FolderStreams`` of the host, so that the feed sees the remove and the return of `.kanban/` too.
+/// write. The watcher watches the folder that holds `.kanban/`, with the one ``FolderWatcher`` of the host, so that the
+/// feed sees the remove and the return of `.kanban/` too.
 struct BoardFolderFeed: Sendable {
     /// The changes of the board, in the order of the batches of the watcher. The stream ends when the watcher stops:
     /// when the caller cancels its loop, and when the host closes.
@@ -77,13 +78,16 @@ struct BoardFolderFeed: Sendable {
 
     /// Starts the watcher on a folder, loads the board of the folder, and starts the stream.
     ///
-    /// The watcher starts before the load. After the load, the feed asks the watcher for one compare of each file
-    /// (``BoardWatcher/compareEachFile()``), the same as ``BoardEngine`` does after its load. Thus a change between the
-    /// start of the watcher and the read of a file is not lost.
+    /// The order is watch, load, compare. The watcher starts before the load, so each change after the start gives a
+    /// batch, and a change that the stream loses before the proof of the folder comes with the compare of the proof
+    /// (``FolderCompareReason/live``). After the load, the feed asks the watcher for one compare of each file
+    /// (``BoardWatcher/compareEachFile()``), the same as ``BoardEngine`` does after its load. That compare is the first
+    /// check of each file of the board for an iCloud conflict version, and it is the compare of the start when the
+    /// folder is live already: a second watch of a live folder gets no proof batch.
     ///
     /// - Parameters:
     ///   - folder: The folder that holds `.kanban/`. It must exist. It does not have to hold `.kanban/` yet.
-    ///   - folderStreams: The FSEvents stream of the host.
+    ///   - folderWatcher: The folder watcher of the host.
     ///   - observer: Gets a call when each worker of the loader reads a file, or `nil` for no calls.
     ///   - fileVersions: The store of the iCloud conflict versions of the board files.
     /// - Returns: The started feed.
@@ -92,11 +96,11 @@ struct BoardFolderFeed: Sendable {
     ///   ``EventLogError/fileSystem(path:detail:)`` when a folder or a file is there and cannot be read.
     static func start(
         watching folder: URL,
-        in folderStreams: FolderStreams,
+        in folderWatcher: FolderWatcher,
         reportingTo observer: (any LoaderWorkerObserver)?,
         readingVersionsWith fileVersions: any FileVersionSource
     ) async throws -> BoardFolderFeed {
-        let watcher = try await BoardWatcher(watching: folder, in: folderStreams)
+        let watcher = try await BoardWatcher(watching: folder, in: folderWatcher)
         let reader: BoardFolderReader
         do {
             reader = try await BoardFolderReader(
@@ -115,6 +119,10 @@ struct BoardFolderFeed: Sendable {
 
     /// Makes the stream and the task that gives each batch of a watcher to a reader.
     ///
+    /// The task gives the reader the paths of each batch as FolderWatch gives them. A batch with a
+    /// ``FolderChanges/compareReason`` holds the watched folder as its last path, and the reader then compares each
+    /// file of the board.
+    ///
     /// The end of the stream (a cancel of the loop of the caller) cancels the task. The task then stops the watcher,
     /// so that the FSEvents stream of the host does not watch the folder for this feed any more.
     ///
@@ -125,8 +133,8 @@ struct BoardFolderFeed: Sendable {
         let (changes, continuation) = AsyncStream<BoardFolderChange>.makeStream()
         let consumer = Task {
             var reader = reader
-            for await paths in watcher.batches {
-                for change in await reader.changes(after: paths) {
+            for await batch in watcher.batches {
+                for change in await reader.changes(after: batch.paths) {
                     continuation.yield(change)
                 }
             }
@@ -219,9 +227,14 @@ struct BoardFolderReader: Sendable {
     /// Reads one batch of the watcher, and gives the changes of the board.
     ///
     /// The reader keeps only the paths of the board: a node log, the `.kanban/` folder, a node directory, and the
-    /// watched folder (a batch of lost events). Thus a batch with only the lock file, or only files outside `.kanban/`,
-    /// reads no file and gives no change. A batch that cannot be read is recorded with swift-log and gives no change.
-    /// The board in memory then does not change, and the compare of the next batch finds the change.
+    /// watched folder (a batch that asks for a compare). Thus a batch with only the lock file, or only files outside
+    /// `.kanban/`, reads no file and gives no change. A batch that cannot be read is recorded with swift-log and gives
+    /// no change. The board in memory then does not change, and the compare of the next batch finds the change.
+    ///
+    /// The paths have the form that FSEvents gives (``FolderWatcher/eventPath(of:)``). The reader compares them by
+    /// their canonical path (``Foundation/URL/canonicalPath``), which is the same for `/private/var/…` and `/var/…`. A
+    /// path that comes in two batches is correct: the reader compares the signature of each file with the signature of
+    /// its last read, so the second batch reads nothing again and gives no change.
     ///
     /// Before the read of the stamp, the reader merges the iCloud conflict versions of the changed files of the batch
     /// (``resolveConflicts(amongBoardPaths:)``). Thus the read gives the changes of the merged result, with the stamp
@@ -471,8 +484,8 @@ struct BoardFolderReader: Sendable {
     }
 
     /// Tells if a changed path is a directory whose files the reader compares: the `.kanban/` folder, a node directory
-    /// in it (a tool moved the whole directory), or the watched folder (FSEvents lost events, or the first compare
-    /// after the start).
+    /// in it (a tool moved the whole directory), or the watched folder (a batch that asks for a compare, or a real
+    /// event of the folder itself).
     ///
     /// - Parameter path: The changed path.
     /// - Returns: `true` when the reader compares each file of the board for the path.

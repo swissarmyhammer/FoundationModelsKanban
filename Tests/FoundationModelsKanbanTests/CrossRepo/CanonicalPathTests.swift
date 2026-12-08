@@ -1,3 +1,4 @@
+import FolderWatch
 import Foundation
 import Testing
 
@@ -17,7 +18,7 @@ struct CanonicalPathTests {
     func realPathKeepsCanonicalPathAfterRemoval() throws {
         let directory = try TemporaryDirectory()
         let folder = try GitSandbox.makeFolder(named: Self.folderName, in: directory.url)
-        let realFolder = URL(filePath: FolderStreams.eventPath(of: folder), directoryHint: .isDirectory)
+        let realFolder = URL(filePath: FolderWatcher.eventPath(of: folder), directoryHint: .isDirectory)
         #expect(realFolder.canonicalPath == folder.path)
         try FileManager.default.removeItem(at: folder)
         #expect(realFolder.canonicalPath == folder.path)

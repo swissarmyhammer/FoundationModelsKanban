@@ -1,3 +1,4 @@
+import FolderWatch
 import Foundation
 import FoundationModels
 import FoundationModelsExtras
@@ -143,7 +144,7 @@ struct KanbanGraphTests {
             observingBatchesWith: batchObserver,
             writingLogsWith: writer,
             extendingSchemaWith: extend,
-            watchingWith: GivenFolderEvents.shared,
+            watchingWith: .testHosts,
             readingVersionsWith: fileVersions
         )
     }

@@ -1,3 +1,5 @@
+import FolderWatch
+import FolderWatchTestSupport
 import Foundation
 import FoundationModelsExtras
 import Synchronization
@@ -219,7 +221,7 @@ struct KanbanHostTests {
         let engine = try await host.engine(ofBoardAt: directory.url)
         await engine.close()
         let moved = BoardWatch(
-            watcher: try await BoardWatcher(watching: directory.url, in: host.folderStreams),
+            watcher: try await BoardWatcher(watching: directory.url, in: host.folderWatcher),
             directory: directory.url,
             consumer: Task {}
         )
@@ -241,7 +243,7 @@ struct KanbanHostTests {
         let consumer = HeldConsumer()
         defer { consumer.release() }
         let moved = BoardWatch(
-            watcher: try await BoardWatcher(watching: directory.url, in: host.folderStreams),
+            watcher: try await BoardWatcher(watching: directory.url, in: host.folderWatcher),
             directory: directory.url,
             consumer: consumer.makeTask()
         )
@@ -358,10 +360,10 @@ struct KanbanHostTests {
         let directory = try TemporaryDirectory()
         _ = try KanbanGraphTests.writeFixture(inRepoAt: directory.url)
         let recorder = LoadRecorder()
-        let hold = StartHold()
+        let hold = FolderWatchTestSupport.TestGate()
         defer { hold.release() }
         let service = QuietFolderEvents(holdingFirstStartWith: hold)
-        let host = HostFixture.makeHost(observingLoadsWith: recorder, watchingWith: service)
+        let host = HostFixture.makeHost(observingLoadsWith: recorder, watchingWith: FolderWatcher(events: service))
         let root = directory.url
         let session = Task { try await host.session(workingDirectory: root, actor: Self.firstActor) }
         await hold.waitForArrival()
@@ -421,7 +423,8 @@ struct KanbanHostTests {
         let place = try ScanPlace.make()
         let unreadable = try TemporaryDirectory()
         try Self.writeUnreadableBoard(inRepoAt: unreadable.url)
-        let host = HostFixture.makeHost()
+        let events = QuietFolderEvents()
+        let host = HostFixture.makeHost(watchingWith: FolderWatcher(events: events))
         for board in boards {
             _ = try await host.engine(ofBoardAt: board.url)
         }
@@ -430,10 +433,30 @@ struct KanbanHostTests {
             try await host.relatedEngine(ofBoardAt: unreadable.url, knownKey: nil)
         }
         let places = await host.locator.places(around: place.app)
-        #expect(host.folderStreams.folderCount == boards.count + places.count + 1)
-        #expect(await host.folderStreams.streamCount == 1)
+        #expect(host.watchedFolders.count == boards.count + places.count + 1)
+        #expect(events.runningCount == 1)
         await host.close()
-        #expect(await host.folderStreams.streamCount == 0)
+        #expect(events.runningCount == 0)
+    }
+
+    @Test("Two hosts that share one folder watcher hold one FSEvents stream")
+    func hostsShareOneStream() async throws {
+        let shared = try await SharedWatcherHosts()
+        #expect(shared.events.runningCount == 1)
+        await shared.close()
+    }
+
+    @Test("A close of a host that shares its folder watcher stops only the watches of that host")
+    func closeKeepsWatchesOfOtherHost() async throws {
+        let shared = try await SharedWatcherHosts()
+        await shared.first.close()
+        #expect(Array(shared.second.watchedFolders.keys) == [shared.secondBoardFolder])
+        await shared.close()
+    }
+
+    @Test("The host of the process watches with the default grouping latency of FolderWatch")
+    func sharedHostUsesDefaultGroupingLatency() {
+        #expect(KanbanHost.shared.folderWatcher.groupingLatency == FolderWatcher.defaultGroupingLatency)
     }
 
     @Test("A manual edit of a board while a second board loads reaches the first board")
@@ -564,7 +587,9 @@ enum HostFixture {
     ///   - embedder: The embedder of the search of each board, or `nil` for BM25 and trigram only.
     ///   - scanObserver: Gets a call when each scan starts and when a scan place changes, or `nil` for no calls.
     ///   - batchObserver: Gets a call when a file watcher applies a batch, or `nil` for no calls.
-    ///   - folderEvents: The FSEvents calls of the file watchers. The default gives the events that the test gives.
+    ///   - folderWatcher: The folder watcher of the host. The default is the watcher that each host of the tests
+    ///     shares (``FolderWatcher/testHosts``), which gives the events that the test gives. A test with events of its
+    ///     own gives its own `FolderWatcher(events:)`.
     ///   - changeLogCapacity: The number of the newest changes that the change log of each board keeps. The default is
     ///     the capacity of the process.
     ///   - fileVersions: The store of the iCloud conflict versions of the board files. The default is a fake store with
@@ -579,7 +604,7 @@ enum HostFixture {
         embeddingWith embedder: (any PooledEmbedding)? = nil,
         observingScansWith scanObserver: (any BoardScanObserver)? = nil,
         observingBatchesWith batchObserver: (any LiveGraphObserver)? = nil,
-        watchingWith folderEvents: any FolderEventService = GivenFolderEvents.shared,
+        watchingWith folderWatcher: FolderWatcher = .testHosts,
         keepingChanges changeLogCapacity: Int = HostConfiguration.defaultChangeLogCapacity,
         readingVersionsWith fileVersions: any FileVersionSource = FakeFileVersionSource(conflicts: [:])
     ) -> KanbanHost {
@@ -594,10 +619,10 @@ enum HostFixture {
                 loadObserver: loadObserver,
                 workerObserver: workerObserver,
                 scanObserver: scanObserver,
-                folderEvents: folderEvents,
                 changeLogCapacity: changeLogCapacity,
                 fileVersions: fileVersions
-            )
+            ),
+            watchingWith: folderWatcher
         )
     }
 
@@ -624,6 +649,52 @@ enum HostFixture {
     static func commitBoard(in worktree: URL, sandbox: GitSandbox) async throws {
         try await GitSandbox.runGit(withArguments: ["add", EventLog.directoryName], in: worktree)
         try await sandbox.commit(message: boardCommitMessage, in: worktree)
+    }
+}
+
+// MARK: - Shared watcher
+
+/// Two hosts that share one folder watcher over a fake whose streams give no events, each with the engine of its own
+/// fixture board.
+struct SharedWatcherHosts {
+    /// The folder of the board of the first host.
+    let firstBoard: TemporaryDirectory
+
+    /// The folder of the board of the second host.
+    let secondBoard: TemporaryDirectory
+
+    /// The fake FSEvents service of the shared watcher. It counts the streams that run.
+    let events = QuietFolderEvents()
+
+    /// The first host.
+    let first: KanbanHost
+
+    /// The second host.
+    let second: KanbanHost
+
+    /// Writes a fixture board for each host, makes the two hosts with one watcher, and loads the engine of each board.
+    ///
+    /// - Throws: An error when a board cannot be written or loaded.
+    init() async throws {
+        (firstBoard, secondBoard) = (try TemporaryDirectory(), try TemporaryDirectory())
+        _ = try KanbanGraphTests.writeFixture(inRepoAt: firstBoard.url)
+        _ = try KanbanGraphTests.writeFixture(inRepoAt: secondBoard.url)
+        let watcher = FolderWatcher(events: events)
+        (first, second) = (HostFixture.makeHost(watchingWith: watcher), HostFixture.makeHost(watchingWith: watcher))
+        _ = try await first.engine(ofBoardAt: firstBoard.url)
+        _ = try await second.engine(ofBoardAt: secondBoard.url)
+    }
+
+    /// The `.kanban/` folder of the board of the second host, as the folder watcher keys its state.
+    var secondBoardFolder: URL {
+        let directory = EventLog(repositoryAt: secondBoard.url).directory
+        return FolderWatcher.folderURL(ofEventPath: FolderWatcher.eventPath(of: directory))
+    }
+
+    /// Closes the two hosts.
+    func close() async {
+        await first.close()
+        await second.close()
     }
 }
 

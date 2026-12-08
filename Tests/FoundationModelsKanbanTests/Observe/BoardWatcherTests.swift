@@ -1,4 +1,5 @@
-import CoreServices
+import FolderWatch
+import FolderWatchTestSupport
 import Foundation
 import Synchronization
 import Testing
@@ -45,11 +46,11 @@ struct BoardWatcherTests {
     /// - Returns: `true` when a batch satisfies the condition, `false` when the batches end first.
     /// - Throws: ``FolderEventTimeout`` when no batch satisfies the condition before the time limit, or an error that
     ///   the condition throws.
-    static func hasBatch(
-        in batches: AsyncStream<[URL]>,
+    static func hasBatch<Batch: Sendable>(
+        in batches: AsyncStream<Batch>,
         waitingFor change: String,
         at path: URL,
-        satisfying condition: @escaping @Sendable ([URL]) async throws -> Bool
+        satisfying condition: @escaping @Sendable (Batch) async throws -> Bool
     ) async throws -> Bool {
         try await FolderEventWait.value(waitingFor: change, at: path.path) {
             try await batches.contains { batch in try await condition(batch) }
@@ -63,9 +64,12 @@ struct BoardWatcherTests {
     ///   - file: The file that the test changed.
     /// - Returns: `true` when a batch holds the file, `false` when the batches end first.
     /// - Throws: ``FolderEventTimeout`` when no batch holds the file before the time limit.
-    static func hasBatch(in batches: AsyncStream<[URL]>, holding file: URL) async throws -> Bool {
+    static func hasBatch<Batch: ChangedPathBatch>(
+        in batches: AsyncStream<Batch>,
+        holding file: URL
+    ) async throws -> Bool {
         try await hasBatch(in: batches, waitingFor: "a batch that holds the changed file", at: file) { batch in
-            Self.batch(batch, holds: file)
+            Self.batch(batch.changedPaths, holds: file)
         }
     }
 
@@ -269,7 +273,7 @@ struct BoardWatcherTests {
         try #require(await !watch.watcher.isRunning)
         #expect(watch.consumer.isCancelled)
         #expect(await graph.activeWatch == nil)
-        let probe = try await BoardWatcher(watching: log.directory, in: FolderStreams(service: GivenFolderEvents.shared))
+        let probe = try await BoardWatcher(watching: log.directory, in: .testHosts)
         let task = try KanbanGraphTests.writeTask(titled: KanbanGraphTests.laterTitle, mintingFrom: &ids, to: log)
         let taskFile = log.fileURL(for: .task(task))
         #expect(try await Self.hasBatch(in: probe.batches, holding: taskFile))
@@ -277,22 +281,72 @@ struct BoardWatcherTests {
         #expect(recorder.appliedBatches.isEmpty)
     }
 
-    @Test("A group of events with a flag for lost events gives a batch that also holds the watched directory")
-    func lostEventsGiveWatchedDirectory() async throws {
+    @Test("A compare batch of FolderWatch holds the watched directory as its last path, which the board log finds")
+    func compareBatchHoldsWatchedDirectory() async throws {
         let directory = try TemporaryDirectory()
         let log = EventLog(repositoryAt: directory.url)
-        let file = log.fileURL(for: .task(ULID()))
-        let (batches, continuation) = AsyncStream<[URL]>.makeStream()
-        let sink = BatchSink(watching: log.directory, feeding: continuation)
-        let router = EventRouter()
-        router.insert(sink, at: log.directory.path)
-        router.startWaitingSinks(after: FolderStreamsTests.beforeAllEvents)
-        let flags = FSEventStreamEventFlags(kFSEventStreamEventFlagMustScanSubDirs)
-        router.route([FolderEvent(path: file.path, flags: flags, id: FolderStreamsTests.firstEventID)])
-        sink.finish()
-        var iterator = batches.makeAsyncIterator()
-        let batch = try #require(await iterator.next())
-        #expect(batch.map(\.path) == [file.path, log.directory.path])
+        try FileManager.default.createDirectory(at: log.directory, withIntermediateDirectories: true)
+        let service = GivenFolderEvents()
+        let watcher = try await BoardWatcher(watching: log.directory, in: FolderWatcher(events: service))
+        service.give(markerOf: log.directory)
+        let wait = "the compare batch of the proof"
+        let found = try await FolderEventWait.value(waitingFor: wait, at: log.directory.path) {
+            await watcher.batches.first { batch in batch.compareReason == .live }
+        }
+        await watcher.stop()
+        let batch = try #require(found)
+        #expect(batch.paths.last.map { last in log.holdsBoardDirectory([last]) } == true)
+    }
+
+    @Test("A file event that comes two times gives the session one apply of the file")
+    func repeatedEventAppliesOnce() async throws {
+        let directory = try TemporaryDirectory()
+        var (task, ids) = try KanbanGraphTests.writeFixture(inRepoAt: directory.url)
+        let service = GivenFolderEvents()
+        let recorder = BatchRecorder()
+        let host = HostFixture.makeHost(observingBatchesWith: recorder, watchingWith: FolderWatcher(events: service))
+        let graph = try await host.session(workingDirectory: directory.url, actor: nil)
+        let log = EventLog(repositoryAt: directory.url)
+        let file = log.fileURL(for: .task(task))
+        try Self.writeLaterTitle(to: task, mintingFrom: &ids, in: log)
+        service.give(changeAt: file)
+        service.give(changeAt: file)
+        // The batches apply one at a time, in order, so the batch of the sentinel comes after the two batches of the
+        // file: when it is applied, each batch of the file is applied too.
+        let sentinel = try KanbanGraphTests.writeTask(titled: KanbanGraphTests.taskTitle, mintingFrom: &ids, to: log)
+        let sentinelFile = log.fileURL(for: .task(sentinel))
+        service.give(changeAt: sentinelFile)
+        #expect(try await Self.hasBatch(in: recorder.batches, holding: sentinelFile))
+        #expect(recorder.appliedBatches.filter { batch in Self.batch(batch, holds: file) }.count == 1)
+        await graph.close()
+        await host.close()
+    }
+
+    @Test("A compare that a caller asks for has the reason events lost and the watched directory")
+    func compareEachFileGivesEventsLost() async throws {
+        let directory = try TemporaryDirectory()
+        let watcher = try await BoardWatcher(watching: directory.url, in: FolderWatcher(events: QuietFolderEvents()))
+        watcher.compareEachFile()
+        await watcher.stop()
+        let batches = await watcher.batches.reduce(into: []) { batches, batch in batches.append(batch) }
+        let folder = FolderWatcher.folderURL(ofEventPath: FolderWatcher.eventPath(of: directory.url))
+        #expect(batches == [FolderChanges(paths: [folder], compareReason: .eventsLost)])
+    }
+
+    @Test("A board watcher of a folder named with other letter case gets the events of the folder")
+    func otherLetterCaseGetsEvents() async throws {
+        let directory = try TemporaryDirectory()
+        let name = directory.url.lastPathComponent
+        let renamed = directory.url.deletingLastPathComponent().appending(
+            path: name.lowercased(),
+            directoryHint: .isDirectory
+        )
+        try #require(renamed.lastPathComponent != name)
+        let watcher = try await BoardWatcher(watching: renamed, in: .testHosts)
+        let file = directory.url.appending(path: Self.movedFolderName)
+        try Data().write(to: file)
+        #expect(try await Self.hasBatch(in: watcher.batches, holding: file))
+        await watcher.stop()
     }
 
     @Test("A batch that holds the board directory reads each changed file, also a file that the batch does not name")
@@ -360,6 +414,27 @@ struct BoardWatcherTests {
 }
 
 // MARK: - Batch recorder
+
+/// A batch of changed paths that a test waits for: the files of a ``BatchRecorder`` batch, or the batch of a
+/// ``BoardWatcher``.
+protocol ChangedPathBatch: Sendable {
+    /// The changed paths of the batch.
+    var changedPaths: [URL] { get }
+}
+
+extension Array: ChangedPathBatch where Element == URL {
+    /// The paths themselves.
+    var changedPaths: [URL] {
+        self
+    }
+}
+
+extension FolderChanges: ChangedPathBatch {
+    /// The paths of the batch, as FolderWatch gives them.
+    var changedPaths: [URL] {
+        paths
+    }
+}
 
 /// Records each batch that a ``KanbanGraph`` applies to its live graph, and gives each batch in a stream, so that a
 /// test can wait for it.

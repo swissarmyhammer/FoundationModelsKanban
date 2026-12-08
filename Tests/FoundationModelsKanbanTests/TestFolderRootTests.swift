@@ -1,3 +1,4 @@
+import FolderWatch
 import Foundation
 import Testing
 
@@ -13,7 +14,7 @@ struct TestFolderRootTests {
 
     /// The path of the temporary folder of the user as FSEvents gives it, with a slash at the end.
     static var userTemporaryPrefix: String {
-        FolderStreams.eventPath(of: FileManager.default.temporaryDirectory) + "/"
+        FolderWatcher.eventPath(of: FileManager.default.temporaryDirectory) + "/"
     }
 
     /// Gives the path of the run folder with a slash at the end.
@@ -28,7 +29,7 @@ struct TestFolderRootTests {
     func runFolderEventPathIsInPrivateTemporaryFolder() throws {
         let folder = try TestFolderRoot.runFolder()
         #expect(folder.path.hasPrefix(TestFolderRoot.basePath + "/"))
-        let eventPath = FolderStreams.eventPath(of: folder)
+        let eventPath = FolderWatcher.eventPath(of: folder)
         #expect(eventPath.hasPrefix(Self.privateTemporaryPrefix))
         #expect(!eventPath.hasPrefix(Self.userTemporaryPrefix))
     }

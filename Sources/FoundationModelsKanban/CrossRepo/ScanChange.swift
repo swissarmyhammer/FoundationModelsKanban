@@ -1,3 +1,4 @@
+import FolderWatch
 import Foundation
 import OrderedCollections
 
@@ -30,16 +31,17 @@ enum ScanChange: Hashable, Sendable {
 // MARK: - Watched place
 
 /// A scan place, or the parent folder of the repo folder of a path ref (``FolderBoard/watchedRepo(ofFolderAt:)``), that
-/// a file watcher watches: the canonical path that keys the place in the host, and the real path that FSEvents gives in
-/// its events (for example `/private/var/…` for `/var/…`).
+/// a file watcher watches: the canonical path that keys the place in the host, and the path that FSEvents gives in its
+/// events (for example `/private/var/…` for `/var/…`).
 struct WatchedPlace: Hashable, Sendable {
     /// The canonical path of the place: ``Foundation/URL/canonicalPath`` of its folder.
     let path: String
 
-    /// The real path of the place, with each symbolic link resolved, as FSEvents gives it.
-    let realPath: String
+    /// The path of the place as FSEvents gives it (``FolderWatcher/eventPath(of:)``): each symbolic link resolved, with
+    /// the letter case of the disk.
+    let eventPath: String
 
-    /// The path components of ``path`` and of ``realPath``. A changed path is in the place when it starts with one of
+    /// The path components of ``path`` and of ``eventPath``. A changed path is in the place when it starts with one of
     /// them.
     private let bases: [[String]]
 
@@ -47,18 +49,18 @@ struct WatchedPlace: Hashable, Sendable {
     ///
     /// - Parameters:
     ///   - path: The canonical path of the place.
-    ///   - realPath: The real path of the place.
-    init(path: String, realPath: String) {
+    ///   - eventPath: The path of the place as FSEvents gives it.
+    init(path: String, eventPath: String) {
         self.path = path
-        self.realPath = realPath
-        bases = [realPath, path].map(Self.components(of:))
+        self.eventPath = eventPath
+        bases = [eventPath, path].map(Self.components(of:))
     }
 
     /// Makes the watched place of a folder.
     ///
     /// - Parameter folder: The folder of the place.
     init(watching folder: URL) {
-        self.init(path: folder.canonicalPath, realPath: Self.realPath(of: folder))
+        self.init(path: folder.canonicalPath, eventPath: FolderWatcher.eventPath(of: folder))
     }
 
     /// Gives the change of one changed path of the place.
@@ -94,14 +96,6 @@ struct WatchedPlace: Hashable, Sendable {
     /// - Returns: The components, for example `["/", "work", "src"]`.
     private static func components(of path: String) -> [String] {
         URL(filePath: path).pathComponents
-    }
-
-    /// Gives the real path of a folder: each symbolic link resolved, with no other change (`realpath(3)`).
-    ///
-    /// - Parameter folder: The folder.
-    /// - Returns: The real path, or the standardized path when the folder does not exist.
-    private static func realPath(of folder: URL) -> String {
-        folder.realPath ?? folder.standardizedFileURL.path
     }
 }
 

@@ -1,3 +1,5 @@
+import FolderWatch
+import FolderWatchTestSupport
 import Foundation
 import Testing
 import ULID
@@ -10,7 +12,8 @@ import ULID
 /// Each test writes the fixture board of ``KanbanGraphTests`` to a temporary folder, and starts the stream on a host
 /// of its own. A change comes from a session view with its own host (a second engine on the same folder), or from a
 /// direct write to the log files. A wait for a change gives the event of the write, and has the time limit of ``FolderEventWait``.
-/// A test that needs no FSEvents event uses ``QuietFolderEvents``, so that it is deterministic. No test opens a session
+/// A test that needs no FSEvents event watches with its own `FolderWatcher` over `QuietFolderEvents`, so that it is
+/// deterministic. No test opens a session
 /// on the host of the stream, so each test also proves that the stream works for a folder with no open session.
 @Suite("Board folder changes: the change stream of a board with no session", .watcherBudget)
 struct BoardFolderChangesTests {
@@ -203,6 +206,53 @@ struct BoardFolderChangesTests {
         await host.close()
     }
 
+    @Test("A file event that comes two times gives the subscriber one change of the task")
+    mutating func repeatedEventGivesOneChange() async throws {
+        let service = GivenFolderEvents()
+        let host = HostFixture.makeHost(watchingWith: FolderWatcher(events: service))
+        let changes = try await host.boardChanges(inFolder: directory.url)
+        try BoardWatcherTests.writeLaterTitle(to: task, mintingFrom: &ids, in: log)
+        let file = log.fileURL(for: .task(task))
+        service.give(changeAt: file)
+        service.give(changeAt: file)
+        // The reader reads the batches one at a time, in order, so the change of the sentinel comes after the changes
+        // of the two batches of the file.
+        let sentinel = try KanbanGraphTests.writeTask(titled: Self.addedTitle, mintingFrom: &ids, to: log)
+        let sentinelFile = log.fileURL(for: .task(sentinel))
+        service.give(changeAt: sentinelFile)
+        let (id, wait) = (taskID, "the change of the sentinel")
+        let count = try await FolderEventWait.value(waitingFor: wait, at: sentinelFile.path) {
+            await Self.changeCount(ofTask: id, in: changes, until: sentinel.ulidString)
+        }
+        #expect(count == 1)
+        await host.close()
+    }
+
+    /// Counts the changes of a stream that name a task, up to and with the first change that names a sentinel task.
+    ///
+    /// - Parameters:
+    ///   - id: The ULID text of the task.
+    ///   - changes: The stream of changes.
+    ///   - sentinel: The ULID text of the sentinel task.
+    /// - Returns: The number of changes that name the task.
+    static func changeCount(
+        ofTask id: String,
+        in changes: AsyncStream<BoardFolderChange>,
+        until sentinel: String
+    ) async -> Int {
+        var count = 0
+        for await change in changes {
+            guard case .tasksChanged(let ids) = change.kind else {
+                continue
+            }
+            count += ids.contains(id) ? 1 : 0
+            if ids.contains(sentinel) {
+                break
+            }
+        }
+        return count
+    }
+
     @Test("The stamp of a change is the stamp of the board right after the change")
     mutating func changeHoldsStamp() async throws {
         let host = HostFixture.makeHost()
@@ -322,7 +372,7 @@ struct BoardFolderChangesTests {
     @Test("A task that is made and deleted before the compare of the proof is in tasksRemoved")
     func taskDeletedBeforeProofIsRemoved() async throws {
         let events = GivenFolderEvents()
-        let host = HostFixture.makeHost(watchingWith: events)
+        let host = HostFixture.makeHost(watchingWith: FolderWatcher(events: events))
         let changes = try await host.boardChanges(inFolder: directory.url)
         let added = try await addAndDeleteTask()
         events.give(markerOf: directory.url)
@@ -430,7 +480,10 @@ struct BoardFolderChangesTests {
         let (version, eventIDs) = try writeConflictVersion()
         let file = log.fileURL(for: .task(task))
         let source = FakeFileVersionSource(conflicts: [file.canonicalPath: [version]])
-        let host = HostFixture.makeHost(watchingWith: QuietFolderEvents(), readingVersionsWith: source)
+        let host = HostFixture.makeHost(
+            watchingWith: FolderWatcher(events: QuietFolderEvents()),
+            readingVersionsWith: source
+        )
         let changes = try await host.boardChanges(inFolder: directory.url)
         let wait = "the change of tasks of the merge of task \(taskID)"
         let found = try await Self.firstChange(of: changes, waitingFor: wait, at: file) { change in
@@ -483,7 +536,10 @@ struct BoardFolderChangesTests {
     @Test("A board with no conflict version gets no lock file from the stream")
     mutating func noConflictMakesNoLock() async throws {
         let source = FakeFileVersionSource(conflicts: [:])
-        let host = HostFixture.makeHost(watchingWith: QuietFolderEvents(), readingVersionsWith: source)
+        let host = HostFixture.makeHost(
+            watchingWith: FolderWatcher(events: QuietFolderEvents()),
+            readingVersionsWith: source
+        )
         let feed = try #require(try await host.startBoardFolderFeed(inFolder: directory.url))
         try BoardWatcherTests.writeLaterTitle(to: task, mintingFrom: &ids, in: log)
         feed.watcher.compareEachFile()
@@ -497,16 +553,16 @@ struct BoardFolderChangesTests {
     @Test("The stream adds only the watched folder to the FSEvents stream, and makes no engine in the host")
     func streamWatchesOnlyFolder() async throws {
         let events = QuietFolderEvents()
-        let host = HostFixture.makeHost(watchingWith: events)
+        let host = HostFixture.makeHost(watchingWith: FolderWatcher(events: events))
         _ = try await host.boardChanges(inFolder: directory.url)
-        #expect(events.startedPaths == [[FolderStreams.eventPath(of: directory.url)]])
+        #expect(events.startedPaths == [[FolderWatcher.eventPath(of: directory.url)]])
         #expect(await host.engineCount == 0)
         await host.close()
     }
 
     @Test("A cancel of the loop that reads the stream stops the watcher")
     func cancelStopsWatcher() async throws {
-        let host = HostFixture.makeHost(watchingWith: QuietFolderEvents())
+        let host = HostFixture.makeHost(watchingWith: FolderWatcher(events: QuietFolderEvents()))
         let feed = try #require(try await host.startBoardFolderFeed(inFolder: directory.url))
         let reading = Task {
             for await _ in feed.changes {}
@@ -520,7 +576,7 @@ struct BoardFolderChangesTests {
 
     @Test("A close of the host ends the stream")
     func hostCloseEndsStream() async throws {
-        let host = HostFixture.makeHost(watchingWith: QuietFolderEvents())
+        let host = HostFixture.makeHost(watchingWith: FolderWatcher(events: QuietFolderEvents()))
         let changes = try await host.boardChanges(inFolder: directory.url)
         await host.close()
         var received: [BoardFolderChange] = []
@@ -533,7 +589,7 @@ struct BoardFolderChangesTests {
     @Test("A closed host gives a stream that ends at once and starts no watcher")
     func closedHostStartsNoWatcher() async throws {
         let events = QuietFolderEvents()
-        let host = HostFixture.makeHost(watchingWith: events)
+        let host = HostFixture.makeHost(watchingWith: FolderWatcher(events: events))
         await host.close()
         let changes = try await host.boardChanges(inFolder: directory.url)
         var received: [BoardFolderChange] = []

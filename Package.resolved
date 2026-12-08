@@ -1,5 +1,5 @@
 {
-  "originHash" : "a447c2bbfa38d436cfbbdae978cc19588e5cb56e9735e40b36027dc1c6bda14f",
+  "originHash" : "c15a9ff444883116857457f8380570efea3bb9faa5daf62fc0eda9117b82b89f",
   "pins" : [
     {
       "identity" : "eventsource",
@@ -8,6 +8,15 @@
       "state" : {
         "revision" : "c3c9534a38895f13a6fd929ea18619c97f889631",
         "version" : "1.6.1"
+      }
+    },
+    {
+      "identity" : "folderwatch",
+      "kind" : "remoteSourceControl",
+      "location" : "git@github.com:swissarmyhammer/FolderWatch.git",
+      "state" : {
+        "branch" : "main",
+        "revision" : "6473c56aad4f5324bdf828ce8fc1a05ed9e2a442"
       }
     },
     {

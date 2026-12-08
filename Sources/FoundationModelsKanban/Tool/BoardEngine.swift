@@ -1,3 +1,4 @@
+import FolderWatch
 import Foundation
 import FoundationModels
 import FoundationModelsExtras
@@ -186,13 +187,14 @@ actor BoardEngine {
     /// Loads a board: it starts the file watcher, and reads the key and the log files of the board, all at the same
     /// time (divergence.md §16, L1). The log does not store the key, so the file load does not wait for it.
     ///
-    /// The load does not wait for the start of the watcher. Each watcher start of the host runs on one serial queue,
-    /// and each start is a synchronous FSEvents call that can take a long time. Thus a load that waits for its watcher
-    /// also waits for the watcher starts of the other loads, and the boards do not load at the same time. A change
-    /// during the load is not lost: after the load and the start, the watcher gives one batch that holds its
-    /// directory, so the engine compares each file of the board with the signatures of the load. A change after the
-    /// start gives its own batch, which waits until the engine is made. The stream can lose a change directly after its
-    /// start, so the engine compares each file one more time when the directory is live (``FolderWatchState``).
+    /// The load does not wait for the start of the watcher. Each watch of the host waits for the one
+    /// ``FolderWatcher``, and each start of its stream is a synchronous FSEvents call that can take a long time. Thus a
+    /// load that waits for its watcher also waits for the watcher starts of the other loads, and the boards do not load
+    /// at the same time. A change during the load is not lost: after the load and the start, the watcher gives one
+    /// batch that asks for a compare (``BoardWatcher/compareEachFile()``), so the engine compares each file of the
+    /// board with the signatures of the load. A change after the start gives its own batch, which waits until the
+    /// engine is made. The stream can lose a change directly after its start, so the engine compares each file one more
+    /// time at the batch with ``FolderCompareReason/live``, when the directory is live (``FolderWatchState``).
     ///
     /// The load checks first that the `.kanban/` directory is not a board of the old Rust kanban (divergence.md Q6),
     /// so the engine reads and writes nothing of an incompatible board. When the load fails, the watcher stops. When
@@ -242,7 +244,7 @@ actor BoardEngine {
         guard request.startsWatcher else {
             return nil
         }
-        return try await BoardWatcher.started(onBoardAt: request.root, in: request.folderStreams)
+        return try await BoardWatcher.started(onBoardAt: request.root, in: request.folderWatcher)
     }
 
     // MARK: - Session
@@ -449,6 +451,13 @@ actor BoardEngine {
     /// (``resolveConflicts(in:scanningBoardDirectory:)``). A batch that holds the board directory checks each file of
     /// the board only one time. After that, such a batch checks the files that its apply read again.
     ///
+    /// A batch that asks for a compare holds the watched directory
+    /// (``BoardWatch/init(of:heldWeaklyBy:sendingBatchesTo:)``), and the apply then compares each file of the board.
+    /// The paths have the form that FSEvents gives, and the board log compares them by their canonical path
+    /// (``Foundation/URL/canonicalPath``), which is the same for `/private/var/…` and `/var/…`. A path that comes in
+    /// two batches is correct: the apply reads only the files whose signature differs from the live graph, so the
+    /// second batch reads nothing again, and the conflict check merges only a file that has a conflict version.
+    ///
     /// - Parameter paths: The changed paths of the batch.
     private func receive(_ paths: [URL]) async {
         let holdsBoard = session.live.log.holdsBoardDirectory(paths)
@@ -631,7 +640,7 @@ actor BoardEngine {
             return nil
         }
         let moved = BoardWatch(
-            of: try await StartedWatcher(watching: boardDirectory, in: watch.watcher.folderStreams),
+            of: try await StartedWatcher(watching: boardDirectory, in: watch.watcher.folderWatcher),
             heldWeaklyBy: self,
             sendingBatchesTo: Self.batchDidArrive
         )
@@ -662,8 +671,8 @@ struct EngineLoad: Sendable {
     /// `true` when the engine starts a file watcher. A closed host loads a board with no watcher.
     let startsWatcher: Bool
 
-    /// The one FSEvents stream of the host, which watches the directory of the board (divergence.md §16).
-    let folderStreams: FolderStreams
+    /// The one folder watcher of the host, which watches the directory of the board (divergence.md §16).
+    let folderWatcher: FolderWatcher
 
     /// Sends the changes of a batch of the watcher to the session views.
     let publish: ChangePublisher
@@ -769,10 +778,10 @@ struct StartedWatcher: Sendable {
     ///
     /// - Parameters:
     ///   - directory: The directory to watch.
-    ///   - folderStreams: The FSEvents stream of the host.
+    ///   - folderWatcher: The folder watcher of the host.
     /// - Throws: ``FolderWatchError/streamNotStarted(path:)`` when the watcher cannot start.
-    init(watching directory: URL, in folderStreams: FolderStreams) async throws(FolderWatchError) {
-        watcher = try await BoardWatcher(watching: directory, in: folderStreams)
+    init(watching directory: URL, in folderWatcher: FolderWatcher) async throws(FolderWatchError) {
+        watcher = try await BoardWatcher(watching: directory, in: folderWatcher)
         self.directory = directory
     }
 }
@@ -783,14 +792,14 @@ extension BoardWatcher {
     ///
     /// - Parameters:
     ///   - root: The root directory of the repo of the board.
-    ///   - folderStreams: The FSEvents stream of the host.
+    ///   - folderWatcher: The folder watcher of the host.
     /// - Returns: The started watcher.
     /// - Throws: ``FolderWatchError/streamNotStarted(path:)`` when the watcher cannot start.
     static func started(
         onBoardAt root: URL,
-        in folderStreams: FolderStreams
+        in folderWatcher: FolderWatcher
     ) async throws(FolderWatchError) -> StartedWatcher {
-        try await StartedWatcher(watching: existingBoardDirectory(ofBoardAt: root) ?? root, in: folderStreams)
+        try await StartedWatcher(watching: existingBoardDirectory(ofBoardAt: root) ?? root, in: folderWatcher)
     }
 
     /// Gives the `.kanban/` directory of a board when it is there.
@@ -843,6 +852,11 @@ extension BoardWatch {
     /// the host. The task holds the owner weakly, so the watcher does not keep the owner alive. After the owner is
     /// gone, the task gives no batch. The task ends when the batches of the watcher end.
     ///
+    /// The task gives each receiver the paths of each batch as FolderWatch gives them. A batch with a
+    /// ``FolderChanges/compareReason`` holds the watched directory as its last path, and each receiver compares each
+    /// file of the directory for that path. Each receiver also compares a path with its own known state, so a path
+    /// that comes in two batches changes nothing the second time.
+    ///
     /// - Parameters:
     ///   - started: The started watcher and its directory.
     ///   - owner: The owner of the watch.
@@ -854,11 +868,11 @@ extension BoardWatch {
     ) {
         let batches = started.watcher.batches
         let consumer = Task { [weak owner] in
-            for await paths in batches {
+            for await batch in batches {
                 guard let owner else {
                     continue
                 }
-                await receive(owner, paths)
+                await receive(owner, batch.paths)
             }
         }
         self.init(watcher: started.watcher, directory: started.directory, consumer: consumer)
