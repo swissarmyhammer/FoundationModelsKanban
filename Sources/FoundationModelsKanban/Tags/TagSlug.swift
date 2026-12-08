@@ -111,7 +111,7 @@ extension Unicode.Scalar {
 ///
 /// The name keeps the case of the caller. The key is the compare key of the one tag rule of FoundationModelsExtras
 /// (`TagKey.normalized(_:)`, "letters stay, separators are equal"): two names with the same key name the same tag.
-/// The key is not the id of the tag. A graph gives the id (``Graph/tagRef(forKey:)``).
+/// The id of the tag is the key, encoded (``LocalRef/tag(forKey:)``).
 struct TagName: Hashable, Sendable {
     /// The character that replaces each run of white space in a tag name.
     static let spaceReplacement: Character = "_"
@@ -161,5 +161,15 @@ struct TagName: Hashable, Sendable {
         String(String.UnicodeScalarView(raw.unicodeScalars.filter { $0 != nul }))
             .split(whereSeparator: \.isWhitespace)
             .joined(separator: String(spaceReplacement))
+    }
+
+    /// Checks that the name is not the name of a virtual tag by the tag rule (plan.md §6, ``VirtualTag/init(named:)``):
+    /// the filter `#<name>` matches only the virtual tag, so a real tag cannot have the name.
+    ///
+    /// - Throws: ``KanbanError/virtualTagName(tag:)`` with the virtual tag of the name.
+    func checkIsNotVirtual() throws(KanbanError) {
+        if let tag = VirtualTag(named: name) {
+            throw .virtualTagName(tag: tag)
+        }
     }
 }

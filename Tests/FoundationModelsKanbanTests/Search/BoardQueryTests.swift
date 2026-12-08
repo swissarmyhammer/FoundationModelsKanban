@@ -214,16 +214,6 @@ struct BoardQueryTests {
         #expect(try Self.matches(of: "#BUG", in: board) == [Self.first])
     }
 
-    @Test("A virtual tag name matches only the virtual tag, not a real tag of an old log with that slug")
-    func virtualTagNameIgnoresRealTag() throws {
-        var board = ReadinessFixture()
-        board.addTag(withSlug: "ready")
-        try board.addTask(withULID: Self.first, taggedWith: ["ready"], dependingOn: [Self.ghost])
-        try board.addTask(withULID: Self.second)
-        // The first task is blocked and has only the real tag `ready`. The second task has the virtual tag.
-        #expect(try Self.matches(of: "#READY", in: board) == [Self.second])
-    }
-
     @Test("An assignee atom matches a task assigned to the actor")
     func assigneeMatch() throws {
         #expect(try Self.sampleMatches(of: "@will") == [Self.second])
@@ -353,7 +343,7 @@ struct BoardQueryTests {
     func markerWithDot() throws {
         var board = ReadinessFixture()
         board.addTag(withSlug: "v2")
-        board.addTag(withSlug: "v2.0")
+        board.addTag(withSlug: TagID.id(forKey: "v2.0"), named: "v2.0")
         try board.addTask(withULID: Self.first, fields: ReadinessFixture.fields(body: "#v2.0 release"))
         try board.addTask(withULID: Self.second, fields: ReadinessFixture.fields(body: "ship #v2."))
         try board.addTask(withULID: Self.third)

@@ -155,10 +155,9 @@ extension NodeSearchItem {
     /// Gives the metadata that only a task has.
     ///
     /// `tags` holds the name of each real tag (``TagNode/comparedName``), and the registry compares a tag by the one tag
-    /// rule of FoundationModelsExtras, so `#bug-fix` finds `Bug Fix`. The id of a tag is not in `tags`: the old tag
-    /// `C#` with the id `c` is not a match of `#c`. A real tag of an old log that has the name of a virtual tag is not
-    /// in `tags`, so that `#READY` gives only the tasks that are ready (plan.md §6). A task that has the old name of a
-    /// renamed tag, as an edge or a marker, has the new name and the old name (plan.md §6.2).
+    /// rule of FoundationModelsExtras, so `#bug-fix` finds `Bug Fix`. The id of a tag is not in `tags`: the tag `C#`
+    /// with the id `c%23` is not a match of `#c%23`. A task that has the old name of a renamed tag, as an edge or a
+    /// marker, has the new name and the old name (plan.md §6.2).
     ///
     /// - Parameter task: The task.
     /// - Returns: The values by key.
@@ -172,7 +171,6 @@ extension NodeSearchItem {
         }
         let realTags = (tagSlots + renamedSlots)
             .compactMap { slot in graph.node(at: slot, as: TagNode.self)?.comparedName }
-            .filter { name in VirtualTag(named: name) == nil }
         return [
             SearchMetadata.Key.tags: .list((realTags + task.virtualTags).map(MetadataValue.text)),
             Key.trashed: .bool(task.state.fields.isDeleted),

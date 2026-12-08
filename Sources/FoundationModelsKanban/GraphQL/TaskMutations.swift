@@ -399,11 +399,10 @@ extension RefResolver {
 
     /// Changes the forgiving ref of one tag to the tag that it names (plan.md §6.1). A URI must name a tag of the
     /// graph. The stored local form `tag/<id>`, as the log stores a tag ref, names the tag with that exact id when the
-    /// graph has it, also a suffix id (`c~2`) (divergence.md R18a). The type segment ignores case. Each other text is
-    /// a tag name, also when it holds a `/`, for example `area/backend`, and a graph finds its tag by its key only
-    /// (``Graph/tagRef(forKey:)``): the id of a tag is not a compare key, so `c` names the tag of the key `c`, not the
-    /// tag `C#` with the id `c`. The tag name of a stored local form with no tag is the decoded text of its id
-    /// (``TagID/name(ofID:)``).
+    /// graph has it (divergence.md R18a). The type segment ignores case. Each other text is a tag name, also when it
+    /// holds a `/`, for example `area/backend`, and names the tag of its key (``LocalRef/tag(forKey:)``): a name is
+    /// not an id, so `c%23` names the tag of the key `c%23`, not the tag `C#`. The tag name of a stored local form
+    /// with no tag is the decoded text of its id (``TagID/name(ofID:)``).
     ///
     /// - Parameters:
     ///   - name: The tag name, the stored local form `tag/<id>`, or the tag URI.
@@ -440,14 +439,14 @@ enum TagReference {
     case name(TagName)
 
     /// Gives the local ref of the tag in a graph: the node, or the tag with the key of the name
-    /// (``Graph/tagRef(forKey:)``), which is a new tag when the graph has no tag with the key.
+    /// (``LocalRef/tag(forKey:)``), which is a new tag when the graph has no tag with the key.
     ///
     /// - Parameter graph: The graph of the board.
     /// - Returns: The local ref. It does not follow the rename redirect.
     func ref(in graph: Graph) -> LocalRef {
         switch self {
         case .node(let ref), .stored(let ref): ref
-        case .name(let name): graph.tagRef(forKey: name.key)
+        case .name(let name): LocalRef.tag(forKey: name.key)
         }
     }
 }
@@ -703,7 +702,7 @@ extension WorkingCopy {
     }
 
     /// Makes the tag of a name live with ``ensureLiveTag(_:setting:body:at:)``: the tag with the key of the name
-    /// (``Graph/tagRef(forKey:)``). An unknown tag gets a `set` patch with the name.
+    /// (``LocalRef/tag(forKey:)``). An unknown tag gets a `set` patch with the name.
     ///
     /// - Parameters:
     ///   - name: The tag name.
@@ -713,7 +712,7 @@ extension WorkingCopy {
     ///   ``KanbanError/virtualTagName(tag:)`` when an unknown tag would get the name of a virtual tag. An
     ///   ``EventError`` when a patch breaks a rule of the log.
     private mutating func addTag(_ name: TagName, at time: DateTime) throws -> LocalRef {
-        try ensureLiveTag(graph.tagRef(forKey: name.key), setting: [PropertyName.name: .string(name.name)], at: time)
+        try ensureLiveTag(LocalRef.tag(forKey: name.key), setting: [PropertyName.name: .string(name.name)], at: time)
     }
 }
 

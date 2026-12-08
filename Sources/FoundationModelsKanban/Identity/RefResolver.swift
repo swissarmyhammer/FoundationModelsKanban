@@ -15,9 +15,9 @@ import FoundationModelsExtras
 ///   as a shared short id, with a ``sharedTitleSlugWarningCode`` warning.
 /// - For a column or an actor: the slug, or a name that gives the slug (``Slug/normalizedText(of:)``).
 /// - For a tag: a short form is a tag name, compared by the key of the one tag rule only (``TagName``,
-///   ``Graph/tagSlot(forName:)``): the id of a tag is not a compare key, so `c` does not name the tag `C#` with the id
-///   `c`. An id names a tag only in a URI or in the stored local form `tag/<id>`: the tag with that exact id, also a
-///   suffix id (`c~2`), else the tag of the key of the decoded id (``Graph/tagSlot(forID:)``). The resolve then
+///   ``Graph/tagSlot(forName:)``): a name is not an id, so `c%23` does not name the tag `C#` with the id `c%23`. An
+///   id names a tag only in a URI or in the stored local form `tag/<id>`: the tag with that exact id, else the tag of
+///   the key of the decoded id (``Graph/tagSlot(forID:)``). The resolve then
 ///   follows the rename redirect (plan.md §6.2), so a ref to a renamed tag gives the tag at the end of the rename
 ///   chain.
 /// - For the board: the key of the board. The host of the key ignores case (``BoardKey/normalizedText(of:)``).

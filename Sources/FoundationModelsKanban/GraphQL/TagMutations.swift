@@ -26,9 +26,9 @@ extension MutationName {
 private struct AddTagInput: NewNodeBodyInput, TargetBoardInput {
     /// The id of the tag, or `nil` for the tag of the key of ``name``. The `<id>` part of the stored form `tag/<id>`,
     /// or the local id of a full tag URI of the board (plan.md §3.2), is an id: a tag with that id is the tag, else
-    /// the tag of the key of the decoded id (``Graph/tagID(forID:named:)``). Each other text is a name: the tag of the
-    /// key of the decoded text, never a tag by its id (``Graph/tagID(forNameKey:named:)``). When no tag is found, a
-    /// name whose key another tag has gives `DUPLICATE_ID`.
+    /// the tag of the key of the decoded id (``Graph/tagID(forID:)``). Each other text is a name: the tag of the key
+    /// of the decoded text, never a tag by its id. The id of a tag is the key of its name, so an id whose decoded key
+    /// is not the key of ``name`` gives `INVALID_SLUG`.
     let id: NodeID?
 
     /// The tag name, or `nil` for the text of ``id`` (``RefResolver/newNodeKey(for:ofType:)``, ``TagID/name(ofID:)``):
@@ -88,10 +88,10 @@ extension KanbanResolver {
     /// Resolves `Mutation.addTag`: makes a tag with a `set` of the name and the color, and an `edit` of the body, in
     /// one patch (plan.md §4.2). The color is the auto color of the id when the input gives no color.
     ///
-    /// The mutation is idempotent: when the board has the tag of the id ref (``Graph/tagID(forID:named:)``), or the
-    /// tag of the key of the id text or, with no id, of the name (``Graph/tagID(forNameKey:named:)``), the mutation follows the rename redirect, and returns the tag at the end of the chain
-    /// with no change. A tombstone at the end of the chain gets a `delete: false` patch. A new tag gets the id of the
-    /// key (``Graph/tagID(forKey:)``).
+    /// The mutation is idempotent: when the board has the tag of the id ref (``Graph/tagID(forID:)``), or the tag of
+    /// the key of the id text or, with no id, of the name (``TagID/id(forKey:)``), the mutation follows the rename
+    /// redirect, and returns the tag at the end of the chain with no change. A tombstone at the end of the chain gets
+    /// a `delete: false` patch. A new tag gets the id of the key of its name (``TagID/id(forKey:)``).
     ///
     /// - Parameters:
     ///   - context: The context of the call.
@@ -99,10 +99,10 @@ extension KanbanResolver {
     ///     and no name.
     /// - Returns: The tag. The GraphQL field is nullable, so that an error gives `null` for this field only.
     /// - Throws: ``KanbanError/notFound(type:reference:)`` when the id is a URI that does not name a tag of the
-    ///   board. ``KanbanError/duplicateID(type:id:)`` when the input gives an id that names no tag and a name whose
-    ///   key a tag has (``Graph/tagID(forID:named:)``, ``Graph/tagID(forNameKey:named:)``). ``KanbanError/invalidTagName(name:)`` when the id or the name has
-    ///   no key, or when the input gives no id and no name. ``KanbanError/reservedTagName`` when a new tag would get the id ``Slug/reservedForBoard``.
-    ///   ``KanbanError/virtualTagName(tag:)`` when a new tag would get the name of a virtual tag as its id.
+    ///   board. ``KanbanError/tagIDNotNameKey(expectedID:)`` when the input gives an id and a name of different
+    ///   keys. ``KanbanError/invalidTagName(name:)`` when the id or the name has no key, or when the input gives no id
+    ///   and no name. ``KanbanError/reservedTagName`` when a new tag would get the id ``Slug/reservedForBoard``.
+    ///   ``KanbanError/virtualTagName(tag:)`` when the name of the tag is the name of a virtual tag.
     fileprivate func addTag(
         context: KanbanContext,
         arguments: InputArguments<AddTagInput>
@@ -114,11 +114,15 @@ extension KanbanResolver {
             let givenName = try input.name.map(TagName.init(normalizing:))
             let idName: TagName? = input.id == nil ? nil : try TagName(normalizing: TagID.name(ofID: text))
             let name = try givenName ?? idName ?? TagName(normalizing: text)
+            try name.checkIsNotVirtual()
+            if let givenName, let idName, givenName.key != idName.key {
+                throw KanbanError.tagIDNotNameKey(expectedID: TagID.id(forKey: givenName.key))
+            }
             let id: String
             if let given = input.id, !RefResolver.isShortForm(given.text) {
-                id = try work.graph.tagID(forID: text, named: givenName)
+                id = try work.graph.tagID(forID: text)
             } else {
-                id = try work.graph.tagID(forNameKey: (idName ?? name).key, named: givenName)
+                id = TagID.id(forKey: name.key)
             }
             let values = [
                 PropertyName.name: PatchValue.string(name.name),
@@ -142,7 +146,7 @@ extension KanbanResolver {
     /// - Throws: ``KanbanError/notFound(type:reference:)`` when no live tag has the id.
     ///   ``KanbanError/invalidTagName(name:)`` when the new name has no key.
     ///   ``KanbanError/reservedTagName`` when the new name renames the tag to the id ``Slug/reservedForBoard``.
-    ///   ``KanbanError/virtualTagName(tag:)`` when the new name renames the tag to the name of a virtual tag.
+    ///   ``KanbanError/virtualTagName(tag:)`` when the new name is the name of a virtual tag.
     ///   ``KanbanError/tagRenameCycle(path:)`` when the rename makes a rename cycle.
     fileprivate func updateTag(
         context: KanbanContext,
@@ -156,6 +160,9 @@ extension KanbanResolver {
         ) { work, resolver, time in
             let ref = try resolver.nodeRef(for: input.id, ofType: .tag)
             let name = try input.name.ignoringNull.map(TagName.init(normalizing:))
+            if case .changed(let newName) = name {
+                try newName.checkIsNotVirtual()
+            }
             return try work.updateTag(ref, naming: name, color: input.color, body: input.body, at: time)
         }
         await context.warnIfNull(input.name, forField: PropertyName.name, of: MutationName.updateTag)
@@ -245,7 +252,7 @@ extension WorkingCopy {
 
     /// Renames a tag with a redirect (plan.md §6.2). The rename writes up to two patches:
     ///
-    /// 1. When the graph has no tag with the new key: the new tag gets the id of the key (``Graph/tagID(forKey:)``), a
+    /// 1. When the graph has no tag with the new key: the new tag gets the id of the key (``TagID/id(forKey:)``), a
     ///    `set` of the new name and of the color of the old tag, and an `edit` with the body of the old tag.
     /// 2. The old tag gets a `set` of `renamedTo`.
     ///
@@ -262,7 +269,7 @@ extension WorkingCopy {
     /// - Throws: ``KanbanError/tagRenameCycle(path:)`` when the redirect makes a rename cycle. An ``EventError`` when
     ///   a patch breaks a rule of the log.
     fileprivate mutating func renameTag(_ source: LocalRef, to name: TagName, at time: DateTime) throws -> LocalRef {
-        let target = graph.tagRef(forKey: name.key)
+        let target = LocalRef.tag(forKey: name.key)
         guard target != source else {
             return source
         }

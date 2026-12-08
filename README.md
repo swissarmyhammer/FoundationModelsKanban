@@ -586,17 +586,16 @@ is the one definition of the syntax. These are the facts of a board:
   `c#` and `c` are three tags. A `#tag` marker in a body follows `TagMarker` of
   `FoundationModelsExtras`: it ends at the next space, and the characters
   `. , ; : ! ? ) ] } " '` at its end are not part of the tag.
-- The id of a new tag is the key of its name, with each character other than
+- The id of a tag is the key of its name, with each character other than
   `a-z`, `0-9` and `-` percent-encoded: the tag `c++` has the id `c%2B%2B`, in
-  its URI and in its file name. A tag keeps its id. A name finds a tag by its
-  key only: the id of a tag is not a compare key, so `c` names the tag with the
-  key `c`, and never a tag `C#` with the id `c`. An id names a tag only in the
+  its URI and in its file name. One key gives one id, so one key has one tag.
+  `addTag` with an id whose key is not the key of its name gives
+  `INVALID_SLUG`, and a name of a virtual tag gives `INVALID_TAG_NAME`. A name
+  is not an id: `c%23` names the tag with the key `c%23`, and never the tag
+  `C#` with the id `c%23`. An id names a tag only in the
   stored form `tag/<id>` or in the tag URI: the tag with that exact id, else
   the tag of the key of the decoded id. Thus `tag/c%23` names the tag `C#`
   by its id, and `tag/C%23` names it by the key of the decoded id.
-- When two tags have one key, a lookup of the key takes a live tag first, then
-  the tag whose id is the encoded key, then the lowest id in byte order. The
-  order of the log has no effect on the result.
 - A task refers to its column, its assignees, its tags, its comments, and the
   tasks that it depends on. Thus `@alice` gives the tasks of `alice`, `@todo`
   or `column:todo` the tasks of a column, and `@fix-login-bug` the tasks that

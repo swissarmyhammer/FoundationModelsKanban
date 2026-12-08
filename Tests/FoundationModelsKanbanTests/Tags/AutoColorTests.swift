@@ -53,7 +53,7 @@ struct AutoColorTests {
     @Test("Two tag names with the same key give the same color")
     func sameKeyGivesSameColor() throws {
         let colors = try ["Bug Fix", "bug_fix"].map { name in
-            AutoColor.color(forText: Graph().tagID(forKey: try TagMarkersTests.key(of: name)))
+            AutoColor.color(forText: TagID.id(forKey: try TagMarkersTests.key(of: name)))
         }
         #expect(Set(colors).count == 1)
     }

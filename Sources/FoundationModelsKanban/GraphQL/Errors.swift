@@ -93,6 +93,10 @@ enum KanbanError: CodedError, Hashable {
     /// `INVALID_SLUG`: the name of a column or an actor gives an empty slug.
     case invalidSlug(name: String)
 
+    /// `INVALID_SLUG`: the id that an input gives for a new tag is not the id of the key of the tag name. The id of a
+    /// tag is always the key of its name, encoded (``TagID/id(forKey:)``). The value is the id of the key of the name.
+    case tagIDNotNameKey(expectedID: String)
+
     /// `INVALID_SLUG`: the name or the id of a column or an actor gives the slug ``Slug/reservedForBoard``, which the
     /// board URI reserves (plan.md §3.2). The type is the node type of the node.
     case reservedSlug(type: PatchNodeType)
@@ -213,7 +217,7 @@ extension KanbanError {
         case .query(let error): error.code
         case .page(let error): error.code
         case .invalidTagName, .reservedTagName, .virtualTagName: "INVALID_TAG_NAME"
-        case .invalidSlug, .reservedSlug: "INVALID_SLUG"
+        case .invalidSlug, .reservedSlug, .tagIDNotNameKey: "INVALID_SLUG"
         case .invalidOrdinal: "INVALID_ORDINAL"
         case .conflictingTagChange: "INVALID_TASK"
         case .conflictingPlacement, .conflictingColumnPlacement: "CONFLICTING_PLACEMENT"
@@ -305,6 +309,8 @@ extension KanbanError {
                 + Self.tagNameCorrection
         case .invalidSlug(let name):
             "The name \"\(name)\" gives an empty slug. \(Self.emptySlugCorrection)"
+        case .tagIDNotNameKey(let expectedID):
+            "The id of a tag is the key of its name: use id \(expectedID) or leave id out."
         case .reservedSlug(let type):
             "\(Self.reservedSlugProblem(for: type)) Use a name or an id that gives a different slug."
         case .invalidOrdinal(let ordinal):
@@ -427,7 +433,7 @@ extension KanbanError {
         case .notFound, .nodesNotFound, .boardNotFound, .transactionBoardNotLoaded, .incompatibleBoard, .ambiguousID,
             .actorNotFound, .duplicateID, .columnNotEmpty, .notInTrash, .notPurgeable, .dependencyCycle, .tagRenameCycle, .nothingToUndo,
             .undoConflict, .page, .invalidTagName,
-            .reservedTagName, .virtualTagName, .invalidSlug, .reservedSlug, .invalidOrdinal, .conflictingTagChange, .conflictingPlacement, .conflictingColumnPlacement, .missingColumnPlacement,
+            .reservedTagName, .virtualTagName, .invalidSlug, .tagIDNotNameKey, .reservedSlug, .invalidOrdinal, .conflictingTagChange, .conflictingPlacement, .conflictingColumnPlacement, .missingColumnPlacement,
             .staleWrite, .emptyComment, .noPreviousColumn, .boardBusy, .unreadableBoard,
             .checklistItemNotFound, .ambiguousChecklistItem, .emptyChecklistItemText, .multilineChecklistItemText,
             .conflictingChecklistItemState, .conflictingChecklistPlacement:

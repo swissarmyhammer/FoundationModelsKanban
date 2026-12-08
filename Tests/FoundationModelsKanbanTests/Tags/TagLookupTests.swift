@@ -4,65 +4,41 @@ import ULID
 
 @testable import FoundationModelsKanban
 
-/// Tests the tag lookup of the decision of 2026-12-08 (card ^cpb2gev): a name compares by its key only, an id is a
-/// ref only, and two tags with one key have a fixed order.
+/// Tests the tag lookup of the decisions of 2026-12-08 (cards ^cpb2gev and ^ae1t09c): a name compares by its key
+/// only, an id is a ref only, and the id of a tag is the key of its name, encoded.
 @Suite("Tag lookup")
 struct TagLookupTests {
-    /// The key that the tags of the order tests share.
-    static let sharedKey = "x"
-
-    /// Gives a graph with tags, in the order of the list.
-    ///
-    /// - Parameter tags: The id, the name, and the liveness of each tag.
-    /// - Returns: The graph.
-    static func graph(withTags tags: [(id: String, name: String, isLive: Bool)]) -> Graph {
-        var graph = Graph()
-        for tag in tags {
-            let fields = tag.isLive ? TagResolveTests.liveFields : TagResolveTests.deletedFields
-            graph.update(with: .tag(TagNode(slug: tag.id, fields: fields, name: tag.name)))
-        }
-        return graph
-    }
-
-    /// Gives the id of the tag that the lookup of ``sharedKey`` finds.
-    ///
-    /// - Parameter graph: The graph.
-    /// - Returns: The id, or `nil` when no tag has the key.
-    static func idOfSharedKey(in graph: Graph) -> String? {
-        graph.tagSlot(forKey: sharedKey).flatMap { slot in graph.node(at: slot, as: TagNode.self)?.slug }
-    }
-
-    /// Gives a resolver of a graph with the tag `C#` (id `c`) only.
+    /// Gives a resolver of a graph with the tag `C#` (id `c%23`) only.
     ///
     /// - Returns: The resolver.
     static func cSharpResolver() -> RefResolver {
         let graph = TagCompareRuleTests.graph(withTags: [
-            (TagCompareRuleTests.oldCSharpID, TagCompareRuleTests.cSharpName)
+            (TagCompareRuleTests.cSharpID, TagCompareRuleTests.cSharpName)
         ])
         return RefResolver(graph: graph, boardKey: KanbanGraphTests.boardKey.description)
     }
 
-    /// Gives a resolver of a graph with the tag `c++` with the id `cpp`, which is not its encoded key.
+    /// Gives a resolver of a graph with the tag `c++` (id `c%2B%2B`) only.
     ///
     /// - Returns: The resolver.
     static func cPlusPlusResolver() -> RefResolver {
-        let graph = TagCompareRuleTests.graph(withTags: [("cpp", "c++")])
+        let graph = TagCompareRuleTests.graph(withTags: [("c%2B%2B", "c++")])
         return RefResolver(graph: graph, boardKey: KanbanGraphTests.boardKey.description)
     }
 
     // MARK: - Names
 
-    @Test("A bare text c names the tag with the key c, not the tag C# with the id c")
+    @Test("A bare text c names the tag with the key c, not the tag C#")
     func bareTextNamesTheTagOfItsKey() throws {
         let resolver = TagCompareRuleTests.refResolver()
-        #expect(try resolver.storedRef(for: "c", ofType: .tag) == .local(.tag(slug: "c~2")))
+        #expect(try resolver.storedRef(for: "c", ofType: .tag) == .local(.tag(slug: "c")))
     }
 
     @Test("A bare text that is only the id of a tag names no tag")
-    func bareIDOfAnotherKeyNamesNoTag() {
+    func bareIDNamesNoTag() {
         let resolver = Self.cSharpResolver()
-        #expect(throws: KanbanError.notFound(type: .tag, reference: "c")) {
-            try resolver.storedRef(for: "c", ofType: .tag)
+        #expect(throws: KanbanError.notFound(type: .tag, reference: TagCompareRuleTests.cSharpID)) {
+            try resolver.storedRef(for: TagCompareRuleTests.cSharpID, ofType: .tag)
         }
     }
 
@@ -76,43 +52,24 @@ struct TagLookupTests {
 
     // MARK: - Ids
 
-    @Test("The stored form tag/c names the tag C#")
+    @Test("The stored form tag/c%23 names the tag C#")
     func storedFormNamesTheTagWithThatID() throws {
         let resolver = Self.cSharpResolver()
-        #expect(try resolver.storedRef(for: "tag/c", ofType: .tag) == .local(.tag(slug: "c")))
+        let ref = "tag/\(TagCompareRuleTests.cSharpID)"
+        #expect(try resolver.storedRef(for: ref, ofType: .tag) == .local(.tag(slug: TagCompareRuleTests.cSharpID)))
     }
 
-    @Test("A percent-encoded stored form is decoded, so it names the tag of the decoded key")
+    @Test("A stored form that is not the exact id is decoded, so it names the tag of the decoded key")
     func percentEncodedStoredFormIsDecoded() throws {
         let resolver = Self.cPlusPlusResolver()
-        #expect(try resolver.storedRef(for: "tag/c%2B%2B", ofType: .tag) == .local(.tag(slug: "cpp")))
-    }
-
-    // MARK: - Order of one key
-
-    @Test("A live tag comes before a tag in the Trash that is first in load order")
-    func liveTagComesFirst() {
-        let graph = Self.graph(withTags: [("a", "X", false), ("b", "x", true)])
-        #expect(Self.idOfSharedKey(in: graph) == "b")
-    }
-
-    @Test("The tag whose id is the encoded key comes before a tag with a lower id")
-    func encodedKeyIDComesNext() {
-        let graph = Self.graph(withTags: [("a", "X", true), ("x", "x", true)])
-        #expect(Self.idOfSharedKey(in: graph) == "x")
-    }
-
-    @Test("Else the lowest id in byte order comes first")
-    func lowestIDComesLast() {
-        let graph = Self.graph(withTags: [("b", "X", true), ("a", "x", true)])
-        #expect(Self.idOfSharedKey(in: graph) == "a")
+        #expect(try resolver.storedRef(for: "tag/C%2b%2b", ofType: .tag) == .local(.tag(slug: "c%2B%2B")))
     }
 }
 
 /// Tests the tag lookup through the GraphQL endpoint, on the fixture board of ``KanbanGraphTests``.
 @Suite("Tag lookup in the endpoint", .watcherBudget)
 struct TagLookupEndpointTests {
-    /// Makes the tag `C#` with the id `c` on the fixture board, and then runs one field on the task of the board.
+    /// Makes the tag `C#` with the id `c%23` on the fixture board, and then runs one field on the task of the board.
     ///
     /// - Parameters:
     ///   - field: Gives the field from the ULID of the task of the fixture.
@@ -123,7 +80,7 @@ struct TagLookupEndpointTests {
         in directory: TemporaryDirectory
     ) async throws -> String {
         let fixture = try ColumnActorTests.makeFixtureGraph(in: directory)
-        let setup = AddUpdateTaskTests.mutation(of: #"addTag(input: { id: "tag/c", name: "C#" }) { id }"#)
+        let setup = AddUpdateTaskTests.mutation(of: #"addTag(input: { id: "tag/c%23", name: "C#" }) { id }"#)
         _ = try await KanbanGraphTests.execute(setup, on: fixture.graph)
         _ = try await KanbanGraphTests.execute(AddUpdateTaskTests.mutation(of: field(fixture.task)), on: fixture.graph)
         return try await KanbanGraphTests.execute(TagCompareRuleEndpointTests.tagNamesQuery, on: fixture.graph)
@@ -136,38 +93,32 @@ struct TagLookupEndpointTests {
             in: try TemporaryDirectory()
         )
         let tasks = #"{"items":[{"tags":[{"name":"c"}]}]}"#
-        let tags = #"{"items":[{"name":"C#"},{"name":"c"}]}"#
+        let tags = #"{"items":[{"name":"c"},{"name":"C#"}]}"#
         #expect(response == #"{"data":{"board":{"tags":\#(tags),"tasks":\#(tasks)}}}"#)
     }
 
-    @Test("tagTask with the stored form tag/c adds the tag C#")
-    func tagTaskWithStoredFormAddsTheOldTag() async throws {
+    @Test("tagTask with the stored form tag/c%23 adds the tag C#")
+    func tagTaskWithStoredFormAddsTheTagOfTheID() async throws {
         let response = try await Self.tagNames(
-            after: { task in ReservedSlugTests.Refusal.tagTask.field(on: task, naming: "tag/c") },
+            after: { task in ReservedSlugTests.Refusal.tagTask.field(on: task, naming: "tag/c%23") },
             in: try TemporaryDirectory()
         )
         let tasks = #"{"items":[{"tags":[{"name":"C#"}]}]}"#
         #expect(response == #"{"data":{"board":{"tags":{"items":[{"name":"C#"}]},"tasks":\#(tasks)}}}"#)
     }
 
-    @Test("addTag with the bare id c makes the tag c with the id c~2, not the tag C#")
+    @Test("addTag with the bare id c makes the tag c with the id c, not the tag C#")
     func addTagWithBareIDMakesTheTagOfItsKey() async throws {
         let directory = try TemporaryDirectory()
         let response = try await ColumnActorTests.respond(
             to: AddUpdateTaskTests.mutation(
-                of: #"a: addTag(input: { id: "tag/c", name: "C#" }) { id }"#,
+                of: #"a: addTag(input: { id: "tag/c%23", name: "C#" }) { id }"#,
                 #"b: addTag(input: { id: "c" }) { id }"#
             ),
             onFixtureIn: directory
         )
-        let cSharp = AddUpdateTaskTests.idJSON(of: .tag(slug: "c"))
-        let new = AddUpdateTaskTests.idJSON(of: .tag(slug: "c~2"))
+        let cSharp = AddUpdateTaskTests.idJSON(of: .tag(slug: TagCompareRuleTests.cSharpID))
+        let new = AddUpdateTaskTests.idJSON(of: .tag(slug: "c"))
         #expect(KanbanGraphTests.withoutTransaction(response) == #"{"data":{"a":\#(cSharp),"b":\#(new)}}"#)
-    }
-
-    @Test("The DUPLICATE_ID message of a tag names the id of the tag that has the key")
-    func duplicateIDMessageNamesTheOwner() {
-        let message = KanbanError.duplicateID(type: .tag, id: "bug").message
-        #expect(message.contains(#""bug""#))
     }
 }

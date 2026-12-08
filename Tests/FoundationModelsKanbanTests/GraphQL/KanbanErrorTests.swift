@@ -108,10 +108,11 @@ struct KanbanErrorTests {
     /// The path of a `.kanban/` directory of the old Rust kanban, in the `INCOMPATIBLE_BOARD` tests.
     static let rustBoardPath = "/tmp/rust-repo/.kanban"
 
-    /// The errors of the reserved slugs: the slug `board`, and the names of the virtual tags. Each has the code of the
-    /// slug rule of its node type. These cases share the codes of ``codes``, so the test of distinct codes does not
-    /// read them.
+    /// The errors of the slug rules: the slug `board`, the names of the virtual tags, and a tag id that is not the key
+    /// of the tag name. Each has the code of the slug rule of its node type. These cases share the codes of ``codes``,
+    /// so the test of distinct codes does not read them.
     static let reservedSlugCodes: [(KanbanError, String)] = [
+        (.tagIDNotNameKey(expectedID: "c%23"), "INVALID_SLUG"),
         (.reservedSlug(type: .column), "INVALID_SLUG"),
         (.reservedSlug(type: .actor), "INVALID_SLUG"),
         (.reservedTagName, "INVALID_TAG_NAME"),
@@ -379,6 +380,14 @@ struct KanbanErrorTests {
         #expect(
             KanbanError.invalidSlug(name: "---").message
                 == "The name \"---\" gives an empty slug. Use a name that has one or more letters or digits."
+        )
+    }
+
+    @Test("INVALID_SLUG for a tag id of another key names the id of the key of the name")
+    func tagIDNotNameKeyMessage() {
+        #expect(
+            KanbanError.tagIDNotNameKey(expectedID: "c%23").message
+                == "The id of a tag is the key of its name: use id c%23 or leave id out."
         )
     }
 

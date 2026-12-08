@@ -518,7 +518,7 @@ extension WorkingCopy {
 
     /// Removes tags from a task: a `remove` of each tag edge, and an `edit` that removes each `#marker` of the tags
     /// from the body (plan.md §6.1). An edge or a marker matches when its tag and an input tag end at the same tag of
-    /// the rename chain. A marker and a name name the tag of their key (``Graph/tagRef(forKey:)``). A tag that the task
+    /// the rename chain. A marker and a name name the tag of their key (``LocalRef/tag(forKey:)``). A tag that the task
     /// does not have changes nothing.
     ///
     /// - Parameters:
@@ -551,7 +551,7 @@ extension WorkingCopy {
         }
         let oldBody = task.fields.body
         let newBody = TagMarkers.keys(in: oldBody)
-            .filter { key in targets.contains(graph.tagRef(redirectedFrom: graph.tagRef(forKey: key))) }
+            .filter { key in targets.contains(graph.tagRef(redirectedFrom: LocalRef.tag(forKey: key))) }
             .reduce(oldBody) { body, key in TagMarkers.removing(markersWithKey: key, from: body) }
         let patch = try PatchInput(
             changing: ref,
