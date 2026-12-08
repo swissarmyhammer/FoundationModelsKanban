@@ -463,6 +463,18 @@ struct RelatedBoards: Sendable {
         task(for: ref)?.state.fields.isDeleted == true
     }
 
+    /// Tells if the target of a cross-board dependency is a task that its loaded board removed for good with
+    /// `emptyTrash` (divergence.md §39). A dependency on a purged task does not block.
+    ///
+    /// - Parameter ref: The stored ref of the target of the dependency.
+    /// - Returns: `true` when the loaded board of the key of the ref has the ref in its `purged` record.
+    func isPurged(_ ref: StoredRef) -> Bool {
+        guard case .remote(let uri) = ref, let board = board(forKey: uri.boardKey) else {
+            return false
+        }
+        return board.graph.boardNode?.purged.contains(uri.ref) == true
+    }
+
     /// Tells what the run knows of the target of a cross-board dependency that a field writes (divergence.md Q3).
     ///
     /// - Parameter uri: The full URI of the target, with the key of a different board.

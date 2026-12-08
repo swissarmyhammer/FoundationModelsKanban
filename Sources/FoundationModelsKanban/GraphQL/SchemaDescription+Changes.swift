@@ -34,12 +34,15 @@ extension SchemaDescription {
         """
 
     /// The `Change.removed` field.
-    static let changeRemoved = "The id of each node that the change moved to the Trash."
+    static let changeRemoved = """
+        The id of each node that the change moved to the Trash, and then the id of each node that emptyTrash removed \
+        for good. A node that emptyTrash removed has no update.
+        """
 
     /// The `Change.txn` field (``UndoLog/target(of:named:by:)``).
     static let changeTxn = """
         The ULID of the transaction. Give it as txn to undoChange to reverse this change, or to redoChange to reverse \
-        its undo. A collectBoards change cannot be reversed.
+        its undo. A collectBoards change and an emptyTrash change cannot be reversed.
         """
 
     /// The `Change.at` field.

@@ -99,15 +99,27 @@ struct KanbanOperationToolTests {
         the user, 2026-12-07).
         """
 
-    /// The operation of the catalog contract that removes a task.
-    static let contractRemove = "remove task"
-
-    /// The operation of the tool that does the work of ``contractRemove``: it moves the task to the Trash (decision of
-    /// the user, 2026-12-07). The tool accepts `remove task` too, by the verbs of the noun table.
-    static let trashOperation = "trash task"
-
-    /// The mutation of the catalog contract that removes a task. The endpoint has it only as an alias of `trashTask`.
-    static let contractRemoveField = "removeTask"
+    /// The problems of the column `.trash` of the catalog contract that later steps of the Trash correct, each with
+    /// its reason (card ^36r4bnk). The test fails when one of them goes away, so that the list then gets shorter.
+    ///
+    /// - `trashID`: the trash id of a task, its parameter of `restore task`, and its input field of `restoreTask` come
+    ///   with the newest-first order of the Trash, in the registry step.
+    /// - `uncovered`: the board has no layers, so no lower copy of a task can show after a trash. The field waits for
+    ///   a decision of the coordinator.
+    /// - The non-null `Task` of `trashTask` and `restoreTask`: each mutation of the endpoint gives a nullable node, so
+    ///   that an error gives `null` for one field only. The change waits for a decision of the coordinator.
+    /// - The alias `id` of the parameter `ids` of `empty trash`: the table of the noun `task` gives it to the verb
+    ///   `empty`, but the resolver of Extras 97e4e5f finds a table by the noun of the operation, `trash`, and no table
+    ///   names that noun. The tool keeps no copy of the alias; the gap is reported to Extras.
+    static let pendingTrashProblems = [
+        "The field Mutation.restoreTask has no input field trashID.",
+        "The item type Task has no field trashID.",
+        "The item type Task has no field uncovered.",
+        "The field Mutation.trashTask does not give a non-null Task.",
+        "The field Mutation.restoreTask does not give a non-null Task.",
+        "The operation restore task has no parameter trashID.",
+        "The alias id of the input field ids of Mutation.emptyTrash is not an alias of the parameter ids of empty trash.",
+    ]
 
     @Test("The tool and the endpoint conform to the catalog contract of the noun task")
     func conforms() async throws {
@@ -123,11 +135,10 @@ struct KanbanOperationToolTests {
             GraphQLCatalogOwnAccess(name, reason: Self.ownAccessReason)
         })
         let problems = await GraphQLCatalogConformance.problems(
-            tool: tool.operationTool, endpoint: tool.graph, rules: .kanban, noun: KanbanNoun.task, columns: [.search],
-            operations: [Self.contractRemove: Self.trashOperation],
-            fields: [Self.contractRemoveField: MutationName.trashTask], hostMakesKey: true, ownAccess: ownAccess)
+            tool: tool.operationTool, endpoint: tool.graph, rules: .kanban, noun: KanbanNoun.task,
+            columns: [.search, .trash], hostMakesKey: true, ownAccess: ownAccess)
         await tool.graph.close()
-        #expect(problems == [])
+        #expect(problems == Self.pendingTrashProblems)
     }
 
     @Test("Each operation that changes something has a first sentence, and no read-only operation has a write verb")
@@ -142,7 +153,8 @@ struct KanbanOperationToolTests {
         arguments: [
             ("list tasks", [OperationFact.read]), ("show task", [.read]), ("search tasks", [.read]),
             ("add task", [.change]), ("edit task", [.change]), ("trash task", [.change]), ("restore task", [.change]),
-            ("tag task", [.change]), ("untag task", [.change]), ("run kanban", [.read, .change, .delete]),
+            ("tag task", [.change]), ("untag task", [.change]), ("empty trash", [.delete]),
+            ("run kanban", [.read, .change, .delete]),
         ]
     )
     func facts(op: String, facts: [OperationFact]) throws {
@@ -407,6 +419,33 @@ struct KanbanOperationToolTests {
         let restored = try await Self.answer(#"{"op": "\#(op)", "id": "\#(id)"}"#, of: tool)
         await tool.graph.close()
         #expect(try Self.value("trashedAt", in: restored) is NSNull, "\(restored)")
+    }
+
+    @Test("empty trash removes each task in the Trash for good, and gives the count and the ids")
+    func emptyTrashRemovesTrashedTasks() async throws {
+        let directory = try TemporaryDirectory()
+        let tool = try await Self.makeTool(in: directory)
+        let added = try await Self.answer(#"{"op": "add task", "title": "Remove me"}"#, of: tool)
+        let id = try #require(try Self.value("id", in: added) as? String)
+        _ = try await Self.answer(#"{"op": "trash task", "id": "\#(id)"}"#, of: tool)
+        let emptied = try await Self.answer(#"{"op": "empty trash"}"#, of: tool)
+        await tool.graph.close()
+        #expect(try Self.value("ids", in: emptied) as? [String] == [id], "\(emptied)")
+    }
+
+    @Test("empty trash with ids removes only those tasks")
+    func emptyTrashWithIDs() async throws {
+        let directory = try TemporaryDirectory()
+        let tool = try await Self.makeTool(in: directory)
+        let first = try await Self.answer(#"{"op": "add task", "title": "Remove me"}"#, of: tool)
+        let second = try await Self.answer(#"{"op": "add task", "title": "Keep me in the Trash"}"#, of: tool)
+        let ids = try [first, second].map { answer in try #require(try Self.value("id", in: answer) as? String) }
+        for id in ids {
+            _ = try await Self.answer(#"{"op": "trash task", "id": "\#(id)"}"#, of: tool)
+        }
+        let emptied = try await Self.answer(#"{"op": "empty trash", "ids": ["\#(ids[0])"]}"#, of: tool)
+        await tool.graph.close()
+        #expect(try Self.value("ids", in: emptied) as? [String] == [ids[0]], "\(emptied)")
     }
 
     @Test("label task is a name of tag task: it adds the tags to the task")

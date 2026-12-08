@@ -192,7 +192,44 @@ comments:
     - The shared table (K1) gives `arguments["Mutation.emptyTrash"]["ids"] = ["id"]`, and the name rewrite reads byField for input fields, so `id` reaches `ids` with no Kanban alias.
     - NO `kanban doctor` exists in this package or in any Swift package (only the Rust kanban-cli has `doctor`; FoundationModelsACPAgent has a DoctorRegistry with no Kanban check). Open point, reported.
   timestamp: 2026-12-08T04:01:11.685186+00:00
-position_column: doing
+- actor: claude-code
+  id: 01m99z8b9r9qjjqawa076c6f0m
+  text: |-
+    ### implement — changed (step T2, lane/T2)
+    - evidence: `/tmp/sah-build swift test` → "Test run with 2109 tests in 179 suites passed after 32.351 seconds with 1 known issue." (the known issue is the searchTasks cursor of §38). No warning of this package.
+    - Done: `emptyTrash(input: EmptyTrashInput): EmptyTrashPayload!` (`EmptyTrashInput { ids: [ID!], board: String }`, `EmptyTrashPayload { count: Int!, ids: [ID!]! }`); NOT_IN_TRASH; the purge record `add: { purged: [refs] }` in board.jsonl, then the file removals; purged wins at load and at the apply of changed files; a purged file counts as complete in IncompleteTransactions; emptyTrash is final for undo (as collectBoards); `Change.removed` = trashed ids + purged ids; design E (dependsOn lists a trashed dependency, blockedBy never; a purged dependency is in unresolvedDependsOn and does not block); tool `empty trash` [.delete] with `ids`, `board`; conformance states `.search, .trash`; SDL golden; README, SKILL.md, divergence §39.
+    - Open points (reported, not chosen alone):
+      1. `kanban doctor`: this package has no doctor (only the Rust kanban-cli has one). The load records a file of a purged id with swift-log. Proposal: a public read `KanbanHost.purgedFiles(inFolder:)` (or a check type) that the doctor of FoundationModelsACPAgent calls, one line per file.
+      2. `layer`: not in EmptyTrashInput (the card: "We have no layer"); the brief said the exact shape with `layer`.
+      3. Extras K1 rule 7 (required `input` for each mutation) conflicts with the `.trash` column (optional `input` of emptyTrash). EndpointConventionTests and MutationInputSchemaTests list the one conflict.
+      4. Extras K1: OperationResolver finds a table by the op noun `trash`, so the alias `id` of `ids` of `empty trash` does not reach the tool (the endpoint alias works). Listed in the conformance test; no copy of the alias.
+      5. `.trash` column also asks: `trashID` (registry step), `uncovered` (no layers), non-null `Task` of trashTask/restoreTask. Listed as pending in the conformance test.
+      6. A filtered change feed (`changes(filter:)`) drops the emptyTrash change unless the board or actor update matches: a purged node has no update to test.
+  timestamp: 2026-12-08T04:40:41.016840+00:00
+- actor: claude-code
+  id: 01m99z8qxpwc119kaby96dbqw2
+  text: |-
+    ### commit — changed
+    - evidence: lane/T2 at 1182877 "feat(graphql)!: emptyTrash removes the nodes in the Trash for good (Trash step T2)", pushed to origin/lane/T2 (main not touched).
+    - next: the coordinator decides the 6 open points of the comment above; then /review.
+  timestamp: 2026-12-08T04:40:53.942084+00:00
+- actor: claude-code
+  id: 01m99zapcg4webqahjqjwty3tb
+  text: |-
+    T2 follow-ups, decided (2026-12-08). Do them with the review findings:
+    1. Extras `main` c178ffa (newest base e56d296): rule 7 wins with no exception, so the signature is `emptyTrash(input: EmptyTrashInput!)`, with every field optional. `{}` means each trashed item. Pin Extras to e56d296; make the input required; remove the two listed conflicts in `EndpointConventionTests` and `MutationInputSchemaTests`.
+    2. The shared `NounAliasTable.trash` (the noun of `empty trash`) gives `ids` with the alias `id`, through `NounAliasTable.table(ofNoun:among:)`. Remove the listed tool alias gap; do not copy the alias.
+    3. Kanban's own gap: `trashTask` and `restoreTask` return a non-null `Task!` (the shared shape `<Noun>!`). The same holds for the other nouns. Remove that pending entry.
+    Still open with the coordinator: the doctor line, `layer`, and filtered feeds.
+  timestamp: 2026-12-08T04:41:57.904087+00:00
+- actor: claude-code
+  id: 01m9a08sy51wjccbf0re7bpqez
+  text: |-
+    ### review — findings (T2, 5c4db1b..1182877, lane/T2)
+    - evidence: `review sha 5c4db1b..1182877` → 4 findings (4 confirmed, 18 refuted), each checked in the worktree: Replay.swift:692 (2), EmptyTrashTests.swift:292, LiveGraphApplyTests.swift:239. The engine ran in the main checkout, so its code-hygiene rules could not read the 4 new files. Hand review: 7 findings: TrashPurge.swift:26 (a purged column or tag slug that is made again is lost at the next load), TransactionCheck.swift:44 (an old count transaction with a purged file is held), Loader.swift:180 (the purge record of a held transaction applies), EmptyTrashTests.swift:229, TrashDependencyTests.swift:74, Commit.swift:1021, EmptyTrashTests.swift:316 (tests missing). Filtered run: 64 tests in 6 suites passed.
+    - next: /implement the 11 open items on lane/T2, then /review again.
+  timestamp: 2026-12-08T04:58:24.581554+00:00
+position_column: review
 position_ordinal: '80'
 title: 'Trash: trash, restore and empty trash for the nouns of a board'
 ---
@@ -243,3 +280,33 @@ Do this after the fixes of ^82cjrrr. It comes before ^rwsx52k and ^3nj9ye9. #con
 ### Checks of the coordinator (2026-12-07 19:25)
 
 - [x] `Sources/FoundationModelsKanban/GraphQL/Errors.swift:271` — The text of `COLUMN_NOT_EMPTY` still names the old verb: "Move or delete these tasks, and then delete the column again." `trashColumn` gives this error, so the text does not tell what really happens. Say that the tasks must move to another column or to the Trash, and that the column then goes to the Trash. Correct the doc comment of the case at `Errors.swift:45` ("so the call cannot delete it") the same way.
+
+## Review Findings (2026-12-07 22:45)
+
+> Scope: `review sha 5c4db1b..1182877` (step T2, branch `lane/T2`) — reviewed the diffs only — lines this change added or modified. 33 file(s) reviewed, 6 not reviewed. The engine ran in the main checkout (at d20ab0c), so the code-hygiene rules (disallowed-constructs, function-length, idioms, magic-numbers, missing-docs) found no file for the 4 new files `Derived/TrashPurge.swift`, `GraphQL/EmptyTrashMutation.swift`, `EmptyTrashTests.swift` and `TrashDependencyTests.swift`. Each file:line below was checked against the worktree `FoundationModelsKanban-lanes/T2`.
+
+> 2 file(s) not reviewed — excluded by an ignore rule:
+> - `.kanban/ (from .reviewignore)` — 2 file(s)
+
+> 4 file(s) not reviewed — no validator matched:
+> - `Documentation/kanban/SKILL.md` — no validator matches this file
+> - `README.md` — no validator matches this file
+> - `Tests/Fixtures/kanban.graphql` — no validator matches this file
+> - `divergence.md` — no validator matches this file
+
+- [ ] `Sources/FoundationModelsKanban/Events/Replay.swift:692` `duplication/duplication` — `PropertyBag.removeLocalRefs(forKey:)` repeats the body of `removeBoardNames(forKey:)` (Replay.swift:674-685). Both remove a set-valued property, `compactMap` its members, and on a member of the wrong kind call `Log.kanban.warning` with `property` and `value` metadata, then return nil. The two differ only in the per-member parse (`member.boardName` versus `case .local(let ref)`) and the warning text. Copies like this drift: a change to the skip-and-warn policy would have to be made in both places. Extract one private helper on `PropertyBag`, for example `removeMembers(forKey:reading:warning:)`, that takes a per-member closure returning an optional value and the warning text. Have `removeLocalRefs` call it with its `.local` parse. Route `removeBoardNames` through the same helper as a separate follow-up, since that counterpart is outside this change.
+- [ ] `Sources/FoundationModelsKanban/Events/Replay.swift:692` `reuse/reuse` — `removeLocalRefs(forKey:)` repeats the body of the existing `removeBoardNames(forKey:)` at line 674: it removes a set-valued property, runs `compactMap` over its members, logs a swift-log warning for a member of the wrong kind, and returns the parsed values. Only the parse differs (`member.boardName` there, `case .local(let ref)` here). That is a near-match that was not generalized, so the warning and removal logic now exists in two places and can diverge. Extract one generic helper on PropertyBag, for example `removeMembers<T>(forKey name: String, parsedBy parse: (PatchValue) -> T?, warning: String) -> [T]`, and express `removeBoardNames` and `removeLocalRefs` as calls to it with their parse closures and warning messages. Keep the per-type parse closures at the call sites.
+- [ ] `Tests/FoundationModelsKanbanTests/Mutations/EmptyTrashTests.swift:292` `reuse/reuse` — This is the same inline id-list construction as line 215, repeated for the transaction test. It duplicates the list-building logic in `emptyTrashField(naming:key:)` instead of calling a shared helper. Call the same shared quoting helper used by `emptyTrashField(naming:key:)`, so the list format is defined once.
+- [ ] `Tests/FoundationModelsKanbanTests/Observe/LiveGraphApplyTests.swift:239` `duplication/duplication` — The two new purge-record tests repeat the same setup and apply sequence. The record construction, the append, and the apply are copied, so a change to how a purge record is applied must be made twice. Extract a helper, for example `static func loadAfterPurgeRecord(in:) async throws -> (live: LiveGraph, task: LocalRef)`, that performs the shared steps. Each test then keeps only its assertion.
+
+### Checks of the reviewer (2026-12-07 22:45, by hand in the worktree)
+
+- [ ] `Sources/FoundationModelsKanban/Derived/TrashPurge.swift:26` — A purged column or tag stays purged by its SLUG, and a slug can be made again. After `emptyTrash` removes the tag `bug`, `tag/bug` is in `purged`. Then `addTag(name: "bug")`, `tagTask(tags: ["bug"])`, `addTask` with that tag (`TaskMutations.swift:711`), a tag rename to `bug`, or a task transfer (`TaskTransferMutations.swift:376`) reach `ensureLiveTag` (`TagMutations.swift:207`), which asks only `graph.hasNode`, so it writes a NEW `tags/bug.jsonl`. `addColumn` with a purged slug does the same (`ColumnActorMutations.swift:240`). The next load, or the next apply of a changed `board.jsonl` (`Loader.swift:238`, `stale`), reads that live node as purged and removes it, and each edge to it becomes unresolved. So a live node is lost. Nothing in `Sources` reads `purged` on the add paths, and no test makes a slug again after a purge. Make a new node with a purged ref stay live (for example, give each purged column and tag a record that a later `add` of the same slug ends, or refuse the purged slug with an error), and add a test: purge the tag `bug`, add the tag `bug`, load again, and the tag is live.
+- [ ] `Sources/FoundationModelsKanban/Events/TransactionCheck.swift:44` — `besides purged` is used only for a transaction that names its files (`.refs`). A transaction of an older version names only a count (`.count`, `Event.swift:185`). When such a transaction wrote a task that is now purged and a node that stays, the purged file and its line are gone, so `written.count >= expected` is false and the check holds the transaction: the node that stays loses that change. This breaks "the transaction check still applies an older transaction to the surviving nodes" for a board with old lines. Make a count transaction that wrote a purged node count as complete (for example, the purge record also names the transactions of the removed files that have only a count), and add a test with a count line.
+- [ ] `Sources/FoundationModelsKanban/Events/Loader.swift:180` — `purgedRefs(in:or:)` (`Loader.swift:210`) reads `purged` from the board log BEFORE the transaction check. A document can hold `emptyTrash` and another field, and all its fields are one transaction. When a crash leaves `board.jsonl` written but a different file of that transaction not written, the check holds the transaction, but the purge record still applies: the nodes leave the graph, and the purged refs also count as complete in the same check. So a part of a held transaction applies. Read `purged` from the board node after the check (the board log without its held events), and add a test with a held `emptyTrash` transaction.
+- [ ] `Tests/FoundationModelsKanbanTests/Mutations/EmptyTrashTests.swift:229` — The `ids` list is tested only with trashed tasks and a live task. No test gives `emptyTrash` an unknown id (`NOT_FOUND`, writes nothing), the id of a task of another board, or the same id two times (count 1, one `purged` member). Add these three tests, each with "writes nothing" or the exact payload.
+- [ ] `Tests/FoundationModelsKanbanTests/Mutations/TrashDependencyTests.swift:74` — A purged dependency on a RELATED board (`Readiness.swift:452`, `RelatedBoards.isPurged` at `RelatedBoards.swift:471`) has no test. All four tests use a dependency on the same board. Add a test: a task depends on a task of a related board, that board empties its Trash, and the task is `ready`, with the URI in `unresolvedDependsOn`.
+- [ ] `Sources/FoundationModelsKanban/Tool/Commit.swift:1021` — The branch for a file that cannot be removed (log the error, go on with the next file) has no test. Add a deterministic test: make the file of a purged task impossible to remove (for example, a read-only `tasks/` directory in the temporary repo), run `emptyTrash`, and check that the call succeeds, the other files are removed, and a new engine does not have the task.
+- [ ] `Tests/FoundationModelsKanbanTests/Mutations/EmptyTrashTests.swift:316` — divergence.md §39 and the description of `Change.removed` say that a purged node has no update, but the feed tests select only `ops removed`. Select the updates of the change too, and assert that no update names the purged task (also for `trashTask` and `emptyTrash` in one document).
+
+Checked and correct: the purge record is appended (fsync) before any file removal, and the removals run under the lock after the live graph has the new state; a file that comes back is read as purged at load and at the apply of a changed `board.jsonl`; NOT_IN_TRASH writes nothing (the test checks the disk); with or without `ids`, no live task and no comment of a live task is removed (only comments in the Trash), and a column or tag in the Trash that a node that stays references (also through a rename redirect or a tag marker) is kept; an actor is never removed; `undoChange` with the `emptyTrash` txn and with no txn gives NOTHING_TO_UNDO, and an older txn cannot write to a purged file (its events leave the event lists); the feed has the actor, `removed` = trashed ids then purged ids, and no update for a purged node (`trackedFields` of `after` is nil); design E (`dependsOn` lists a trashed dependency with `trashedAt`, `blockedBy` never, `ready` is right, a purged dependency is in `unresolvedDependsOn` and does not block, a missing dependency that was never purged still blocks); the Extras K1 names of `emptyTrash` are `internal`, so the Kanban constants are not a copy of a public part; README.md, SKILL.md, divergence.md §39 and the SDL golden file match the code, except where the findings above show a gap. Filtered run: `/tmp/sah-build swift test --filter "EmptyTrashTests|TrashDependencyTests|LiveGraphApplyTests|KanbanOperationToolTests|EndpointConventionTests|MutationInputSchemaTests"` → 64 tests in 6 suites passed. The 5 open points with the coordinator and Extras are not reported.

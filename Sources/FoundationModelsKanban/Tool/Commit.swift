@@ -144,6 +144,10 @@ struct WorkingCopy: Sendable {
     /// ``Event/copiedBy``, so that a failed commit drops it with its abort record.
     private(set) var merged: [Event] = []
 
+    /// The local refs of the nodes that an `emptyTrash` field of the run removed for good, in the order of the calls
+    /// (divergence.md §39). The commit removes the log file of each one after it appends the purge record.
+    private(set) var purged: OrderedSet<LocalRef> = []
+
     /// The source boards of a `collectBoards` field (divergence.md M9). The commit locks them with this board, checks
     /// under the lock that they did not change, and removes their `.kanban/` after the write.
     private(set) var collectedSources: [CollectedSource] = []
@@ -347,6 +351,26 @@ struct WorkingCopy: Sendable {
         let event = stamp.makeEvent(of: change, at: time, undoing: target)
         nodeEvents[ref] = graph.update(folding: current + [event], for: ref)
         kept.append(event)
+    }
+
+    /// Removes nodes from the board for good (divergence.md §39): applies one board patch that adds the local ref of
+    /// each node to the `purged` record, and removes each node from the working graph. The commit appends the record,
+    /// and then removes the log file of each node. An empty list changes nothing.
+    ///
+    /// - Parameters:
+    ///   - refs: The local refs of the nodes.
+    ///   - time: The time of the change.
+    /// - Throws: An ``EventError`` from the change of the patch. A valid patch gives no error.
+    mutating func purge(_ refs: [LocalRef], at time: DateTime) throws(EventError) {
+        guard !refs.isEmpty else {
+            return
+        }
+        try apply(PatchInput(node: .board, add: [PropertyName.purged: refs.map(StoredRef.local)]), at: time)
+        for ref in refs {
+            graph.remove(nodeAt: ref)
+            nodeEvents[ref] = []
+        }
+        purged.append(contentsOf: refs)
     }
 
     /// Gives the current events of one node: the events of the run when the run changed the node, else the live
@@ -808,6 +832,10 @@ struct CommitSession: Sendable {
     /// the files of its board that the transaction writes, so that a load after a crash between two files does not
     /// apply a part of the transaction.
     ///
+    /// When each board has its new live graph, the commit removes the log file of each node that an `emptyTrash` field
+    /// purged (divergence.md §39). The purge record is then on the disk, so a crash before a removal leaves a file that
+    /// the load reads as purged.
+    ///
     /// - Parameters:
     ///   - writes: The boards of the commit. Each changed board gets its new live graph.
     ///   - operations: The names of the public mutations of the full call.
@@ -828,6 +856,9 @@ struct CommitSession: Sendable {
         } catch {
             abort(touched)
             throw error
+        }
+        for index in changedBoards {
+            writes[index].removePurgedLogs()
         }
     }
 
@@ -977,7 +1008,23 @@ private struct BoardWrite {
     /// - Throws: ``EventLogError/fileSystem(path:detail:)`` when a log file cannot be read. Then the live graph does
     ///   not change.
     mutating func adopt(writing written: [Event]) throws(EventLogError) {
-        try live.adopt(work.graph, writing: written)
+        try live.adopt(work.graph, writing: written, purging: Set(work.purged))
+    }
+
+    /// Removes the log file of each node that the run removed for good (divergence.md §39). The commit calls it after
+    /// the purge record is on the disk, so a file that a removal leaves is read as purged (the purge wins). A file
+    /// that cannot be removed is recorded with swift-log, and the call goes on with the next file.
+    func removePurgedLogs() {
+        for ref in work.purged {
+            do {
+                try live.log.removeLog(of: ref)
+            } catch {
+                Log.kanban.error(
+                    "emptyTrash cannot remove the log file of a purged node; the load reads it as purged",
+                    metadata: ["node": "\(ref)", "error": "\(error)"]
+                )
+            }
+        }
     }
 }
 

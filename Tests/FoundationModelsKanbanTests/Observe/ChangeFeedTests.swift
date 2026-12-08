@@ -85,7 +85,8 @@ struct ChangeFeedTests {
             undone: false,
             undoes: nil,
             nodeUpdates: [update],
-            logCursor: nil
+            logCursor: nil,
+            purged: []
         )
         let stamp = EventStamp(
             actingAs: ReplayTests.actor,

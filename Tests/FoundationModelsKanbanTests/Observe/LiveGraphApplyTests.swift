@@ -217,4 +217,28 @@ struct LiveGraphApplyTests {
         #expect(newIDs.isEmpty)
         #expect(Self.canonicalNodes(of: live.graph) == before)
     }
+
+    @Test("A purge record that a different process appends removes the purged task, also when its file is still there")
+    func appendedPurgeRecordRemovesNode() async throws {
+        let directory = try TemporaryDirectory()
+        let log = EventLog(repositoryAt: directory.url)
+        let task = try #require(try Self.writeBoard(to: log).first)
+        var live = try await Self.load(log)
+        let record = try PatchInput(node: .board, add: [PropertyName.purged: [.local(task)]])
+        try LoaderTests.append(record, atStep: Self.laterStep, to: log)
+        _ = try await live.apply(changedPaths: [log.fileURL(for: .board)])
+        #expect(live.graph.slot(for: task).flatMap(live.graph.node(at:)) == nil)
+    }
+
+    @Test("After an appended purge record, the live graph equals a fresh load")
+    func appendedPurgeRecordEqualsFreshLoad() async throws {
+        let directory = try TemporaryDirectory()
+        let log = EventLog(repositoryAt: directory.url)
+        let task = try #require(try Self.writeBoard(to: log).first)
+        var live = try await Self.load(log)
+        let record = try PatchInput(node: .board, add: [PropertyName.purged: [.local(task)]])
+        try LoaderTests.append(record, atStep: Self.laterStep, to: log)
+        _ = try await live.apply(changedPaths: [log.fileURL(for: .board)])
+        try await Self.expectSameStateAsFreshLoad(live, of: log)
+    }
 }

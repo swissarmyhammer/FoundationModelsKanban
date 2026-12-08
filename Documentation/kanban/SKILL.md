@@ -32,6 +32,7 @@ In the `runCode` tool, the `kanban` tool has one function for each operation, fo
 | `editTask` | Changes the given fields of one task. A `column` moves the task to the end of that column. | `id`, `title`, `body`, `assignees`, `addTags`, `removeTags`, `dependsOn`, `column`, `priority`, `ifVersion` |
 | `trashTask` | Moves the task to the Trash. `removeTask` and `deleteTask` are its other names. | `id` |
 | `restoreTask` | Puts the task back from the Trash. | `id` |
+| `emptyTrash` | Removes the tasks in the Trash for good, with their comments, and each comment, column, and tag in the Trash that nothing references. It cannot be undone. | `ids`, `board` |
 | `tagTask`, `untagTask` | Adds or removes the given tags. | `id`, `tags` |
 | `runKanban` | Runs one GraphQL document, for all other work. | `query`, `variables`, `operationName` |
 
@@ -52,7 +53,7 @@ return { board: r.data.board, errors: r.errors ?? [], warnings: r.extensions?.wa
 
 - Each error of `runKanban` has `extensions.code`, for example `NOT_FOUND`. The error of each other function starts with the code. The `message` tells you how to correct the call.
 - Read the warnings after each call: `extensions.warnings` of a `runKanban` answer, and `warnings` of the answer of each other function. A warning tells you that the call did the work in a different way than you asked. Each warning has a `message` and a `code`. The call is done, and its changes are written. When a function gives an error, its text also names the warnings of the call.
-- Each mutation takes one `input` argument, and `input` is required. A mutation with no field to give takes `input: {}`, for example `mutation { undoChange(input: {}) { ops } }`.
+- Each mutation takes one `input` argument, and `input` is required, except for `emptyTrash`, which you can call with no `input`. A mutation with no field to give takes `input: {}`, for example `mutation { undoChange(input: {}) { ops } }`.
 - All mutation fields of one document are one transaction. `undoChange` reverses all of the transaction.
 - To learn the schema, query `__schema` or `__type`.
 
@@ -228,12 +229,13 @@ return { titles, prefix: prefix.errors[0].extensions.code };
 
 ## Dependencies
 
-A dependency blocks a task when it is not done, or when it leads back to the task through dependencies. A dependency on a task in the Trash is ignored. A task is done when it is in the last column (the column with the highest `order`).
+A dependency blocks a task when it is not done, or when it leads back to the task through dependencies. A dependency on a task in the Trash never blocks: `dependsOn` lists it, with `trashedAt` set, and `blockedBy` does not. A task is done when it is in the last column (the column with the highest `order`).
 
 - Put the dependencies in `dependsOn`. The input name `blockedBy` also works, but `dependsOn` is the correct name.
 - A dependency on a task of the same board can be each ref of the table above. A dependency on a task of a different repo must be the full `kanban://<board-key>/task/<ULID>` URI.
 - `blockedBy` in a response lists the dependencies that block the task. A dependency that does not resolve is not in it.
 - A dependency that no loaded board has blocks the task, and `unresolvedDependsOn` shows its URI. The write gives a warning: `DEPENDENCY_BOARD_NOT_FOUND` for a board that the tool cannot find, or `DEPENDENCY_TASK_NOT_FOUND` for a task that a found board does not have.
+- A dependency on a task that `emptyTrash` removed for good is in `unresolvedDependsOn`, and it does not block the task.
 - A dependency that makes a cycle gives `DEPENDENCY_CYCLE`.
 
 ```js
@@ -441,6 +443,7 @@ return r.data;
 - `redoChange(input: {})` reverses your newest `undoChange`.
 - `history` lists the transactions, newest first. To reverse a given transaction, give its `txn`: `undoChange(input: { txn: "<txn>" })`.
 - A later change to the same data gives `UNDO_CONFLICT`. Read the later transactions in the message before you use `force: true`.
+- `emptyTrash` cannot be undone. `undoChange` with its `txn` gives `NOTHING_TO_UNDO`, and `undoChange(input: {})` never reverses a transaction before it.
 
 ```js
 await tools.kanban.runKanban({ query: `mutation { addTask(input: { title: "A wrong task" }) { title } }` });
@@ -464,7 +467,7 @@ return {
 
 ## Forgiving names
 
-`tasks`, `task`, and `searchTasks` are also root fields. Each one takes `board`, and no `board` reads the current board. `trashTask(input: { id })` moves a task to the Trash, and `trashTasks(input: { ids })` moves a list of tasks in one transaction. `restoreTask` and `restoreTasks` put them back. A column, a comment, a tag, and an actor have `trash<Noun>` and `restore<Noun>` too; only an empty column can go to the Trash.
+`tasks`, `task`, and `searchTasks` are also root fields. Each one takes `board`, and no `board` reads the current board. `trashTask(input: { id })` moves a task to the Trash, and `trashTasks(input: { ids })` moves a list of tasks in one transaction. `restoreTask` and `restoreTasks` put them back. A column, a comment, a tag, and an actor have `trash<Noun>` and `restore<Noun>` too; only an empty column can go to the Trash. `emptyTrash` removes the nodes in the Trash of one board for good, and it cannot be undone: with no `input`, each task in the Trash with its comments, each comment in the Trash, and each column and tag in the Trash that nothing references; with `ids` (`id` is an alias), only those tasks with their comments, and each one must be in the Trash, else it gives `NOT_IN_TRASH` and writes nothing. It never removes an actor. It gives `{ count ids }`, and the `removed` of its change lists the removed ids.
 
 The tool accepts a name that is close enough, for example `createTask`, `task_id`, `labels`, or `status`. It rewrites the name to the canonical name, and `extensions.rewrites` tells you the change. Use the canonical names of this skill: a name that is close to two names gives `AMBIGUOUS_NAME`. A removed parameter of the old Rust kanban (for example `project` or `due`) gives the warning `REMOVED_PARAMETER`, and the call ignores it.
 

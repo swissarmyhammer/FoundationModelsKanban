@@ -184,21 +184,26 @@ struct LiveGraph: Sendable {
     /// this write finds no change, and the tool does not read its own write again. The call also records a
     /// ``LiveGraphChange`` with the written events, so the change feed sends the commit at once (plan.md §6.7).
     ///
+    /// The call also forgets each node that the commit removed for good (divergence.md §39): its events leave the
+    /// event list, and its file has no signature, because the commit removes the file after this call.
+    ///
     /// - Parameters:
     ///   - committed: The working graph of the call. It holds the state that the appended events give.
     ///   - written: The events that the commit appended, in the order of their ids.
+    ///   - purged: The local refs of the nodes that the call removed for good. The default is none.
     /// - Throws: ``EventLogError/fileSystem(path:detail:)`` when a log file cannot be read. Then nothing changes.
-    mutating func adopt(_ committed: Graph, writing written: [Event]) throws(EventLogError) {
+    mutating func adopt(
+        _ committed: Graph,
+        writing written: [Event],
+        purging purged: Set<LocalRef> = []
+    ) throws(EventLogError) {
         let newSignatures = try fileSignatures(of: Set(written.map(\.patch.node)))
+            .merging(purged.map { ref in (ref, FileSignature?.none) }) { _, removed in removed }
         record(LiveGraphChange(before: graph, after: committed, events: written))
-        var newLogs = logs
-        newLogs.merge(written)
-        install(
-            committed,
-            events: CheckedEvents(applied: EventMerge.merged([events, written]), held: heldEvents),
-            logs: newLogs,
-            signatures: newSignatures
-        )
+        let newEvents = CheckedEvents(applied: EventMerge.merged([events, written]), held: heldEvents)
+            .excluding(nodes: purged)
+        let newLogs = purged.isEmpty ? logs.merging(written) : NodeLogs(of: newEvents.applied)
+        install(committed, events: newEvents, logs: newLogs, signatures: newSignatures)
     }
 
     /// Lists the node files of the board that changed after the live graph read them (plan.md §5.4 step 5.2): a file

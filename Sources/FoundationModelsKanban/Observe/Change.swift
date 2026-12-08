@@ -223,6 +223,11 @@ struct Change: Sendable {
     /// did not give, for example a change of `Board.history`.
     let logCursor: String?
 
+    /// The ids of the nodes that the transaction removed for good with `emptyTrash` (divergence.md §39), from the
+    /// `purged` record that it appended to the board log. A purged node is not in the graph after the transaction, so
+    /// it has no update.
+    let purged: [NodeID]
+
     /// The ids of the nodes that the change made or restored: `Change.added`, in the order of ``nodeUpdates``.
     var added: [NodeID] {
         ids(ofKinds: [.created, .restored])
@@ -233,9 +238,10 @@ struct Change: Sendable {
         ids(ofKinds: [.updated])
     }
 
-    /// The ids of the nodes that the change moved to the Trash: `Change.removed`, in the order of ``nodeUpdates``.
+    /// The ids of the nodes that the change moved to the Trash, in the order of ``nodeUpdates``, and then the ids of
+    /// the nodes that it removed for good (``purged``): `Change.removed`.
     var removed: [NodeID] {
-        ids(ofKinds: [.trashed])
+        ids(ofKinds: [.trashed]) + purged
     }
 
     /// Gives this change with different node updates.
@@ -271,7 +277,8 @@ struct Change: Sendable {
             undone: undone,
             undoes: undoes,
             nodeUpdates: updates,
-            logCursor: cursor
+            logCursor: cursor,
+            purged: purged
         )
     }
 

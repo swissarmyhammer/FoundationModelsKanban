@@ -152,6 +152,21 @@ extension EventLog {
         }
     }
 
+    /// Removes the log file of one node for good (divergence.md §39). Only `emptyTrash` removes a log file, after the
+    /// purge record of the node is on the disk. A node with no file changes nothing.
+    ///
+    /// - Parameter ref: The local ref of the node. It is never the board.
+    /// - Throws: ``EventLogError/fileSystem(path:detail:)`` when the file is there and cannot be removed.
+    func removeLog(of ref: LocalRef) throws(EventLogError) {
+        let file = fileURL(for: ref)
+        guard FileManager.default.fileExists(atPath: file.path) else {
+            return
+        }
+        try Self.run(onFileAt: file) {
+            try FileManager.default.removeItem(at: file)
+        }
+    }
+
     /// Checks that each event can be a line before the first line is written, so that an event that cannot be JSON
     /// writes no line of the list.
     ///

@@ -13,11 +13,15 @@ struct MutationInputSchemaTests {
     /// The name of the one argument of each public mutation.
     private static let inputArgument = "input"
 
-    /// The mutations whose `input` type has no required field, sorted by name.
+    /// The mutations whose `input` type has no required field and whose `input` is required, sorted by name.
     static let mutationsWithNoRequiredField = [
         MutationName.addActor, MutationName.addTag, MutationName.collectBoards, MutationName.initBoard,
         MutationName.redoChange, MutationName.repairLinks, MutationName.undoChange, MutationName.updateBoard,
     ]
+
+    /// The one mutation whose `input` is optional: `emptyTrash`, in the shared shape of `docs/SHARED-SURFACES.md` of
+    /// FoundationModelsExtras (divergence.md §39). Rule 7 asks for a required `input`, so the conflict is reported.
+    static let mutationsWithOptionalInput = [MutationName.emptyTrash]
 
     // MARK: - Helpers
 
@@ -54,12 +58,13 @@ struct MutationInputSchemaTests {
 
     // MARK: - Tests
 
-    @Test("Each mutation whose input has no required field still takes a required input")
+    @Test("Each mutation whose input has no required field still takes a required input, but emptyTrash")
     func inputWithNoRequiredFieldIsRequired() throws {
         let arguments = try Self.inputArgumentsWithNoRequiredField()
-        #expect(arguments.map(\.mutation).sorted() == Self.mutationsWithNoRequiredField)
+        let expected = (Self.mutationsWithNoRequiredField + Self.mutationsWithOptionalInput).sorted()
+        #expect(arguments.map(\.mutation).sorted() == expected)
         let optionalInputs = arguments.filter { _, input in !Self.isRequired(input.type, defaultValue: input.defaultValue) }
-        #expect(optionalInputs.map(\.mutation) == [])
+        #expect(optionalInputs.map(\.mutation) == Self.mutationsWithOptionalInput)
     }
 
     @Test("The schema SDL shows the input of addTag as required")

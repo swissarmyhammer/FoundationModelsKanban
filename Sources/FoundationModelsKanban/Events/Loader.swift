@@ -156,14 +156,20 @@ struct BoardLoader: Sendable {
     /// slot of the node. A log that gives no node (a removed file, or a file with no valid line) removes the node
     /// from its slot, and each edge to it becomes unresolved. A ref that the graph does not have changes nothing.
     ///
+    /// The purge wins (divergence.md §39): a node whose local ref is in the `purged` record of the board log is read as
+    /// purged, also when its file is there, for example after a merge brought it back. The call joins such a node as a
+    /// node with no event, so it removes the node from the graph, and its events leave the event lists. The check of
+    /// the transactions counts a purged file as complete, so a transaction that also wrote a node that stays still
+    /// applies to that node. A file of a purged node that is there is recorded with swift-log.
+    ///
     /// - Parameters:
     ///   - fileList: Gives the refs of the files of one node type. The loader calls it for each node type at the
     ///     same time, from different threads.
     ///   - others: The applied and the held events of the files that the call does not read. The default has no
     ///     event: the call reads all files of the board.
     ///   - graph: The graph that gets the nodes.
-    /// - Returns: The log of each node that the call joined: each read file, and each node of the other files whose
-    ///   state the check changed. The logs are in the join order.
+    /// - Returns: The log of each node that the call joined: each read file, each node of the other files whose
+    ///   state the check changed, and each purged node that the graph had. The logs are in the join order.
     /// - Throws: ``EventLogError/fileSystem(path:detail:)`` when a directory or a file cannot be read.
     func readStages(
         listingFilesWith fileList: @escaping @Sendable (PatchNodeType) throws(EventLogError) -> [LocalRef],
@@ -171,13 +177,15 @@ struct BoardLoader: Sendable {
         joiningInto graph: inout Graph
     ) async throws(EventLogError) -> [StagedLog] {
         let logs = try await readFiles(of: Self.listFiles(with: fileList))
+        let purged = Self.purgedRefs(in: logs, or: graph)
         let otherFiles = others.excluding(nodes: Set(logs.map(\.ref)))
         let incomplete = IncompleteTransactions(
-            among: logs.flatMap(\.log.events) + otherFiles.applied + otherFiles.held
+            among: logs.flatMap(\.log.events) + otherFiles.applied + otherFiles.held,
+            purged: purged
         )
         incomplete.recordHold()
         let checked = logs.map { staged in staged.checked(by: incomplete) } + otherFiles.refolded(by: incomplete)
-        let ordered = Self.joinOrder(of: checked)
+        let ordered = Self.joinOrder(of: Self.purging(purged, from: checked, of: graph))
         for staged in ordered {
             if let node = staged.log.node {
                 graph.update(with: node)
@@ -186,6 +194,50 @@ struct BoardLoader: Sendable {
             }
         }
         return ordered
+    }
+}
+
+// MARK: - Purge
+
+extension BoardLoader {
+    /// Gives the nodes that the board removed for good (divergence.md §39): the `purged` record of the board log, from
+    /// the read board file, else from the graph.
+    ///
+    /// - Parameters:
+    ///   - logs: The read files.
+    ///   - graph: The graph before the join.
+    /// - Returns: The local refs of the purged nodes.
+    private static func purgedRefs(in logs: [StagedLog], or graph: Graph) -> Set<LocalRef> {
+        guard let board = logs.first(where: { staged in staged.ref == .board }) else {
+            return graph.boardNode?.purged ?? []
+        }
+        return (board.log.node?.state as? BoardNode)?.purged ?? []
+    }
+
+    /// Reads each purged node as purged (divergence.md §39): the log of a purged node becomes a log with no event, and
+    /// each purged node that the graph has and that no log gives gets such a log too, so that the join removes it. A
+    /// log of a purged node that has events, a file that is there, is recorded with swift-log.
+    ///
+    /// - Parameters:
+    ///   - purged: The local refs of the purged nodes.
+    ///   - logs: The checked logs.
+    ///   - graph: The graph before the join.
+    /// - Returns: The logs, with each purged node as a log with no event.
+    private static func purging(_ purged: Set<LocalRef>, from logs: [StagedLog], of graph: Graph) -> [StagedLog] {
+        guard !purged.isEmpty else {
+            return logs
+        }
+        let returned = logs.filter { staged in purged.contains(staged.ref) && !staged.log.events.isEmpty }
+        if !returned.isEmpty {
+            Log.kanban.warning(
+                "The load reads the log file of a purged node as purged",
+                metadata: ["nodes": "\(returned.map(\.ref.description).sorted())"]
+            )
+        }
+        let read = Set(logs.map(\.ref))
+        let stale = purged.filter { ref in !read.contains(ref) && graph.slot(for: ref).flatMap(graph.node(at:)) != nil }
+        return logs.map { staged in purged.contains(staged.ref) ? StagedLog(purged: staged.ref) : staged }
+            + stale.map(StagedLog.init(purged:))
     }
 }
 
@@ -298,6 +350,13 @@ struct StagedLog: Sendable {
     /// The events of the node whose transaction is not complete, in the order of their ids. The fold does not apply
     /// them.
     let held: [Event]
+
+    /// Makes the log of a purged node (divergence.md §39): no event and no node, so the join removes the node.
+    ///
+    /// - Parameter ref: The local ref of the node.
+    init(purged ref: LocalRef) {
+        self.init(ref: ref, log: NodeLog(folding: [], for: ref), held: [])
+    }
 
     /// Makes the log of one node that a worker read: no transaction check ran yet, so no event waits.
     ///

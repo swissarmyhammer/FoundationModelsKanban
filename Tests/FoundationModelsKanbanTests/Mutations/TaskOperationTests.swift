@@ -908,7 +908,7 @@ struct TaskOperationTests {
         #expect(response == TrashTests.liveResponse(of: "restoreTask", KanbanGraphTests.taskTitle, as: "title"))
     }
 
-    @Test("After trashTask, a task that depends on the deleted task has no dependency and is ready")
+    @Test("After trashTask, a task that depends on the trashed task still lists it in dependsOn, and is ready")
     func deleteTaskRemovesDependency() async throws {
         let directory = try TemporaryDirectory()
         let fixture = try ColumnActorTests.makeFixtureGraph(in: directory)
@@ -923,7 +923,8 @@ struct TaskOperationTests {
             selecting: "{ ready dependsOn { id } }",
             on: fixture.graph
         )
-        #expect(response == #"{"data":{"board":{"task":{"dependsOn":[],"ready":true}}}}"#)
+        let dependency = #"{"id":"\#(EmptyTrashTests.uri(of: .task(fixture.task)))"}"#
+        #expect(response == #"{"data":{"board":{"task":{"dependsOn":[\#(dependency)],"ready":true}}}}"#)
     }
 
     // MARK: - Not found

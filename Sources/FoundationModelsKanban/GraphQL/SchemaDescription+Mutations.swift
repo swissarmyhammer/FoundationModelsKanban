@@ -216,6 +216,39 @@ extension SchemaDescription {
         Puts each task of a list back from the Trash. A task that is not in the Trash does not change. \(taskListRule)
         """
 
+    /// The `Mutation.emptyTrash` field (divergence.md §39).
+    static let emptyTrash = """
+        Removes the nodes in the Trash of one board for good. This cannot be undone: undoChange never reverses it, and \
+        a node that it removed cannot come back. With no input or no ids, it removes each task in the Trash with its \
+        comments, each comment in the Trash, and each column and tag in the Trash that no other node references. It \
+        never removes an actor. With ids, it removes only those tasks with their comments; each one must be in the \
+        Trash, else the call writes nothing. The board log keeps a purged record of each removed node, so a \
+        dependency on a removed task does not stop a task.
+        """
+
+    /// The `input` argument of `Mutation.emptyTrash` (divergence.md §39).
+    static let emptyTrashArgument = "The tasks and the board. Leave it out to empty the whole Trash of this board."
+
+    /// The `EmptyTrashInput` type (divergence.md §39).
+    static let emptyTrashInput = "The input of emptyTrash."
+
+    /// The `ids` field of `EmptyTrashInput` (divergence.md §39).
+    static let emptyTrashIDs = """
+        The tasks to remove for good: full ids or short ids. Each one must be in the Trash. Leave it out to empty the \
+        whole Trash of the board.
+        """
+
+    /// The `EmptyTrashPayload` type (divergence.md §39).
+    static let emptyTrashPayload = "The answer of emptyTrash: the nodes that it removed for good."
+
+    /// The `count` field of `EmptyTrashPayload` (divergence.md §39).
+    static let emptyTrashCount = "The number of nodes that the call removed for good."
+
+    /// The `ids` field of `EmptyTrashPayload` (divergence.md §39).
+    static let emptyTrashPayloadIDs = """
+        The full id of each node that the call removed for good: each task, comment, column, and tag, sorted by text.
+        """
+
     /// The `Mutation.rejectTask` field (divergence.md §21).
     static let rejectTask = """
         Sends a task back with a comment to the agent: the review verb "reject with a comment". The call adds the \
@@ -273,14 +306,14 @@ extension SchemaDescription {
     static let undoChange = """
         Reverses a transaction: it writes the inverse of each change of the transaction. No txn reverses the newest \
         transaction of the session actor that is not undone, is not an undo or a redo, and comes after the newest \
-        collectBoards transaction. A collectBoards transaction cannot be reversed. A later change that conflicts with \
-        the inverse gives UNDO_CONFLICT, unless force is true.
+        collectBoards or emptyTrash transaction. A collectBoards or emptyTrash transaction cannot be reversed. A later \
+        change that conflicts with the inverse gives UNDO_CONFLICT, unless force is true.
         """
 
     /// The `Mutation.redoChange` field.
     static let redoChange = """
         Reverses the undo of a transaction. No txn reverses the newest undo of the session actor that is not undone, \
-        is not a redo, and comes after the newest collectBoards transaction.
+        is not a redo, and comes after the newest collectBoards or emptyTrash transaction.
         """
 
     // MARK: - Shared input fields

@@ -45,6 +45,10 @@ enum KanbanError: CodedError, Hashable {
     /// `COLUMN_NOT_EMPTY`: the column has live tasks, so the call cannot move it to the Trash.
     case columnNotEmpty(column: String, liveTaskCount: Int)
 
+    /// `NOT_IN_TRASH`: the `ids` of `emptyTrash` name a task that is not in the Trash, so the call wrote nothing
+    /// (divergence.md §39). The references are the refs of these tasks as the call wrote them, in the order of the list.
+    case notInTrash(references: [String])
+
     /// `DEPENDENCY_CYCLE`: a `dependsOn` edge makes a cycle. The path goes from a task along the cycle and back to
     /// the same task.
     case dependencyCycle(path: [String])
@@ -210,6 +214,7 @@ extension KanbanError {
         case .actorNotFound: "ACTOR_NOT_FOUND"
         case .duplicateID: "DUPLICATE_ID"
         case .columnNotEmpty: "COLUMN_NOT_EMPTY"
+        case .notInTrash: "NOT_IN_TRASH"
         case .dependencyCycle: "DEPENDENCY_CYCLE"
         case .tagRenameCycle: "TAG_RENAME_CYCLE"
         case .nothingToUndo: "NOTHING_TO_UNDO"
@@ -270,6 +275,11 @@ extension KanbanError {
         case .columnNotEmpty(let column, let liveTaskCount):
             "The column \"\(column)\" has \(liveTaskCount) live tasks. Move or trash these tasks, "
                 + "and then trash the column again."
+        case .notInTrash(let references):
+            "These tasks are not in the Trash: "
+                + "\(references.map { reference in "\"\(reference)\"" }.joined(separator: Self.listSeparator)), so "
+                + "\(MutationName.emptyTrash) wrote nothing. Move each one to the Trash with \(MutationName.trashTask) "
+                + "first, or leave it out of ids, and then send the call again."
         case .dependencyCycle(let path):
             "The dependency makes a cycle: \(path.joined(separator: Self.pathSeparator)). "
                 + "Remove one dependency of the cycle."
@@ -443,7 +453,7 @@ extension KanbanError {
                 Self.spanEndKey: .number(Number(position.upperBound)),
             ]
         case .notFound, .nodesNotFound, .boardNotFound, .transactionBoardNotLoaded, .incompatibleBoard, .ambiguousID,
-            .actorNotFound, .duplicateID, .columnNotEmpty, .dependencyCycle, .tagRenameCycle, .nothingToUndo,
+            .actorNotFound, .duplicateID, .columnNotEmpty, .notInTrash, .dependencyCycle, .tagRenameCycle, .nothingToUndo,
             .undoConflict, .page, .invalidTagName,
             .reservedTagName, .virtualTagName, .invalidSlug, .reservedSlug, .invalidOrdinal, .conflictingTagChange, .conflictingPlacement, .conflictingColumnPlacement, .missingColumnPlacement,
             .staleWrite, .emptyComment, .noPreviousColumn, .boardBusy, .unreachableBoard, .unreachableBoards, .unreadableBoard,

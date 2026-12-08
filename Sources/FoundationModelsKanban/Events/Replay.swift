@@ -375,7 +375,8 @@ extension NodeFold {
                 model: properties.removeText(forKey: PropertyName.model),
                 ids: properties.removeBoardIDs(),
                 gitKey: properties.removeText(forKey: PropertyName.gitKey),
-                oldNames: properties.removeBoardNames(forKey: PropertyName.oldNames)
+                oldNames: properties.removeBoardNames(forKey: PropertyName.oldNames),
+                purged: properties.removeLocalRefs(forKey: PropertyName.purged)
             )
         case .column(let slug):
             ColumnNode(
@@ -577,6 +578,9 @@ enum PropertyName {
 
     /// The old names of the board: each member is the URI of the board with an old git key (divergence.md M9).
     static let oldNames = "oldNames"
+
+    /// The nodes that `emptyTrash` removed for good: each member is the local ref of a purged node (divergence.md §39).
+    static let purged = "purged"
 }
 
 // MARK: - Property bag
@@ -678,6 +682,26 @@ extension PropertyBag {
             }
             return key
         }
+    }
+
+    /// Removes a set-valued property whose members are local refs, and gives the refs (divergence.md §39). A member
+    /// that is not a local ref is recorded with swift-log and not read.
+    ///
+    /// - Parameter name: The name of the property.
+    /// - Returns: The local refs of the members.
+    mutating func removeLocalRefs(forKey name: String) -> Set<LocalRef> {
+        Set(
+            (members.removeValue(forKey: name) ?? []).compactMap { member in
+                guard case .local(let ref) = member else {
+                    Log.kanban.warning(
+                        "Replay skips a member that is not a local ref",
+                        metadata: ["property": "\(name)", "value": "\(member)"]
+                    )
+                    return nil
+                }
+                return ref
+            }
+        )
     }
 
     /// Removes the board IDs of the board, and gives them in sort order (divergence.md M9). A member whose board key

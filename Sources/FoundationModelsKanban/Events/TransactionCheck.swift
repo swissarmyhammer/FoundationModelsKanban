@@ -19,9 +19,16 @@ struct IncompleteTransactions: Sendable {
 
     /// Finds the transactions that are not complete among the events of a board.
     ///
-    /// - Parameter events: The events of all log files of the board, in any order.
-    init(among events: some Sequence<Event>) {
-        missingFiles = Dictionary(grouping: events, by: \.txn).compactMapValues(Self.missingFiles(of:))
+    /// A purged file counts as complete (divergence.md §39): `emptyTrash` removed it for good, so a transaction that
+    /// also wrote a node that stays still applies to that node.
+    ///
+    /// - Parameters:
+    ///   - events: The events of all log files of the board, in any order.
+    ///   - purged: The local refs of the nodes that the board removed for good. The default is none.
+    init(among events: some Sequence<Event>, purged: Set<LocalRef> = []) {
+        missingFiles = Dictionary(grouping: events, by: \.txn).compactMapValues { transaction in
+            Self.missingFiles(of: transaction, besides: purged)
+        }
     }
 
     /// Gives the missing log files of one transaction.
@@ -29,10 +36,12 @@ struct IncompleteTransactions: Sendable {
     /// The named files are the union of the lists of all lines of the transaction, so that a line that names more
     /// files than a different line cannot make the transaction complete. With no list, the largest count applies.
     ///
-    /// - Parameter transaction: The events of the transaction.
+    /// - Parameters:
+    ///   - transaction: The events of the transaction.
+    ///   - purged: The local refs of the purged nodes, whose files count as complete.
     /// - Returns: The sorted local refs of the named files with no line of the transaction, an empty list when the
     ///   count check finds fewer files than the count, or `nil` when the transaction is complete.
-    private static func missingFiles(of transaction: [Event]) -> [LocalRef]? {
+    private static func missingFiles(of transaction: [Event], besides purged: Set<LocalRef>) -> [LocalRef]? {
         let written = Set(transaction.map(\.patch.node))
         var named = Set<LocalRef>()
         var expected: Int?
@@ -44,7 +53,7 @@ struct IncompleteTransactions: Sendable {
             }
         }
         guard named.isEmpty else {
-            let missing = named.subtracting(written).sorted()
+            let missing = named.subtracting(written).subtracting(purged).sorted()
             return missing.isEmpty ? nil : missing
         }
         guard let expected else {

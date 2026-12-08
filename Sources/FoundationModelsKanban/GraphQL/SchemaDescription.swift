@@ -104,22 +104,24 @@ enum SchemaDescription {
 
     /// The `Task.dependsOn` field.
     static let taskDependsOn = """
-        The live tasks that this task depends on: the dependsOn edges and the task URLs in the body. A task on a \
-        different board has a full \(taskURIForm) id. A dependency that no loaded board has is not in this list. \
-        See unresolvedDependsOn.
+        The tasks that this task depends on: the dependsOn edges and the task URLs in the body. A task in the Trash is \
+        in this list, with trashedAt set; it does not stop this task. A task on a different board has a full \
+        \(taskURIForm) id. A dependency that no loaded board has, also a task that emptyTrash removed, is not in this \
+        list. See unresolvedDependsOn.
         """
 
     /// The `Task.blockedBy` field.
     static let taskBlockedBy = """
         The live tasks that stop this task: each dependency that is not done, or that is in a dependency cycle with \
-        this task. The tasks of other boards are in the list. A dependency that cannot resolve is not in this list. \
-        See unresolvedDependsOn.
+        this task. The tasks of other boards are in the list. A task in the Trash never stops a task, so it is not in \
+        this list. A dependency that cannot resolve is not in this list. See unresolvedDependsOn.
         """
 
     /// The `Task.unresolvedDependsOn` field.
     static let taskUnresolvedDependsOn = """
         The full kanban:// URI of each dependency that no loaded board has as a task. For example, a URI with a \
-        typo, or a task of a repo that is not on this computer. Each one stops the task.
+        typo, or a task of a repo that is not on this computer. Each one stops the task, except a task that \
+        emptyTrash removed for good: it is in this list, and it does not stop the task.
         """
 
     /// The `Task.ready` field.

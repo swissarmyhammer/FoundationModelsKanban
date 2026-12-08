@@ -1429,6 +1429,7 @@ struct PublicSchema: API {
                 .addMoveColumnMutation()
                 .addTaskMutations()
                 .addTaskOperationMutations()
+                .addEmptyTrashMutation()
                 .addChecklistItemMutation()
                 .addChecklistItemAdditionMutation()
                 .addChecklistItemDeletionMutation()

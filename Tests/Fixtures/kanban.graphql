@@ -496,17 +496,17 @@ type Task implements Node {
   tags: [Tag!]!
 
   """
-  The live tasks that this task depends on: the dependsOn edges and the task URLs in the body. A task on a different board has a full kanban://<board-key>/task/<id> id. A dependency that no loaded board has is not in this list. See unresolvedDependsOn.
+  The tasks that this task depends on: the dependsOn edges and the task URLs in the body. A task in the Trash is in this list, with trashedAt set; it does not stop this task. A task on a different board has a full kanban://<board-key>/task/<id> id. A dependency that no loaded board has, also a task that emptyTrash removed, is not in this list. See unresolvedDependsOn.
   """
   dependsOn: [Task!]!
 
   """
-  The live tasks that stop this task: each dependency that is not done, or that is in a dependency cycle with this task. The tasks of other boards are in the list. A dependency that cannot resolve is not in this list. See unresolvedDependsOn.
+  The live tasks that stop this task: each dependency that is not done, or that is in a dependency cycle with this task. The tasks of other boards are in the list. A task in the Trash never stops a task, so it is not in this list. A dependency that cannot resolve is not in this list. See unresolvedDependsOn.
   """
   blockedBy: [Task!]!
 
   """
-  The full kanban:// URI of each dependency that no loaded board has as a task. For example, a URI with a typo, or a task of a repo that is not on this computer. Each one stops the task.
+  The full kanban:// URI of each dependency that no loaded board has as a task. For example, a URI with a typo, or a task of a repo that is not on this computer. Each one stops the task, except a task that emptyTrash removed for good: it is in this list, and it does not stop the task.
   """
   unresolvedDependsOn: [ID!]!
 
@@ -702,7 +702,7 @@ type Change {
   cursor: String!
 
   """
-  The ULID of the transaction. Give it as txn to undoChange to reverse this change, or to redoChange to reverse its undo. A collectBoards change cannot be reversed.
+  The ULID of the transaction. Give it as txn to undoChange to reverse this change, or to redoChange to reverse its undo. A collectBoards change and an emptyTrash change cannot be reversed.
   """
   txn: ID!
 
@@ -717,7 +717,9 @@ type Change {
   """
   changed: [ID!]!
 
-  """The id of each node that the change moved to the Trash."""
+  """
+  The id of each node that the change moved to the Trash, and then the id of each node that emptyTrash removed for good. A node that emptyTrash removed has no update.
+  """
   removed: [ID!]!
 
   """The actor that made the transaction."""
@@ -1404,6 +1406,30 @@ input TrashTasksInput {
 input RestoreTasksInput {
   """
   The tasks: a list of full URIs or short forms, or one of them. A JSON array in one string is also a list. The result gives each task one time, in the order of the list. When a ref names no task, the call writes nothing, and the error names each such ref.
+  """
+  ids: [ID!]!
+}
+
+"""The input of emptyTrash."""
+input EmptyTrashInput {
+  """
+  The tasks to remove for good: full ids or short ids. Each one must be in the Trash. Leave it out to empty the whole Trash of the board.
+  """
+  ids: [ID!]
+
+  """
+  The board to change. A board key, a repo directory name, a repo path, or a kanban://<board-key> URI. No value changes the current board. The short refs of the input name nodes of this board.
+  """
+  board: String
+}
+
+"""The answer of emptyTrash: the nodes that it removed for good."""
+type EmptyTrashPayload {
+  """The number of nodes that the call removed for good."""
+  count: Int!
+
+  """
+  The full id of each node that the call removed for good: each task, comment, column, and tag, sorted by text.
   """
   ids: [ID!]!
 }
@@ -2214,6 +2240,16 @@ type Mutation {
   ): [Task!]
 
   """
+  Removes the nodes in the Trash of one board for good. This cannot be undone: undoChange never reverses it, and a node that it removed cannot come back. With no input or no ids, it removes each task in the Trash with its comments, each comment in the Trash, and each column and tag in the Trash that no other node references. It never removes an actor. With ids, it removes only those tasks with their comments; each one must be in the Trash, else the call writes nothing. The board log keeps a purged record of each removed node, so a dependency on a removed task does not stop a task.
+  """
+  emptyTrash(
+    """
+    The tasks and the board. Leave it out to empty the whole Trash of this board.
+    """
+    input: EmptyTrashInput
+  ): EmptyTrashPayload!
+
+  """
   Sets the state of one checklist item of the body of a task, and can change its text. Each other line of the body does not change. A second call with the same value changes nothing.
   """
   updateChecklistItem(
@@ -2336,7 +2372,7 @@ type Mutation {
   ): Tag
 
   """
-  Reverses a transaction: it writes the inverse of each change of the transaction. No txn reverses the newest transaction of the session actor that is not undone, is not an undo or a redo, and comes after the newest collectBoards transaction. A collectBoards transaction cannot be reversed. A later change that conflicts with the inverse gives UNDO_CONFLICT, unless force is true.
+  Reverses a transaction: it writes the inverse of each change of the transaction. No txn reverses the newest transaction of the session actor that is not undone, is not an undo or a redo, and comes after the newest collectBoards or emptyTrash transaction. A collectBoards or emptyTrash transaction cannot be reversed. A later change that conflicts with the inverse gives UNDO_CONFLICT, unless force is true.
   """
   undoChange(
     """
@@ -2346,7 +2382,7 @@ type Mutation {
   ): Change
 
   """
-  Reverses the undo of a transaction. No txn reverses the newest undo of the session actor that is not undone, is not a redo, and comes after the newest collectBoards transaction.
+  Reverses the undo of a transaction. No txn reverses the newest undo of the session actor that is not undone, is not a redo, and comes after the newest collectBoards or emptyTrash transaction.
   """
   redoChange(
     """

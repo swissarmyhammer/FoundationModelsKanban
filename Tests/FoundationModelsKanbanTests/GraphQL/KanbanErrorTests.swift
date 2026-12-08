@@ -54,6 +54,7 @@ struct KanbanErrorTests {
         (.actorNotFound(reference: "alice"), "ACTOR_NOT_FOUND"),
         (.duplicateID(type: .column, id: "doing"), "DUPLICATE_ID"),
         (.columnNotEmpty(column: "doing", liveTaskCount: liveTaskCount), "COLUMN_NOT_EMPTY"),
+        (.notInTrash(references: ["^aaaaaaa"]), "NOT_IN_TRASH"),
         (.dependencyCycle(path: ["^aaaaaaa", "^bbbbbbb", "^aaaaaaa"]), "DEPENDENCY_CYCLE"),
         (.tagRenameCycle(path: ["bug", "defect", "bug"]), "TAG_RENAME_CYCLE"),
         (.nothingToUndo, "NOTHING_TO_UNDO"),
@@ -203,6 +204,16 @@ struct KanbanErrorTests {
             error.message
                 == "No task has the reference \"^zzzzzzz\". Query the board to get the correct ids, "
                 + "and then send the call again."
+        )
+    }
+
+    @Test("NOT_IN_TRASH names each live task, and tells that emptyTrash wrote nothing")
+    func notInTrashMessage() {
+        let error = KanbanError.notInTrash(references: ["^aaaaaaa", "^bbbbbbb"])
+        #expect(
+            error.message
+                == "These tasks are not in the Trash: \"^aaaaaaa\", \"^bbbbbbb\", so emptyTrash wrote nothing. Move each "
+                + "one to the Trash with trashTask first, or leave it out of ids, and then send the call again."
         )
     }
 

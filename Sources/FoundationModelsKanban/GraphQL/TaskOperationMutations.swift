@@ -987,7 +987,7 @@ extension RefResolver {
     ///   ``KanbanError/nodesNotFound(type:references:)`` with each such ref when two or more refs name no task. The
     ///   other errors of ``nodeRef(for:ofType:includingTombstones:)``, for example
     ///   ``KanbanError/ambiguousID(reference:matches:)``.
-    fileprivate func taskRefs(
+    func taskRefs(
         for ids: [NodeID],
         includingTombstones includesTombstones: Bool
     ) throws(KanbanError) -> [LocalRef] {

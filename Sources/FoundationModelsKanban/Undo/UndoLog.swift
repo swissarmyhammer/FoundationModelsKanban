@@ -54,10 +54,14 @@ struct UndoLog: Sendable {
         }
 
         /// `true` for a transaction that `undo` and `redo` never reverse: a transaction of `collectBoards`, which
-        /// removed the `.kanban/` folders of its sources (divergence.md M9).
+        /// removed the `.kanban/` folders of its sources (divergence.md M9), and a transaction of `emptyTrash`, which
+        /// removed the log files of the purged nodes (divergence.md §39).
         var isFinal: Bool {
-            events.contains { event in event.ops.contains(MutationName.collectBoards) }
+            events.contains { event in !Self.finalOperations.isDisjoint(with: event.ops) }
         }
+
+        /// The public mutations whose transactions are final: each one removes files for good.
+        private static let finalOperations: Set<String> = [MutationName.collectBoards, MutationName.emptyTrash]
     }
 
     /// The transactions, in the order of their ULIDs.
@@ -88,10 +92,11 @@ struct UndoLog: Sendable {
     ///     no `txn` takes only a transaction of one of these actors.
     /// - Returns: The transaction ULID.
     /// - Throws: ``KanbanError/nothingToUndo`` when the log has no such transaction, when the call names a transaction
-    ///   of `collectBoards` (divergence.md M9: collect is final), when `undo` names a transaction that is already
-    ///   undone, and when `redo` names a transaction that is not undone. `force` does not change this. A call with no
-    ///   `txn` takes only a transaction after the newest transaction of `collectBoards`, so that it never reverses a
-    ///   transaction that the collect brought from a source board.
+    ///   of `collectBoards` (divergence.md M9: collect is final) or of `emptyTrash` (divergence.md §39: a purge is
+    ///   final), when `undo` names a transaction that is already undone, and when `redo` names a transaction that is
+    ///   not undone. `force` does not change this. A call with no `txn` takes only a transaction after the newest final
+    ///   transaction, so that it never reverses a transaction that the collect brought from a source board, or a
+    ///   transaction before a purge.
     func target(
         of direction: ReverseDirection,
         named text: String?,

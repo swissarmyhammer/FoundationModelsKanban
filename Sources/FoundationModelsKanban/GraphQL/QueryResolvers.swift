@@ -634,10 +634,12 @@ extension TaskObject {
         view.liveObjects(at: view.graph.tagSlots(of: state))
     }
 
-    /// The live tasks that the task depends on: the edges and the markers (plan.md §6.1). A task of a related board
-    /// is in the list when a loaded board has it (plan.md §6.6). A target that no loaded board has is not in the list.
+    /// The tasks that the task depends on: the edges and the markers (plan.md §6.1), also a task in the Trash, with
+    /// `trashedAt` set (design E of the Trash, divergence.md §39). A task of a related board is in the list when a
+    /// loaded board has it (plan.md §6.6). A target that no loaded board has, for example a purged task, is not in the
+    /// list.
     var dependsOn: [TaskObject] {
-        view.readiness.dependencies(ofTaskAt: slot).compactMap { target in liveObject(at: target) }
+        view.readiness.listedDependencies(ofTaskAt: slot).compactMap { target in object(at: target) }
     }
 
     /// The live tasks that block the task, also the tasks of related boards.
@@ -647,7 +649,8 @@ extension TaskObject {
 
     /// The full URI of each dependency that no loaded board has as a task (divergence.md Q2): for example a URI with
     /// a typo, a task of a repo that the scan cannot find, or a task of a related board that cannot be read. Each one
-    /// blocks the task, and ``blockedBy`` does not list it. A dependency on a tombstone is not in the list.
+    /// blocks the task, and ``blockedBy`` does not list it. A task that `emptyTrash` removed for good is in the list,
+    /// and it does not block the task (divergence.md §39). A dependency on a task in the Trash is not in the list.
     var unresolvedDependsOn: [NodeID] {
         view.readiness.unresolvedDependencies(ofTaskAt: slot).map { ref in
             NodeID(text: ref.uri(inBoard: view.boardKey).description)
@@ -660,17 +663,21 @@ extension TaskObject {
     /// - Returns: The node, with the read view of its own board, or `nil` when the target is a tombstone or no loaded
     ///   board has it.
     private func liveObject<Object: SlotNodeObject>(at target: EdgeTarget) -> Object? {
+        object(at: target).flatMap { (object: Object) in object.state.fields.isDeleted ? nil : object }
+    }
+
+    /// Gives the node at the target of an edge, live or in the Trash.
+    ///
+    /// - Parameter target: The target: a slot of this board, or a ref to a node of a related board.
+    /// - Returns: The node, with the read view of its own board, or `nil` when no loaded board has it.
+    private func object<Object: SlotNodeObject>(at target: EdgeTarget) -> Object? {
         switch target {
         case .slot(let targetSlot):
-            return view.liveObjects(at: [targetSlot]).first
+            return view.object(at: targetSlot)
         case .unresolved(let ref):
-            guard
-                let found = view.related.node(for: ref, as: Object.State.self),
-                !found.state.fields.isDeleted
-            else {
-                return nil
+            return view.related.node(for: ref, as: Object.State.self).map { found in
+                Object(view: found.board.view(reading: view.related), slot: found.slot, state: found.state)
             }
-            return Object(view: found.board.view(reading: view.related), slot: found.slot, state: found.state)
         }
     }
 

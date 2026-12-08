@@ -7,8 +7,9 @@ import Foundation
 ///   column that is tombstoned or missing, shows in the first column. Thus, it is done only when the first column is
 ///   also the terminal column: on a board with one column.
 /// - The dependencies of a task are its `dependsOn` edges and its dependency markers
-///   (``Graph/dependencies(of:inBoard:)``). A dependency on a tombstoned task is ignored (plan.md §3.3, rule 3), also
-///   when the task is in a related board.
+///   (``Graph/dependencies(of:inBoard:)``). A dependency on a task in the Trash never blocks (plan.md §3.3, rule 3),
+///   also when the task is in a related board, and `dependsOn` lists it (design E of the Trash, divergence.md §39). A
+///   dependency on a task that `emptyTrash` removed for good never blocks either, and `unresolvedDependsOn` lists it.
 /// - A dependency **blocks** a task when it is not done. A dependency on a task of a related board reads that board
 ///   in ``RelatedBoards`` (plan.md §6.6). A target that no loaded board has, for example a task of a board that the
 ///   scan cannot find, is not done (plan.md §3.3, rule 4).
@@ -104,8 +105,19 @@ struct Readiness {
         priorityTiers[slot]
     }
 
-    /// Gives the dependencies of a task: its `dependsOn` edges and its dependency markers, without the dependencies
-    /// on tombstoned nodes.
+    /// Gives each dependency of a task as `dependsOn` and `unresolvedDependsOn` list it: its `dependsOn` edges and its
+    /// dependency markers, also a dependency on a task in the Trash and on a purged task (divergence.md §39).
+    ///
+    /// - Parameter slot: The slot of the task.
+    /// - Returns: The targets, edges first and then markers. A target that the graph does not have stays an
+    ///   unresolved edge. A slot that holds no task gives no targets.
+    func listedDependencies(ofTaskAt slot: Int) -> [EdgeTarget] {
+        graph.node(at: slot, as: TaskNode.self).map { task in graph.dependencies(of: task, inBoard: walk.boardKey) }
+            ?? []
+    }
+
+    /// Gives the dependencies of a task that can block it: its `dependsOn` edges and its dependency markers, without
+    /// the dependencies on nodes in the Trash and on purged nodes.
     ///
     /// - Parameter slot: The slot of the task.
     /// - Returns: The targets, edges first and then markers. A target that the graph does not have stays an
@@ -125,17 +137,18 @@ struct Readiness {
     }
 
     /// Gives the dependencies of a task that no loaded board has as a task: the `unresolvedDependsOn` field
-    /// (divergence.md Q2). Each one blocks the task (plan.md §3.3, rule 4), and `blockedBy` does not list it.
+    /// (divergence.md Q2). Each one blocks the task (plan.md §3.3, rule 4), and `blockedBy` does not list it. A task
+    /// that `emptyTrash` removed for good is in the result too, and it does not block the task (divergence.md §39).
     ///
     /// A target is unresolved when this graph has no node for its local ref, when no loaded board has the task of a
     /// cross-board ref (the board is not found, cannot be read, or has no task for the ref), or when its node is not
-    /// a task. A dependency on a tombstone is ignored, so it is not in the result.
+    /// a task. A dependency on a task in the Trash is a task, so it is not in the result.
     ///
     /// - Parameter slot: The slot of the task.
     /// - Returns: The stored ref of each unresolved target, in the order of the dependencies. A slot that holds no
     ///   task gives no refs.
     func unresolvedDependencies(ofTaskAt slot: Int) -> [StoredRef] {
-        dependencies(ofTaskAt: slot).compactMap(unresolvedRef(of:))
+        listedDependencies(ofTaskAt: slot).compactMap(unresolvedRef(of:))
     }
 
     /// Tells if a task is ready: no dependency blocks it. A done task can also be ready.
@@ -398,12 +411,13 @@ extension Graph {
         isLive(TaskNode.self, at: slot)
     }
 
-    /// Gives the dependencies of each task of the graph, live or tombstoned, without the dependencies on tombstoned
-    /// nodes (plan.md §3.3, rule 3).
+    /// Gives the dependencies of each task of the graph, live or tombstoned, that can block it: without the
+    /// dependencies on tombstoned nodes (plan.md §3.3, rule 3) and on purged nodes (divergence.md §39).
     ///
     /// - Parameters:
     ///   - currentBoardKey: The current key of the board.
-    ///   - related: The related boards. A dependency on a tombstoned task of a related board is not in the result.
+    ///   - related: The related boards. A dependency on a tombstoned or purged task of a related board is not in the
+    ///     result.
     /// - Returns: The dependencies of each task, by the slot of the task.
     func liveDependencies(inBoard currentBoardKey: String, reading related: RelatedBoards) -> [Int: [EdgeTarget]] {
         Dictionary(
@@ -415,23 +429,27 @@ extension Graph {
         )
     }
 
-    /// Gives the dependencies of a task, without the dependencies on tombstoned nodes (plan.md §3.3, rule 3).
+    /// Gives the dependencies of a task that can block it: without the dependencies on tombstoned nodes (plan.md
+    /// §3.3, rule 3) and on purged nodes (divergence.md §39).
     ///
     /// - Parameters:
     ///   - slot: The slot of the task.
     ///   - currentBoardKey: The current key of the board.
-    ///   - related: The related boards. A dependency on a tombstoned task of a related board is not in the result.
+    ///   - related: The related boards. A dependency on a tombstoned or purged task of a related board is not in the
+    ///     result.
     /// - Returns: The dependencies, or `nil` when the slot holds no task.
     func liveDependencies(
         ofTaskAt slot: Int,
         inBoard currentBoardKey: String,
         reading related: RelatedBoards
     ) -> [EdgeTarget]? {
-        node(at: slot, as: TaskNode.self).map { task in
+        let purged = boardNode?.purged ?? []
+        return node(at: slot, as: TaskNode.self).map { task in
             dependencies(of: task, inBoard: currentBoardKey).filter { target in
                 switch target {
                 case .slot(let targetSlot): node(at: targetSlot)?.state.fields.isDeleted != true
-                case .unresolved(let ref): !related.isTombstone(ref)
+                case .unresolved(.local(let ref)): !purged.contains(ref)
+                case .unresolved(let ref): !related.isTombstone(ref) && !related.isPurged(ref)
                 }
             }
         }

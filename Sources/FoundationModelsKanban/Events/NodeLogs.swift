@@ -51,6 +51,16 @@ struct NodeLogs: NodeLogReading, Equatable, Sendable {
         eventsByNode[ref] ?? []
     }
 
+    /// Gives these logs with new events, for example the events that a commit appended (``merge(_:)``).
+    ///
+    /// - Parameter events: The new events, in the order of their ids. None of them is in the logs yet.
+    /// - Returns: The logs with the new events.
+    func merging(_ events: [Event]) -> NodeLogs {
+        var logs = self
+        logs.merge(events)
+        return logs
+    }
+
     /// Adds new events, for example the events that a commit appended. The events of each node stay in the order of
     /// their ids.
     ///
