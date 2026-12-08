@@ -584,8 +584,8 @@ enum PropertyName {
     /// The old names of the board: each member is the URI of the board with an old git key (divergence.md M9).
     static let oldNames = "oldNames"
 
-    /// The nodes that `emptyTrash` removed for good: a JSON list with the local ref, the last event, and the
-    /// transactions of each purged node (``PurgeRecord``, divergence.md §39).
+    /// The nodes that `emptyTrash` removed for good: a JSON list with the local ref and the transactions of each purged
+    /// node (``PurgeRecord``, divergence.md §39).
     static let purged = "purged"
 }
 

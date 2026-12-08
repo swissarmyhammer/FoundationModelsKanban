@@ -167,10 +167,11 @@ struct WorkingCopy: Sendable {
     /// ``Event/copiedBy``, so that a failed commit drops it with its abort record.
     private(set) var merged: [Event] = []
 
-    /// The nodes that an `emptyTrash` field of the run removed for good, with the id of the last event of each one at
-    /// the time of the purge (divergence.md §39). The commit removes the log file of each one after it appends the
-    /// purge record, unless a later field of the run wrote the node again.
-    private(set) var purged: [LocalRef: ULID] = [:]
+    /// The nodes that an `emptyTrash` field of the run removed for good: tasks and comments (divergence.md §39). The
+    /// commit removes the log file of each one after it appends the purge record. No later field of the run can write
+    /// such a node again, because the working graph does not have it and no mutation makes a task or a comment with a
+    /// ULID that the call gives.
+    private(set) var purged: Set<LocalRef> = []
 
     /// The transaction of the `emptyTrash` fields of the run, or `nil` when no field of the run emptied the Trash
     /// (divergence.md §39). It is not the transaction of the run, so the purge record never shares a transaction with
@@ -440,29 +441,11 @@ struct WorkingCopy: Sendable {
             purgeTransaction = stamp.startOwnTransaction()
         }
         try apply(PatchInput(node: .board, set: [PropertyName.purged: PurgeRecord.value(of: nodes)]), at: time)
-        for (ref, node) in nodes {
+        for ref in nodes.keys {
             graph.remove(nodeAt: ref)
             nodeEvents[ref] = []
-            purged[ref] = node.last
+            purged.insert(ref)
         }
-    }
-
-    /// The purged nodes whose log file the commit removes: each one that the run did not write again (``wroteAgain(_:)``).
-    /// The live graph and the removal read this one rule.
-    var removedLogs: Set<LocalRef> {
-        Set(purged.keys.filter { ref in !wroteAgain(ref) })
-    }
-
-    /// Tells if the run wrote a node again after a purge removed it, for example a new tag with the slug of a purged
-    /// tag. The commit then keeps the file of the node.
-    ///
-    /// - Parameter ref: The local ref of a purged node.
-    /// - Returns: `true` when a kept event of the run changed the node after the purge.
-    func wroteAgain(_ ref: LocalRef) -> Bool {
-        guard let last = purged[ref] else {
-            return false
-        }
-        return kept.contains { event in event.patch.node == ref && event.id > last }
     }
 
     /// Gives the current events of one node: the events of the run when the run changed the node, else the live
@@ -1132,14 +1115,14 @@ private struct BoardWrite {
     /// - Throws: ``EventLogError/fileSystem(path:detail:)`` when a log file cannot be read. Then the live graph does
     ///   not change.
     mutating func adopt(writing written: [Event]) throws(EventLogError) {
-        try live.adopt(work.graph, writing: written, purging: work.purged, removing: work.removedLogs)
+        try live.adopt(work.graph, writing: written, purging: work.purged)
     }
 
     /// Removes the log file of each node that the run removed for good (divergence.md §39). The commit calls it after
     /// the purge record is on the disk, so a file that a removal leaves is read as purged (the purge wins). A file
     /// that cannot be removed is recorded with swift-log, and the call goes on with the next file.
     func removePurgedLogs() {
-        for ref in work.removedLogs.sorted() {
+        for ref in work.purged.sorted() {
             do {
                 try writer.removeLog(of: ref, in: live.log)
             } catch {

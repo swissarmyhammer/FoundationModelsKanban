@@ -104,6 +104,23 @@ struct NodeSearchItem: SearchableMetadata, Hashable {
         name = names.name
     }
 
+    /// Makes the item of a node that `emptyTrash` removed for good (divergence.md §39). The graph does not have the
+    /// node, so the item gives only the ids of the node (its full URI and its local ref) and its `type`. A text that is
+    /// not a node URI gives an item with only that id.
+    ///
+    /// - Parameter purged: The full id of the node.
+    init(purged: NodeID) {
+        id = purged.text
+        let ref = try? NodeURI(parsing: purged.text).ref
+        var values: [String: MetadataValue] = [
+            SearchMetadata.Key.id: .list(([purged.text] + [ref?.description].compactMap(\.self)).map(MetadataValue.text))
+        ]
+        values[Key.type] = ref.map { ref in .text(ref.nodeType.pathSegment) }
+        searchMetadata = SearchMetadata(values, references: [])
+        longText = nil
+        name = ""
+    }
+
     /// Makes the catalog item of a task.
     ///
     /// - Parameter task: A task of a board, live or tombstoned.

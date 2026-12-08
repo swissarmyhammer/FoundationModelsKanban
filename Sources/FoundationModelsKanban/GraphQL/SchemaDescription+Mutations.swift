@@ -218,12 +218,14 @@ extension SchemaDescription {
 
     /// The `Mutation.emptyTrash` field (divergence.md §39).
     static let emptyTrash = """
-        Removes the nodes in the Trash of one board for good. This cannot be undone: undoChange never reverses it, and \
-        a removed node cannot come back, but a new column or tag can take its slug. With no ids, for example \
-        input: {}, it removes each task in the Trash with its comments, each comment in the Trash, and each column \
-        and tag in the Trash that no other node references. It never removes an actor. With ids, it removes only \
-        those tasks with their comments; each one must be in the Trash, else the call writes nothing. The board log \
-        keeps a purged record of each removed node, so a dependency on a removed task does not stop a task.
+        Removes the tasks and the comments in the Trash of one board for good. This cannot be undone: undoChange never \
+        reverses it, and a removed node cannot come back. With no ids, for example input: {}, it removes each task in \
+        the Trash with its comments, and each comment in the Trash. With ids, it removes only those tasks with their \
+        comments; each one must be in the Trash, else it gives NOT_IN_TRASH and writes nothing. It never removes a \
+        column, a tag, or an actor: they stay in the Trash, and restoreColumn, restoreTag, and restoreActor put them \
+        back. An id of such a node in ids gives NOT_PURGEABLE and writes nothing. The count and the ids of the answer \
+        give only the removed tasks and comments. The board log keeps a purged record of each removed node, so a \
+        dependency on a removed task does not stop a task.
         """
 
     /// The `EmptyTrashInput` type (divergence.md §39).
@@ -231,19 +233,20 @@ extension SchemaDescription {
 
     /// The `ids` field of `EmptyTrashInput` (divergence.md §39).
     static let emptyTrashIDs = """
-        The tasks to remove for good: full ids or short ids. Each one must be in the Trash. Leave it out, as in \
-        input: {}, to empty the whole Trash of the board.
+        The tasks to remove for good: full ids or short ids. Each one must be in the Trash. An id of a column, a tag, \
+        or an actor gives NOT_PURGEABLE. Leave it out, as in input: {}, to remove each task and comment in the Trash \
+        of the board.
         """
 
     /// The `EmptyTrashPayload` type (divergence.md §39).
-    static let emptyTrashPayload = "The answer of emptyTrash: the nodes that it removed for good."
+    static let emptyTrashPayload = "The answer of emptyTrash: the tasks and the comments that it removed for good."
 
     /// The `count` field of `EmptyTrashPayload` (divergence.md §39).
-    static let emptyTrashCount = "The number of nodes that the call removed for good."
+    static let emptyTrashCount = "The number of tasks and comments that the call removed for good."
 
     /// The `ids` field of `EmptyTrashPayload` (divergence.md §39).
     static let emptyTrashPayloadIDs = """
-        The full id of each node that the call removed for good: each task, comment, column, and tag, sorted by text.
+        The full id of each task and comment that the call removed for good, sorted by text.
         """
 
     /// The `Mutation.rejectTask` field (divergence.md §21).

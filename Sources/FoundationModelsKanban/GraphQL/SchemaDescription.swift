@@ -96,8 +96,9 @@ enum SchemaDescription {
     static let updateFilter = """
         \(SearchQuery.syntaxSummary) \(wordTest) An update stays when its node matches. The key type is the node type: \
         type:task, type:column, type:tag, type:actor, type:comment, or type:board. Of the updates of a task in the \
-        Trash, only its move to the Trash stays, unless the filter has is:trashed. No filter in Change.updates keeps \
-        each update of the change.
+        Trash, only its move to the Trash stays, unless the filter has is:trashed. A node that emptyTrash removed has \
+        no update: its id stays in Change.removed when its id and its type match, for example type:task, and a change \
+        stays when an update or such an id stays. No filter in Change.updates keeps each update of the change.
         """
 
     // MARK: - Task fields

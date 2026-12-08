@@ -156,13 +156,11 @@ struct BoardLoader: Sendable {
     /// slot of the node. A log that gives no node (a removed file, or a file with no valid line) removes the node
     /// from its slot, and each edge to it becomes unresolved. A ref that the graph does not have changes nothing.
     ///
-    /// The purge wins (divergence.md §39): each event of a node in the `purged` record of the board, up to the last
-    /// event of the node at the time of the purge, is read as purged, also when its file is there, for example after a
-    /// merge brought it back. The call folds such a node again from its later events only: with none, the join removes
-    /// the node, and with some, for example of a new tag with the same slug, the node is live. The record comes only
-    /// from board events whose transaction is complete, and the check of the transactions counts a purged file as a
-    /// file of the transactions that the record names, so the two read each other until they do not change. A file
-    /// with purged events is recorded with swift-log.
+    /// The purge wins (divergence.md §39): each event of a node in the `purged` record of the board is read as purged,
+    /// also when its file is there, for example after a merge brought it back, so the join removes the node. The record
+    /// comes only from board events whose transaction is complete, and the check of the transactions counts a purged
+    /// file as a file of the transactions that the record names, so the two read each other until they do not change.
+    /// A file of a purged node is recorded with swift-log.
     ///
     /// - Parameters:
     ///   - fileList: Gives the refs of the files of one node type. The loader calls it for each node type at the
@@ -185,7 +183,7 @@ struct BoardLoader: Sendable {
         )
         incomplete.recordHold()
         let checked = logs.map { staged in staged.checked(by: incomplete) } + otherFiles.refolded(by: incomplete)
-        let purging = PurgedLogs(purged: purged, incomplete: incomplete, readFiles: logs)
+        let purging = PurgedLogs(purged: purged, readFiles: logs)
         let ordered = Self.joinOrder(of: purging.logs(from: checked, besides: otherFiles))
         for staged in ordered {
             if let node = staged.log.node {
@@ -224,20 +222,17 @@ extension BoardLoader {
     }
 }
 
-/// Reads the purged events of the nodes of the `purged` record as purged (divergence.md §39).
+/// Reads the events of the nodes of the `purged` record as purged (divergence.md §39).
 private struct PurgedLogs {
     /// The `purged` record of the board.
     let purged: [LocalRef: PurgedNode]
 
-    /// The transactions that are not complete.
-    let incomplete: IncompleteTransactions
-
     /// The logs of the files that the load read.
     let readFiles: [StagedLog]
 
-    /// Gives the logs to join: each log of a purged node with a purged event folds again without its purged events,
-    /// and each purged node of the other files with a purged event gets such a log too, so that the join removes it or
-    /// keeps its later node. A read file with purged events is recorded with swift-log.
+    /// Gives the logs to join: each log of a purged node with an event gives no node, and each purged node of the
+    /// other files with an event gets such a log too, so that the join removes it. A read file of a purged node is
+    /// recorded with swift-log.
     ///
     /// - Parameters:
     ///   - logs: The checked logs.
@@ -251,36 +246,34 @@ private struct PurgedLogs {
         let given = Set(logs.map(\.ref))
         let otherEvents = Dictionary(grouping: others.applied + others.held, by: \.patch.node)
         let stale = purged.keys.filter { ref in !given.contains(ref) }.compactMap { ref in
-            refolded(ref, from: otherEvents[ref] ?? [])
+            emptied(ref, from: otherEvents[ref] ?? [])
         }
-        return logs.map { staged in refolded(staged.ref, from: staged.log.events + staged.held) ?? staged } + stale
+        return logs.map { staged in emptied(staged.ref, from: staged.log.events + staged.held) ?? staged } + stale
     }
 
-    /// Folds a purged node again without its purged events.
+    /// Gives the log of a purged node with no event, so that the join removes the node.
     ///
     /// - Parameters:
     ///   - ref: The local ref of the node.
     ///   - events: The events of the node.
-    /// - Returns: The new log, or `nil` when the node is not purged or has no purged event.
-    private func refolded(_ ref: LocalRef, from events: [Event]) -> StagedLog? {
-        guard let node = purged[ref], events.contains(where: node.removes) else {
+    /// - Returns: The new log, or `nil` when the node is not purged or has no event.
+    private func emptied(_ ref: LocalRef, from events: [Event]) -> StagedLog? {
+        guard purged[ref] != nil, !events.isEmpty else {
             return nil
         }
-        return StagedLog(ref: ref, folding: events.filter { event in !node.removes(event) }, by: incomplete)
+        return StagedLog(ref: ref, log: NodeLog(folding: [], for: ref))
     }
 
-    /// Records with swift-log each read file that holds purged events: a file that a removal left, or that a merge
-    /// brought back. The load reads those events as purged.
+    /// Records with swift-log each read file of a purged node (``PurgeRecord/returnedFiles(among:of:)``): a file that a
+    /// removal left, or that a merge brought back. The load reads its events as purged.
     private func recordReturnedFiles() {
-        let returned = readFiles.filter { staged in
-            purged[staged.ref].map { node in staged.log.events.contains(where: node.removes) } ?? false
-        }
+        let returned = PurgeRecord.returnedFiles(among: readFiles.map(\.ref), of: purged)
         guard !returned.isEmpty else {
             return
         }
         Log.kanban.warning(
-            "The load reads the purged events of a log file as purged",
-            metadata: ["nodes": "\(returned.map(\.ref.description).sorted())"]
+            "The load reads the events of the log file of a purged node as purged",
+            metadata: ["nodes": "\(returned.map(\.description))"]
         )
     }
 }

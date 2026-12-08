@@ -32,9 +32,8 @@ In the `runCode` tool, the `kanban` tool has one function for each operation, fo
 | `editTask` | Changes the given fields of one task. A `column` moves the task to the end of that column. | `id`, `title`, `body`, `assignees`, `addTags`, `removeTags`, `dependsOn`, `column`, `priority`, `ifVersion` |
 | `trashTask` | Moves the task to the Trash. `removeTask` and `deleteTask` are its other names. | `id` |
 | `restoreTask` | Puts the task back from the Trash. | `id` |
-| `emptyTrash` | Removes the tasks in the Trash for good, with their comments, and each comment, column, and tag in the Trash that nothing references. It cannot be undone. | `ids`, `board` |
 | `tagTask`, `untagTask` | Adds or removes the given tags. | `id`, `tags` |
-| `runKanban` | Runs one GraphQL document, for all other work. | `query`, `variables`, `operationName` |
+| `runKanban` | Runs one GraphQL document, for all other work, for example `emptyTrash` to empty the Trash. | `query`, `variables`, `operationName` |
 
 A list and a search give `items` and `nextCursor`: give the `nextCursor` as `cursor` for the next page.
 
@@ -467,7 +466,7 @@ return {
 
 ## Forgiving names
 
-`tasks`, `task`, and `searchTasks` are also root fields. Each one takes `board`, and no `board` reads the current board. `trashTask(input: { id })` moves a task to the Trash, and `trashTasks(input: { ids })` moves a list of tasks in one transaction. `restoreTask` and `restoreTasks` put them back. A column, a comment, a tag, and an actor have `trash<Noun>` and `restore<Noun>` too; only an empty column can go to the Trash. `emptyTrash` removes the nodes in the Trash of one board for good, and it cannot be undone: with `input: {}`, each task in the Trash with its comments, each comment in the Trash, and each column and tag in the Trash that nothing references; with `ids` (`id` is an alias), only those tasks with their comments, and each one must be in the Trash, else it gives `NOT_IN_TRASH` and writes nothing. It never removes an actor. It gives `{ count ids }`, and the `removed` of its change lists the removed ids. A new column or tag can take the slug of a removed one.
+`tasks`, `task`, and `searchTasks` are also root fields. Each one takes `board`, and no `board` reads the current board. `trashTask(input: { id })` moves a task to the Trash, and `trashTasks(input: { ids })` moves a list of tasks in one transaction. `restoreTask` and `restoreTasks` put them back. A column, a comment, a tag, and an actor have `trash<Noun>` and `restore<Noun>` too; only an empty column can go to the Trash. `emptyTrash` removes the tasks and the comments in the Trash of one board for good, and it cannot be undone: with `input: {}`, each task in the Trash with its comments, and each comment in the Trash; with `input: { board }`, the same in the Trash of that board; with `ids` (`id` is an alias), only those tasks with their comments, and each one must be in the Trash, else it gives `NOT_IN_TRASH` and writes nothing. It never removes a column, a tag, or an actor: they stay in the Trash, and `restoreColumn`, `restoreTag`, and `restoreActor` put them back. Such an id in `ids` gives `NOT_PURGEABLE`, and the call writes nothing. It gives `{ count ids }` with only the removed tasks and comments, and the `removed` of its change lists the removed ids. A feed with a filter keeps a removed id when its id and its type match, for example `type:task`.
 
 The tool accepts a name that is close enough, for example `createTask`, `task_id`, `labels`, or `status`. It rewrites the name to the canonical name, and `extensions.rewrites` tells you the change. Use the canonical names of this skill: a name that is close to two names gives `AMBIGUOUS_NAME`. A removed parameter of the old Rust kanban (for example `project` or `due`) gives the warning `REMOVED_PARAMETER`, and the call ignores it.
 

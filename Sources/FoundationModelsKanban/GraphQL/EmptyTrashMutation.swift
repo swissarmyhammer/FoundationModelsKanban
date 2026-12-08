@@ -5,8 +5,8 @@ import OrderedCollections
 // MARK: - Names
 
 extension MutationName {
-    /// The mutation that removes the nodes in the Trash of one board for good (divergence.md §39). It is the one
-    /// mutation that removes a node for good, and it cannot be undone.
+    /// The mutation that removes the tasks and the comments in the Trash of one board for good (divergence.md §39). It
+    /// is the one mutation that removes a node for good, and it cannot be undone.
     static let emptyTrash = "emptyTrash"
 }
 
@@ -24,11 +24,11 @@ private enum EmptyTrashTypeName {
 
 /// The `input` object of `emptyTrash`: the shared field `ids`, and the field `board` of the kanban endpoint
 /// (divergence.md §39). The `input` is required, as rule 7 asks of each mutation, and each field is optional, so
-/// `input: {}` empties the whole Trash of the current board. The shared table of Extras gives `id` as an alias of
-/// `ids`.
+/// `input: {}` removes each task and comment in the Trash of the current board. The board has no layers, so the input
+/// has no `layer`. The shared table of Extras gives `id` as an alias of `ids`.
 private struct EmptyTrashInput: TargetBoardInput {
-    /// The tasks to remove for good: full URIs or short forms, in any order, or `nil` for each node in the Trash of the
-    /// board. Each task must be in the Trash.
+    /// The tasks to remove for good: full URIs or short forms, in any order, or `nil` for each task and comment in the
+    /// Trash of the board. Each task must be in the Trash.
     let ids: [NodeID]?
 
     /// The board whose Trash the call empties: a board key, a repo directory name, or a path, or `nil` for the current
@@ -49,17 +49,18 @@ struct EmptyTrashPayload: Sendable {
 // MARK: - Resolver
 
 extension KanbanResolver {
-    /// Resolves `Mutation.emptyTrash`: removes the nodes in the Trash of one board for good, in one transaction
-    /// (divergence.md §39). The call appends one `purged` record to the board log, and then removes the log file of
-    /// each purged node. It cannot be undone.
+    /// Resolves `Mutation.emptyTrash`: removes the tasks and the comments in the Trash of one board for good, in one
+    /// transaction (divergence.md §39). The call appends one `purged` record to the board log, and then removes the log
+    /// file of each purged node. It cannot be undone.
     ///
     /// - Parameters:
     ///   - context: The context of the call.
-    ///   - arguments: The tasks and the board. No `ids` gives each node in the Trash of the board.
+    ///   - arguments: The tasks and the board. No `ids` gives each task and comment in the Trash of the board.
     /// - Returns: The count and the id of each removed node. A Trash with nothing to remove writes nothing and gives
     ///   the count 0. The GraphQL field is nullable (Extras fcc36a2), so that an error gives `null` for this field
     ///   only, and the other fields of the document keep their answers.
-    /// - Throws: ``KanbanError/notInTrash(references:)`` when `ids` names a live task. The errors of
+    /// - Throws: ``KanbanError/notPurgeable(references:)`` when `ids` names a column, a tag, or an actor.
+    ///   ``KanbanError/notInTrash(references:)`` when `ids` names a live task. The errors of
     ///   ``RefResolver/taskRefs(for:includingTombstones:)`` when `ids` names no task. Then the call writes nothing.
     ///   ``KanbanError/notFound(type:reference:)`` when the engine did not load the board of the field yet: the call
     ///   then runs again after the load, and the response of that run replaces this error.
@@ -82,18 +83,19 @@ extension KanbanResolver {
 // MARK: - Patches
 
 extension WorkingCopy {
-    /// Removes the nodes in the Trash of the board of this working copy for good (divergence.md §39).
+    /// Removes the tasks and the comments in the Trash of the board of this working copy for good (divergence.md §39).
     ///
-    /// With no list, the call removes each task in the Trash and its comments, each comment in the Trash, and each
-    /// column and tag in the Trash that no node that stays references (``Graph/purgeRefs(naming:)``). An actor is never
-    /// removed. With a list, the call removes only the named tasks and their comments.
+    /// The call removes only tasks and comments (``Graph/purgeRefs(naming:)``). With no list, it removes each task in
+    /// the Trash and its comments, and each comment in the Trash. With a list, it removes only the named tasks and their
+    /// comments. A column, a tag, and an actor are never removed: they stay in the Trash.
     ///
     /// - Parameters:
-    ///   - ids: The tasks as the call wrote them, or `nil` for each node in the Trash.
+    ///   - ids: The tasks as the call wrote them, or `nil` for each task and comment in the Trash.
     ///   - resolver: The resolver of the forgiving refs of the board.
     ///   - time: The time of the change.
     /// - Returns: The local refs of the removed nodes, sorted by text.
-    /// - Throws: ``KanbanError/notInTrash(references:)`` when the list names a live task. The errors of
+    /// - Throws: ``KanbanError/notPurgeable(references:)`` when the list names a column, a tag, or an actor.
+    ///   ``KanbanError/notInTrash(references:)`` when the list names a live task. The errors of
     ///   ``RefResolver/taskRefs(for:includingTombstones:)``. An ``EventError`` when the patch breaks a rule of the log.
     fileprivate mutating func emptyTrash(
         naming ids: [NodeID]?,
@@ -112,12 +114,17 @@ extension WorkingCopy {
     ///   - ids: The tasks as the call wrote them.
     ///   - resolver: The resolver of the forgiving refs of the board.
     /// - Returns: The local ref of each task, each one time, in the order of the list.
-    /// - Throws: ``KanbanError/notInTrash(references:)`` with each ref that names a live task. The errors of
-    ///   ``RefResolver/taskRefs(for:includingTombstones:)`` when a ref names no task.
+    /// - Throws: ``KanbanError/notPurgeable(references:)`` with each ref that names no task but a column, a tag, or an
+    ///   actor. ``KanbanError/notInTrash(references:)`` with each ref that names a live task. The errors of
+    ///   ``RefResolver/taskRefs(for:includingTombstones:)`` when a ref names no node.
     private func trashedTaskRefs(
         for ids: [NodeID],
         resolvingWith resolver: RefResolver
     ) throws(KanbanError) -> [LocalRef] {
+        let unpurgeable = ids.filter { id in resolver.namesUnpurgeableNode(id) }
+        guard unpurgeable.isEmpty else {
+            throw .notPurgeable(references: OrderedSet(unpurgeable.map(\.text)).elements)
+        }
         let refs = try resolver.taskRefs(for: ids, includingTombstones: true)
         let live = try ids.filter { id throws(KanbanError) in
             graph.isLive(TaskNode.self, for: try resolver.nodeRef(for: id, ofType: .task, includingTombstones: true))
@@ -126,6 +133,22 @@ extension WorkingCopy {
             throw .notInTrash(references: OrderedSet(live.map(\.text)).elements)
         }
         return refs
+    }
+}
+
+extension RefResolver {
+    /// Tells if a ref of the list of `emptyTrash` names no task, but a node of a type that `emptyTrash` never removes
+    /// (``Graph/unpurgeableTypes``), live or in the Trash.
+    ///
+    /// - Parameter id: The ref as the call wrote it.
+    /// - Returns: `true` when the ref names such a node and no task.
+    fileprivate func namesUnpurgeableNode(_ id: NodeID) -> Bool {
+        guard (try? nodeRef(for: id, ofType: .task, includingTombstones: true)) == nil else {
+            return false
+        }
+        return Graph.unpurgeableTypes.contains { type in
+            (try? nodeRef(for: id, ofType: type, includingTombstones: true)) != nil
+        }
     }
 }
 

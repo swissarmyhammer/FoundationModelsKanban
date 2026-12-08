@@ -10,6 +10,10 @@ import Foundation
 /// default query does not apply to it, so the feed shows the move to the Trash of each task that the filter selects.
 /// `is:trashed` also keeps the other updates of a task in the Trash.
 ///
+/// A node that `emptyTrash` removed for good (``Change/purged``) has no update and no node in the graph. The filter
+/// tests the item of its id (``NodeSearchItem/init(purged:)``), which gives only the ids and the type of the node, so
+/// `type:task` keeps the purged tasks of a change, and the change of `emptyTrash` stays when a purged node passes.
+///
 /// The filter reads the graph that ``applied(to:readingNodesOf:)`` gets, so a subscription tests each node as the node
 /// is after the change.
 struct ChangeFilter: Sendable {
@@ -30,14 +34,24 @@ struct ChangeFilter: Sendable {
     /// - Parameters:
     ///   - changes: The changes, each of one transaction.
     ///   - view: The read view of the graph whose nodes the filter tests.
-    /// - Returns: Each change with the updates that the filter keeps, in the order of `changes`. A change with no
-    ///   update after the filter is not in the list.
+    /// - Returns: Each change with the updates and the purged nodes that the filter keeps, in the order of `changes`.
+    ///   A change with no update and no purged node after the filter is not in the list.
     func applied(to changes: some Sequence<Change>, readingNodesOf view: BoardView) -> [Change] {
         let keeps = test(over: view)
         return changes.compactMap { change in
             let updates = change.nodeUpdates.filter(keeps)
-            return updates.isEmpty ? nil : change.replacingNodeUpdates(updates)
+            let purged = change.purged.filter(keeps(purged:))
+            return updates.isEmpty && purged.isEmpty ? nil : change.keeping(nodeUpdates: updates, purged: purged)
         }
+    }
+
+    /// Tests a node that `emptyTrash` removed for good. The node was in the Trash, so the default query does not
+    /// apply.
+    ///
+    /// - Parameter id: The full id of the node.
+    /// - Returns: `true` when the item of the id passes the query.
+    private func keeps(purged id: NodeID) -> Bool {
+        query.matches(NodeSearchItem(purged: id), showingTrash: true)
     }
 
     /// Applies the filter to the updates of one change.

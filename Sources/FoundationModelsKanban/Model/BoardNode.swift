@@ -27,9 +27,8 @@ struct BoardNode: NodeState {
     /// (divergence.md M9).
     var oldNames: [String] = []
 
-    /// The nodes that `emptyTrash` removed for good, by their local refs (divergence.md §39). The purge wins over each
-    /// event of a node up to its last event at the time of the purge, also when its log file comes back, for example by
-    /// a merge. A later event makes a new node with the same ref.
+    /// The tasks and the comments that `emptyTrash` removed for good, by their local refs (divergence.md §39). The purge
+    /// wins over each event of such a node, at any id, also when its log file comes back, for example by a merge.
     var purged: [LocalRef: PurgedNode] = [:]
 
     /// The local ref of the board.

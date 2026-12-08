@@ -252,6 +252,16 @@ struct Change: Sendable {
         copy(nodeUpdates: updates, logCursor: logCursor)
     }
 
+    /// Gives this change with only some of its node updates and some of its purged nodes, for a filter of the feed.
+    ///
+    /// - Parameters:
+    ///   - updates: The node updates of the new change.
+    ///   - purged: The ids of the purged nodes of the new change.
+    /// - Returns: The change with the same envelope, the same cursor, these updates, and these purged nodes.
+    func keeping(nodeUpdates updates: [NodeUpdate], purged: [NodeID]) -> Change {
+        copy(nodeUpdates: updates, logCursor: logCursor, purged: purged)
+    }
+
     /// Gives this change as the change of one cursor of the change log of its board.
     ///
     /// - Parameter cursor: The cursor of the change in the change log.
@@ -260,14 +270,15 @@ struct Change: Sendable {
         copy(nodeUpdates: nodeUpdates, logCursor: cursor)
     }
 
-    /// Gives a copy of this change with different updates and a different cursor. This is the one place that copies
-    /// each field of the envelope.
+    /// Gives a copy of this change with different updates, a different cursor, and different purged nodes. This is the
+    /// one place that copies each field of the envelope.
     ///
     /// - Parameters:
     ///   - updates: The node updates of the copy.
     ///   - cursor: The cursor of the copy in the change log, or `nil`.
+    ///   - purged: The ids of the purged nodes of the copy, or `nil` for the purged nodes of this change.
     /// - Returns: The copy.
-    private func copy(nodeUpdates updates: [NodeUpdate], logCursor cursor: String?) -> Change {
+    private func copy(nodeUpdates updates: [NodeUpdate], logCursor cursor: String?, purged: [NodeID]? = nil) -> Change {
         Change(
             txn: txn,
             at: at,
@@ -278,7 +289,7 @@ struct Change: Sendable {
             undoes: undoes,
             nodeUpdates: updates,
             logCursor: cursor,
-            purged: purged
+            purged: purged ?? self.purged
         )
     }
 

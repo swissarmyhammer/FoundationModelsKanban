@@ -178,9 +178,9 @@ let nodeChanges = try await graph.execute(query: """
 `KanbanOperationTool` is the FoundationModels `Tool` with the name `kanban` that
 a host gives to a model. It has the operations of a task (`list tasks`,
 `show task`, `search tasks`, `add task`, `edit task`, `trash task`,
-`restore task`, `empty trash`, `tag task`, `untag task`) and `run kanban`, which
-runs one GraphQL document. `empty trash` removes the tasks in the Trash for good,
-and cannot be undone. `trash task` moves a task to the Trash, and `remove task`,
+`restore task`, `tag task`, `untag task`) and `run kanban`, which runs one
+GraphQL document. The tool has no operation that empties the Trash: a model
+runs `emptyTrash` with `run kanban`. `trash task` moves a task to the Trash, and `remove task`,
 `delete task`, `rm task`, and `del task` are its other names. `untrash task`,
 `putBack task`, `undelete task`, `unarchive task`, and `recover task` are other
 names of `restore task`, and `label task` and `unlabel task` are other names of
@@ -233,8 +233,8 @@ let session = LanguageModelSession(
 
 The tool has one function for each operation: `tools.kanban.listTasks`,
 `showTask`, `searchTasks`, `addTask`, `editTask`, `trashTask`, `restoreTask`,
-`emptyTrash`, `tagTask`, and `untagTask`. `tools.kanban.runKanban` runs one GraphQL document for all other
-work; its `variables` can be a JavaScript object or a JSON string. This script adds a task, reads the
+`tagTask`, and `untagTask`. `tools.kanban.runKanban` runs one GraphQL document for all other
+work, for example `emptyTrash`; its `variables` can be a JavaScript object or a JSON string. This script adds a task, reads the
 next task with the tag `docs`, and moves it to the `doing` column:
 
 ```js
@@ -492,21 +492,26 @@ a comment, a tag, and an actor have `trash<Noun>` and `restore<Noun>` too. Only
 an empty column can go to the Trash. The `trashedAt` field of each node gives the
 time when the node went to the Trash.
 
-`emptyTrash(input: { ids, board })` removes the nodes in the Trash of one board
-for good, and gives `EmptyTrashPayload { count ids }`. The `input` is required,
-and each of its fields is optional. It cannot be undone: `undoChange` never
-reverses it. With no `ids`, for example `emptyTrash(input: {})`, it removes each
-task in the Trash with its comments, each comment in the Trash, and each column
-and tag in the Trash that nothing references; it never removes an actor. With
-`ids` (`id` is an alias), it removes only those tasks with their comments, and
-each one must be in the Trash, else it gives `NOT_IN_TRASH` and writes nothing.
-The call is a transaction of its own: it appends a `purged` record to
-`.kanban/board.jsonl`, and then removes the log file of each removed node. For
-each node, the record holds its ref, the id of its last event, and the
-transactions of its events. The events of a removed node up to that last event
-stay removed, also when its log file comes back, for example by a merge. A new
-column or tag with the same slug is a new node, and stays live. The `removed` of
-its change lists the removed ids.
+`emptyTrash(input: { ids, board })` removes the tasks and the comments in the
+Trash of one board for good, and gives `EmptyTrashPayload { count ids }`. The
+`input` is required, and each of its fields is optional. It cannot be undone:
+`undoChange` never reverses it. With no `ids`, for example
+`emptyTrash(input: {})`, it removes each task in the Trash with its comments,
+and each comment in the Trash. With `ids` (`id` is an alias), it removes only
+those tasks with their comments, and each one must be in the Trash, else it
+gives `NOT_IN_TRASH` and writes nothing. `emptyTrash(input: { board })` empties
+the Trash of that board. It never removes a column, a tag, or an actor: they
+stay in the Trash, and `restoreColumn`, `restoreTag`, and `restoreActor` put
+them back. An id of a column, a tag, or an actor in `ids` gives `NOT_PURGEABLE`,
+and the call writes nothing. The `count` and the `ids` of the answer give only
+the removed tasks and comments. The call is a transaction of its own: it
+appends a `purged` record to `.kanban/board.jsonl`, and then removes the log
+file of each removed node. For each node, the record holds its ref and the
+transactions of its events. Each event of a removed node stays removed, also
+when its log file comes back, for example by a merge or a sync from a second
+Mac. `KanbanHost.purgedFiles(inFolder:)` gives such a log file. The `removed`
+of its change lists the removed ids, and a feed with a filter keeps a removed
+id when its id and its type match, for example `type:task`.
 
 A dependency on a task in the Trash never blocks a task: `dependsOn` lists it,
 with `trashedAt` set, and `blockedBy` does not. A dependency on a task that

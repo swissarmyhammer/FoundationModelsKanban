@@ -290,43 +290,6 @@ extension RestoreTask {
     }
 }
 
-/// The operation `empty trash`: the mutation `emptyTrash` (divergence.md §39). It is the one operation that removes
-/// tasks for good, so it deletes.
-@Generable
-@Operation(
-    verb: "empty", noun: "trash",
-    description: """
-        Removes the tasks in the Trash for good, with their comments, and each comment, column, and tag in the Trash \
-        that nothing references. This cannot be undone. ids removes only those tasks.
-        """,
-    facts: [.delete])
-struct EmptyTrash {
-    /// The tasks to remove for good, or `nil` for the whole Trash.
-    @Guide(description: """
-        Optional. The tasks to remove for good: ids or short ids (^abc1234). Each one must be in the Trash. Leave it \
-        out to empty the whole Trash.
-        """)
-    var ids: [String]?
-
-    /// The board whose Trash the call empties, or `nil` for the board of this repo.
-    @Guide(description: KanbanToolSelection.boardText)
-    var board: String?
-}
-
-extension EmptyTrash {
-    /// Removes the tasks in the Trash for good.
-    ///
-    /// - Parameter context: The context of the tool.
-    /// - Returns: The count and the id of each removed node.
-    /// - Throws: The error of the endpoint, for example `NOT_IN_TRASH` for a task that is not in the Trash.
-    func execute(in context: KanbanToolContext) async throws -> KanbanToolAnswer {
-        try await context.answer(
-            MutationName.emptyTrash,
-            of: "mutation($input: EmptyTrashInput!) { emptyTrash(input: $input) { count ids } }",
-            variables: ["input": .object(KanbanToolValue.values(["ids": ids.toolValue, "board": board.toolValue]))])
-    }
-}
-
 @Generable
 @Operation(
     verb: "tag", noun: "task",

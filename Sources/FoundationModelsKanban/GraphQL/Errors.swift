@@ -49,6 +49,11 @@ enum KanbanError: CodedError, Hashable {
     /// (divergence.md §39). The references are the refs of these tasks as the call wrote them, in the order of the list.
     case notInTrash(references: [String])
 
+    /// `NOT_PURGEABLE`: the `ids` of `emptyTrash` name a column, a tag, or an actor, so the call wrote nothing
+    /// (divergence.md §39). `emptyTrash` never removes such a node: it stays in the Trash, and its restore mutation can
+    /// put it back. The references are the refs of these nodes as the call wrote them, in the order of the list.
+    case notPurgeable(references: [String])
+
     /// `DEPENDENCY_CYCLE`: a `dependsOn` edge makes a cycle. The path goes from a task along the cycle and back to
     /// the same task.
     case dependencyCycle(path: [String])
@@ -215,6 +220,7 @@ extension KanbanError {
         case .duplicateID: "DUPLICATE_ID"
         case .columnNotEmpty: "COLUMN_NOT_EMPTY"
         case .notInTrash: "NOT_IN_TRASH"
+        case .notPurgeable: "NOT_PURGEABLE"
         case .dependencyCycle: "DEPENDENCY_CYCLE"
         case .tagRenameCycle: "TAG_RENAME_CYCLE"
         case .nothingToUndo: "NOTHING_TO_UNDO"
@@ -280,6 +286,12 @@ extension KanbanError {
                 + "\(references.map { reference in "\"\(reference)\"" }.joined(separator: Self.listSeparator)), so "
                 + "\(MutationName.emptyTrash) wrote nothing. Move each one to the Trash with \(MutationName.trashTask) "
                 + "first, or leave it out of ids, and then send the call again."
+        case .notPurgeable(let references):
+            "These ids name a column, a tag, or an actor: "
+                + "\(references.map { reference in "\"\(reference)\"" }.joined(separator: Self.listSeparator)), so "
+                + "\(MutationName.emptyTrash) wrote nothing. \(MutationName.emptyTrash) removes only tasks and comments "
+                + "for good. A column, a tag, or an actor stays in the Trash, and its restore mutation puts it back. "
+                + "Leave these ids out of ids, and then send the call again."
         case .dependencyCycle(let path):
             "The dependency makes a cycle: \(path.joined(separator: Self.pathSeparator)). "
                 + "Remove one dependency of the cycle."
@@ -453,7 +465,7 @@ extension KanbanError {
                 Self.spanEndKey: .number(Number(position.upperBound)),
             ]
         case .notFound, .nodesNotFound, .boardNotFound, .transactionBoardNotLoaded, .incompatibleBoard, .ambiguousID,
-            .actorNotFound, .duplicateID, .columnNotEmpty, .notInTrash, .dependencyCycle, .tagRenameCycle, .nothingToUndo,
+            .actorNotFound, .duplicateID, .columnNotEmpty, .notInTrash, .notPurgeable, .dependencyCycle, .tagRenameCycle, .nothingToUndo,
             .undoConflict, .page, .invalidTagName,
             .reservedTagName, .virtualTagName, .invalidSlug, .reservedSlug, .invalidOrdinal, .conflictingTagChange, .conflictingPlacement, .conflictingColumnPlacement, .missingColumnPlacement,
             .staleWrite, .emptyComment, .noPreviousColumn, .boardBusy, .unreachableBoard, .unreachableBoards, .unreadableBoard,

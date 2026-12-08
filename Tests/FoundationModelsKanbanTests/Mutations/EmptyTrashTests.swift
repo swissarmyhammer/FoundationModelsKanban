@@ -5,11 +5,12 @@ import ULID
 
 @testable import FoundationModelsKanban
 
-/// Tests `emptyTrash` (step T2 of the Trash, decision of the user, 2026-12-07): it removes the nodes in the Trash of one
-/// board for good. It appends one `purged` record to the board log, and then removes the log file of each purged node.
+/// Tests `emptyTrash` (step T2 of the Trash, decision of the user, 2026-12-07): it removes the tasks and the comments in
+/// the Trash of one board for good, and never a column, a tag, or an actor. It appends one `purged` record to the board
+/// log, and then removes the log file of each purged node.
 ///
 /// Each test uses the fixture logs of ``KanbanGraphTests``: the board, the column `todo`, and one task in `todo`.
-@Suite("Empty Trash: emptyTrash removes the nodes in the Trash for good", .watcherBudget)
+@Suite("Empty Trash: emptyTrash removes the tasks and the comments in the Trash for good", .watcherBudget)
 struct EmptyTrashTests {
     /// The selection of the answer of `emptyTrash`.
     static let payloadSelection = "{ count ids }"
@@ -126,7 +127,7 @@ struct EmptyTrashTests {
 
     // MARK: - The disk
 
-    @Test("emptyTrash appends one purged record with the ref, the last event, and the transactions of each removed node")
+    @Test("emptyTrash appends one purged record with the ref and the transactions of each removed node")
     func appendsPurgedRecord() async throws {
         let directory = try TemporaryDirectory()
         let fixture = try await Self.trashedFixture(in: directory)
@@ -166,23 +167,76 @@ struct EmptyTrashTests {
         #expect(!Self.hasLogFile(of: comment, in: directory))
     }
 
-    @Test(
-        "emptyTrash removes a column and a tag in the Trash that nothing references",
-        arguments: [
-            (
-                "\(ColumnActorTests.addColumnField(named: columnSlug)) trashColumn(input: { id: \"\(columnSlug)\" }) { id }",
-                LocalRef.column(slug: columnSlug)
-            ),
-            (
-                "addTag(input: { name: \"\(tagSlug)\" }) { id } trashTag(input: { id: \"\(tagSlug)\" }) { id }",
-                LocalRef.tag(slug: tagSlug)
-            ),
-        ]
-    )
-    func removesUnreferencedColumnAndTag(setup: String, ref: LocalRef) async throws {
+    /// The column and the tag that a test adds and moves to the Trash: the setup fields, the local ref, and the field
+    /// that puts the node back.
+    static let trashedColumnAndTag = [
+        TrashedNode(
+            setup: "\(ColumnActorTests.addColumnField(named: columnSlug)) trashColumn(input: { id: \"\(columnSlug)\" }) { id }",
+            ref: .column(slug: columnSlug),
+            restore: #"restoreColumn(input: { id: "\#(columnSlug)" }) { trashedAt }"#
+        ),
+        TrashedNode(
+            setup: "addTag(input: { name: \"\(tagSlug)\" }) { id } trashTag(input: { id: \"\(tagSlug)\" }) { id }",
+            ref: .tag(slug: tagSlug),
+            restore: #"restoreTag(input: { id: "\#(tagSlug)" }) { trashedAt }"#
+        ),
+    ]
+
+    /// A column or a tag in the Trash, which `emptyTrash` never removes.
+    struct TrashedNode: Sendable, CustomTestStringConvertible {
+        /// The setup fields that add the node and move it to the Trash.
+        let setup: String
+
+        /// The local ref of the node.
+        let ref: LocalRef
+
+        /// The field that puts the node back from the Trash.
+        let restore: String
+
+        /// The name of the case in the test output.
+        var testDescription: String {
+            ref.description
+        }
+    }
+
+    @Test("emptyTrash keeps the log file of a column and a tag in the Trash", arguments: trashedColumnAndTag)
+    func keepsTrashedColumnAndTag(node: TrashedNode) async throws {
         let directory = try TemporaryDirectory()
-        _ = try await Self.emptyTrash(after: AddUpdateTaskTests.mutation(of: setup), in: directory)
-        #expect(!Self.hasLogFile(of: ref, in: directory))
+        _ = try await Self.emptyTrash(after: AddUpdateTaskTests.mutation(of: node.setup), in: directory)
+        #expect(Self.hasLogFile(of: node.ref, in: directory))
+    }
+
+    @Test("A column and a tag in the Trash come back with restore after emptyTrash", arguments: trashedColumnAndTag)
+    func restoresAfterEmptyTrash(node: TrashedNode) async throws {
+        let directory = try TemporaryDirectory()
+        let graph = try ColumnActorTests.makeFixtureGraph(in: directory).graph
+        _ = try await KanbanGraphTests.execute(AddUpdateTaskTests.mutation(of: node.setup), on: graph)
+        _ = try await CommentTests.run(Self.emptyTrashField, on: graph)
+        let response = try await CommentTests.run(node.restore, on: graph)
+        #expect(response.contains(#"{"trashedAt":null}"#), "\(response)")
+    }
+
+    @Test("emptyTrash with an empty input gives only the tasks and the comments, not a column or a tag in the Trash")
+    func emptyInputGivesOnlyTasks() async throws {
+        let directory = try TemporaryDirectory()
+        let fixture = try await Self.trashedFixture(in: directory)
+        let setup = Self.trashedColumnAndTag.map(\.setup).joined(separator: " ")
+        _ = try await KanbanGraphTests.execute(AddUpdateTaskTests.mutation(of: setup), on: fixture.graph)
+        let response = try await KanbanGraphTests.runWithoutTransaction(Self.emptyTrashField, on: fixture.graph)
+        let id = Self.uri(of: .task(fixture.task))
+        #expect(response == #"{"data":{"emptyTrash":{"count":1,"ids":["\#(id)"]}}}"#)
+    }
+
+    @Test(
+        "emptyTrash with the id of a column or a tag in the Trash gives NOT_PURGEABLE and writes nothing",
+        arguments: trashedColumnAndTag
+    )
+    func columnOrTagIDGivesNotPurgeable(node: TrashedNode) async throws {
+        let id = Self.uri(of: node.ref)
+        let error = try await ColumnActorTests.failure(
+            of: AddUpdateTaskTests.mutation(of: Self.emptyTrashField(naming: [id])),
+            after: AddUpdateTaskTests.mutation(of: node.setup), in: TemporaryDirectory())
+        #expect(error == .notPurgeable(references: [id]))
     }
 
     @Test("emptyTrash keeps a tag in the Trash that a live task still has")
@@ -325,6 +379,50 @@ struct EmptyTrashTests {
         await fixture.graph.close()
     }
 
+    @Test("A history filtered by type gives the emptyTrash change with the removed ids of that type only")
+    func filteredHistoryGivesRemovedIDsOfType() async throws {
+        let directory = try TemporaryDirectory()
+        let fixture = try ColumnActorTests.makeFixtureGraph(in: directory)
+        let comment = try await Self.addComment(to: fixture.task, on: fixture.graph)
+        _ = try await CommentTests.run(TaskOperationTests.taskField("trashTask", of: fixture.task), on: fixture.graph)
+        _ = try await CommentTests.run(Self.emptyTrashField, on: fixture.graph)
+        let response = try await KanbanGraphTests.execute(
+            #"{ board { history(first: 1, filter: "type:comment") { items { ops removed } } } }"#, on: fixture.graph)
+        let item = #"{"ops":["emptyTrash"],"removed":["\#(Self.uri(of: comment))"]}"#
+        #expect(response == #"{"data":{"board":{"history":{"items":[\#(item)]}}}}"#)
+    }
+
+    @Test("A history filtered by a type of no removed id does not give the emptyTrash change")
+    func filteredHistoryLeavesOutOtherTypes() async throws {
+        let directory = try TemporaryDirectory()
+        let fixture = try await Self.trashedFixture(in: directory)
+        _ = try await CommentTests.run(Self.emptyTrashField, on: fixture.graph)
+        let response = try await KanbanGraphTests.execute(
+            #"{ board { history(filter: "type:column") { items { ops } } } }"#, on: fixture.graph)
+        #expect(!response.contains(MutationName.emptyTrash), "\(response)")
+    }
+
+    // MARK: - The files that a purge removed
+
+    @Test("purgedFiles of a board with no purge gives no file")
+    func purgedFilesOfCleanBoardIsEmpty() async throws {
+        let directory = try TemporaryDirectory()
+        _ = try await Self.trashedFixture(in: directory)
+        #expect(try await KanbanHost.shared.purgedFiles(inFolder: directory.url).isEmpty)
+    }
+
+    @Test("purgedFiles gives the log file of a purged task that is on the disk again")
+    func purgedFilesGivesReturnedFile() async throws {
+        let directory = try TemporaryDirectory()
+        let fixture = try await Self.trashedFixture(in: directory)
+        let file = EventLog(repositoryAt: directory.url).fileURL(for: .task(fixture.task))
+        let bytes = try Data(contentsOf: file)
+        _ = try await CommentTests.run(Self.emptyTrashField, on: fixture.graph)
+        await fixture.graph.close()
+        try bytes.write(to: file)
+        #expect(try await KanbanHost.shared.purgedFiles(inFolder: directory.url) == [file])
+    }
+
     // MARK: - Undo
 
     @Test("undoChange of the transaction of emptyTrash gives NOTHING_TO_UNDO: emptyTrash cannot be undone")
@@ -383,96 +481,6 @@ struct EmptyTrashTests {
         #expect(Array(PurgeRecord.nodes(in: board).keys) == [.task(fixture.task)])
     }
 
-    // MARK: - A slug that a new node takes again
-
-    /// The setups that add a column or a tag, and move it to the Trash, with the field that adds it again and its
-    /// query.
-    static let remadeNodes = [
-        RemadeNode(
-            setup: "\(ColumnActorTests.addColumnField(named: columnSlug)) trashColumn(input: { id: \"\(columnSlug)\" }) { id }",
-            add: ColumnActorTests.addColumnField(named: columnSlug),
-            query: #"{ board { column(id: "\#(columnSlug)") { trashedAt } } }"#,
-            field: "column"
-        ),
-        RemadeNode(
-            setup: "addTag(input: { name: \"\(tagSlug)\" }) { id } trashTag(input: { id: \"\(tagSlug)\" }) { id }",
-            add: "addTag(input: { name: \"\(tagSlug)\" }) { id }",
-            query: #"{ board { tag(id: "\#(tagSlug)") { trashedAt } } }"#,
-            field: "tag"
-        ),
-    ]
-
-    /// A column or a tag that a test purges and then adds again with the same slug.
-    struct RemadeNode: Sendable, CustomTestStringConvertible {
-        /// The setup that adds the node and moves it to the Trash.
-        let setup: String
-
-        /// The field that adds the node again.
-        let add: String
-
-        /// The query of the node on the board.
-        let query: String
-
-        /// The field of the board in the response of the query.
-        let field: String
-
-        /// The name of the case in the test output.
-        var testDescription: String {
-            field
-        }
-    }
-
-    /// Reads whether a node of the board is live, on a new engine.
-    ///
-    /// - Parameters:
-    ///   - node: The node.
-    ///   - directory: The temporary repo directory.
-    /// - Returns: `true` when the board has the node and it is not in the Trash.
-    static func isLiveOnNewEngine(_ node: RemadeNode, in directory: TemporaryDirectory) async throws -> Bool {
-        let response = try await KanbanGraphTests.response(to: node.query, inRepoAt: directory.url)
-        let object = try #require(KanbanGraphTests.object(named: "board", in: response)[node.field] as? [String: Any])
-        return object["trashedAt"] is NSNull
-    }
-
-    @Test("A column or a tag that a new call adds again after emptyTrash is live after a load", arguments: remadeNodes)
-    func remadeNodeIsLive(node: RemadeNode) async throws {
-        let directory = try TemporaryDirectory()
-        _ = try await Self.emptyTrash(after: AddUpdateTaskTests.mutation(of: node.setup), in: directory)
-        _ = try await KanbanGraphTests.mutationResponse(of: node.add, inRepoAt: directory.url)
-        #expect(try await Self.isLiveOnNewEngine(node, in: directory))
-    }
-
-    @Test(
-        "A column or a tag that the same document adds again after emptyTrash is live after a load",
-        arguments: remadeNodes
-    )
-    func remadeInSameDocumentIsLive(node: RemadeNode) async throws {
-        let directory = try TemporaryDirectory()
-        let graph = try ColumnActorTests.makeFixtureGraph(in: directory).graph
-        _ = try await KanbanGraphTests.execute(AddUpdateTaskTests.mutation(of: node.setup), on: graph)
-        _ = try await KanbanGraphTests.execute(AddUpdateTaskTests.mutation(of: Self.emptyTrashField, node.add), on: graph)
-        await graph.close()
-        #expect(try await Self.isLiveOnNewEngine(node, in: directory))
-    }
-
-    @Test("A merge that brings the old lines of a purged tag into the file of a new tag keeps the new tag live")
-    func mergedOldLinesKeepNewTagLive() async throws {
-        let directory = try TemporaryDirectory()
-        let node = try #require(Self.remadeNodes.last)
-        let file = EventLog(repositoryAt: directory.url).fileURL(for: .tag(slug: Self.tagSlug))
-        let graph = try ColumnActorTests.makeFixtureGraph(in: directory).graph
-        _ = try await KanbanGraphTests.execute(AddUpdateTaskTests.mutation(of: node.setup), on: graph)
-        let oldLines = try Data(contentsOf: file)
-        _ = try await CommentTests.run(Self.emptyTrashField, on: graph)
-        _ = try await CommentTests.run(node.add, on: graph)
-        await graph.close()
-        let handle = try FileHandle(forWritingTo: file)
-        try handle.seekToEnd()
-        try handle.write(contentsOf: oldLines)
-        try handle.close()
-        #expect(try await Self.isLiveOnNewEngine(node, in: directory))
-    }
-
     // MARK: - The transactions
 
     /// Appends one event to the log of its node.
@@ -501,28 +509,6 @@ struct EmptyTrashTests {
             try log.append(contentsOf: [event], toLogOf: patch.node)
         }
         return event
-    }
-
-    @Test("A transaction of an older version that records only a count still applies to a node that stays after a purge")
-    func countTransactionWithPurgedFileApplies() async throws {
-        let directory = try TemporaryDirectory()
-        var (task, ids) = try KanbanGraphTests.writeFixture(inRepoAt: directory.url)
-        let log = EventLog(repositoryAt: directory.url)
-        let other = LocalRef.task(ids.makeULID())
-        let txn = ids.makeULID()
-        let title = KanbanGraphTests.laterTitle
-        let purgedEvent = try Self.append(
-            ReplayTests.titlePatch(setting: title, of: other), in: txn, recording: .count(2), mintingFrom: &ids, to: log)
-        try Self.append(
-            ReplayTests.titlePatch(setting: title, of: .task(task)), in: txn, recording: .count(2), mintingFrom: &ids,
-            to: log)
-        let node = try #require(PurgedNode(purging: [purgedEvent]))
-        let record = try PatchInput(node: .board, set: [PropertyName.purged: PurgeRecord.value(of: [other: node])])
-        try Self.append(record, in: ids.makeULID(), recording: nil, mintingFrom: &ids, to: log)
-        try log.removeLog(of: other)
-        let loaded = try await BoardLoader(reading: log).load()
-        let state = try LiveGraphApplyTests.task(.task(task), in: loaded.graph)
-        #expect(state.title == title)
     }
 
     @Test("A purge record whose transaction is not complete does not apply: the task stays")

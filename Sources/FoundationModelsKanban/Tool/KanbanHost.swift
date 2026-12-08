@@ -202,6 +202,29 @@ public actor KanbanHost {
         BoardStamp(ofBoardAt: folder)
     }
 
+    /// Gives the log files of the board of a folder that `emptyTrash` removed for good, but that are on the disk again,
+    /// for example after a late sync from a second Mac (divergence.md §39). A doctor can call it and show one line for
+    /// each file. The engine reads each event of such a file as purged, so the file changes nothing on the board.
+    ///
+    /// The call reads the board as ``readBoard(inFolder:)`` does: it opens no session, loads no engine, starts no file
+    /// watcher, takes no lock, runs no git, and writes no file. It shows nothing and removes nothing.
+    ///
+    /// - Parameter folder: The folder that holds `.kanban/`. The call does not go up to a parent folder.
+    /// - Returns: The URL of each such log file, sorted by the local ref of its node. A folder with no `.kanban/`
+    ///   folder, and a board with no such file, give none.
+    /// - Throws: ``KanbanError/incompatibleBoard(directory:)`` when the `.kanban/` folder is a board of the old Rust
+    ///   kanban, as for a session (divergence.md Q6). An I/O fault when a folder or a log file cannot be read.
+    public nonisolated func purgedFiles(inFolder folder: URL) async throws -> [URL] {
+        try await Self.mappingCallFailure {
+            guard BoardStamp(ofBoardAt: folder) != nil else {
+                return []
+            }
+            let log = EventLog(repositoryAt: folder)
+            try log.checkCompatibility()
+            return try await BoardLoader(reading: log, reportingTo: configuration.workerObserver).returnedPurgedFiles()
+        }
+    }
+
     /// Gives a stream of the changes of the board of a folder that has no open session, for example to keep the tasks
     /// of the folder current in Spotlight (TestudoApp D214).
     ///

@@ -19,13 +19,10 @@ struct IncompleteTransactions: Sendable {
 
     /// Finds the transactions that are not complete among the events of a board.
     ///
-    /// A purged file counts as a file of each transaction that the `purged` record names for its node (divergence.md
-    /// §39): `emptyTrash` removed the file for good, so a transaction that also wrote a node that stays still applies
-    /// to that node. The record names the transactions of the events of the node at the time of the purge, so the rule
-    /// is exact for each form of a line. A transaction that names its files counts the purged file as written. A
-    /// transaction of an older version, which records only the count of its files, counts each purged node that had an
-    /// event of it as one more file. A later transaction of a new node with the same ref is not in the record, so it
-    /// still needs its line.
+    /// A purged file counts as a written file of each transaction that the `purged` record names for its node
+    /// (divergence.md §39): `emptyTrash` removed the file for good, so a transaction that also wrote a node that stays
+    /// still applies to that node. The record names the transactions of the events of the node at the time of the
+    /// purge, so a transaction that did not write the node still needs its line.
     ///
     /// - Parameters:
     ///   - events: The events of all log files of the board, in any order.
@@ -51,7 +48,7 @@ struct IncompleteTransactions: Sendable {
             return nil
         }
         let purgedFiles = Set(purged.filter { _, node in node.transactions.contains(txn) }.keys)
-        let written = Set(transaction.map(\.patch.node)).union(purgedFiles)
+        let written = Set(transaction.map(\.patch.node))
         var named = Set<LocalRef>()
         var expected: Int?
         for event in transaction {
@@ -62,7 +59,7 @@ struct IncompleteTransactions: Sendable {
             }
         }
         guard named.isEmpty else {
-            let missing = named.subtracting(written).sorted()
+            let missing = named.subtracting(written).subtracting(purgedFiles).sorted()
             return missing.isEmpty ? nil : missing
         }
         guard let expected else {

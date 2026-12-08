@@ -185,29 +185,23 @@ struct LiveGraph: Sendable {
     /// ``LiveGraphChange`` with the written events, so the change feed sends the commit at once (plan.md §6.7).
     ///
     /// The call also forgets each event of a node that the commit removed for good (divergence.md §39): each event of
-    /// the node that the purge removes (``PurgedNode/removes(_:)``) leaves the event list. A purged node whose file the
-    /// commit removes has no signature.
+    /// the node leaves the event list. The commit removes the file of such a node after this call, so the node has no
+    /// signature.
     ///
     /// - Parameters:
     ///   - committed: The working graph of the call. It holds the state that the appended events give.
     ///   - written: The events that the commit appended, in the order of their ids.
-    ///   - purged: The nodes that the call removed for good, with the id of the last event of each one at the time of
-    ///     the purge. The default is none.
-    ///   - removed: The purged nodes whose log file the commit removes after this call
-    ///     (``WorkingCopy/removedLogs``). The default is none.
+    ///   - purged: The nodes that the call removed for good (``WorkingCopy/purged``). The default is none.
     /// - Throws: ``EventLogError/fileSystem(path:detail:)`` when a log file cannot be read. Then nothing changes.
     mutating func adopt(
         _ committed: Graph,
         writing written: [Event],
-        purging purged: [LocalRef: ULID] = [:],
-        removing removed: Set<LocalRef> = []
+        purging purged: Set<LocalRef> = []
     ) throws(EventLogError) {
-        let newSignatures = try fileSignatures(of: Set(written.map(\.patch.node)).subtracting(removed))
-            .merging(removed.map { ref in (ref, FileSignature?.none) }) { _, gone in gone }
+        let newSignatures = try fileSignatures(of: Set(written.map(\.patch.node)).subtracting(purged))
+            .merging(purged.map { ref in (ref, FileSignature?.none) }) { _, gone in gone }
         record(LiveGraphChange(before: graph, after: committed, events: written))
-        let isPurged = { (event: Event) in
-            purged[event.patch.node].map { last in PurgedNode(last: last, transactions: []).removes(event) } ?? false
-        }
+        let isPurged = { (event: Event) in purged.contains(event.patch.node) }
         let merged = CheckedEvents(applied: EventMerge.merged([events, written]), held: heldEvents)
         let newEvents = CheckedEvents(
             applied: merged.applied.filter { event in !isPurged(event) },

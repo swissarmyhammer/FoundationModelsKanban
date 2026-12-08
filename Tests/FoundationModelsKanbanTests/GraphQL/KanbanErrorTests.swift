@@ -55,6 +55,7 @@ struct KanbanErrorTests {
         (.duplicateID(type: .column, id: "doing"), "DUPLICATE_ID"),
         (.columnNotEmpty(column: "doing", liveTaskCount: liveTaskCount), "COLUMN_NOT_EMPTY"),
         (.notInTrash(references: ["^aaaaaaa"]), "NOT_IN_TRASH"),
+        (.notPurgeable(references: ["doing"]), "NOT_PURGEABLE"),
         (.dependencyCycle(path: ["^aaaaaaa", "^bbbbbbb", "^aaaaaaa"]), "DEPENDENCY_CYCLE"),
         (.tagRenameCycle(path: ["bug", "defect", "bug"]), "TAG_RENAME_CYCLE"),
         (.nothingToUndo, "NOTHING_TO_UNDO"),
@@ -214,6 +215,18 @@ struct KanbanErrorTests {
             error.message
                 == "These tasks are not in the Trash: \"^aaaaaaa\", \"^bbbbbbb\", so emptyTrash wrote nothing. Move each "
                 + "one to the Trash with trashTask first, or leave it out of ids, and then send the call again."
+        )
+    }
+
+    @Test("NOT_PURGEABLE names each column, tag, or actor, and tells that emptyTrash wrote nothing")
+    func notPurgeableMessage() {
+        let error = KanbanError.notPurgeable(references: ["doing", "bug"])
+        #expect(
+            error.message
+                == "These ids name a column, a tag, or an actor: \"doing\", \"bug\", so emptyTrash wrote nothing. "
+                + "emptyTrash removes only tasks and comments for good. A column, a tag, or an actor stays in the "
+                + "Trash, and its restore mutation puts it back. Leave these ids out of ids, and then send the call "
+                + "again."
         )
     }
 
