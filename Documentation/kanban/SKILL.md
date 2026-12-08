@@ -224,7 +224,7 @@ return { titles, prefix: prefix.errors[0].extensions.code };
 - Two tasks can have the same short id or the same title slug. Then the ref names the first match: a live task before a task in the Trash, then the lowest ULID. The response gives a warning.
 - A ULID prefix that two or more tasks have gives `AMBIGUOUS_ID`. The message lists the matching ids. Send the full id.
 - A column or an actor ref is its slug or its name, for example `doing` or `Doing`.
-- A tag ref is its name, `tag/<id>`, or its URI. A name finds a tag by its key only: `c` names the tag `c`, never a tag `C#` with the id `c`. To give an id, write `tag/<id>`: `tag/c~2` names the tag with the id `c~2`. When two tags have one key, a live tag comes first, then the tag whose id is the key, then the lowest id. Two names with the same key are one tag: `Bug Fix`, `bug_fix` and `bug-fix` name one tag, and `c++`, `c#` and `c` are three tags.
+- A tag ref is its name, `tag/<id>`, or its URI. A name finds a tag by its key only: `c` names the tag with the key `c`, never a tag `C#` with the id `c`. To give an id, write `tag/<id>`: `tag/c~2` names the tag with the id `c~2`. When two tags have one key, a live tag comes first, then the tag whose id is the encoded key, then the lowest id in byte order. Two names with the same key are one tag: `Bug Fix`, `bug_fix` and `bug-fix` name one tag, and `c++`, `c#` and `c` are three tags.
 
 ## Dependencies
 

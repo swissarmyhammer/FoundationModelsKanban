@@ -112,13 +112,13 @@ extension KanbanResolver {
         return try await context.changeNode(named: MutationName.addTag, on: board) { work, resolver, time in
             let text = try resolver.newNodeKey(for: input.id, named: input.name ?? "", ofType: .tag)
             let givenName = try input.name.map(TagName.init(normalizing:))
-            let name = try givenName ?? TagName(normalizing: TagID.name(ofID: text))
+            let idName: TagName? = input.id == nil ? nil : try TagName(normalizing: TagID.name(ofID: text))
+            let name = try givenName ?? idName ?? TagName(normalizing: text)
             let id: String
             if let given = input.id, !RefResolver.isShortForm(given.text) {
                 id = try work.graph.tagID(forID: text, named: givenName)
             } else {
-                let textName = try input.id == nil ? name : TagName(normalizing: TagID.name(ofID: text))
-                id = try work.graph.tagID(forNameKey: textName.key, named: givenName)
+                id = try work.graph.tagID(forNameKey: (idName ?? name).key, named: givenName)
             }
             let values = [
                 PropertyName.name: PatchValue.string(name.name),

@@ -1198,7 +1198,7 @@ input AddTaskInput {
   assignees: [ID!]
 
   """
-  The tags of the task. Each tag is a tag name, the stored form tag/<id>, or a tag URI. A name names the tag of its key only, never a tag by its id: give an id as tag/<id>. Two names with the same key are one tag: letter case does not count, and a space, - and _ are the same. A tag that the board does not have is made.
+  The tags of the task. Each tag is a tag name, the stored form tag/<id>, or a tag URI. A name gives the tag of its key only, never a tag by its id: give an id as tag/<id>. Two names with the same key are one tag: letter case does not count, and a space, - and _ are the same. A tag that the board does not have is made.
   """
   tags: [String!]
 
@@ -1239,12 +1239,12 @@ input UpdateTaskInput {
   assignees: [ID!]
 
   """
-  The tags to add to the task, the same as tagTask. The other tags of the task do not change. A tag cannot also be in removeTags. Each tag is a tag name, the stored form tag/<id>, or a tag URI. A name names the tag of its key only, never a tag by its id: give an id as tag/<id>. Two names with the same key are one tag: letter case does not count, and a space, - and _ are the same.
+  The tags to add to the task, the same as tagTask. The other tags of the task do not change. A tag cannot also be in removeTags. Each tag is a tag name, the stored form tag/<id>, or a tag URI. A name gives the tag of its key only, never a tag by its id: give an id as tag/<id>. Two names with the same key are one tag: letter case does not count, and a space, - and _ are the same.
   """
   addTags: [String!]
 
   """
-  The tags to remove from the task, the same as untagTask: also their #markers in the body. The other tags of the task do not change. Each tag is a tag name, the stored form tag/<id>, or a tag URI. A name names the tag of its key only, never a tag by its id: give an id as tag/<id>. Two names with the same key are one tag: letter case does not count, and a space, - and _ are the same.
+  The tags to remove from the task, the same as untagTask: also their #markers in the body. The other tags of the task do not change. Each tag is a tag name, the stored form tag/<id>, or a tag URI. A name gives the tag of its key only, never a tag by its id: give an id as tag/<id>. Two names with the same key are one tag: letter case does not count, and a space, - and _ are the same.
   """
   removeTags: [String!]
 
@@ -1336,7 +1336,7 @@ input TagTaskInput {
   id: ID!
 
   """
-  The tags to add or to remove. Each tag is a tag name, the stored form tag/<id>, or a tag URI. A name names the tag of its key only, never a tag by its id: give an id as tag/<id>. Two names with the same key are one tag: letter case does not count, and a space, - and _ are the same.
+  The tags to add or to remove. Each tag is a tag name, the stored form tag/<id>, or a tag URI. A name gives the tag of its key only, never a tag by its id: give an id as tag/<id>. Two names with the same key are one tag: letter case does not count, and a space, - and _ are the same.
   """
   tags: [String!]!
 }
@@ -1347,7 +1347,7 @@ input UntagTaskInput {
   id: ID!
 
   """
-  The tags to add or to remove. Each tag is a tag name, the stored form tag/<id>, or a tag URI. A name names the tag of its key only, never a tag by its id: give an id as tag/<id>. Two names with the same key are one tag: letter case does not count, and a space, - and _ are the same.
+  The tags to add or to remove. Each tag is a tag name, the stored form tag/<id>, or a tag URI. A name gives the tag of its key only, never a tag by its id: give an id as tag/<id>. Two names with the same key are one tag: letter case does not count, and a space, - and _ are the same.
   """
   tags: [String!]!
 }
@@ -1638,7 +1638,7 @@ input RejectTaskInput {
 """The fields of addTag. The input gives an id, a name, or both."""
 input AddTagInput {
   """
-  The id of the tag: a full URI, the stored form tag/<id>, or a text. For a URI or tag/<id>, a tag with that id is the tag; else the tag with the key of the decoded id. A text is a name: the tag with the key of the text, with its percent-encoding decoded, never a tag by its id. When no tag is found, a name field whose key a tag has gives DUPLICATE_ID with the id of that tag. No id gives the tag with the key of the name field. A new tag gets the key as its id, with each character other than a-z, 0-9 and - percent-encoded: c++ gives c%2B%2B. When a tag with a different key has that id, the new tag gets the first free suffix, for example c~2.
+  The id of the tag: a full URI, the stored form tag/<id>, or a text. For a URI or tag/<id>, a tag with that id is the tag; else the tag with the key of the decoded id. A text is a name: the tag with the key of the text, with its percent-encoding decoded, never a tag by its id. When the call finds no tag, a name field whose key a tag has gives DUPLICATE_ID with the id of that tag. No id gives the tag with the key of the name field. A new tag gets the key as its id, with each character other than a-z, 0-9 and - percent-encoded: c++ gives c%2B%2B. When a tag with a different key has that id, the new tag gets the first free suffix, for example c~2.
   """
   id: ID
 
@@ -1664,7 +1664,7 @@ The fields of updateTag. A field that is not set does not change. Null clears th
 """
 input UpdateTagInput {
   """
-  The tag: a full URI, the stored form tag/<id>, or a tag name. A name names the tag of its key only, never a tag by its id. A renamed tag names the tag that it redirects to.
+  The tag: a full URI, the stored form tag/<id>, or a tag name. A name gives the tag of its key only, never a tag by its id. A renamed tag names the tag that it redirects to.
   """
   id: ID!
 

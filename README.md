@@ -538,11 +538,11 @@ is the one definition of the syntax. These are the facts of a board:
   key only: the id of a tag is not a compare key, so `c` names the tag with the
   key `c`, and never a tag `C#` with the id `c`. An id names a tag only in the
   stored form `tag/<id>` or in the tag URI: the tag with that exact id, else
-  the tag of the key of the decoded id, so `tag/c` names `C#` and `tag/C%23`
-  names the tag of the key `c#`.
+  the tag of the key of the decoded id. Thus `tag/c%23` names the tag `C#`
+  by its id, and `tag/C%23` names it by the key of the decoded id.
 - When two tags have one key, a lookup of the key takes a live tag first, then
-  the tag whose id is the encoded key, then the lowest id in byte order. Thus
-  the result does not come from the order of the log.
+  the tag whose id is the encoded key, then the lowest id in byte order. The
+  order of the log has no effect on the result.
 - There is no migration of an old board. A `#marker` in a body and a `#tag` in
   a filter find a tag only by its key. So an old marker or filter whose key
   changed no longer finds its tag, and the task loses that tag at read time:

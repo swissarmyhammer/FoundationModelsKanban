@@ -112,15 +112,12 @@ struct TagLookupTests {
 /// Tests the tag lookup through the GraphQL endpoint, on the fixture board of ``KanbanGraphTests``.
 @Suite("Tag lookup in the endpoint", .watcherBudget)
 struct TagLookupEndpointTests {
-    /// The query of the tag names of the board and of its tasks.
-    static let tagNamesQuery = "{ board { tags { name } tasks { items { tags { name } } } } }"
-
     /// Makes the tag `C#` with the id `c` on the fixture board, and then runs one field on the task of the board.
     ///
     /// - Parameters:
     ///   - field: Gives the field from the ULID of the task of the fixture.
     ///   - directory: The directory of the fixture board.
-    /// - Returns: The response of ``tagNamesQuery`` after the field.
+    /// - Returns: The response of ``TagCompareRuleEndpointTests/tagNamesQuery`` after the field.
     static func tagNames(
         after field: (ULID) -> String,
         in directory: TemporaryDirectory
@@ -129,7 +126,7 @@ struct TagLookupEndpointTests {
         let setup = AddUpdateTaskTests.mutation(of: #"addTag(input: { id: "tag/c", name: "C#" }) { id }"#)
         _ = try await KanbanGraphTests.execute(setup, on: fixture.graph)
         _ = try await KanbanGraphTests.execute(AddUpdateTaskTests.mutation(of: field(fixture.task)), on: fixture.graph)
-        return try await KanbanGraphTests.execute(tagNamesQuery, on: fixture.graph)
+        return try await KanbanGraphTests.execute(TagCompareRuleEndpointTests.tagNamesQuery, on: fixture.graph)
     }
 
     @Test("tagTask with the bare text c makes the tag c and does not add the tag C#")

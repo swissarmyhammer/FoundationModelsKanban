@@ -131,6 +131,9 @@ struct TagCompareRuleTests {
 /// Tests the one compare rule of tags through the GraphQL endpoint, on the fixture board of ``KanbanGraphTests``.
 @Suite("Tag compare rule in the endpoint", .watcherBudget)
 struct TagCompareRuleEndpointTests {
+    /// The query of the tag names of the board and of its tasks.
+    static let tagNamesQuery = "{ board { tags { name } tasks { items { tags { name } } } } }"
+
     @Test("#c finds the task with the tag c and not the task with the tag C#, and the old slug rule found both")
     func filterComparesByKey() async throws {
         let directory = try TemporaryDirectory()
@@ -175,10 +178,7 @@ struct TagCompareRuleEndpointTests {
         _ = try await KanbanGraphTests.execute(setup, on: fixture.graph)
         let field = ReservedSlugTests.Refusal.tagTask.field(on: fixture.task, naming: "tag/c~2")
         _ = try await KanbanGraphTests.execute(AddUpdateTaskTests.mutation(of: field), on: fixture.graph)
-        let response = try await KanbanGraphTests.execute(
-            "{ board { tags { name } tasks { items { tags { name } } } } }",
-            on: fixture.graph
-        )
+        let response = try await KanbanGraphTests.execute(Self.tagNamesQuery, on: fixture.graph)
         let tasks = #"{"items":[{"tags":[{"name":"c"}]}]}"#
         #expect(response == #"{"data":{"board":{"tags":[{"name":"C#"},{"name":"c"}],"tasks":\#(tasks)}}}"#)
     }
