@@ -96,18 +96,24 @@ struct KanbanOperationToolTests {
     /// The problems of the column `.trash` of the catalog contract that later steps of the Trash correct, each with
     /// its reason (card ^36r4bnk). The test fails when one of them goes away, so that the list then gets shorter.
     ///
-    /// - `trashID` of `restore task` and of `restoreTask`: a task has one copy in the Trash, the tombstone, so the
-    ///   parameter has no copy to select, and no error is decided for a trash id that is not the trash id of the task.
-    ///   The field `Task.trashID` is there.
+    /// - `trashID` of `restore task`: the parameter changes with the tool, at the second half of step 3 of the
+    ///   coordinator.
     /// - `uncovered`: the board has no layers, so no lower copy of a task can show after a trash. The field waits for
     ///   a decision of the coordinator.
     /// - `empty trash`: the tool gets no new operation until the coordinator decides (hold of 2026-12-08). The
     ///   operation is kept on the branch `lane/T2-tool`. A model empties the Trash with `emptyTrash` in `run kanban`.
     static let pendingTrashProblems = [
-        "The field Mutation.restoreTask has no input field trashID.",
         "The item type Task has no field uncovered.",
         "The operation restore task has no parameter trashID.",
         "The tool has no operation empty trash.",
+    ]
+
+    /// The problems of the column `.trash` that the board states as exceptions, by the problem, with the reason
+    /// (decision of the coordinator, 2026-12-08). The shared check has no `exceptions:` for a row of the contract, so
+    /// the test states them. `trashID` of `Task` is an output field only.
+    static let trashExceptions = [
+        "The field Mutation.restoreTask has no input field trashID.":
+            "A node has one copy in the Trash, so a trash id selects nothing."
     ]
 
     @Test("The tool and the endpoint conform to the catalog contract of the noun task")
@@ -118,7 +124,8 @@ struct KanbanOperationToolTests {
             tool: tool.operationTool, endpoint: tool.graph, rules: .kanban, noun: KanbanNoun.task,
             columns: [.search, .trash], hostMakesKey: true)
         await tool.graph.close()
-        #expect(problems == Self.pendingTrashProblems)
+        #expect(problems.filter { problem in Self.trashExceptions[problem] == nil } == Self.pendingTrashProblems)
+        #expect(Set(problems).isSuperset(of: Self.trashExceptions.keys))
     }
 
     @Test("Each operation that changes something has a first sentence, and no read-only operation has a write verb")

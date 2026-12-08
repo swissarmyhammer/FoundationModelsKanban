@@ -40,8 +40,8 @@ enum SchemaDescription {
     /// The order of a list of tasks in pages: `Board.tasks`, `Query.tasks`, and the `tasks` field of `Column`,
     /// `Actor`, and `Tag`.
     static let taskListOrder = """
-        The live tasks come in board order. With is:trashed in the filter, the tasks in the Trash come first, the \
-        newest trash id first, and then the live tasks that the filter keeps. The cursor keeps the order.
+        The tasks in the Trash that the filter keeps come first, the newest trash id first. Then the live tasks come \
+        in board order. The cursor keeps this order across the pages.
         """
 
     /// The `Query.task` field.
@@ -88,7 +88,7 @@ enum SchemaDescription {
     /// The `filter` argument of a task list: `Board.tasks`, and the `tasks` field of `Column`, `Actor`, and `Tag`.
     static let taskFilter = """
         \(SearchQuery.syntaxSummary) \(wordTest) \(taskKeys) No filter gives each live task, done or not. A task in \
-        the Trash shows only with is:trashed, the newest trash id first.
+        the Trash shows only when the filter names trashed, for example is:trashed. A blank filter is no filter.
         """
 
     /// The metadata of a task that a query can name: facts of the board, not a part of the syntax.

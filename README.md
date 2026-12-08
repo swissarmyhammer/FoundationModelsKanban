@@ -562,10 +562,12 @@ is the one definition of the syntax. These are the facts of a board:
   depend on that task.
 - A task in the Trash shows only with `is:trashed`, for example
   `tasks(filter: "is:trashed")`, which lists the Trash in pages. The registry
-  gives this default (`not:trashed`). A list of tasks gives the live tasks in
-  board order. With `is:trashed` in the filter, it gives the tasks in the Trash
-  first, the newest trash id first (`Trash.isNewer` of FoundationModelsExtras),
-  and then the live tasks that the filter keeps; the cursor keeps that order.
+  gives this default (`not:trashed`). Each list of tasks has one order: the
+  tasks in the Trash that the filter keeps come first, the newest trash id
+  first (`Trash.isNewer` of FoundationModelsExtras); then the live tasks come in
+  board order. The cursor keeps this order across the pages. A filter that is
+  empty or only white space is no filter, in each list, `nextTask`, `history`,
+  `changes`, and the `filter` of `searchTasks`.
   The `trashID` of a node is the id of the event that moved it to the Trash. A
   task in the Trash has the virtual tag `TRASHED`. The change feed also shows
   the move to the Trash of each task that the filter selects.

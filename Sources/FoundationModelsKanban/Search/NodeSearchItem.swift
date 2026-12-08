@@ -312,11 +312,8 @@ extension NodeSearchItem {
 
 // MARK: - Names
 
-/// The state of a node that has a slug and a name: a tag, an actor, or a column.
+/// The state of a node that has a slug as its local id and a name: a tag, an actor, or a column.
 protocol SlugNamedState: NodeState {
-    /// The slug of the node: its local id.
-    var slug: String { get }
-
     /// The name of the node.
     var name: String { get }
 }

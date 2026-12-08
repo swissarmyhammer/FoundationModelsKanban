@@ -42,7 +42,8 @@ extension TaskPage {
     ///   - first: The `first` argument, or `nil` for ``ListPaging/defaultSize``.
     ///   - after: The `after` argument, or `nil` for the first page.
     /// - Throws: ``KanbanError/page(_:)`` for a page size below 1 or a text that is not a cursor of the list, and
-    ///   ``KanbanError/query(_:)`` (`INVALID_QUERY`) for a filter that is empty or does not parse. Another error of
+    ///   ``KanbanError/query(_:)`` (`INVALID_QUERY`) for a filter that is not blank and does not parse; a blank filter
+    ///   is no filter. Another error of
     ///   `SearchQuery.listPage` comes as it is.
     init(
         of view: BoardView,
@@ -59,7 +60,7 @@ extension TaskPage {
             throw KanbanError.page(error)
         }
         let items = view.allTasks.map(TaskListItem.init(of:)).filter { item in scope?.query.matches(item) ?? true }
-        let order = TaskPageOrder(of: view, filter: filter)
+        let order = TaskPageOrder(of: view)
         let page: Page<TaskListItem>
         do {
             page = try SearchQuery.listPage(
@@ -121,99 +122,75 @@ struct TaskListItem: SearchableMetadata {
     }
 }
 
-/// The order of a list of tasks as a keyset of the toolkit.
+/// The one order of each list of tasks, as a keyset of the toolkit: the tasks in the Trash that the filter keeps come
+/// first, the newest trash id first (the order of `Trash.isNewer(_:than:)` of FoundationModelsExtras); then the live
+/// tasks in board order: the place of the column where the task shows, then the ordinal of the task, then its id (the
+/// sort of the readiness). A list with no task in the Trash is in board order.
 ///
-/// - The board order: the place of the column where the task shows, then the ordinal of the task, then its id (the
-///   sort of the readiness).
-/// - The order of the Trash, when the filter can keep a task in the Trash (``listsTrash(_:)``): the trash id
-///   descending, the one order of the Trash of each noun (`Trash.isNewer(_:than:)` of FoundationModelsExtras), with
-///   each live task after the Trash. The same rule as the lists of FoundationModelsAgents.
+/// The order value of a task is one text that holds the part and the place in the part, so one ascending keyset holds
+/// across the two parts.
 struct TaskPageOrder {
+    /// The first character of the order value of a task in the Trash: it sorts before ``livePart``.
+    private static let trashPart = "0"
+
+    /// The first character of the order value of a live task.
+    private static let livePart = "1"
+
     /// The place of each live column in board order, by the slot of the column.
     private let places: [Int: Int]
 
     /// The place of a task that shows in no live column: after each column, as the readiness sorts it.
     private let lastPlace: Int
 
-    /// `true` when the list has the order of the Trash.
-    private let isTrashOrder: Bool
-
-    /// Reads the column order of a view, and the order that a filter gives.
+    /// Reads the column order of a view.
     ///
-    /// - Parameters:
-    ///   - view: The read view of the board.
-    ///   - filter: The filter of the list, or `nil`.
-    init(of view: BoardView, filter: String?) {
+    /// - Parameter view: The read view of the board.
+    init(of view: BoardView) {
         let slots = view.readiness.columnOrder.slots
         places = Dictionary(uniqueKeysWithValues: zip(slots, slots.indices))
         lastPlace = slots.count
-        isTrashOrder = Self.listsTrash(filter)
     }
 
-    /// The order of the page.
+    /// The order of the page: ascending by ``orderText``.
     var pageOrder: PageOrder<TaskListItem> {
-        guard !isTrashOrder else {
-            return PageOrder(descending: true) { item in .text(Self.trashKey(of: item.task)) }
-        }
-        let boardText = boardOrderText
-        return PageOrder { item in .text(boardText(item.task)) }
+        let orderText = orderText
+        return PageOrder { item in .text(orderText(item.task)) }
     }
 
-    /// Sorts the items of a list in the order of the page.
+    /// Sorts the items of a list in the order of the page: the tasks in the Trash, the newest first, and then the live
+    /// tasks in board order.
     ///
     /// - Parameter items: The items in board order.
-    /// - Returns: The items in board order, or in the order of the Trash.
+    /// - Returns: The items in the order of the page.
     func sorted(_ items: [TaskListItem]) -> [TaskListItem] {
-        guard isTrashOrder else {
-            return items
+        let trashed = items.filter { item in item.task.state.fields.isDeleted }
+        let live = items.filter { item in !item.task.state.fields.isDeleted }
+        let newestFirst = trashed.sorted { lhs, rhs in
+            (Self.trashText(of: lhs.task), lhs.id) < (Self.trashText(of: rhs.task), rhs.id)
         }
-        return items.sorted { lhs, rhs in
-            (Self.trashKey(of: lhs.task), lhs.id) > (Self.trashKey(of: rhs.task), rhs.id)
-        }
+        return newestFirst + live
     }
 
-    /// The order text of a task in board order: the place of its column and its ordinal, as one text. The page is
-    /// ascending by it.
-    private var boardOrderText: @Sendable (TaskObject) -> String {
+    /// The order value of a task: the part, and the place of the task in the part.
+    private var orderText: @Sendable (TaskObject) -> String {
         let places = places
         let lastPlace = lastPlace
         return { task in
+            if task.state.fields.isDeleted {
+                return Self.trashPart + Self.trashText(of: task)
+            }
             let place = task.view.readiness.column(ofTaskAt: task.slot).flatMap { slot in places[slot] } ?? lastPlace
-            return KanbanPaging.sortableHex(UInt64(place)) + task.state.ordinal.value
+            return Self.livePart + KanbanPaging.sortableHex(UInt64(place)) + task.state.ordinal.value
         }
     }
 
-    /// The order text of a task in the order of the Trash: its trash id in one case (`Trash.trashIDKey(_:)`), so that
-    /// the text order is the order of `Trash.isNewer(_:than:)`, or an empty text for a live task, which comes after
-    /// each task in the Trash.
+    /// The place of a task in the Trash: the page key of its trash id (`Trash.pageID(trashID:)`), whose ascending
+    /// order is the order of `Trash.isNewer(_:than:)`, the newest first.
     ///
     /// - Parameter task: The task.
-    /// - Returns: The order text.
-    private static func trashKey(of task: TaskObject) -> String {
-        task.state.fields.trashed.map { trashed in Trash.trashIDKey(trashed.id.ulidString) } ?? ""
-    }
-
-    /// Tells if a filter can keep a task in the Trash: a term `is:trashed` or `trashed:true` that no "not" contains.
-    /// Such a list has the order of the Trash. `!is:trashed` keeps only live tasks, so its list has the board order.
-    ///
-    /// - Parameter text: The text of the filter, or `nil`.
-    /// - Returns: `true` when a term of the filter that no "not" contains tests that the key `trashed` is true. `false`
-    ///   for no text and for a text that does not parse, which `SearchQuery.listPage` refuses.
-    static func listsTrash(_ text: String?) -> Bool {
-        guard let text, let query = try? SearchQuery(parsing: text, timeZone: .current) else {
-            return false
-        }
-        let expression = query.expression
-        let keptTerms = zip(expression.terms, expression.termsBelowNot).compactMap { term, isBelowNot in
-            isBelowNot ? nil : term
-        }
-        return keptTerms.contains { term in
-            switch term.test {
-            case .isTrue(let key): key == Trash.metadataKey
-            case .field(let key, let value): key == Trash.metadataKey && value.lowercased() == String(true)
-            case .word, .phrase, .reference, .dates, .isNotTrue: false
-            }
-        }
+    /// - Returns: The text, or an empty text for a live task.
+    private static func trashText(of task: TaskObject) -> String {
+        task.state.fields.trashed.map { trashed in Trash.pageID(trashID: trashed.id.ulidString) } ?? ""
     }
 }
 

@@ -20,8 +20,8 @@ struct TrashTests {
     /// The selection of a field that gives the trash id and the version of a node.
     private static let trashIDSelection = "{ trashID version }"
 
-    /// The page size of a list that must give each task of the fixture.
-    private static let fullPageSize = 10
+    /// The filter that keeps each task: the tasks in the Trash and the live tasks.
+    private static let allTasksFilter = "is:trashed || not:trashed"
 
     /// Each name that moves one task to the Trash: the canonical name, its aliases, and the verbs that reach it.
     static let trashTaskNames = ["trashTask", "removeTask", "deleteTask", "rmTask", "delTask"]
@@ -96,25 +96,42 @@ struct TrashTests {
         #"\#(name)(input: { \#(key): ["\#(AddUpdateTaskTests.sigilRef(of: task))"] }) { id }"#
     }
 
-    /// Makes a query of one page of the tasks of the board that a filter selects.
+    /// Makes the `after` argument of a page, with a comma before it.
     ///
-    /// - Parameters:
-    ///   - filter: The filter.
-    ///   - size: The page size.
-    ///   - cursor: The cursor of the page, or `nil` for the first page.
-    /// - Returns: The query.
-    private static func pageQuery(filtering filter: String, size: Int, after cursor: String? = nil) -> String {
-        let after = cursor.map { cursor in #", after: "\#(cursor)""# } ?? ""
-        return #"{ board { tasks(filter: "\#(filter)", first: \#(size)\#(after)) { items { id } nextCursor } } }"#
+    /// - Parameter cursor: The cursor of the page, or `nil` for the first page.
+    /// - Returns: The text, or an empty text for the first page.
+    private static func afterClause(_ cursor: String?) -> String {
+        cursor.map { cursor in #", after: "\#(cursor)""# } ?? ""
     }
 
-    /// Gives the `tasks` page of the board of a response.
+    /// Reads each page of a task list in pages of one task, from the first page to the last.
     ///
-    /// - Parameter response: The response JSON text.
-    /// - Returns: The task ULIDs of the page, and its next cursor.
-    private static func page(in response: String) throws -> (tasks: [ULID], nextCursor: String?) {
-        let page = try #require(KanbanGraphTests.object(named: "board", in: response)["tasks"] as? [String: Any])
-        return (try AddUpdateTaskTests.taskULIDs(in: response), page["nextCursor"] as? String)
+    /// - Parameters:
+    ///   - path: The response keys from `board` to the page, for example `["tasks"]`.
+    ///   - field: The field text in `board` up to the arguments of the list, for example `tasks`.
+    ///   - filter: The filter of the list.
+    ///   - limit: The most pages to read, so that a cursor that does not move cannot loop for ever.
+    ///   - graph: The engine.
+    /// - Returns: The full id of each task of the list, in the order of the pages.
+    private static func listedIDs(
+        at path: [String],
+        of field: String,
+        filteredBy filter: String,
+        readingAtMost limit: Int,
+        on graph: KanbanGraph
+    ) async throws -> [String] {
+        let close = field.contains("{") ? " }" : ""
+        var listed: [String] = []
+        var cursor: String?
+        repeat {
+            let page = try await TaskPageTests.page(
+                at: path,
+                of: #"\#(field)(filter: "\#(filter)", first: 1\#(afterClause(cursor))) PAGE\#(close)"#,
+                on: graph)
+            listed += page.ids
+            cursor = page.nextCursor
+        } while cursor != nil && listed.count <= limit
+        return listed
     }
 
     /// Adds two tasks to the fixture board, and moves the three tasks of the board to the Trash, one call for each
@@ -259,30 +276,28 @@ struct TrashTests {
     func trashFilterGivesPagesNewestFirst(path: [String], field: String) async throws {
         let directory = try TemporaryDirectory()
         let (graph, tasks) = try await Self.trashedBoard(in: directory)
-        var listed: [String] = []
-        var cursor: String?
-        repeat {
-            let after = cursor.map { cursor in #", after: "\#(cursor)""# } ?? ""
-            let close = field.contains("{") ? " }" : ""
-            let page = try await TaskPageTests.page(
-                at: path, of: #"\#(field)(filter: "\#(Self.trashFilter)", first: 1\#(after)) PAGE\#(close)"#,
-                on: graph)
-            listed += page.ids
-            cursor = page.nextCursor
-        } while cursor != nil && listed.count <= tasks.count
+        let listed = try await Self.listedIDs(
+            at: path, of: field, filteredBy: Self.trashFilter, readingAtMost: tasks.count, on: graph)
         #expect(listed == tasks.reversed().map { task in ColumnActorTests.id(of: .task(task)) })
     }
 
-    @Test("A list that can show the Trash gives the Trash first, the newest first, and then the live tasks")
-    func trashOrderPutsLiveTasksLast() async throws {
+    @Test("Each list gives the tasks in the Trash first, the newest first, then the live tasks in board order")
+    func mixedListOrderHoldsAcrossPages() async throws {
         let directory = try TemporaryDirectory()
         let fixture = try ColumnActorTests.makeFixtureGraph(in: directory)
-        let add = AddUpdateTaskTests.mutation(of: AddUpdateTaskTests.addTask(with: ""))
-        let added = try AddUpdateTaskTests.firstTask(in: await KanbanGraphTests.execute(add, on: fixture.graph))
-        _ = try await CommentTests.run(TaskOperationTests.taskField("trashTask", of: added), on: fixture.graph)
-        let response = try await KanbanGraphTests.execute(
-            Self.pageQuery(filtering: "is:trashed || not:trashed", size: Self.fullPageSize), on: fixture.graph)
-        #expect(try Self.page(in: response).tasks == [added, fixture.task], "\(response)")
+        let setup = AddUpdateTaskTests.mutation(
+            of: "b: " + AddUpdateTaskTests.addTask(with: ""), "c: " + AddUpdateTaskTests.addTask(with: ""),
+            "d: " + AddUpdateTaskTests.addTask(with: ""))
+        _ = try await KanbanGraphTests.execute(setup, on: fixture.graph)
+        let tasks = try await TaskOperationTests.listedTasks(on: fixture.graph)
+        // The third task goes to the Trash first, and the first task last, so the first task is the newest.
+        for task in [tasks[2], tasks[0]] {
+            _ = try await CommentTests.run(TaskOperationTests.taskField("trashTask", of: task), on: fixture.graph)
+        }
+        let listed = try await Self.listedIDs(
+            at: ["tasks"], of: "tasks", filteredBy: Self.allTasksFilter, readingAtMost: tasks.count, on: fixture.graph)
+        let expected = [tasks[0], tasks[2], tasks[1], tasks[3]].map { task in ColumnActorTests.id(of: .task(task)) }
+        #expect(listed == expected)
     }
 
     @Test("A task in the Trash gives its trashID: the id of the event that moved it to the Trash, which is its version")

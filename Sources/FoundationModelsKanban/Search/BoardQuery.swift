@@ -31,6 +31,20 @@ struct BoardQuery: Sendable {
         }
     }
 
+    /// Parses the `filter` argument of a call. A filter that is `nil`, empty, or only white space is no filter, the
+    /// same as in `SearchQuery.listPage` of the registry, so each list, `nextTask`, `history`, `changes`, and the
+    /// filter of `searchTasks` read a blank filter in one way.
+    ///
+    /// - Parameter text: The text of the filter, or `nil`.
+    /// - Returns: The query, or `nil` for no filter.
+    /// - Throws: ``KanbanError/query(_:)`` (`INVALID_QUERY`) when a text that is not blank does not parse.
+    static func filter(_ text: String?) throws(KanbanError) -> BoardQuery? {
+        guard let text, !text.allSatisfy(\.isWhitespace) else {
+            return nil
+        }
+        return try BoardQuery(parsing: text)
+    }
+
     /// Makes the query that gives the nodes with a cross reference to one node.
     ///
     /// - Parameter uri: The URI of the node, for example of a column.

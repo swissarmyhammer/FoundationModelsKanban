@@ -245,6 +245,16 @@ struct HistoryTests {
         #expect(Self.values(named: "type", of: Self.updates(of: changes)) == [NodeType.column.rawValue])
     }
 
+    @Test("history(filter: \" \") reads a blank filter as no filter, the same as changes and each list")
+    func historyBlankFilterIsNoFilter() async throws {
+        let directory = try TemporaryDirectory()
+        let session = try await ChangeBuilderTests.baseSession(inRepoAt: directory).session
+        let blank = try await Self.history(with: #"(filter: " ")"#, in: session)
+        let plain = try await Self.history(in: session)
+        #expect(Self.transactions(of: blank) == Self.transactions(of: plain))
+        #expect(!blank.isEmpty)
+    }
+
     @Test("history(filter: \"type:task\") keeps each update of a task, also the completion that makes the task done")
     func historyTaskTypeKeepsDoneTask() async throws {
         let directory = try TemporaryDirectory()

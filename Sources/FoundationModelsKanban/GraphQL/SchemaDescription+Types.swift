@@ -72,8 +72,8 @@ extension SchemaDescription {
 
     /// The `trashID` field of `Node` (the shared item field of the Trash, `docs/SHARED-SURFACES.md` of Extras).
     static let nodeTrashID = """
-        The trash id of the node: the ULID of the event that moved the node to the Trash. Null for a live node. The \
-        list tasks(filter: "is:trashed") gives the newest trash id first.
+        The trash id of the node: the ULID of the event that moved the node to the Trash. Null for a live node. A \
+        list of tasks gives the tasks in the Trash first, the newest trash id first.
         """
 
     /// The `version` field of `Node` (divergence.md §18).
@@ -315,7 +315,10 @@ extension SchemaDescription {
     // MARK: - Pages
 
     /// The `TaskPage` type.
-    static let taskPage = "One page of a list of tasks: in board order, or the Trash newest first."
+    static let taskPage = """
+        One page of a list of tasks: the tasks in the Trash first, the newest trash id first, then the live tasks in \
+        board order.
+        """
 
     /// The `ColumnPage` type.
     static let columnPage = "One page of the columns of a board, in board order."

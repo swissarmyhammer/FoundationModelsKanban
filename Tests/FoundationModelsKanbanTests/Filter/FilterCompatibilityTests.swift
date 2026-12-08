@@ -313,6 +313,20 @@ struct FilterCompatibilityTests {
         return #"{"items":[\#(nodes.joined(separator: ","))]}"#
     }
 
+    @Test(
+        "A filter that is empty or only white space is no filter: it gives the same answer as no filter",
+        arguments: [
+            (#"tasks(filter: "  ") { items { id } }"#, "tasks { items { id } }"),
+            (#"nextTask(filter: "") { id }"#, "nextTask { id }"),
+        ]
+    )
+    func blankFilterIsNoFilter(blank: String, plain: String) async throws {
+        let filtered = try await fixture.respond(to: "{ board { \(blank) } }")
+        let unfiltered = try await fixture.respond(to: "{ board { \(plain) } }")
+        #expect(filtered == unfiltered)
+        #expect(!filtered.contains("errors"), "\(filtered)")
+    }
+
     @Test("A filter that does not parse gives null for Board.tasks, and the board keeps its other fields")
     func invalidFilterKeepsBoard() async throws {
         let response = try await fixture.respond(to: #"{ board { name tasks(filter: "&&") { nextCursor } } }"#)

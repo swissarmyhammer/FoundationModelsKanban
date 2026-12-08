@@ -4,9 +4,9 @@ import Foundation
 /// of the call.
 ///
 /// The selection applies to `Board.nextTask` and to the count of the live tasks of a column. A list in pages uses
-/// ``TaskPage/init(of:within:heldBy:filter:first:after:)``. A filter that is empty or does not parse gives
-/// `INVALID_QUERY`. A name that names nothing gives no task. The selection leaves out the tasks in the Trash, unless
-/// the filter names the key `trashed`: the registry gives that default.
+/// ``TaskPage/init(of:within:heldBy:filter:first:after:)``. A filter that is not blank and does not parse gives
+/// `INVALID_QUERY`, and a blank filter is no filter. A name that names nothing gives no task. The selection leaves out
+/// the tasks in the Trash, unless the filter names the key `trashed`: the registry gives that default.
 struct TaskSelection {
     /// The scope and the filter as one query, or `nil` when the list has neither.
     private let query: BoardQuery?
@@ -17,9 +17,10 @@ struct TaskSelection {
     ///   - text: The `filter` argument, or `nil` when the call gives no filter.
     ///   - scope: The query of the node that holds the list, for example of a column, or `nil` for a list of the
     ///     board.
-    /// - Throws: ``KanbanError/query(_:)`` (`INVALID_QUERY`) when the filter is empty or does not parse.
+    /// - Throws: ``KanbanError/query(_:)`` (`INVALID_QUERY`) when a filter that is not blank does not parse. A blank
+    ///   filter is no filter.
     init(filtering text: String?, within scope: BoardQuery? = nil) throws(KanbanError) {
-        let filter = try text.map { text throws(KanbanError) in try BoardQuery(parsing: text) }
+        let filter = try BoardQuery.filter(text)
         query = BoardQuery.all(of: scope, filter)
     }
 

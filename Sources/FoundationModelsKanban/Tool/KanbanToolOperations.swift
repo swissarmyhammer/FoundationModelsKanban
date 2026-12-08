@@ -56,8 +56,8 @@ extension Optional where Wrapped == [String] {
 @Operation(
     verb: "list", noun: "tasks",
     description: """
-        List the tasks of the board in board order, 10 on each page. A filter selects the tasks. With the filter \
-        is:trashed, the Trash comes newest first.
+        List the tasks of the board in board order, 10 on each page. A filter selects the tasks. The tasks in the \
+        Trash that the filter keeps, for example with is:trashed, come first, the newest first.
         """,
     isReadOnly: true)
 struct ListTasks {
