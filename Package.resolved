@@ -52,7 +52,7 @@
       "location" : "git@github.com:swissarmyhammer/FoundationModelsExtras.git",
       "state" : {
         "branch" : "main",
-        "revision" : "5078c03d7a0aea70d9a592852856af8f0c171c5e"
+        "revision" : "90ad26f2416453e2577fd4db699a3065d8524c2e"
       }
     },
     {
@@ -79,7 +79,7 @@
       "location" : "git@github.com:swissarmyhammer/FoundationModelsMetadataRegistry.git",
       "state" : {
         "branch" : "main",
-        "revision" : "1acf5aecc47d969b4e7a376a736afe1bb249d262"
+        "revision" : "af52c8fc228831f681cb447194a5baea006d4353"
       }
     },
     {

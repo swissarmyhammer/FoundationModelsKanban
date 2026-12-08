@@ -798,7 +798,7 @@ type TaskSearchPage {
   total: Int
 
   """
-  The row of the unified search of each item, in the order of items: the id of the task, the noun tasks, the title, and the matched keys. The snippet is always null. A host shows these rows in the section tasks of its one search.
+  The rows of the items of the page, in the order of items, in the form of the unified search.
   """
   rows: [SearchRow!]!
 }
@@ -821,6 +821,52 @@ type SearchRow {
 
   """The keys of the item that the query matches."""
   matchedKeys: [String!]!
+}
+
+"""One section of the unified search: the rows of one noun."""
+type SearchSection {
+  """The noun, for example skill."""
+  noun: String!
+
+  """The rows of the section, in the order of the search of the noun."""
+  rows: [SearchRow!]!
+
+  """
+  The cursor of the next rows of the noun, for the argument after. Null when no more rows follow.
+  """
+  nextCursor: String
+
+  """
+  The number of the rows that match. Null when the noun does not count them.
+  """
+  total: Int
+
+  """The error of the search of the noun. Null when it did not fail."""
+  error: SectionError
+}
+
+"""
+The error of one section: the search of its noun failed, and the other sections stay.
+"""
+type SectionError {
+  """The code of the error, in UPPER_SNAKE."""
+  code: String!
+
+  """The text of the error."""
+  message: String!
+}
+
+"""
+The result of the unified search: one section for each noun that has rows or an error.
+"""
+type SearchResult {
+  """
+  The sections, in the fixed order of the groups. A noun with no row and no error has no section.
+  """
+  sections: [SearchSection!]!
+
+  """The filter keys that no section knows, sorted."""
+  unknownKeys: [String!]!
 }
 
 """The type of a node."""

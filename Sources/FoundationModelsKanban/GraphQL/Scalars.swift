@@ -39,6 +39,15 @@ extension NodeID {
     }
 }
 
+extension SearchRow {
+    /// The id of the row as the `ID` scalar of the board (``NodeID``): the full URI of the task. The shared types of
+    /// the unified search read it (`addUnifiedSearchTypes(rowID:)` of FoundationModelsExtras), because the board has
+    /// its own scalar named `ID`, and a schema cannot also add the `ID` scalar of `ToolkitID`.
+    var nodeID: NodeID {
+        NodeID(text: id.description)
+    }
+}
+
 extension SchemaBuilder {
     /// Adds the `ID` scalar, the `DateTime` and `JSON` scalars of the toolkit, and the `Priority` scalar, in this
     /// order.

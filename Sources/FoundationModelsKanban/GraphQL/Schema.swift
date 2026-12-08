@@ -1004,6 +1004,7 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
             .addNodeInterface()
             .addBoardTypes()
             .addTaskTypes()
+            .addUnifiedSearchTypes(rowID: \SearchRow.nodeID)
             .addChangeTypes()
             .addTimelineTypes()
             .addLinkCheckTypes()
@@ -1183,7 +1184,8 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
         }
     }
 
-    /// Adds the `Task`, `Comment`, `Progress`, `TaskPage`, `TaskHit`, `TaskSearchPage`, and `SearchRow` types.
+    /// Adds the `Task`, `Comment`, `Progress`, `TaskPage`, `TaskHit`, and `TaskSearchPage` types. The shared `SearchRow`
+    /// of the `rows` of `TaskSearchPage` comes from `addUnifiedSearchTypes(rowID:)` of FoundationModelsExtras.
     ///
     /// - Returns: This builder, for method chaining.
     private func addTaskTypes() -> Self {
@@ -1235,10 +1237,9 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
                 Field("nextCursor", at: \.nextCursor).description(SchemaDescription.searchNextCursor)
                 Field("unknownKeys", at: \.unknownKeys).description(SchemaDescription.searchUnknownKeys)
                 Field(GraphQLPage.totalField, at: \.total).description(SchemaDescription.searchTotal)
-                Field(SearchRowType.rowsField, at: \.rows).description(SchemaDescription.searchRows)
+                Field(GraphQLPage.rowsField, at: \.rows).description(GraphQLPage.rowsText)
             }
             .description(SchemaDescription.taskSearchPage)
-            Self.searchRowType()
         }
     }
 

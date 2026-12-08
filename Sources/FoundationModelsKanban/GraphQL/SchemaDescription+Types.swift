@@ -357,13 +357,6 @@ extension SchemaDescription {
     /// The `total` field of a page of a list: the list counts its items before it cuts the page, so it is never null.
     static let pageTotal = "The count of the items of the whole list that match the request, on each page."
 
-    /// The `TaskSearchPage.rows` field.
-    static let searchRows = """
-        The row of the unified search of each item, in the order of items: the id of the task, the noun tasks, the \
-        title, and the matched keys. The snippet is always null. A host shows these rows in the section tasks of its \
-        one search.
-        """
-
     /// The `TaskSearchPage.total` field.
     static let searchTotal = "The count of the tasks that match the query and the filter, on each page."
 
