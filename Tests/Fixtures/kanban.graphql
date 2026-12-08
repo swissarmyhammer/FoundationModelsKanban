@@ -181,7 +181,7 @@ type Board implements Node {
   """
   nextTask(
     """
-    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. In a tag, letter case does not count, and a space, - and _ are the same. Here each plain word is a test: the text of the item must have it. A task refers to its column, its assignees, its tags, the tasks that it depends on, and its comments. Examples: column:todo, assignee:alice, dependsOn:<task>. The column, the assignees, and the tags also give the keys <noun>.id (the full id) and <noun>.name (the name): column.name:"In Progress", actor.id:<id>, tag.name:bug. A virtual tag, for example #READY, is also a tag.
+    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. In a tag, letter case does not count, and a space, - and _ are the same. Here each plain word is a test: the text of the item must have it. A task refers to its column, its assignees, its tags, the tasks that it depends on, and its comments. Examples: column:todo, assignee:alice, dependsOn:<task>. The column, the assignees, and the tags also give the keys <noun>.id (the full id) and <noun>.name (the name): column.name:"In Progress", actor.id:<id>, tag.name:bug. A virtual tag, for example #READY, is also a tag. A blank filter is no filter.
     """
     filter: String
   ): Task
@@ -196,7 +196,7 @@ type Board implements Node {
     query: String!
 
     """
-    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. In a tag, letter case does not count, and a space, - and _ are the same. Each task must pass the filter, also each plain word of it. The filter does not rank: only the query ranks. The search has no task in the Trash: a query or a filter that names trashed gives INVALID_QUERY. Use tasks(filter: "is:trashed") for the Trash.
+    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. In a tag, letter case does not count, and a space, - and _ are the same. Each task must pass the filter, also each plain word of it. The filter does not rank: only the query ranks. The search has no task in the Trash: a query or a filter that names trashed gives INVALID_QUERY. Use tasks(filter: "is:trashed") for the Trash. A blank filter is no filter.
     """
     filter: String
 
@@ -231,7 +231,7 @@ type Board implements Node {
   """
   history(
     """
-    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. In a tag, letter case does not count, and a space, - and _ are the same. Here each plain word is a test: the text of the item must have it. An update stays when its node matches. The key type is the node type: type:task, type:column, type:tag, type:actor, type:comment, or type:board. Of the updates of a task in the Trash, only its move to the Trash stays, unless the filter has is:trashed. A node that emptyTrash removed has no update: its id stays in Change.removed when its id and its type match, for example type:task, and a change stays when an update or such an id stays. No filter in Change.updates keeps each update of the change.
+    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. In a tag, letter case does not count, and a space, - and _ are the same. Here each plain word is a test: the text of the item must have it. An update stays when its node matches. The key type is the node type: type:task, type:column, type:tag, type:actor, type:comment, or type:board. Of the updates of a task in the Trash, only its move to the Trash stays, unless the filter has is:trashed. A blank filter is no filter. A node that emptyTrash removed has no update: its id stays in Change.removed when its id and its type match, for example type:task, and a change stays when an update or such an id stays. No filter in Change.updates keeps each update of the change.
     """
     filter: String
 
@@ -866,7 +866,7 @@ type Change {
   """The updates of the change that the filter keeps."""
   updates(
     """
-    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. In a tag, letter case does not count, and a space, - and _ are the same. Here each plain word is a test: the text of the item must have it. An update stays when its node matches. The key type is the node type: type:task, type:column, type:tag, type:actor, type:comment, or type:board. Of the updates of a task in the Trash, only its move to the Trash stays, unless the filter has is:trashed. No filter keeps each update of the change.
+    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. In a tag, letter case does not count, and a space, - and _ are the same. Here each plain word is a test: the text of the item must have it. An update stays when its node matches. The key type is the node type: type:task, type:column, type:tag, type:actor, type:comment, or type:board. Of the updates of a task in the Trash, only its move to the Trash stays, unless the filter has is:trashed. A blank filter is no filter. No filter keeps each update of the change.
     """
     filter: String
   ): [NodeUpdate!]
@@ -2153,7 +2153,7 @@ type Query {
     query: String!
 
     """
-    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. In a tag, letter case does not count, and a space, - and _ are the same. Each task must pass the filter, also each plain word of it. The filter does not rank: only the query ranks. The search has no task in the Trash: a query or a filter that names trashed gives INVALID_QUERY. Use tasks(filter: "is:trashed") for the Trash.
+    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. In a tag, letter case does not count, and a space, - and _ are the same. Each task must pass the filter, also each plain word of it. The filter does not rank: only the query ranks. The search has no task in the Trash: a query or a filter that names trashed gives INVALID_QUERY. Use tasks(filter: "is:trashed") for the Trash. A blank filter is no filter.
     """
     filter: String
 
@@ -2575,7 +2575,7 @@ type Subscription {
     board: String
 
     """
-    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. In a tag, letter case does not count, and a space, - and _ are the same. Here each plain word is a test: the text of the item must have it. An update stays when its node matches. The key type is the node type: type:task, type:column, type:tag, type:actor, type:comment, or type:board. Of the updates of a task in the Trash, only its move to the Trash stays, unless the filter has is:trashed. A node that emptyTrash removed has no update: its id stays in Change.removed when its id and its type match, for example type:task, and a change stays when an update or such an id stays. No filter in Change.updates keeps each update of the change.
+    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. In a tag, letter case does not count, and a space, - and _ are the same. Here each plain word is a test: the text of the item must have it. An update stays when its node matches. The key type is the node type: type:task, type:column, type:tag, type:actor, type:comment, or type:board. Of the updates of a task in the Trash, only its move to the Trash stays, unless the filter has is:trashed. A blank filter is no filter. A node that emptyTrash removed has no update: its id stays in Change.removed when its id and its type match, for example type:task, and a change stays when an update or such an id stays. No filter in Change.updates keeps each update of the change.
     """
     filter: String
   ): Change!

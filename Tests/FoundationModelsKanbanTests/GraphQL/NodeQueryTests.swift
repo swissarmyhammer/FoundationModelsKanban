@@ -343,8 +343,8 @@ struct NodeQueryTests {
             DeletedFilterCase(
                 filter: "is:trashed || #\(QueryFixture.tagSlug)",
                 deleting: ReadinessFixture.third,
-                // The filter can keep a task in the Trash, so the list has the order of the Trash: the task in the
-                // Trash first, then the live task.
+                // The one order of each list: the tasks in the Trash that the filter keeps first, the newest first,
+                // then the live tasks in board order.
                 titles: [QueryFixture.thirdTitle, QueryFixture.firstTitle]
             ),
             DeletedFilterCase(

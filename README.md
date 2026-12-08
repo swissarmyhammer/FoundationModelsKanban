@@ -567,7 +567,7 @@ is the one definition of the syntax. These are the facts of a board:
   first (`Trash.isNewer` of FoundationModelsExtras); then the live tasks come in
   board order. The cursor keeps this order across the pages. A filter that is
   empty or only white space is no filter, in each list, `nextTask`, `history`,
-  `changes`, and the `filter` of `searchTasks`.
+  `changes`, `Change.updates`, and the `filter` of `searchTasks`.
   The `trashID` of a node is the id of the event that moved it to the Trash. A
   task in the Trash has the virtual tag `TRASHED`. The change feed also shows
   the move to the Trash of each task that the filter selects.

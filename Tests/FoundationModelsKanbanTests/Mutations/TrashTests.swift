@@ -134,18 +134,28 @@ struct TrashTests {
         return listed
     }
 
-    /// Adds two tasks to the fixture board, and moves the three tasks of the board to the Trash, one call for each
-    /// task in board order. So the last task of the board is the newest task in the Trash.
+    /// The number of tasks that ``trashedBoard(in:adding:trashing:)`` adds by default to the fixture task.
+    private static let addedTaskCount = 2
+
+    /// Adds tasks to the fixture board, and moves some tasks of the board to the Trash, one call for each task, in the
+    /// order that `trashing` gives. So the last task of that order is the newest task in the Trash. The default adds
+    /// two tasks and moves the three tasks of the board in board order.
     ///
-    /// - Parameter directory: The temporary repo directory.
+    /// - Parameters:
+    ///   - directory: The temporary repo directory.
+    ///   - count: The number of tasks to add to the fixture task.
+    ///   - trashing: Gives the tasks to move to the Trash, in the order of the moves, from the tasks in board order.
     /// - Returns: The engine, and the tasks in board order.
-    private static func trashedBoard(in directory: TemporaryDirectory) async throws -> (KanbanGraph, [ULID]) {
+    private static func trashedBoard(
+        in directory: TemporaryDirectory,
+        adding count: Int = addedTaskCount,
+        trashing: ([ULID]) -> [ULID] = { tasks in tasks }
+    ) async throws -> (KanbanGraph, [ULID]) {
         let fixture = try ColumnActorTests.makeFixtureGraph(in: directory)
-        let setup = AddUpdateTaskTests.mutation(
-            of: "b: " + AddUpdateTaskTests.addTask(with: ""), "c: " + AddUpdateTaskTests.addTask(with: ""))
-        _ = try await KanbanGraphTests.execute(setup, on: fixture.graph)
+        let fields = (0..<count).map { index in "t\(index): " + AddUpdateTaskTests.addTask(with: "") }
+        _ = try await KanbanGraphTests.execute(AddUpdateTaskTests.mutation(of: fields), on: fixture.graph)
         let tasks = try await TaskOperationTests.listedTasks(on: fixture.graph)
-        for task in tasks {
+        for task in trashing(tasks) {
             _ = try await CommentTests.run(TaskOperationTests.taskField("trashTask", of: task), on: fixture.graph)
         }
         return (fixture.graph, tasks)
@@ -284,18 +294,11 @@ struct TrashTests {
     @Test("Each list gives the tasks in the Trash first, the newest first, then the live tasks in board order")
     func mixedListOrderHoldsAcrossPages() async throws {
         let directory = try TemporaryDirectory()
-        let fixture = try ColumnActorTests.makeFixtureGraph(in: directory)
-        let setup = AddUpdateTaskTests.mutation(
-            of: "b: " + AddUpdateTaskTests.addTask(with: ""), "c: " + AddUpdateTaskTests.addTask(with: ""),
-            "d: " + AddUpdateTaskTests.addTask(with: ""))
-        _ = try await KanbanGraphTests.execute(setup, on: fixture.graph)
-        let tasks = try await TaskOperationTests.listedTasks(on: fixture.graph)
         // The third task goes to the Trash first, and the first task last, so the first task is the newest.
-        for task in [tasks[2], tasks[0]] {
-            _ = try await CommentTests.run(TaskOperationTests.taskField("trashTask", of: task), on: fixture.graph)
-        }
+        let (graph, tasks) = try await Self.trashedBoard(
+            in: directory, adding: Self.addedTaskCount + 1, trashing: { tasks in [tasks[2], tasks[0]] })
         let listed = try await Self.listedIDs(
-            at: ["tasks"], of: "tasks", filteredBy: Self.allTasksFilter, readingAtMost: tasks.count, on: fixture.graph)
+            at: ["tasks"], of: "tasks", filteredBy: Self.allTasksFilter, readingAtMost: tasks.count, on: graph)
         let expected = [tasks[0], tasks[2], tasks[1], tasks[3]].map { task in ColumnActorTests.id(of: .task(task)) }
         #expect(listed == expected)
     }

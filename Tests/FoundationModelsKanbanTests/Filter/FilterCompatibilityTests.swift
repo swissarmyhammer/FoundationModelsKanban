@@ -318,6 +318,10 @@ struct FilterCompatibilityTests {
         arguments: [
             (#"tasks(filter: "  ") { items { id } }"#, "tasks { items { id } }"),
             (#"nextTask(filter: "") { id }"#, "nextTask { id }"),
+            (
+                #"searchTasks(query: "parser", filter: " ") { items { task { id } } }"#,
+                #"searchTasks(query: "parser") { items { task { id } } }"#
+            ),
         ]
     )
     func blankFilterIsNoFilter(blank: String, plain: String) async throws {

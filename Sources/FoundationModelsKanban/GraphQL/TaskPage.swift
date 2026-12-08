@@ -43,8 +43,7 @@ extension TaskPage {
     ///   - after: The `after` argument, or `nil` for the first page.
     /// - Throws: ``KanbanError/page(_:)`` for a page size below 1 or a text that is not a cursor of the list, and
     ///   ``KanbanError/query(_:)`` (`INVALID_QUERY`) for a filter that is not blank and does not parse; a blank filter
-    ///   is no filter. Another error of
-    ///   `SearchQuery.listPage` comes as it is.
+    ///   is no filter. Another error of `SearchQuery.listPage` comes as it is.
     init(
         of view: BoardView,
         within scope: BoardQuery? = nil,

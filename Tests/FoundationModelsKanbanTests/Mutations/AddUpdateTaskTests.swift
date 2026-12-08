@@ -184,6 +184,14 @@ struct AddUpdateTaskTests {
     /// - Parameter fields: The mutation fields, each with its selection.
     /// - Returns: The document.
     static func mutation(of fields: String...) -> String {
+        mutation(of: fields)
+    }
+
+    /// Makes a mutation document from a list of fields.
+    ///
+    /// - Parameter fields: The mutation fields, each with its selection.
+    /// - Returns: The document.
+    static func mutation(of fields: [String]) -> String {
         "mutation { \(fields.joined(separator: " ")) }"
     }
 

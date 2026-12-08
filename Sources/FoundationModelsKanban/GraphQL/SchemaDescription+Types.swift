@@ -133,7 +133,7 @@ extension SchemaDescription {
     static let searchFilter = """
         \(SearchQuery.syntaxSummary) Each task must pass the filter, also each plain word of it. The filter does not \
         rank: only the query ranks. The search has no task in the Trash: a query or a filter that names trashed gives \
-        INVALID_QUERY. Use tasks(filter: "is:trashed") for the Trash.
+        INVALID_QUERY. Use tasks(filter: "is:trashed") for the Trash. \(blankFilter)
         """
 
     /// The `Board.summary` field and the `BoardSummary` type.

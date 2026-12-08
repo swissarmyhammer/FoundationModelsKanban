@@ -255,6 +255,16 @@ struct HistoryTests {
         #expect(!blank.isEmpty)
     }
 
+    @Test("Change.updates(filter: \" \") reads a blank filter as no filter: it keeps each update of the change")
+    func changeUpdatesBlankFilterIsNoFilter() async throws {
+        let directory = try TemporaryDirectory()
+        let session = try await ChangeBuilderTests.baseSession(inRepoAt: directory).session
+        let blank = try await Self.history(selecting: #"txn updates(filter: " ") { id kind }"#, in: session)
+        let plain = try await Self.history(selecting: "txn updates { id kind }", in: session)
+        #expect(blank == plain)
+        #expect(!Self.updates(of: blank).isEmpty)
+    }
+
     @Test("history(filter: \"type:task\") keeps each update of a task, also the completion that makes the task done")
     func historyTaskTypeKeepsDoneTask() async throws {
         let directory = try TemporaryDirectory()

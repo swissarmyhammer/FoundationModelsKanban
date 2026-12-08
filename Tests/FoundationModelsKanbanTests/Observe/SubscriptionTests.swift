@@ -315,6 +315,21 @@ struct SubscriptionTests {
         await graph.close()
     }
 
+    @Test("A subscription with a blank filter sends the same change as a subscription with no filter")
+    func blankFilterSubscriptionIsNoFilter() async throws {
+        let directory = try TemporaryDirectory()
+        let task = try KanbanGraphTests.writeFixture(inRepoAt: directory.url).task
+        let graph = try KanbanGraphTests.makeGraph(at: directory.url)
+        let blank = try await Self.subscribe(Self.subscription(#"(filter: " ")"#), on: graph)
+        let plain = try await Self.subscribe(Self.subscription(""), on: graph)
+        _ = try await Self.changeTitle(of: task, to: KanbanGraphTests.laterTitle, on: graph)
+        let blankEvents = try await Self.events(Self.oneEvent, of: blank, afterChangeAt: directory.url)
+        let plainEvents = try await Self.events(Self.oneEvent, of: plain, afterChangeAt: directory.url)
+        #expect(blankEvents == plainEvents)
+        #expect(!blankEvents.isEmpty)
+        await graph.close()
+    }
+
     @Test("An is:trashed subscription sends the change of a deleteTask, and not the change of an restoreTask")
     func deletedFilterLeavesOutUndelete() async throws {
         let directory = try TemporaryDirectory()

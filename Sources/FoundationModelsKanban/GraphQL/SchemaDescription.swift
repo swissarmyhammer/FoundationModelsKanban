@@ -88,7 +88,7 @@ enum SchemaDescription {
     /// The `filter` argument of a task list: `Board.tasks`, and the `tasks` field of `Column`, `Actor`, and `Tag`.
     static let taskFilter = """
         \(SearchQuery.syntaxSummary) \(wordTest) \(taskKeys) No filter gives each live task, done or not. A task in \
-        the Trash shows only when the filter names trashed, for example is:trashed. A blank filter is no filter.
+        the Trash shows only when the filter names trashed, for example is:trashed. \(blankFilter)
         """
 
     /// The metadata of a task that a query can name: facts of the board, not a part of the syntax.
@@ -101,13 +101,17 @@ enum SchemaDescription {
         """
 
     /// The `filter` argument of `Board.nextTask`.
-    static let nextTaskFilter = "\(SearchQuery.syntaxSummary) \(wordTest) \(taskKeys)"
+    static let nextTaskFilter = "\(SearchQuery.syntaxSummary) \(wordTest) \(taskKeys) \(blankFilter)"
+
+    /// The rule of a blank `filter` argument, the same for each list, `nextTask`, the change feed, and the filter of
+    /// `searchTasks` (the rule of `SearchQuery.listPage` of the registry).
+    static let blankFilter = "A blank filter is no filter."
 
     /// The rule of the `filter` argument of each part of the change feed: the test of the updates.
     private static let updateFilterRule = """
         \(SearchQuery.syntaxSummary) \(wordTest) An update stays when its node matches. The key type is the node type: \
         type:task, type:column, type:tag, type:actor, type:comment, or type:board. Of the updates of a task in the \
-        Trash, only its move to the Trash stays, unless the filter has is:trashed.
+        Trash, only its move to the Trash stays, unless the filter has is:trashed. \(blankFilter)
         """
 
     /// The `filter` argument of the changes of the feed: `Board.history` and `Subscription.changes`.

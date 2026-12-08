@@ -96,8 +96,9 @@ struct KanbanOperationToolTests {
     /// The problems of the column `.trash` of the catalog contract that later steps of the Trash correct, each with
     /// its reason (card ^36r4bnk). The test fails when one of them goes away, so that the list then gets shorter.
     ///
-    /// - `trashID` of `restore task`: the parameter changes with the tool, at the second half of step 3 of the
-    ///   coordinator.
+    /// - `trashID` of `restore task`: no `trashID` parameter will come. It is the same exception as the input field of
+    ///   `restoreTask` (``trashExceptions``): a node has one copy in the Trash, so a trash id selects nothing. The row
+    ///   moves to the exceptions with the tool, at the second half of step 3 of the coordinator.
     /// - `uncovered`: the board has no layers, so no lower copy of a task can show after a trash. The field waits for
     ///   a decision of the coordinator.
     /// - `empty trash`: the tool gets no new operation until the coordinator decides (hold of 2026-12-08). The
