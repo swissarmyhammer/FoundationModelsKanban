@@ -232,7 +232,7 @@ struct TaskListMutationTests {
         let refs = AddUpdateTaskTests.list(of: [tasks.first].map(AddUpdateTaskTests.sigilRef(of:)))
         let response = try await KanbanGraphTests.runWithoutTransaction(
             #"archiveTasks(input: { id: \#(refs) }) \#(AddUpdateTaskTests.idSelection)"#, on: tasks.graph)
-        #expect(try ViewerReachTests.errorCodes(of: response) == ["GRAPHQL_VALIDATION_FAILED"], "\(response)")
+        #expect(try NameRewriteTests.errorCodes(of: response) == ["GRAPHQL_VALIDATION_FAILED"], "\(response)")
         #expect(try await TaskOperationTests.listedTasks(on: tasks.graph) == [tasks.first, tasks.second, tasks.third])
     }
 

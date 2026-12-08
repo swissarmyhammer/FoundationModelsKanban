@@ -741,6 +741,6 @@ struct TagMutationTests {
             after: Self.addBug,
             in: try TemporaryDirectory()
         )
-        #expect(try ViewerReachTests.errorCodes(of: response) == ["GRAPHQL_VALIDATION_FAILED"], "\(response)")
+        #expect(try NameRewriteTests.errorCodes(of: response) == ["GRAPHQL_VALIDATION_FAILED"], "\(response)")
     }
 }

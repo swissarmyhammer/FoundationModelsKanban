@@ -93,12 +93,6 @@ struct KanbanOperationToolTests {
 
     // MARK: - The contract
 
-    /// The reason of the own access rule of each mutation of the `kanban` endpoint.
-    static let ownAccessReason = """
-        The kanban endpoint keeps its own access rules; an external client writes only to its own board (decision of \
-        the user, 2026-12-07).
-        """
-
     /// The problems of the column `.trash` of the catalog contract that later steps of the Trash correct, each with
     /// its reason (card ^36r4bnk). The test fails when one of them goes away, so that the list then gets shorter.
     ///
@@ -120,18 +114,9 @@ struct KanbanOperationToolTests {
     func conforms() async throws {
         let directory = try TemporaryDirectory()
         let tool = try await Self.makeTool(in: directory)
-        // The kanban endpoint keeps its own access rules (decision of the user, 2026-12-07: "Keep it as today"): each
-        // mutation accepts an external viewer, which writes only to its own board. `ViewerReachTests` holds the limit:
-        // a mutation of an external viewer on another board gives UNREACHABLE_BOARD and writes nothing.
-        let response = try await KanbanGraphTests.execute("{ __schema { mutationType { fields { name } } } }", on: tool.graph)
-        let schema = try #require(KanbanGraphTests.data(of: response)["__schema"] as? [String: Any])
-        let fields = try #require((schema["mutationType"] as? [String: Any])?["fields"] as? [[String: Any]])
-        let ownAccess = Set(fields.compactMap { field in field["name"] as? String }.map { name in
-            GraphQLCatalogOwnAccess(name, reason: Self.ownAccessReason)
-        })
         let problems = await GraphQLCatalogConformance.problems(
             tool: tool.operationTool, endpoint: tool.graph, rules: .kanban, noun: KanbanNoun.task,
-            columns: [.search, .trash], hostMakesKey: true, ownAccess: ownAccess)
+            columns: [.search, .trash], hostMakesKey: true)
         await tool.graph.close()
         #expect(problems == Self.pendingTrashProblems)
     }

@@ -207,10 +207,9 @@ FoundationModelsExtras. Their
 `graphQLEndpoints` is a list of one: the engine of the tool, also for a copy of
 the tool. `KanbanGraph` is that `GraphQLEndpoint`, with the name `kanban`, the
 version `2`, and the scope `sessionFolder`. A host gives it to a client, with the
-`GraphQLViewer` of the client in each `execute` and `subscribe` call. A `nil`
-viewer and a `userDevice` viewer reach each board. An `external` viewer reaches
-only the board of the folder of the engine: each other board gives the error
-`UNREACHABLE_BOARD`, the same for a board that exists and a board that does not.
+`GraphQLViewer` of the client in each `execute` and `subscribe` call. There is
+one kind of connection: a client with a valid token has full access. A call with
+a viewer and a call with no viewer reach each board.
 
 ### 4. Code mode
 

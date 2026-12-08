@@ -26,9 +26,8 @@ import GraphQL
 /// a URI of the board) or when a cross-board dependency reads it. The host keeps the board in memory after that.
 ///
 /// The view is the `kanban` ``GraphQLEndpoint`` of its folder (KANBAN-5, EXTRAS-9): ``KanbanTool`` gives it in
-/// ``KanbanTool/graphQLEndpoints``, so a host and the model use the same engine and the same serial gate. The
-/// ``GraphQLViewer`` of a call gives its reach (``BoardReach``): an `external` client reaches only the board of the
-/// working directory.
+/// ``KanbanTool/graphQLEndpoints``, so a host and the model use the same engine and the same serial gate. Each call
+/// reaches each board, with a ``GraphQLViewer`` or with no viewer.
 public actor KanbanGraph: GraphQLEndpoint {
     /// The working directory of the session. The board is in the `.kanban/` directory of the top folder of its
     /// worktree, or outside git in the nearest folder up that has a `.kanban/` (divergence.md §16, M9).
@@ -250,9 +249,7 @@ public actor KanbanGraph: GraphQLEndpoint {
     /// Runs one GraphQL document against the board for a client, as ``execute(query:variables:operationName:)``
     /// does (``GraphQLEndpoint``).
     ///
-    /// The viewer gives the reach of the call (``BoardReach``): `nil` and a `userDevice` client reach each board, as
-    /// the call with no viewer does. An `external` client reaches only the board of the working directory, and each
-    /// ref to a different board gives `UNREACHABLE_BOARD`.
+    /// The call reaches each board, as the call with no viewer does. The viewer gives the write actor of the call.
     ///
     /// - Parameters:
     ///   - query: The GraphQL document.
@@ -285,8 +282,8 @@ public actor KanbanGraph: GraphQLEndpoint {
     ///   - query: The GraphQL document.
     ///   - variables: The values of the variables of the document.
     ///   - operationName: The operation of the document to run, or `nil` when the document has one operation.
-    ///   - viewer: The client that makes the call, or `nil` for the agent of the session. It gives the reach of the
-    ///     call (``BoardReach``).
+    ///   - viewer: The client that makes the call, or `nil` for the agent of the session. It gives the write actor of
+    ///     the call.
     ///   - context: The context of the tool call that gets the plans, or `nil` for no post.
     /// - Returns: The GraphQL response (`{data, errors}`) as JSON text with sorted keys.
     /// - Throws: An I/O fault only, the same as ``execute(query:variables:operationName:)``.
@@ -297,7 +294,7 @@ public actor KanbanGraph: GraphQLEndpoint {
         viewer: GraphQLViewer?,
         postingPlansTo context: ToolContext?
     ) async throws -> String {
-        let (reach, actor) = (BoardReach(viewer: viewer), writeActor(of: viewer))
+        let actor = writeActor(of: viewer)
         return try await runningOnBoard(postingPlansTo: context) { board, held in
             try await self.respond(
                 to: query,
@@ -305,7 +302,6 @@ public actor KanbanGraph: GraphQLEndpoint {
                 operationName: operationName,
                 on: board,
                 holding: held,
-                reaching: reach,
                 actingAs: actor
             )
         }
@@ -342,8 +338,8 @@ public actor KanbanGraph: GraphQLEndpoint {
     /// Starts one GraphQL subscription against the board for a client, as
     /// ``subscribe(query:variables:operationName:)`` does (``GraphQLEndpoint``).
     ///
-    /// The viewer gives the reach of the subscription (``BoardReach``): an `external` client observes only the board
-    /// of the working directory, and the events of its stream read no other board.
+    /// The subscription reaches each board, as the subscription with no viewer does. The viewer gives the write
+    /// actor of the subscription.
     ///
     /// - Parameters:
     ///   - query: The subscription document.
@@ -358,7 +354,7 @@ public actor KanbanGraph: GraphQLEndpoint {
         operationName: String?,
         viewer: GraphQLViewer?
     ) async throws -> AsyncThrowingStream<String, Error> {
-        let (reach, actor) = (BoardReach(viewer: viewer), writeActor(of: viewer))
+        let actor = writeActor(of: viewer)
         await host.register(self)
         return try await runningOnBoard(postingPlansTo: nil) { board, held in
             try await self.startSubscription(
@@ -367,7 +363,6 @@ public actor KanbanGraph: GraphQLEndpoint {
                 operationName: operationName,
                 on: board,
                 holding: held,
-                reaching: reach,
                 actingAs: actor
             )
         }
@@ -613,7 +608,6 @@ public actor KanbanGraph: GraphQLEndpoint {
     ///   - operationName: The operation of the document to run, or `nil`.
     ///   - board: The board of the working directory, or the error that stops each call.
     ///   - held: The gates that the call holds.
-    ///   - reach: The boards that the call can read and change.
     ///   - actor: The write actor of the call, or the error of a person whose id gives no actor ref.
     /// - Returns: The result of the call. Its value is the response as JSON text with sorted keys.
     /// - Throws: A ``BoardKeyError``, a ``FolderWatchError``, or an ``EventLogError`` when a board cannot load or a
@@ -624,13 +618,12 @@ public actor KanbanGraph: GraphQLEndpoint {
         operationName: String?,
         on board: Result<BoardEngine, any Error>,
         holding held: HeldGates,
-        reaching reach: BoardReach,
         actingAs actor: Result<SessionActor, KanbanError>
     ) async throws -> CallResult<String> {
         let answer: (KanbanError, [ResponseWarning]) throws -> String = { failure, warnings in
             try failure.responseJSON(warnings: warnings)
         }
-        let run = SchemaRun(board: board, held: held, reach: reach, actor: actor)
+        let run = SchemaRun(board: board, held: held, actor: actor)
         return try await runSchemaCall(run, answeringFailureWith: answer) { schema, context in
             try await schema.respond(
                 to: query,
@@ -651,7 +644,6 @@ public actor KanbanGraph: GraphQLEndpoint {
     ///   - operationName: The operation of the document to run, or `nil`.
     ///   - board: The board of the working directory, or the error that stops each call.
     ///   - held: The gates that the call holds.
-    ///   - reach: The boards that the subscription can read.
     ///   - actor: The write actor of the subscription, or the error of a person whose id gives no actor ref. Each
     ///     event of the subscription reads the store of the start, so the subscription keeps this actor.
     /// - Returns: The result of the start. Its value is the response of each event as JSON text with sorted keys. A
@@ -663,7 +655,6 @@ public actor KanbanGraph: GraphQLEndpoint {
         operationName: String?,
         on board: Result<BoardEngine, any Error>,
         holding held: HeldGates,
-        reaching reach: BoardReach,
         actingAs actor: Result<SessionActor, KanbanError>
     ) async throws -> CallResult<AsyncThrowingStream<String, Error>> {
         // The warnings list of plan.md §4.4 is for a call: a response of a subscription has no warnings.
@@ -674,7 +665,7 @@ public actor KanbanGraph: GraphQLEndpoint {
                 continuation.finish()
             }
         }
-        let run = SchemaRun(board: board, held: held, reach: reach, actor: actor)
+        let run = SchemaRun(board: board, held: held, actor: actor)
         return try await runSchemaCall(run, answeringFailureWith: answer) { schema, context in
             try await schema.subscribe(
                 to: query,
@@ -692,7 +683,7 @@ public actor KanbanGraph: GraphQLEndpoint {
     /// board or of a related board that the call names, gives `INCOMPATIBLE_BOARD` (divergence.md Q6).
     ///
     /// - Parameters:
-    ///   - run: The board of the working directory, the gates that the call holds, and the reach of the call.
+    ///   - run: The board of the working directory, the gates that the call holds, and the write actor of the call.
     ///   - answer: Gives the output of a ``KanbanError`` that fails the call as a whole, from the error and the
     ///     warnings that the last run of the call collected (plan.md §4.4), for example the warnings of the removed
     ///     Rust parameters of a call that fails with `BOARD_BUSY`.
@@ -731,8 +722,7 @@ public actor KanbanGraph: GraphQLEndpoint {
     /// the changed files of a different process before the call fails.
     ///
     /// - Parameters:
-    ///   - run: The board of the working directory, the gates that the call holds, and the reach of the call. A
-    ///     call that reaches only the board of its folder loads no related board (``BoardReach/ownBoard``).
+    ///   - run: The board of the working directory, the gates that the call holds, and the write actor of the call.
     ///   - lastRun: Gets the warnings collector of each run when the run starts, so that it holds the collector of the
     ///     last run when the call fails as a whole.
     ///   - call: Runs the document against the context of one run, and gives the response.
@@ -745,7 +735,7 @@ public actor KanbanGraph: GraphQLEndpoint {
         recordingWarningsIn lastRun: LastRunWarnings,
         _ call: @Sendable (KanbanContext) async throws -> Response
     ) async throws -> Response {
-        let (held, reach) = (run.held, run.reach)
+        let held = run.held
         let engine = try run.board.get()
         let actor = try run.actor.get()
         guard held.holds(engine) else {
@@ -760,12 +750,8 @@ public actor KanbanGraph: GraphQLEndpoint {
         do {
             let response = try await session.run(
                 actingAs: actor,
-                reaching: reach,
                 readingRelatedBoardsWith: { related, requests in
-                    guard reach.readsRelatedBoards else {
-                        return .unavailable
-                    }
-                    return try await self.relatedBoards(
+                    try await self.relatedBoards(
                         updating: related,
                         toAnswer: requests,
                         current: copy,
@@ -1508,16 +1494,13 @@ extension Dictionary where Key: Sendable, Value: Sendable {
 // MARK: - Schema run
 
 /// The inputs of one run of the public schema inside the serial gates: the board of the working directory, the
-/// gates that the call holds, the reach of the call, and the write actor of the call.
+/// gates that the call holds, and the write actor of the call.
 private struct SchemaRun: Sendable {
     /// The board of the working directory, or the error that stops each call.
     let board: Result<BoardEngine, any Error>
 
     /// The gates that the call holds.
     let held: HeldGates
-
-    /// The boards that the call can read and change (EXTRAS-9 rule 4).
-    let reach: BoardReach
 
     /// The write actor of the call, or the error of a person whose id gives no actor ref (divergence.md §26).
     let actor: Result<SessionActor, KanbanError>

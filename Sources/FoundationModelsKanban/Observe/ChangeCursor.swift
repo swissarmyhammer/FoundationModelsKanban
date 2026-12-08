@@ -32,7 +32,7 @@ extension KanbanResolver {
     ///   - arguments: The board, or no board for the current board.
     /// - Returns: The cursor.
     /// - Throws: An error of ``BoardStore/loadedView(ofBoard:)``, for example
-    ///   ``KanbanError/unreachableBoard(reference:)`` when the call reaches only the board of its folder. An error of
+    ///   ``KanbanError/boardNotFound(reference:searchRoots:)`` when the scan finds no board for the ref. An error of
     ///   ``BoardView/changeCursor()``.
     func cursor(context: KanbanContext, arguments: CursorArguments) async throws(KanbanError) -> String {
         try await context.store.loadedView(ofBoard: arguments.board).changeCursor()

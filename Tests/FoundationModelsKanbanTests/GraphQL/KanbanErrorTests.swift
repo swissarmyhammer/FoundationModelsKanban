@@ -585,18 +585,6 @@ struct KanbanErrorTests {
         )
     }
 
-    @Test("UNREACHABLE_BOARD names the board ref and tells the caller to leave it out, with no word on the board")
-    func unreachableBoardMessage() {
-        let error = KanbanError.unreachableBoard(reference: CrossRepoReadTests.missingKey)
-        #expect(error.code == ViewerReachTests.unreachableCode)
-        #expect(
-            error.message
-                == "This client reaches only the board of the folder of its session, so the call cannot name the board "
-                + "\"\(CrossRepoReadTests.missingKey)\". Leave out the board ref, or name the board of that folder, and "
-                + "then send the call again."
-        )
-    }
-
     @Test("BOARD_UNREADABLE names the board ref and tells the caller to read the warning of the call")
     func unreadableBoardMessage() {
         let error = KanbanError.unreadableBoard(reference: CrossRepoReadTests.missingKey)
@@ -605,18 +593,6 @@ struct KanbanErrorTests {
             error.message
                 == "The board \"\(CrossRepoReadTests.missingKey)\" cannot be read now. The warning BOARD_UNREADABLE of "
                 + "this call tells why. Correct the board, or read the current board."
-        )
-    }
-
-    @Test("UNREACHABLE_BOARD for a field that reaches other boards names the field and tells the caller to leave it out")
-    func unreachableBoardsMessage() {
-        let error = KanbanError.unreachableBoards(field: BoardStore.boardsField)
-        #expect(error.code == ViewerReachTests.unreachableCode)
-        #expect(
-            error.message
-                == "This client reaches only the board of the folder of its session, so the call cannot use boards, "
-                + "which reaches other boards. Leave out the board ref, or name the board of that folder, and then send "
-                + "the call again."
         )
     }
 

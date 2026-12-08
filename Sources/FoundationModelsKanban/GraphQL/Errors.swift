@@ -139,17 +139,6 @@ enum KanbanError: CodedError, Hashable {
     /// `BOARD_BUSY`: the log of the board changed during each commit attempt (plan.md §5.4).
     case boardBusy(attempts: Int)
 
-    /// `UNREACHABLE_BOARD`: a client that reaches only the board of the folder of the call named a different board
-    /// (``BoardReach/ownBoard``; EXTRAS-9 rule 4). The reference is the board ref as the call wrote it. The call gives
-    /// this error before it looks for the board, so the error is the same for a board that exists and for a board
-    /// that does not.
-    case unreachableBoard(reference: String)
-
-    /// `UNREACHABLE_BOARD`: a client that reaches only the board of the folder of the call used a field that reads or
-    /// changes other boards, for example `boards` or `collectBoards` (``BoardReach/ownBoard``; EXTRAS-9 rule 4). The
-    /// field is the name of that field or argument.
-    case unreachableBoards(field: String)
-
     /// `BOARD_UNREADABLE`: a field that must not give `null` (catalog contract: `Query.tasks` and `Query.searchTasks`)
     /// names a board that the call cannot read now, for example a related board whose log is broken. The warning
     /// `BOARD_UNREADABLE` of the same call tells the cause. The reference is the board ref as the call wrote it.
@@ -238,7 +227,6 @@ extension KanbanError {
         case .emptyComment: "EMPTY_COMMENT"
         case .noPreviousColumn: "NO_PREVIOUS_COLUMN"
         case .boardBusy: "BOARD_BUSY"
-        case .unreachableBoard, .unreachableBoards: "UNREACHABLE_BOARD"
         case .unreadableBoard: "BOARD_UNREADABLE"
         case .checklistItemNotFound: "NOT_FOUND"
         case .ambiguousChecklistItem: "AMBIGUOUS_ITEM"
@@ -359,15 +347,9 @@ extension KanbanError {
         case .boardBusy(let attempts):
             "The board changed during each of the \(attempts) commit attempts, so the call wrote nothing. "
                 + "Send the call again."
-        case .unreachableBoard(let reference):
-            "This client reaches only the board of the folder of its session, so the call cannot name the board "
-                + "\"\(reference)\". \(Self.ownBoardCorrection)"
         case .unreadableBoard(let reference):
             "The board \"\(reference)\" cannot be read now. The warning BOARD_UNREADABLE of this call tells why. Correct "
                 + "the board, or read the current board."
-        case .unreachableBoards(let field):
-            "This client reaches only the board of the folder of its session, so the call cannot use \(field), "
-                + "which reaches other boards. \(Self.ownBoardCorrection)"
         case .checklistItemNotFound(let task, let item, let items, let field):
             Self.checklistItemNotFoundMessage(task: task, item: item, items: items, field: field)
         case .ambiguousChecklistItem(let task, let item, let matches, let field):
@@ -390,10 +372,6 @@ extension KanbanError {
                 + "of before and after, or give two items that are next to each other, and then send the call again."
         }
     }
-
-    /// The correction for a call that reaches a board other than the board of the folder of its session.
-    static let ownBoardCorrection = "Leave out the board ref, or name the board of that folder, and then send the "
-        + "call again."
 
     /// The input field of the item ref of `updateChecklistItem` and `removeChecklistItem`: the field of a checklist
     /// item error that names no other field (divergence.md §30, §32).
@@ -468,7 +446,7 @@ extension KanbanError {
             .actorNotFound, .duplicateID, .columnNotEmpty, .notInTrash, .notPurgeable, .dependencyCycle, .tagRenameCycle, .nothingToUndo,
             .undoConflict, .page, .invalidTagName,
             .reservedTagName, .virtualTagName, .invalidSlug, .reservedSlug, .invalidOrdinal, .conflictingTagChange, .conflictingPlacement, .conflictingColumnPlacement, .missingColumnPlacement,
-            .staleWrite, .emptyComment, .noPreviousColumn, .boardBusy, .unreachableBoard, .unreachableBoards, .unreadableBoard,
+            .staleWrite, .emptyComment, .noPreviousColumn, .boardBusy, .unreadableBoard,
             .checklistItemNotFound, .ambiguousChecklistItem, .emptyChecklistItemText, .multilineChecklistItemText,
             .conflictingChecklistItemState, .conflictingChecklistPlacement:
             [:]

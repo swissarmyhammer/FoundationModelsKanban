@@ -480,7 +480,7 @@ struct KanbanGraphTests {
             operationName: "Page"
         )
         // A page size of 0 is not valid. So the error shows that the variable reached the operation.
-        #expect(try ViewerReachTests.errorCodes(of: response) == ["INVALID_PAGE_SIZE"], "\(response)")
+        #expect(try NameRewriteTests.errorCodes(of: response) == ["INVALID_PAGE_SIZE"], "\(response)")
     }
 
     @Test("A call that fails to read the key throws, and the next call runs and loads the board")

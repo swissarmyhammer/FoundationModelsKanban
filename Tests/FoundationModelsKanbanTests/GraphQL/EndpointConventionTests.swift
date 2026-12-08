@@ -54,9 +54,6 @@ struct EndpointConventionTests {
     /// The transaction of the error of a transaction whose board is not loaded.
     static let transaction = "01KTXN0001"
 
-    /// The field of the error of a field that reads other boards.
-    static let boardsField = "boards"
-
     /// One error of each case of ``KanbanError``: the cases of ``KanbanErrorTests``, and the cases that it does not
     /// list because they share a code.
     static let errors: [KanbanError] =
@@ -64,8 +61,6 @@ struct EndpointConventionTests {
             .nodesNotFound(type: .task, references: KanbanErrorTests.missingTaskRefs),
             .boardNotFound(reference: boardReference, searchRoots: []),
             .transactionBoardNotLoaded(transaction: transaction, board: boardReference),
-            .unreachableBoard(reference: boardReference),
-            .unreachableBoards(field: boardsField),
         ]
 
     /// Each code of a warning that the endpoint can give, in `extensions.warnings`.

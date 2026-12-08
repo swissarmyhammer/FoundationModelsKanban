@@ -1285,7 +1285,7 @@ struct AddUpdateTaskTests {
         let task = try Self.fixtureTask()
         let document = Self.mutation(of: Self.updateTask(task, with: TaskOperationTests.tagsInput(Self.addedTag)))
         let response = try await ColumnActorTests.respondWritingNothing(to: document, in: try TemporaryDirectory())
-        #expect(try ViewerReachTests.errorCodes(of: response) == ["GRAPHQL_VALIDATION_FAILED"], "\(response)")
+        #expect(try NameRewriteTests.errorCodes(of: response) == ["GRAPHQL_VALIDATION_FAILED"], "\(response)")
     }
     // MARK: - updateTask dependencies
 

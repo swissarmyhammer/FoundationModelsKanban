@@ -124,7 +124,7 @@ struct SingleItemFieldTests {
         let prefix = String(ReadinessFixture.first.prefix(Self.sharedTaskPrefixLength))
         let response = try await QueryFixture().respond(to: #"{ board { task(id: "\#(prefix)") { id } } }"#)
         #expect(response.hasPrefix(#"{"data":{"board":{"task":null}},"errors":["#), "\(response)")
-        #expect(try ViewerReachTests.errorCodes(of: response) == [Self.ambiguousIDCode])
+        #expect(try NameRewriteTests.errorCodes(of: response) == [Self.ambiguousIDCode])
     }
 
     /// Expects that a response has `null` at a path of keys in its `data` object, and no `errors` entry (EXTRAS-9

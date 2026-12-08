@@ -35,12 +35,12 @@ struct ViewerActorTests {
 
     // MARK: - Helpers
 
-    /// Gives a viewer of a device of the user with a person.
+    /// Gives a viewer of a client with a person.
     ///
     /// - Parameter person: The person.
     /// - Returns: The viewer.
     static func viewer(of person: GraphQLActor) -> GraphQLViewer {
-        GraphQLViewer(clientId: "mac", trust: .userDevice, actor: person)
+        GraphQLViewer(clientId: "mac", actor: person)
     }
 
     /// Makes an engine on a new empty repo.
@@ -177,7 +177,7 @@ struct ViewerActorTests {
     func viewerWithNoPersonWritesAsSessionActor() async throws {
         let directory = try TemporaryDirectory()
         let (graph, _) = try Self.makeGraph(in: directory)
-        let txn = try await Self.addTask(titled: "By the device", as: KanbanViewerFixture.userDevice, on: graph)
+        let txn = try await Self.addTask(titled: "By the device", as: KanbanEndpointTests.client, on: graph)
         let actor = try await Self.actorID(of: txn, on: graph)
         await graph.close()
         #expect(actor.hasSuffix("/actor/\(Self.agentSlug)"))

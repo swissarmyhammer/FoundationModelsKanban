@@ -337,7 +337,7 @@ struct TaskTimelineTests {
             selecting: Self.pageSelection,
             on: fixture.graph
         )
-        #expect(try ViewerReachTests.errorCodes(of: response) == ["INVALID_CURSOR"], "\(response)")
+        #expect(try NameRewriteTests.errorCodes(of: response) == ["INVALID_CURSOR"], "\(response)")
     }
 
     @Test("timeline(first:) with a negative value gives INVALID_PAGE_SIZE")
@@ -350,7 +350,7 @@ struct TaskTimelineTests {
             selecting: Self.pageSelection,
             on: fixture.graph
         )
-        #expect(try ViewerReachTests.errorCodes(of: response) == ["INVALID_PAGE_SIZE"], "\(response)")
+        #expect(try NameRewriteTests.errorCodes(of: response) == ["INVALID_PAGE_SIZE"], "\(response)")
     }
 
     // MARK: - Reads

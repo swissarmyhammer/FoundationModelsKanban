@@ -180,7 +180,7 @@ struct KanbanToolTests {
     )
     func variablesReachDocument(variables: String) async throws {
         let response = try await Self.call(query: Self.requiredPageQuery, variables: variables)
-        #expect(try ViewerReachTests.errorCodes(of: response) == Self.zeroPageCodes, "\(response)")
+        #expect(try NameRewriteTests.errorCodes(of: response) == Self.zeroPageCodes, "\(response)")
     }
 
     @Test(
@@ -189,7 +189,7 @@ struct KanbanToolTests {
     )
     func noVariables(variables: String?) async throws {
         let response = try await Self.call(query: Self.defaultPageQuery, variables: variables)
-        #expect(try ViewerReachTests.errorCodes(of: response) == Self.zeroPageCodes, "\(response)")
+        #expect(try NameRewriteTests.errorCodes(of: response) == Self.zeroPageCodes, "\(response)")
     }
 
     @Test("A string that is not a JSON object gives INVALID_VARIABLES with the two correct forms")

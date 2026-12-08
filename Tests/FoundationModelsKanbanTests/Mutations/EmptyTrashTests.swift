@@ -472,7 +472,7 @@ struct EmptyTrashTests {
         _ = try await CommentTests.run(Self.emptyTrashField, on: fixture.graph)
         let txn = try await SubscriptionTests.latestTxn(on: fixture.graph)
         let response = try await CommentTests.run(#"undoChange(input: { txn: "\#(txn)" }) { txn }"#, on: fixture.graph)
-        #expect(try ViewerReachTests.errorCodes(of: response) == ["NOTHING_TO_UNDO"], "\(response)")
+        #expect(try NameRewriteTests.errorCodes(of: response) == ["NOTHING_TO_UNDO"], "\(response)")
     }
 
     @Test("undoChange with no txn after emptyTrash does not reverse a transaction before it")
@@ -481,7 +481,7 @@ struct EmptyTrashTests {
         let fixture = try await Self.trashedFixture(in: directory)
         _ = try await CommentTests.run(Self.emptyTrashField, on: fixture.graph)
         let response = try await CommentTests.run("undoChange(input: {}) { txn }", on: fixture.graph)
-        #expect(try ViewerReachTests.errorCodes(of: response) == ["NOTHING_TO_UNDO"], "\(response)")
+        #expect(try NameRewriteTests.errorCodes(of: response) == ["NOTHING_TO_UNDO"], "\(response)")
     }
 
     // MARK: - Unknown, other-board, and repeated ids

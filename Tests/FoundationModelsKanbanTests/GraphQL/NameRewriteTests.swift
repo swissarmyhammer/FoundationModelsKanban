@@ -93,6 +93,17 @@ struct NameRewriteTests {
         try #require(KanbanGraphTests.object(of: response)["errors"] as? [[String: Any]])
     }
 
+    /// Gives the `extensions.code` of each error of a response.
+    ///
+    /// - Parameter response: The response JSON text.
+    /// - Returns: The codes, in the order of the errors.
+    /// - Throws: An error when the response has no `errors` list.
+    static func errorCodes(of response: String) throws -> [String] {
+        try errors(of: response).compactMap { error in
+            (error["extensions"] as? [String: Any])?["code"] as? String
+        }
+    }
+
     /// Gives the message of the first error of a response.
     ///
     /// - Parameter response: The response JSON text.

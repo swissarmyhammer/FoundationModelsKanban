@@ -239,6 +239,6 @@ struct QueryResolverTests {
         )
         #expect(response.hasPrefix(#"{"data":{"board":{"tasks":null}},"errors":["#))
         #expect(response.contains(#""path":["board","tasks"]"#))
-        #expect(try ViewerReachTests.errorCodes(of: response) == ["INVALID_CURSOR"])
+        #expect(try NameRewriteTests.errorCodes(of: response) == ["INVALID_CURSOR"])
     }
 }

@@ -24,9 +24,12 @@ struct KanbanEndpointTests {
     /// A subscription that cannot start: its filter does not parse, so its stream has one response with the error.
     static let failingSubscription = #"subscription { changes(filter: "&&") { txn } }"#
 
-    /// The viewers of the user: no viewer, and the device of the user. Each one sees and edits all boards, so a call
-    /// through the endpoint with either one gives the same JSON as the direct call.
-    static let userViewers: [GraphQLViewer?] = [nil, KanbanViewerFixture.userDevice]
+    /// A client with a valid token. A valid token has full access.
+    static let client = GraphQLViewer(clientId: "mac")
+
+    /// The viewers: no viewer, and ``client``. Each one sees and edits all boards, so a call through the endpoint with
+    /// either one gives the same JSON as the direct call.
+    static let viewers: [GraphQLViewer?] = [nil, client]
 
     // MARK: - Tool
 
@@ -67,8 +70,8 @@ struct KanbanEndpointTests {
     // MARK: - Execute and subscribe
 
     @Test(
-        "execute through the protocol gives the same JSON as the direct call, for each viewer of the user",
-        arguments: userViewers
+        "execute through the protocol gives the same JSON as the direct call, for each viewer",
+        arguments: viewers
     )
     func executeMatchesDirectCall(viewer: GraphQLViewer?) async throws {
         let directory = try TemporaryDirectory()
@@ -87,8 +90,8 @@ struct KanbanEndpointTests {
     }
 
     @Test(
-        "subscribe through the protocol gives the same change as the direct call, for each viewer of the user",
-        arguments: userViewers
+        "subscribe through the protocol gives the same change as the direct call, for each viewer",
+        arguments: viewers
     )
     func subscribeMatchesDirectCall(viewer: GraphQLViewer?) async throws {
         let directory = try TemporaryDirectory()
@@ -111,8 +114,8 @@ struct KanbanEndpointTests {
     }
 
     @Test(
-        "subscribe of a document that fails gives the error stream of the direct call, for each viewer of the user",
-        arguments: userViewers
+        "subscribe of a document that fails gives the error stream of the direct call, for each viewer",
+        arguments: viewers
     )
     func failingSubscribeMatchesDirectCall(viewer: GraphQLViewer?) async throws {
         let directory = try TemporaryDirectory()
