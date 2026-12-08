@@ -248,10 +248,10 @@ extension SchemaDescription {
 
     /// The `Mutation.addTag` field.
     static let addTag = """
-        Makes a tag. When the board has a tag with the key of the name, or with the id, the call writes no name, \
-        color, or body: it follows the \
-        rename redirect, gives the tag at the end of the rename chain, and puts that tag back when it is in the \
-        Trash.
+        Makes a tag. When the board has the tag that the id names, or, with no id, a tag with the key of the name, \
+        the call writes no name, color, or body: it follows the rename redirect, gives the tag at the end of the \
+        rename chain, and puts that tag back when it is in the Trash. An id that names no tag, with a name whose key \
+        a tag has, gives DUPLICATE_ID.
         """
 
     /// The `Mutation.updateTag` field.
@@ -320,8 +320,9 @@ extension SchemaDescription {
 
     /// The tag forms of a list of tags in an `input` type.
     static let tagForms = """
-        Each tag is a tag name, the stored form tag/<id>, or a tag URI. Two names with the same key are one tag: \
-        letter case does not count, and a space, - and _ are the same.
+        Each tag is an id, a tag name, the stored form tag/<id>, or a tag URI. A text that is the id of a tag names \
+        that tag. Two names with the same key are one tag: letter case does not count, and a space, - and _ are the \
+        same.
         """
 
     // MARK: - Board input
@@ -741,7 +742,8 @@ extension SchemaDescription {
     /// The `id` field of `AddTagInput`.
     static let newTagID = """
         The id of the tag: a full URI, the stored form tag/<id>, or a text. A tag with that id is the tag; else the \
-        tag with the key of the text. No id gives the tag with the key of the name field. A new tag gets the key as \
+        tag with the key of the text. When no tag has the id, a name whose key a tag has gives DUPLICATE_ID. No id \
+        gives the tag with the key of the name field. A new tag gets the key as \
         its id, with each character other than a-z, 0-9 and - percent-encoded: c++ gives c%2B%2B. When a tag with \
         a different key has that id, the new tag gets the first free suffix, for example c~2.
         """

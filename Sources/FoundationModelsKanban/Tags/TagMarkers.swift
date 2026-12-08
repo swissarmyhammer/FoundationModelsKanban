@@ -21,9 +21,8 @@ private struct BodyMarker {
 /// markers name the same tag when they have the same key (`TagKey.normalized(_:)`): `#needs_review` and
 /// `#Needs-Review` are one tag.
 ///
-/// A marker in a fence line, in a fenced code block, in a heading line, or in inline code is not a tag
-/// (``MarkdownCode``). The start and the end of a part of a line that is not inline code are a start and an end of
-/// the text of the marker rule.
+/// A marker in a fence line, in a fenced code block, or in a heading line is not a tag (``MarkdownCode``). The marker
+/// rule reads each other line whole, and a marker that touches inline code is not a tag.
 enum TagMarkers {
     /// The space that a remove takes away together with the marker, so that the text keeps no double space.
     static let adjacentSpace: Unicode.Scalar = " "
@@ -61,51 +60,37 @@ enum TagMarkers {
 // MARK: - Find
 
 extension TagMarkers {
-    /// Finds each marker in the text of one line that counts as a tag.
+    /// Finds each marker in the text of one line that counts as a tag. The marker rule of FoundationModelsExtras
+    /// (`TagMarker.markers(in:)`) reads the whole line, and then each marker that touches inline code is dropped: a
+    /// marker counts only when its range is in one part of the line that is not inline code
+    /// (``MarkdownCode/proseRanges(inLine:)``).
     ///
     /// - Parameter text: The text of the line, without its line break.
-    /// - Returns: The markers, in text order. A marker in inline code, and a marker whose tag has no key, are not in
-    ///   the result.
+    /// - Returns: The markers, in text order. A marker that touches inline code, and a marker whose tag has no key,
+    ///   are not in the result.
     private static func markers(inLine text: Substring) -> [BodyMarker] {
-        MarkdownCode.proseRanges(inLine: text).flatMap { range in
-            markers(inProse: range, of: text)
-        }
-    }
-
-    /// Finds each marker in one part of a line that is not in inline code, with the marker rule of
-    /// FoundationModelsExtras (`TagMarker.markers(in:)`).
-    ///
-    /// - Parameters:
-    ///   - range: The range of the part in the line.
-    ///   - text: The text of the line.
-    /// - Returns: The markers, in text order, with their ranges in the line.
-    private static func markers(inProse range: Range<String.Index>, of text: Substring) -> [BodyMarker] {
-        let part = String(text[range])
-        return TagMarker.markers(in: part).compactMap { marker in
-            guard let key = marker.key else {
+        let line = String(text)
+        let prose = MarkdownCode.proseRanges(inLine: text)
+        return TagMarker.markers(in: line).compactMap { marker in
+            let lower = index(of: marker.range.lowerBound, in: line, of: text)
+            let upper = index(of: marker.range.upperBound, in: line, of: text)
+            let isProse = prose.contains { part in part.lowerBound <= lower && upper <= part.upperBound }
+            guard let key = marker.key, isProse else {
                 return nil
             }
-            let lower = index(of: marker.range.lowerBound, in: part, from: range.lowerBound, of: text)
-            let upper = index(of: marker.range.upperBound, in: part, from: range.lowerBound, of: text)
             return BodyMarker(range: lower..<upper, key: key)
         }
     }
 
-    /// Gives the index in a line of an index in a copy of a part of the line.
+    /// Gives the index in a line of an index in a copy of the line.
     ///
     /// - Parameters:
-    ///   - partIndex: The index in the copy of the part.
-    ///   - part: The copy of the part.
-    ///   - start: The index of the start of the part in the line.
+    ///   - copyIndex: The index in the copy of the line.
+    ///   - copy: The copy of the line.
     ///   - text: The text of the line.
     /// - Returns: The index in the line.
-    private static func index(
-        of partIndex: String.Index,
-        in part: String,
-        from start: String.Index,
-        of text: Substring
-    ) -> String.Index {
-        text.utf8.index(start, offsetBy: part.utf8.distance(from: part.startIndex, to: partIndex))
+    private static func index(of copyIndex: String.Index, in copy: String, of text: Substring) -> String.Index {
+        text.utf8.index(text.startIndex, offsetBy: copy.utf8.distance(from: copy.startIndex, to: copyIndex))
     }
 }
 

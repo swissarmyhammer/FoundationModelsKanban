@@ -298,8 +298,9 @@ extension KanbanError {
         case .reservedTagName:
             "\(Self.reservedSlugProblem(for: .tag)) \(Self.tagNameCorrection)"
         case .virtualTagName(let tag):
-            "The tag key \"\(tag.rawValue.lowercased())\" is the key of the virtual tag \(tag.rawValue), and the filter "
-                + "#\(tag.rawValue) matches only the virtual tag, so a tag cannot have it. "
+            "The tag key \"\(TagKey.normalized(tag.rawValue) ?? tag.rawValue)\" is the key of the virtual tag "
+                + "\(tag.rawValue), and the filter #\(tag.rawValue) matches only the virtual tag, so a tag cannot "
+                + "have it. "
                 + Self.tagNameCorrection
         case .invalidSlug(let name):
             "The name \"\(name)\" gives an empty slug. \(Self.emptySlugCorrection)"

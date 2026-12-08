@@ -31,24 +31,24 @@ struct TagCompareRuleTests {
 
     @Test("Bug Fix, bug-fix and bug_fix give one tag key")
     func separatorsAreEqual() throws {
-        let keys = try ["Bug Fix", "bug-fix", "bug_fix"].map { name in try TagName(normalizing: name).key }
+        let keys = try ["Bug Fix", "bug-fix", "bug_fix"].map(TagMarkersTests.key(of:))
         #expect(Set(keys) == ["bug-fix"])
     }
 
     @Test("c++, c# and c give three tag keys, and the old slug rule gave one")
     func otherCharactersStay() throws {
-        let keys = try ["c++", "c#", "c"].map { name in try TagName(normalizing: name).key }
+        let keys = try ["c++", "c#", "c"].map(TagMarkersTests.key(of:))
         #expect(keys == ["c++", "c#", "c"])
     }
 
     @Test("straße and STRASSE give one tag key, and the old slug rule gave two")
     func caseFoldingIsFull() throws {
-        #expect(try TagName(normalizing: "straße").key == TagName(normalizing: "STRASSE").key)
+        #expect(try TagMarkersTests.key(of: "straße") == TagMarkersTests.key(of: "STRASSE"))
     }
 
     @Test("A name with no ASCII letter is a tag, and the old slug rule refused it")
     func lettersThatAreNotASCIIStay() throws {
-        #expect(try TagName(normalizing: "日本").key == "日本")
+        #expect(try TagMarkersTests.key(of: "日本") == "日本")
     }
 
     // MARK: - Ids
@@ -74,6 +74,35 @@ struct TagCompareRuleTests {
     func oldTagIsFoundByTheKeyOfItsName() {
         let graph = Self.graph(withTags: [(Self.oldCSharpID, Self.cSharpName)])
         #expect(graph.tagRef(forKey: "c#") == .tag(slug: Self.oldCSharpID))
+    }
+
+    // MARK: - Refs
+
+    /// Each tag of the ref tests: old ids whose names have other keys, and a suffix id.
+    static let refTags: [(id: String, name: String)] = [
+        (oldCSharpID, cSharpName),
+        ("bug", "Defect"),
+        ("area-backend", "area/backend"),
+        ("c~2", "c"),
+    ]
+
+    /// Gives a resolver of a graph with the tags of ``refTags``.
+    ///
+    /// - Returns: The resolver.
+    static func refResolver() -> RefResolver {
+        RefResolver(graph: graph(withTags: refTags), boardKey: KanbanGraphTests.boardKey.description)
+    }
+
+    @Test("A bare id names the tag with that exact id first", arguments: refTags.map(\.id))
+    func bareIDNamesItsTag(id: String) throws {
+        let resolver = Self.refResolver()
+        #expect(try resolver.storedRef(for: id, ofType: .tag) == .local(.tag(slug: id)))
+    }
+
+    @Test("A name that is no id names the tag of its key")
+    func nameNamesTheTagOfItsKey() throws {
+        let resolver = Self.refResolver()
+        #expect(try resolver.storedRef(for: "DEFECT", ofType: .tag) == .local(.tag(slug: "bug")))
     }
 
     // MARK: - Markers
@@ -123,5 +152,34 @@ struct TagCompareRuleEndpointTests {
         )
         let tag = AddUpdateTaskTests.idJSON(of: .tag(slug: "c%2B%2B"))
         #expect(KanbanGraphTests.withoutTransaction(response) == #"{"data":{"addTag":\#(tag)}}"#)
+    }
+
+    @Test("addTag with an id that no tag has and a name whose key a tag has gives DUPLICATE_ID and writes nothing")
+    func idWithNameOfAnotherTagIsRefused() async throws {
+        let error = try await ColumnActorTests.failure(
+            of: AddUpdateTaskTests.mutation(of: #"addTag(input: { id: "defect", name: "BUG" }) { id }"#),
+            after: AddUpdateTaskTests.mutation(of: #"addTag(input: { name: "Bug" }) { id }"#),
+            in: try TemporaryDirectory()
+        )
+        #expect(error == .duplicateID(type: .tag, id: "bug"))
+    }
+
+    @Test("tagTask with the suffix id c~2 adds that tag and makes no new tag")
+    func tagTaskWithSuffixIDFindsTheTag() async throws {
+        let directory = try TemporaryDirectory()
+        let fixture = try ColumnActorTests.makeFixtureGraph(in: directory)
+        let setup = AddUpdateTaskTests.mutation(
+            of: #"a: addTag(input: { id: "c", name: "C#" }) { id }"#,
+            #"b: addTag(input: { name: "c" }) { id }"#
+        )
+        _ = try await KanbanGraphTests.execute(setup, on: fixture.graph)
+        let field = ReservedSlugTests.Refusal.tagTask.field(on: fixture.task, naming: "c~2")
+        _ = try await KanbanGraphTests.execute(AddUpdateTaskTests.mutation(of: field), on: fixture.graph)
+        let response = try await KanbanGraphTests.execute(
+            "{ board { tags { name } tasks { items { tags { name } } } } }",
+            on: fixture.graph
+        )
+        let tasks = #"{"items":[{"tags":[{"name":"c"}]}]}"#
+        #expect(response == #"{"data":{"board":{"tags":[{"name":"C#"},{"name":"c"}],"tasks":\#(tasks)}}}"#)
     }
 }

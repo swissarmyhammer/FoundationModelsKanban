@@ -224,7 +224,7 @@ return { titles, prefix: prefix.errors[0].extensions.code };
 - Two tasks can have the same short id or the same title slug. Then the ref names the first match: a live task before a task in the Trash, then the lowest ULID. The response gives a warning.
 - A ULID prefix that two or more tasks have gives `AMBIGUOUS_ID`. The message lists the matching ids. Send the full id.
 - A column or an actor ref is its slug or its name, for example `doing` or `Doing`.
-- A tag ref is its name or its id. Two names with the same key are one tag: `Bug Fix`, `bug_fix` and `bug-fix` name one tag, and `c++`, `c#` and `c` are three tags.
+- A tag ref is its id or its name. The exact id wins: `c~2` names the tag with that id. Two names with the same key are one tag: `Bug Fix`, `bug_fix` and `bug-fix` name one tag, and `c++`, `c#` and `c` are three tags.
 
 ## Dependencies
 
@@ -356,6 +356,7 @@ On a board:
 - An id is a URI, a ULID, a short id, or a slug. The slug of a task title is also an id, for example `^fix-the-login-bug`. A shared short id or title slug matches each task that has it.
 - A virtual tag is a tag: `#READY`.
 - A tag matches by its key: letter case does not count, and a space, `-` and `_` are the same, so `#needs_review` and `#Needs-Review` find one tag. Each other character stays: `#c++`, `#c#` and `#c` are three tags.
+- An old board is not migrated. An old `#marker` or filter whose key changed no longer finds its tag, and the task loses that tag: `#c` for the tag `C#`, `#area-backend` for `area/backend`, and `#v2` for a body with `#v2.0`.
 - `type` is the node type: `type:task`, `type:column`, `type:tag`, `type:actor`, `type:comment`, or `type:board`. Use it with `history`.
 - `searchTasks` ranks, and a plain word of its `query` only ranks there. A `filter` tests each item, so the text must have each plain word; this is also true for the `filter` of `searchTasks`. Thus `tasks` and `searchTasks` can give different tasks for the same words.
 - A list with no filter gives each task that is not in the Trash, also the done tasks. Use `!#DONE` for the open tasks. `is:trashed` lists the Trash.

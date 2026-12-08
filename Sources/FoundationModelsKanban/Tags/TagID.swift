@@ -10,17 +10,8 @@ import FoundationModelsExtras
 /// the key of its name (``Graph/tagRef(forKey:)``). A new tag whose id an old tag with a different key has gets the
 /// first free suffix: `c~2`, then `c~3`.
 enum TagID {
-    /// The UTF-8 bytes that an id keeps as they are: the lowercase ASCII letters, the ASCII digits, and `-`.
-    static let keptBytes = Set("abcdefghijklmnopqrstuvwxyz0123456789-".utf8)
-
-    /// The character before each byte that the id percent-encodes.
-    static let percentSign = "%"
-
-    /// The radix of a percent-encoded byte.
-    static let hexRadix = 16
-
-    /// The number of hex digits of a percent-encoded byte.
-    static let hexDigitCount = 2
+    /// The characters that an id keeps as they are: the lowercase ASCII letters, the ASCII digits, and `-`.
+    static let keptCharacters = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyz0123456789-")
 
     /// The character between an id and its suffix, for example `~` in `c~2`.
     static let suffixSeparator: Character = "~"
@@ -28,15 +19,14 @@ enum TagID {
     /// The first suffix that a new tag gets when another tag has its id.
     static let firstSuffix = 2
 
-    /// Gives the id of a new tag from its key.
+    /// Gives the id of a new tag from its key, with the percent-encoding of Foundation
+    /// (`addingPercentEncoding(withAllowedCharacters:)`): each UTF-8 byte of a character other than
+    /// ``keptCharacters`` becomes `%` and two uppercase hex digits.
     ///
     /// - Parameter key: The key of the tag, for example `c++`.
-    /// - Returns: The id, for example `c%2B%2B`.
+    /// - Returns: The id, for example `c%2B%2B`. A key that Foundation cannot encode stays as it is.
     static func id(forKey key: String) -> String {
-        key.utf8.map { byte in
-            keptBytes.contains(byte) ? String(Unicode.Scalar(byte)) : percentEncoded(byte)
-        }
-        .joined()
+        key.addingPercentEncoding(withAllowedCharacters: keptCharacters) ?? key
     }
 
     /// Gives the text that an id names: the id with its percent-encoding decoded, the inverse of ``id(forKey:)``. An
@@ -57,15 +47,6 @@ enum TagID {
     static func id(_ id: String, withSuffix suffix: Int) -> String {
         "\(id)\(suffixSeparator)\(suffix)"
     }
-
-    /// Gives the percent-encoded form of one byte: `%` and two uppercase hex digits.
-    ///
-    /// - Parameter byte: The byte.
-    /// - Returns: The encoded byte, for example `%2B` for `+`.
-    private static func percentEncoded(_ byte: UInt8) -> String {
-        let hex = String(byte, radix: hexRadix, uppercase: true)
-        return percentSign + String(repeating: "0", count: hexDigitCount - hex.count) + hex
-    }
 }
 
 extension Graph {
@@ -77,15 +58,17 @@ extension Graph {
         tagSlots(withKey: key).first
     }
 
-    /// Gives the slot of the tag that an id names: the tag with the id, else the tag with the key of the text of the
-    /// id (``TagID/name(ofID:)``). Thus an id names its own tag, also an old tag whose id is not the id of its key.
+    /// Gives the slot of the tag that a ref text names: the tag with that exact id first, so an old id (`c` of `C#`)
+    /// and a suffix id (`c~2`) name their own tag. Else the tag of the key of the text as a name (``tagSlot(forKey:)``),
+    /// and last the tag of the key of the text as an id with its percent-encoding decoded (``TagID/name(ofID:)``), so
+    /// `c%2B%2B` names the tag `c++` also when its id is not that text.
     ///
-    /// - Parameter id: The id, for example `c%2B%2B`.
-    /// - Returns: The slot, or `nil` when no tag has the id or the key.
-    func tagSlot(forID id: String) -> Int? {
-        let ref = LocalRef.tag(slug: id)
+    /// - Parameter text: The ref text: an id, or a tag name, for example `c~2`, `Bug Fix` or `c%2B%2B`.
+    /// - Returns: The slot, or `nil` when no tag has the id or either key.
+    func tagSlot(forReference text: String) -> Int? {
+        let ref = LocalRef.tag(slug: text)
         guard hasNode(ref) else {
-            return TagKey.normalized(TagID.name(ofID: id)).flatMap(tagSlot(forKey:))
+            return [text, TagID.name(ofID: text)].lazy.compactMap(TagKey.normalized).compactMap(tagSlot(forKey:)).first
         }
         return slot(for: ref)
     }
@@ -121,13 +104,24 @@ extension Graph {
     /// Gives the id of the tag that an id input of a mutation names: the id itself when the graph has a tag with it,
     /// else the id of the tag of the key of the text of the id (``tagID(forKey:)``).
     ///
-    /// - Parameter id: The id as the input gives it, for example `Bug Fix` or `c%2B%2B`.
+    /// The input can also give a name. A name whose key a tag of the graph has, when no tag has the id, would make a
+    /// second tag with that key. Thus it gives ``KanbanError/duplicateID(type:id:)`` with the id of that tag, the same
+    /// as a column or an actor whose slug a node has.
+    ///
+    /// - Parameters:
+    ///   - id: The id as the input gives it, for example `Bug Fix` or `c%2B%2B`.
+    ///   - name: The tag name that the input gives, or `nil` when it gives none.
     /// - Returns: The id of the tag.
-    /// - Throws: ``KanbanError/invalidTagName(name:)`` when the graph has no tag with the id, and the text of the id
-    ///   has no key.
-    func tagID(forID id: String) throws(KanbanError) -> String {
+    /// - Throws: ``KanbanError/duplicateID(type:id:)`` when no tag has the id and a tag, live or in the Trash, has the
+    ///   key of the name. ``KanbanError/invalidTagName(name:)`` when no tag has the id, and the text of the id has no
+    ///   key.
+    func tagID(forID id: String, named name: TagName?) throws(KanbanError) -> String {
         guard !hasNode(.tag(slug: id)) else {
             return id
+        }
+        let owner = name.flatMap { name in tagSlot(forKey: name.key) }.flatMap { slot in node(at: slot, as: TagNode.self) }
+        if let owner {
+            throw .duplicateID(type: .tag, id: owner.slug)
         }
         return tagID(forKey: try TagName(normalizing: TagID.name(ofID: id)).key)
     }

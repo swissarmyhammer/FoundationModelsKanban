@@ -82,10 +82,8 @@ struct TagSlugTests {
 
     @Test("Bug and bug give the same tag key")
     func tagKeyIgnoresCase() throws {
-        let upper = try TagName(normalizing: "Bug")
-        let lower = try TagName(normalizing: "bug")
-        #expect(upper.key == lower.key)
-        #expect(upper.key == "bug")
+        #expect(try TagMarkersTests.key(of: "Bug") == TagMarkersTests.key(of: "bug"))
+        #expect(try TagMarkersTests.key(of: "Bug") == "bug")
     }
 
     @Test("The tag name keeps its case")
@@ -119,6 +117,6 @@ struct TagSlugTests {
         arguments: namesWithKeyAndNoSlug
     )
     func tagNameWithoutASCIIHasKey(raw: String, expected: String) throws {
-        #expect(try TagName(normalizing: raw).key == expected)
+        #expect(try TagMarkersTests.key(of: raw) == expected)
     }
 }

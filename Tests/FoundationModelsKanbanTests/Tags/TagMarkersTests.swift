@@ -70,6 +70,10 @@ struct TagMarkersTests {
         // The old parse found no marker in `#_needs`, and stopped `#a_#b` at the second `#`.
         ("#_needs", [underscoreMarkerHead]),
         ("#a_#b", ["a-#b"]),
+        // The marker rule reads the whole line: a `#` after a backtick starts no marker, and a marker that runs into
+        // inline code is not a tag. The old parse gave `bug` for each.
+        ("x`y`#bug", []),
+        ("#bug`x`", []),
     ]
 
     /// Each remove of a tag from a body: the tag name, the body, and the body after the remove.

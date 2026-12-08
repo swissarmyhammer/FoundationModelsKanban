@@ -1196,7 +1196,7 @@ input AddTaskInput {
   assignees: [ID!]
 
   """
-  The tags of the task. Each tag is a tag name, the stored form tag/<id>, or a tag URI. Two names with the same key are one tag: letter case does not count, and a space, - and _ are the same. A tag that the board does not have is made.
+  The tags of the task. Each tag is an id, a tag name, the stored form tag/<id>, or a tag URI. A text that is the id of a tag names that tag. Two names with the same key are one tag: letter case does not count, and a space, - and _ are the same. A tag that the board does not have is made.
   """
   tags: [String!]
 
@@ -1237,12 +1237,12 @@ input UpdateTaskInput {
   assignees: [ID!]
 
   """
-  The tags to add to the task, the same as tagTask. The other tags of the task do not change. A tag cannot also be in removeTags. Each tag is a tag name, the stored form tag/<id>, or a tag URI. Two names with the same key are one tag: letter case does not count, and a space, - and _ are the same.
+  The tags to add to the task, the same as tagTask. The other tags of the task do not change. A tag cannot also be in removeTags. Each tag is an id, a tag name, the stored form tag/<id>, or a tag URI. A text that is the id of a tag names that tag. Two names with the same key are one tag: letter case does not count, and a space, - and _ are the same.
   """
   addTags: [String!]
 
   """
-  The tags to remove from the task, the same as untagTask: also their #markers in the body. The other tags of the task do not change. Each tag is a tag name, the stored form tag/<id>, or a tag URI. Two names with the same key are one tag: letter case does not count, and a space, - and _ are the same.
+  The tags to remove from the task, the same as untagTask: also their #markers in the body. The other tags of the task do not change. Each tag is an id, a tag name, the stored form tag/<id>, or a tag URI. A text that is the id of a tag names that tag. Two names with the same key are one tag: letter case does not count, and a space, - and _ are the same.
   """
   removeTags: [String!]
 
@@ -1334,7 +1334,7 @@ input TagTaskInput {
   id: ID!
 
   """
-  The tags to add or to remove. Each tag is a tag name, the stored form tag/<id>, or a tag URI. Two names with the same key are one tag: letter case does not count, and a space, - and _ are the same.
+  The tags to add or to remove. Each tag is an id, a tag name, the stored form tag/<id>, or a tag URI. A text that is the id of a tag names that tag. Two names with the same key are one tag: letter case does not count, and a space, - and _ are the same.
   """
   tags: [String!]!
 }
@@ -1345,7 +1345,7 @@ input UntagTaskInput {
   id: ID!
 
   """
-  The tags to add or to remove. Each tag is a tag name, the stored form tag/<id>, or a tag URI. Two names with the same key are one tag: letter case does not count, and a space, - and _ are the same.
+  The tags to add or to remove. Each tag is an id, a tag name, the stored form tag/<id>, or a tag URI. A text that is the id of a tag names that tag. Two names with the same key are one tag: letter case does not count, and a space, - and _ are the same.
   """
   tags: [String!]!
 }
@@ -1610,7 +1610,7 @@ input RejectTaskInput {
 """The fields of addTag. The input gives an id, a name, or both."""
 input AddTagInput {
   """
-  The id of the tag: a full URI, the stored form tag/<id>, or a text. A tag with that id is the tag; else the tag with the key of the text. No id gives the tag with the key of the name field. A new tag gets the key as its id, with each character other than a-z, 0-9 and - percent-encoded: c++ gives c%2B%2B. When a tag with a different key has that id, the new tag gets the first free suffix, for example c~2.
+  The id of the tag: a full URI, the stored form tag/<id>, or a text. A tag with that id is the tag; else the tag with the key of the text. When no tag has the id, a name whose key a tag has gives DUPLICATE_ID. No id gives the tag with the key of the name field. A new tag gets the key as its id, with each character other than a-z, 0-9 and - percent-encoded: c++ gives c%2B%2B. When a tag with a different key has that id, the new tag gets the first free suffix, for example c~2.
   """
   id: ID
 
@@ -2298,7 +2298,7 @@ type Mutation {
   ): Task
 
   """
-  Makes a tag. When the board has a tag with the key of the name, or with the id, the call writes no name, color, or body: it follows the rename redirect, gives the tag at the end of the rename chain, and puts that tag back when it is in the Trash.
+  Makes a tag. When the board has the tag that the id names, or, with no id, a tag with the key of the name, the call writes no name, color, or body: it follows the rename redirect, gives the tag at the end of the rename chain, and puts that tag back when it is in the Trash. An id that names no tag, with a name whose key a tag has, gives DUPLICATE_ID.
   """
   addTag(
     """

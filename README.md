@@ -506,7 +506,15 @@ is the one definition of the syntax. These are the facts of a board:
 - The id of a new tag is the key of its name, with each character other than
   `a-z`, `0-9` and `-` percent-encoded: the tag `c++` has the id `c%2B%2B`, in
   its URI and in its file name. A tag keeps its id, and a name finds the tag by
-  its key.
+  its key. A ref finds the tag with that exact id first, so an old id (`c` of
+  `C#`) and a suffix id (`c~2`) still name their tag.
+- There is no migration of an old board. A `#marker` in a body and a `#tag` in
+  a filter find a tag only by its key. So an old marker or filter whose key
+  changed no longer finds its tag, and the task loses that tag at read time:
+  `#c` for the tag `C#`, `#bug` for a tag `Defect` with the id `bug`,
+  `#area-backend` for `area/backend`, and `#v2` for a body with `#v2.0` (now
+  the tag `v2.0`). The same is true for `#emoji🎉` (it was `emoji`) and
+  `#a_#b` (it was `a`).
 - A task refers to its column, its assignees, its tags, its comments, and the
   tasks that it depends on. Thus `@alice` gives the tasks of `alice`, `@todo`
   or `column:todo` the tasks of a column, and `@fix-login-bug` the tasks that
