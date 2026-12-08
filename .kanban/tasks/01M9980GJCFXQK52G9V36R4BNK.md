@@ -179,6 +179,19 @@ comments:
   id: 01m99npvdfwjp7p865jfrzp089
   text: 'Extras K1 is on main at 97e4e5f (foundationmodelsextras-4c, 2026-12-08). It has `makeCatalog(…, trash: true)`, the column `.trash`, and `emptyTrash(input: EmptyTrashInput)` with `ids` (alias `id`). The check now reads the aliases of a stated verb. Lane F (^k2df97n) takes it: the pin, the trash verbs from `makeCatalog`, and the filter removed. T2 builds `emptyTrash` on it after lane F.'
   timestamp: 2026-12-08T01:53:50.511790+00:00
+- actor: claude-code
+  id: 01m99x01g54bbsw87a2wv2jvq8
+  text: |-
+    T2 picked up (worktree FoundationModelsKanban-lanes/T2, branch lane/T2 from 5c4db1b). Research:
+    - Log line = one Event (a `patch` request). The purge record is a board event `add: { purged: [local refs] }` in board.jsonl (a set-valued board property, the same form as `boardIds`), ops ["emptyTrash"].
+    - A file removal is new in the commit path (append-only today). Order under the lock: append the purge record (fsync), then remove the files. A crash between the two leaves files of purged ids: "purged wins" reads them as purged.
+    - `IncompleteTransactions` holds a transaction when a named file has no line of it. After a purge, a transaction that wrote a purged file and a live file would be held and the live node would go back. So a purged ref counts as complete in that check.
+    - Undo: `collectBoards` is already "final" (never reversed, and an undo with no txn stops at it). emptyTrash takes the same rule.
+    - Readiness: today `liveDependencies` drops trashed targets, so a trashed dependency is not listed and does not block. Design E: list it, do not block. A purged target has no node, so it is already unresolved; it must not block.
+    - `Change.removed` = ids of TRASHED updates. A purged node has no node after the batch, so it gets no NodeUpdate. The purge ids come from the board event.
+    - The shared table (K1) gives `arguments["Mutation.emptyTrash"]["ids"] = ["id"]`, and the name rewrite reads byField for input fields, so `id` reaches `ids` with no Kanban alias.
+    - NO `kanban doctor` exists in this package or in any Swift package (only the Rust kanban-cli has `doctor`; FoundationModelsACPAgent has a DoctorRegistry with no Kanban check). Open point, reported.
+  timestamp: 2026-12-08T04:01:11.685186+00:00
 position_column: doing
 position_ordinal: '80'
 title: 'Trash: trash, restore and empty trash for the nouns of a board'
