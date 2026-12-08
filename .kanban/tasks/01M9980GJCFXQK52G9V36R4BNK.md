@@ -338,6 +338,10 @@ comments:
   id: 01m9axnee8q2sdm7vyzt1nh6km
   text: 'T2 is on main at 69cc748 (fast-forward of lane/T2). Full run on main: 2150 tests in 181 suites passed, with 1 known issue. The worktree and lane/T2 are removed. lane/T2-tool (the held `empty trash` operation) stays, and ^66wzwkh deletes it. Still open on this card: the registry step (live-only search index, `nouns: "tasks"`, `listPage`, INVALID_QUERY, `trashID`, newest-first by `Trash.isNewer`, `SearchMetadata.noun`, and removal of the search known issue). It waits for the registry''s `search(list:)` id.'
   timestamp: 2026-12-08T13:32:07.496667+00:00
+- actor: claude-code
+  id: 01m9azqmhwb3mm1edpcr7w6faz
+  text: 'Registry main 136be3b (2026-12-08, board commit 0c85af1): `search`/`searchGroups` take `list: PageList? = nil` (after `cursor:`). Give the PageList of the list, for example `PageList("searchTasks", parts: [boardID])`. A cursor of another list, of no list, or of the other kind of search throws `SearchCursorMismatch`, a CodedError with code INVALID_CURSOR and the message of PageError.invalidCursor. The registry step can start now: pin registry 136be3b (on or after 66ab5ff, which Multitool 57198880 uses), and remove the known issue of TaskPageTests.rootSearchConforms. It starts in the worktree of lane/external after that lane merges (disk under 150 GiB).'
+  timestamp: 2026-12-08T14:08:16.444254+00:00
 position_column: todo
 position_ordinal: '9480'
 title: 'Trash: trash, restore and empty trash for the nouns of a board'

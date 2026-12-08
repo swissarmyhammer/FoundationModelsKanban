@@ -46,8 +46,34 @@ comments:
   id: 01m9ayh1qmnbpna8h44wkv0h8r
   text: 'Multitool (2026-12-08): its lane moves Multitool to Extras 25d493e, Router 89fdc87d and registry 66ab5ff, and adopts the session Trash (it fixes the two `.archived` uses). It is in its last step (merge, full run, push); Multitool sends the main id. Then pin Multitool and registry 66ab5ff (or what that Multitool main needs) together with Extras 25d493e.'
   timestamp: 2026-12-08T13:47:11.988658+00:00
-position_column: doing
-position_ordinal: '8280'
+- actor: claude-code
+  id: 01m9az7x91eh7r2qv4ysgnw1jk
+  text: 'Unblocked (2026-12-08): Multitool main 57198880 is on Extras 25d493e, Router 89fdc87d and registry 66ab5ff, and builds with the session Trash. Multitool says it breaks nothing (alias spellings and one added GraphQL field only). The lane rebases on main 96de5b6, pins these, builds, and runs the full suite.'
+  timestamp: 2026-12-08T13:59:41.089187+00:00
+- actor: claude-code
+  id: 01m9b0j67xny39338w5a71md7j
+  text: |-
+    ### implement — changed
+    - Unblocked by the coordinator. Rebased on main 96de5b6. Pins: Extras 25d493e, Multitool 57198880, MetadataRegistry 66ab5ff, Router 89fdc87d (checked in .build/checkouts after resolve).
+    - Build fix: test files on main used ViewerReachTests.errorCodes(of:); the helper moved to NameRewriteTests.errorCodes(of:).
+    - Registry 78b1a3b: SearchQuery.matches(_:defaultQuery:) now always adds not:trashed. BoardQuery.matches(showingTrash: true) now calls SearchQuery.matches(_:) (no Trash default). This fixed BoardQueryTests.doneTag and HistoryTests.historyTagFilterKeepsOnlyDelete. K2 needed no change (TaskPage has unknownKeys).
+    - evidence: `/tmp/sah-build swift test`: "Test run with 2148 tests in 182 suites passed after 71.486 seconds with 1 known issue." (TaskPageTests.rootSearchConforms stays a known issue). Commits 10d3c3f (pins + BoardQuery), 2fcda54 (remove the external client); pushed lane/external.
+    - next: review.
+  timestamp: 2026-12-08T14:22:46.525156+00:00
+- actor: claude-code
+  id: 01m9b0zw5ep61p5r0hr4rtedhj
+  text: |-
+    ### review — clean
+    - evidence: engine `review sha 96de5b6..2fcda54` (main checkout): 0 findings, 0 confirmed, 2 refuted, 35 attempted; 26 files reviewed. Package.resolved, README.md and plan.md had no validator, so I checked them by hand:
+      - Pins in Package.resolved and .build/checkouts: Extras 25d493e3b7ac, Multitool 57198880bf6a, Router 89fdc87dd39b, MetadataRegistry 66ab5ff03b4c.
+      - BoardQuery.matches(_:showingTrash:): when it shows the Trash, it uses `SearchQuery.matches(_:)` (registry: no default, `hidesTrash: false`). So `!#DONE` can match a tombstone (BoardQueryTests.doneTag), and the history and change feed keep TASK TRASHED (HistoryTests.historyTagFilterKeepsOnlyDelete; ChangeFilter `showingTrash: update.kind == .trashed`, purged). The default path uses `matches(_:defaultQuery:)` with `not:trashed`, so the Trash stays hidden unless the query names `trashed`.
+      - BoardReach.swift, ViewerReachTests.swift, unreachableBoard/unreachableBoards, UNREACHABLE_BOARD and ownBoardCorrection are gone. The only viewers are `GraphQLViewer(clientId: "mac")` and `GraphQLViewer(clientId: "mac", actor:)`, with no trust.
+      - In Sources, Tests, README.md, plan.md and divergence.md, a grep for external/ownBoard/UNREACHABLE/BoardReach finds no text on the old rule. The hits that remain are about other things: "real external system", the actor id `external/abc`, and "own board" in the local-ref sense.
+      - README now says "There is one kind of connection: a client with a valid token has full access. A call with a viewer and a call with no viewer reach each board." The UNREACHABLE_BOARD code and its paragraph are gone from plan.md §4.4.
+    - next: merge lane/external, tell foundationmodelsextras-4c "no use left", and send the main id to swissarmyhammer-f0.
+  timestamp: 2026-12-08T14:30:14.958541+00:00
+position_column: done
+position_ordinal: ffe780
 title: 'Remove the external client: a valid token has full access'
 ---
 The user's decision (2026-12-08, through the coordinator): the "external client" concept goes ("that's a nonsense concept, and a nonsense rule"). There is one kind of connection: a valid token has full access. No alias, no migration.
