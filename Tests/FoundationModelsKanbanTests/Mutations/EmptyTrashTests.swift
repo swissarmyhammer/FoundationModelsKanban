@@ -227,16 +227,52 @@ struct EmptyTrashTests {
         #expect(response == #"{"data":{"emptyTrash":{"count":1,"ids":["\#(id)"]}}}"#)
     }
 
+    /// The nodes that `emptyTrash` never removes, each with the setup fields that make it, or `nil` for a node of the
+    /// fixture: a column and a tag in the Trash, a live actor, a live column, and a live tag.
+    static let unpurgeableNodes =
+        trashedColumnAndTag.map { node in UnpurgeableNode(setup: node.setup, ref: node.ref) } + [
+        UnpurgeableNode(setup: #"addActor(input: { name: "\#(actorSlug)" }) { id }"#, ref: .actor(slug: actorSlug)),
+        UnpurgeableNode(setup: nil, ref: KanbanGraphTests.todoColumn),
+        UnpurgeableNode(setup: #"addTag(input: { name: "\#(tagSlug)" }) { id }"#, ref: .tag(slug: tagSlug)),
+    ]
+
+    /// A node that `emptyTrash` never removes: a column, a tag, or an actor, live or in the Trash.
+    struct UnpurgeableNode: Sendable, CustomTestStringConvertible {
+        /// The setup fields that make the node, or `nil` for a node of the fixture.
+        let setup: String?
+
+        /// The local ref of the node.
+        let ref: LocalRef
+
+        /// The name of the case in the test output.
+        var testDescription: String {
+            "\(ref)\(setup == nil ? "" : " after setup")"
+        }
+    }
+
     @Test(
-        "emptyTrash with the id of a column or a tag in the Trash gives NOT_PURGEABLE and writes nothing",
-        arguments: trashedColumnAndTag
+        "emptyTrash with the id of a column, a tag, or an actor gives NOT_PURGEABLE and writes nothing",
+        arguments: unpurgeableNodes
     )
-    func columnOrTagIDGivesNotPurgeable(node: TrashedNode) async throws {
+    func unpurgeableIDGivesNotPurgeable(node: UnpurgeableNode) async throws {
         let id = Self.uri(of: node.ref)
         let error = try await ColumnActorTests.failure(
             of: AddUpdateTaskTests.mutation(of: Self.emptyTrashField(naming: [id])),
-            after: AddUpdateTaskTests.mutation(of: node.setup), in: TemporaryDirectory())
+            after: node.setup.map { setup in AddUpdateTaskTests.mutation(of: setup) }, in: TemporaryDirectory())
         #expect(error == .notPurgeable(references: [id]))
+    }
+
+    @Test("emptyTrash with a task in the Trash and a column gives NOT_PURGEABLE and keeps the log file of the task")
+    func trashedTaskAndColumnKeepTask() async throws {
+        let directory = try TemporaryDirectory()
+        let task = try AddUpdateTaskTests.fixtureTask()
+        let column = Self.uri(of: KanbanGraphTests.todoColumn)
+        let setup = AddUpdateTaskTests.mutation(of: TaskOperationTests.taskField("trashTask", of: task))
+        let field = Self.emptyTrashField(naming: [AddUpdateTaskTests.sigilRef(of: task), column])
+        let error = try await ColumnActorTests.failure(
+            of: AddUpdateTaskTests.mutation(of: field), after: setup, in: directory)
+        #expect(error == .notPurgeable(references: [column]))
+        #expect(Self.hasLogFile(of: .task(task), in: directory))
     }
 
     @Test("emptyTrash keeps a tag in the Trash that a live task still has")

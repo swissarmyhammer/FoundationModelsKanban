@@ -92,14 +92,22 @@ enum SchemaDescription {
     /// The `filter` argument of `Board.nextTask`.
     static let nextTaskFilter = "\(SearchQuery.syntaxSummary) \(wordTest) \(taskKeys)"
 
-    /// The `filter` argument of the change feed: `Board.history`, `Change.updates`, and `Subscription.changes`.
-    static let updateFilter = """
+    /// The rule of the `filter` argument of each part of the change feed: the test of the updates.
+    private static let updateFilterRule = """
         \(SearchQuery.syntaxSummary) \(wordTest) An update stays when its node matches. The key type is the node type: \
         type:task, type:column, type:tag, type:actor, type:comment, or type:board. Of the updates of a task in the \
-        Trash, only its move to the Trash stays, unless the filter has is:trashed. A node that emptyTrash removed has \
-        no update: its id stays in Change.removed when its id and its type match, for example type:task, and a change \
-        stays when an update or such an id stays. No filter in Change.updates keeps each update of the change.
+        Trash, only its move to the Trash stays, unless the filter has is:trashed.
         """
+
+    /// The `filter` argument of the changes of the feed: `Board.history` and `Subscription.changes`.
+    static let updateFilter = """
+        \(updateFilterRule) A node that emptyTrash removed has no update: its id stays in Change.removed when its id \
+        and its type match, for example type:task, and a change stays when an update or such an id stays. No filter \
+        in Change.updates keeps each update of the change.
+        """
+
+    /// The `filter` argument of `Change.updates`. It tests only the updates, so it does not change `Change.removed`.
+    static let changeUpdatesFilter = "\(updateFilterRule) No filter keeps each update of the change."
 
     // MARK: - Task fields
 

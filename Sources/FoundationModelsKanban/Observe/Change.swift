@@ -396,7 +396,7 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
                 Field("undone", at: \.undone).description(SchemaDescription.changeUndone)
                 Field("undoes", at: \.undoes).description(SchemaDescription.changeUndoes)
                 Field("updates", at: Change.updates) {
-                    Argument("filter", at: \.filter).description(SchemaDescription.updateFilter)
+                    Argument("filter", at: \.filter).description(SchemaDescription.changeUpdatesFilter)
                 }
                 .description(SchemaDescription.changeUpdates)
             }
