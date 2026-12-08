@@ -518,16 +518,17 @@ extension WorkingCopy {
 
     /// Removes tags from a task: a `remove` of each tag edge, and an `edit` that removes each `#marker` of the tags
     /// from the body (plan.md §6.1). An edge or a marker matches when its tag and an input tag end at the same tag of
-    /// the rename chain. A tag that the task does not have changes nothing.
+    /// the rename chain. A marker and a name name the tag of their key (``Graph/tagRef(forKey:)``). A tag that the task
+    /// does not have changes nothing.
     ///
     /// - Parameters:
     ///   - ref: The local ref of the live task.
-    ///   - names: The tag names, slugs, stored local forms `tag/<slug>`, or tag URIs.
+    ///   - names: The tag names, stored local forms `tag/<id>`, or tag URIs.
     ///   - resolver: The resolver of the forgiving refs of the board, for a tag URI.
     ///   - time: The time of the change.
     /// - Throws: ``KanbanError/notFound(type:reference:)`` when a tag URI names no tag, or the graph does not have the
-    ///   task. ``KanbanError/invalidTagName(name:)`` when a name gives an empty slug. An ``EventError`` when the patch
-    ///   breaks a rule of the log.
+    ///   task. ``KanbanError/invalidTagName(name:)`` when a name has no key. An ``EventError`` when the patch breaks a
+    ///   rule of the log.
     mutating func untag(
         _ ref: LocalRef,
         removing names: [String],
@@ -536,7 +537,7 @@ extension WorkingCopy {
     ) throws {
         let targets = Set(
             try names.map { name in
-                try graph.tagRef(redirectedFrom: resolver.tag(named: name, includingTombstones: true).ref)
+                try graph.tagRef(redirectedFrom: resolver.tag(named: name, includingTombstones: true).ref(in: graph))
             }
         )
         guard let task = graph.node(for: ref)?.state as? TaskNode else {
@@ -549,9 +550,9 @@ extension WorkingCopy {
             return targets.contains(graph.tagRef(redirectedFrom: tag))
         }
         let oldBody = task.fields.body
-        let newBody = TagMarkers.slugs(in: oldBody)
-            .filter { slug in targets.contains(graph.tagRef(redirectedFrom: .tag(slug: slug.value))) }
-            .reduce(oldBody) { body, slug in TagMarkers.removing(markersOf: slug, from: body) }
+        let newBody = TagMarkers.keys(in: oldBody)
+            .filter { key in targets.contains(graph.tagRef(redirectedFrom: graph.tagRef(forKey: key))) }
+            .reduce(oldBody) { body, key in TagMarkers.removing(markersWithKey: key, from: body) }
         let patch = try PatchInput(
             changing: ref,
             updating: [:],

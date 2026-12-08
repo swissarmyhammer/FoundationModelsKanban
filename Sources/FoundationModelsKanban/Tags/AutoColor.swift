@@ -1,8 +1,8 @@
 import Foundation
 
-/// The automatic color of a tag: a fixed color for each slug (plan.md §6).
+/// The automatic color of a tag: a fixed color for each id (plan.md §6).
 ///
-/// The color is the FNV-1a 32-bit hash of the slug, modulo the number of colors in ``palette``. The hash and the
+/// The color is the FNV-1a 32-bit hash of the id, modulo the number of colors in ``palette``. The hash and the
 /// palette are the same as in Rust, so a tag gets the same color in the two tools. Do not change the hash or the
 /// palette: a change gives new colors to the tags that exist.
 ///
@@ -55,15 +55,8 @@ enum AutoColor {
     }
 }
 
-extension Slug {
-    /// The automatic color of the tag with this slug, for example `1d76db` for `bug`.
-    var autoColor: String {
-        AutoColor.color(forText: value)
-    }
-}
-
 extension TagNode {
-    /// The color that the tag shows: the color that a patch set, else the auto color of the slug (plan.md §6).
+    /// The color that the tag shows: the color that a patch set, else the auto color of the id (plan.md §6).
     var resolvedColor: String {
         color ?? AutoColor.color(forText: slug)
     }

@@ -402,7 +402,7 @@ node:
   board.jsonl               # the events of the board node
   columns/<slug>.jsonl      # one log for each column
   actors/<slug>.jsonl       # one log for each actor
-  tags/<slug>.jsonl         # one log for each tag
+  tags/<id>.jsonl           # one log for each tag
   tasks/<ULID>.jsonl        # one log for each task
   comments/<ULID>.jsonl     # one log for each comment
   .gitattributes            # *.jsonl merge=union
@@ -497,6 +497,16 @@ is the one definition of the syntax. These are the facts of a board:
 - The id of a node is its URI, its ULID, its short id, or its slug. The slug of
   a task title is also an id, for example `^fix-login-bug`. A title slug
   matches each task with that slug.
+- `#tag` compares a tag by the one tag rule of `FoundationModelsExtras`
+  (`TagKey`): letter case does not count, and a space, a `-` and a `_` are the
+  same, so `#bug-fix` finds `Bug Fix`. Each other character stays, so `c++`,
+  `c#` and `c` are three tags. A `#tag` marker in a body follows `TagMarker` of
+  `FoundationModelsExtras`: it ends at the next space, and the characters
+  `. , ; : ! ? ) ] } " '` at its end are not part of the tag.
+- The id of a new tag is the key of its name, with each character other than
+  `a-z`, `0-9` and `-` percent-encoded: the tag `c++` has the id `c%2B%2B`, in
+  its URI and in its file name. A tag keeps its id, and a name finds the tag by
+  its key.
 - A task refers to its column, its assignees, its tags, its comments, and the
   tasks that it depends on. Thus `@alice` gives the tasks of `alice`, `@todo`
   or `column:todo` the tasks of a column, and `@fix-login-bug` the tasks that

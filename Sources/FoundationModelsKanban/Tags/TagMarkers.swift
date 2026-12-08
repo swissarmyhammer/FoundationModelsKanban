@@ -1,66 +1,59 @@
 import Foundation
+import FoundationModelsExtras
 import OrderedCollections
 
 /// One `#tag` marker in one line of a task body.
-private struct TagMarker {
-    /// The range of the marker text in the line: the `#` and the slug text after it.
+private struct BodyMarker {
+    /// The range of the marker in the line: the `#` and the tag, with no trailing punctuation.
     let range: Range<String.Index>
 
-    /// The slug of the marker text. `#Bug` and `#bug` give the same slug.
-    let slug: Slug
+    /// The key of the tag of the marker (``TagName/key``). `#Bug` and `#bug` give the same key.
+    let key: String
 }
 
 /// Finds and removes the `#tag` markers of a task body (plan.md §6.1, §12 item 7).
 ///
-/// This is a port of the parse part of the Rust file `swissarmyhammer-kanban/src/tag_parser.rs`. A marker is a `#`,
-/// then an ASCII letter or digit, then more ASCII letters, digits, and ``slugPunctuation``. The `#` must not follow an
-/// ASCII letter, an ASCII digit, or `_`. The Rust parse keeps the case of the text. This parse changes each marker to
-/// its slug, so a marker names the same tag as the tag name rule gives (plan.md §3.2). The Rust parse stops a marker
-/// at `_`. This parse does not, because the tag name rule writes `_` for each run of spaces (plan.md §6): the marker
-/// `#needs_review` names the tag `needs review`, with the slug `needs-review`.
+/// The marker rule is `TagMarker.markers(in:)` of FoundationModelsExtras, the one rule of a `#tag` marker for each
+/// noun and for the search query (a decision of the coordinator, 2026-12-07): `#` starts a marker at the start of the
+/// text, or after white space, an opening bracket, or a quote. The marker ends at the next white space, and the
+/// characters `. , ; : ! ? ) ] } " '` at its end are not part of it. So `#bug,`, `(#bug)`, and `#bug.` name the tag
+/// `bug`, and `#c++` names the tag `c++`. A tag whose name ends in one of those characters cannot be a marker. Two
+/// markers name the same tag when they have the same key (`TagKey.normalized(_:)`): `#needs_review` and
+/// `#Needs-Review` are one tag.
 ///
 /// A marker in a fence line, in a fenced code block, in a heading line, or in inline code is not a tag
-/// (``MarkdownCode``).
+/// (``MarkdownCode``). The start and the end of a part of a line that is not inline code are a start and an end of
+/// the text of the marker rule.
 enum TagMarkers {
-    /// The scalar that starts a marker.
-    static let markerPrefix: Unicode.Scalar = "#"
-
-    /// The scalar, other than an ASCII letter or digit, that glues a `#` to the word before it.
-    static let wordJoiner: Unicode.Scalar = "_"
-
-    /// The characters, other than an ASCII letter or digit, that the slug text of a marker can hold: the slug
-    /// separator, and the character that the tag name rule writes for each run of spaces. Thus the text of each tag
-    /// name is one marker.
-    static let slugPunctuation: Set<Character> = [Slug.separator, TagName.spaceReplacement]
-
     /// The space that a remove takes away together with the marker, so that the text keeps no double space.
     static let adjacentSpace: Unicode.Scalar = " "
 
-    /// Finds the slug of each marker in a body.
+    /// Finds the key of each marker in a body.
     ///
     /// - Parameter body: The Markdown body of a task.
-    /// - Returns: The slugs, in text order. Each slug is in the result one time.
-    static func slugs(in body: String) -> [Slug] {
+    /// - Returns: The keys, in text order. Each key is in the result one time. A marker whose tag has no key, for
+    ///   example `#-`, is not in the result.
+    static func keys(in body: String) -> [String] {
         let found = MarkdownCode.markerBearingLines(of: body).flatMap { text in
-            markers(inLine: text).map(\.slug)
+            markers(inLine: text).map(\.key)
         }
         return Array(OrderedSet(found))
     }
 
     /// Removes each marker of one tag from a body.
     ///
-    /// The `untagTask` mutation uses it when the body also holds the marker of the tag. A marker whose slug is the
-    /// slug of the tag goes away, in each case of its text. The remove also takes one adjacent space: the space after
-    /// the marker, else the space before it. A line with no marker of the tag stays the same, byte for byte. The
-    /// ``BodyLines`` rules apply to each line that loses a marker.
+    /// The `untagTask` mutation uses it when the body also holds the marker of the tag. A marker whose key is the key
+    /// of the tag goes away, in each case and with each separator of its text. The remove also takes one adjacent
+    /// space: the space after the marker, else the space before it. A line with no marker of the tag stays the same,
+    /// byte for byte. The ``BodyLines`` rules apply to each line that loses a marker.
     ///
     /// - Parameters:
-    ///   - slug: The slug of the tag whose markers to remove.
+    ///   - key: The key of the tag whose markers to remove.
     ///   - body: The Markdown body of a task.
     /// - Returns: The body without the markers of the tag.
-    static func removing(markersOf slug: Slug, from body: String) -> String {
+    static func removing(markersWithKey key: String, from body: String) -> String {
         MarkdownCode.editingMarkerBearingLines(of: body) { line in
-            editedLine(from: line, removingMarkersOf: slug)
+            editedLine(from: line, removingMarkersWithKey: key)
         }
     }
 }
@@ -71,82 +64,48 @@ extension TagMarkers {
     /// Finds each marker in the text of one line that counts as a tag.
     ///
     /// - Parameter text: The text of the line, without its line break.
-    /// - Returns: The markers, in text order. A marker in inline code is not in the result.
-    private static func markers(inLine text: Substring) -> [TagMarker] {
+    /// - Returns: The markers, in text order. A marker in inline code, and a marker whose tag has no key, are not in
+    ///   the result.
+    private static func markers(inLine text: Substring) -> [BodyMarker] {
         MarkdownCode.proseRanges(inLine: text).flatMap { range in
-            markers(inProse: text.unicodeScalars[range])
+            markers(inProse: range, of: text)
         }
     }
 
-    /// Finds each marker in one part of a line that is not in inline code.
+    /// Finds each marker in one part of a line that is not in inline code, with the marker rule of
+    /// FoundationModelsExtras (`TagMarker.markers(in:)`).
     ///
-    /// - Parameter scalars: The scalars of the part. Its indices are the indices of the line.
-    /// - Returns: The markers, in text order.
-    private static func markers(inProse scalars: Substring.UnicodeScalarView) -> [TagMarker] {
-        Array(
-            sequence(state: scalars.startIndex) { start -> TagMarker? in
-                guard let marker = nextMarker(in: scalars, from: start) else {
-                    return nil
-                }
-                start = marker.range.upperBound
-                return marker
+    /// - Parameters:
+    ///   - range: The range of the part in the line.
+    ///   - text: The text of the line.
+    /// - Returns: The markers, in text order, with their ranges in the line.
+    private static func markers(inProse range: Range<String.Index>, of text: Substring) -> [BodyMarker] {
+        let part = String(text[range])
+        return TagMarker.markers(in: part).compactMap { marker in
+            guard let key = marker.key else {
+                return nil
             }
-        )
+            let lower = index(of: marker.range.lowerBound, in: part, from: range.lowerBound, of: text)
+            let upper = index(of: marker.range.upperBound, in: part, from: range.lowerBound, of: text)
+            return BodyMarker(range: lower..<upper, key: key)
+        }
     }
 
-    /// Finds the first marker at or after an index.
+    /// Gives the index in a line of an index in a copy of a part of the line.
     ///
     /// - Parameters:
-    ///   - scalars: The scalars of one part of a line that is not in inline code.
-    ///   - start: The index where the search starts.
-    /// - Returns: The marker, or `nil` when the rest of the part has no marker.
-    private static func nextMarker(in scalars: Substring.UnicodeScalarView, from start: String.Index) -> TagMarker? {
-        scalars[start...].indices.lazy.compactMap { index in marker(in: scalars, at: index) }.first
-    }
-
-    /// Makes the marker that starts at an index, when one starts there.
-    ///
-    /// - Parameters:
-    ///   - scalars: The scalars of one part of a line that is not in inline code.
-    ///   - index: The index of a possible `#`.
-    /// - Returns: The marker, or `nil` when the scalar is not a `#`, the `#` follows a word, or the scalar after the
-    ///   `#` is not an ASCII letter or digit.
-    private static func marker(in scalars: Substring.UnicodeScalarView, at index: String.Index) -> TagMarker? {
-        guard scalars[index] == markerPrefix, !isGluedToWord(in: scalars, at: index) else {
-            return nil
-        }
-        let slugStart = scalars.index(after: index)
-        guard slugStart < scalars.endIndex, scalars[slugStart].isASCIIAlphanumeric else {
-            return nil
-        }
-        let slugEnd = scalars[slugStart...].firstIndex { scalar in !scalar.isMarkerSlugScalar } ?? scalars.endIndex
-        guard let slug = try? TagName(normalizing: String(Substring(scalars[slugStart..<slugEnd]))).slug else {
-            return nil
-        }
-        return TagMarker(range: index..<slugEnd, slug: slug)
-    }
-
-    /// Tells if the scalar before an index glues a `#` at that index to a word.
-    ///
-    /// - Parameters:
-    ///   - scalars: The scalars of one part of a line that is not in inline code. A `#` at the start of the part
-    ///     follows no word.
-    ///   - index: The index of the `#`.
-    /// - Returns: `true` when the scalar before is an ASCII letter, an ASCII digit, or the ``wordJoiner``.
-    private static func isGluedToWord(in scalars: Substring.UnicodeScalarView, at index: String.Index) -> Bool {
-        guard index > scalars.startIndex else {
-            return false
-        }
-        let previous = scalars[scalars.index(before: index)]
-        return previous.isASCIIAlphanumeric || previous == wordJoiner
-    }
-}
-
-extension Unicode.Scalar {
-    /// `true` when the scalar can be in the slug text of a marker: an ASCII letter, an ASCII digit, or a character of
-    /// ``TagMarkers/slugPunctuation``.
-    fileprivate var isMarkerSlugScalar: Bool {
-        isASCIIAlphanumeric || TagMarkers.slugPunctuation.contains(Character(self))
+    ///   - partIndex: The index in the copy of the part.
+    ///   - part: The copy of the part.
+    ///   - start: The index of the start of the part in the line.
+    ///   - text: The text of the line.
+    /// - Returns: The index in the line.
+    private static func index(
+        of partIndex: String.Index,
+        in part: String,
+        from start: String.Index,
+        of text: Substring
+    ) -> String.Index {
+        text.utf8.index(start, offsetBy: part.utf8.distance(from: part.startIndex, to: partIndex))
     }
 }
 
@@ -157,11 +116,11 @@ extension TagMarkers {
     ///
     /// - Parameters:
     ///   - line: The line, with its line break.
-    ///   - slug: The slug of the tag whose markers to remove.
+    ///   - key: The key of the tag whose markers to remove.
     /// - Returns: The changed line with its line break, or `nil` when the line has no marker of the tag.
-    private static func editedLine(from line: Substring, removingMarkersOf slug: Slug) -> String? {
+    private static func editedLine(from line: Substring, removingMarkersWithKey key: String) -> String? {
         let text = BodyLines.content(of: line)
-        let removed = markers(inLine: text).filter { marker in marker.slug == slug }
+        let removed = markers(inLine: text).filter { marker in marker.key == key }
         guard !removed.isEmpty else {
             return nil
         }
@@ -178,7 +137,7 @@ extension TagMarkers {
     /// - Returns: The text that stays.
     private static func keptText(
         of scalars: Substring.UnicodeScalarView,
-        without removed: [TagMarker]
+        without removed: [BodyMarker]
     ) -> String.UnicodeScalarView {
         var kept = String.UnicodeScalarView()
         var index = scalars.startIndex
@@ -201,13 +160,14 @@ extension TagMarkers {
 extension Graph {
     /// Gives the tags of a task at read time: `resolve(tags edges) ∪ resolve(#markers in the body)` (plan.md §6.1).
     ///
-    /// The result is sorted by the slug of each tag, as the Rust kanban sorts the tags (divergence.md F9). The
-    /// resolve of each edge and each marker follows the rename redirect (``renameTarget(ofTagAt:)``), and the sort
-    /// uses the slug of the tag at the end of the redirect. A resolve that ends at a tombstone drops the tag. An edge
-    /// or a marker to a tag that the graph does not have gives no tag. A tag is in the result one time.
+    /// The result is sorted by the id of each tag, as the Rust kanban sorts the tags by slug (divergence.md F9). A
+    /// marker names the tag with its key (``tagSlot(forKey:)``). The resolve of each edge and each marker follows the
+    /// rename redirect (``renameTarget(ofTagAt:)``), and the sort uses the id of the tag at the end of the redirect. A
+    /// resolve that ends at a tombstone drops the tag. An edge or a marker to a tag that the graph does not have gives
+    /// no tag. A tag is in the result one time.
     ///
     /// - Parameter task: The task, as this graph stores it, so that its edges hold slots.
-    /// - Returns: The slots of the live tags of the task, in slug order.
+    /// - Returns: The slots of the live tags of the task, in id order.
     func tagSlots(of task: TaskNode) -> [Int] {
         let edgeSlots = task.tags.compactMap { edge -> Int? in
             guard case .slot(let slot) = edge else {
@@ -215,9 +175,7 @@ extension Graph {
             }
             return slot
         }
-        let markerSlots = TagMarkers.slugs(in: task.fields.body).compactMap { slug in
-            slot(for: .tag(slug: slug.value))
-        }
+        let markerSlots = TagMarkers.keys(in: task.fields.body).compactMap(tagSlot(forKey:))
         let liveSlots = OrderedSet((edgeSlots + markerSlots).compactMap(liveTagSlot(redirectedFrom:)))
         let liveTags = liveSlots.compactMap { slot in
             node(at: slot, as: TagNode.self).map { tag in (slot: slot, slug: tag.slug) }

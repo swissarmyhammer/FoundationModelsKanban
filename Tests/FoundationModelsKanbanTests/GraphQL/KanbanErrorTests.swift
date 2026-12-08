@@ -357,8 +357,9 @@ struct KanbanErrorTests {
     @Test("INVALID_TAG_NAME tells what a tag name must hold")
     func invalidTagNameMessage() {
         #expect(
-            KanbanError.invalidTagName(name: "!!!").message
-                == "The tag name \"!!!\" gives an empty slug. Use a name that has one or more letters or digits."
+            KanbanError.invalidTagName(name: "-_-").message
+                == "The tag name \"-_-\" has no character other than a space, a - or a _, so it has no key. "
+                + "Use a tag name with one or more other characters."
         )
     }
 
@@ -384,7 +385,7 @@ struct KanbanErrorTests {
         #expect(
             KanbanError.reservedTagName.message
                 == "The slug \"board\" is reserved for the board URI kanban://<board-key>/board, so a tag cannot "
-                + "have it. Use a tag name that gives a different slug."
+                + "have it. Use a tag name with a different key."
         )
     }
 
@@ -392,8 +393,8 @@ struct KanbanErrorTests {
     func virtualTagNameMessage() {
         #expect(
             KanbanError.virtualTagName(tag: .trashed).message
-                == "The slug \"trashed\" is the name of the virtual tag TRASHED, and the filter #TRASHED matches only "
-                + "the virtual tag, so a tag cannot have it. Use a tag name that gives a different slug."
+                == "The tag key \"trashed\" is the key of the virtual tag TRASHED, and the filter #TRASHED matches only "
+                + "the virtual tag, so a tag cannot have it. Use a tag name with a different key."
         )
     }
 

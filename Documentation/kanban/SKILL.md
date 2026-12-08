@@ -223,7 +223,8 @@ return { titles, prefix: prefix.errors[0].extensions.code };
 - A ULID or a short id wins over a title slug.
 - Two tasks can have the same short id or the same title slug. Then the ref names the first match: a live task before a task in the Trash, then the lowest ULID. The response gives a warning.
 - A ULID prefix that two or more tasks have gives `AMBIGUOUS_ID`. The message lists the matching ids. Send the full id.
-- A column, an actor, or a tag ref is its slug or its name, for example `doing` or `Doing`.
+- A column or an actor ref is its slug or its name, for example `doing` or `Doing`.
+- A tag ref is its name or its id. Two names with the same key are one tag: `Bug Fix`, `bug_fix` and `bug-fix` name one tag, and `c++`, `c#` and `c` are three tags.
 
 ## Dependencies
 
@@ -325,7 +326,7 @@ BLOCKING is not a virtual tag: `#BLOCKING` is an ordinary tag filter. To find th
 The terms of a query:
 - `word`: A plain word. It goes into the ranking. Inside an "or" or a "not", it is also a test of the text.
 - `"two words"`: A phrase. The text of a match must have these words one after the other. It also goes into the ranking.
-- `#<tag>`: The items with this tag. The same as `tags:<tag>`.
+- `#<tag>`: The items with this tag. The same as `tags:<tag>`. Letter case does not count, and a space, a `-` and a `_` are the same: `#bug-fix` finds `Bug Fix`.
 - `^<id>`: The item with this id. The same as `id:<id>`.
 - `@<moniker or id>`: A cross reference. The items that refer to the item with this moniker or this id. The other item can be of any noun.
 - `<key>:<value>`: The items whose metadata `key` has this value.
@@ -347,13 +348,14 @@ The rules of a query:
 - A value can be in quotes, directly after its sigil or its `:`. Example: `@"Fix login"`, `#"two words"`, `folder:"/Users/me/my app"`.
 - A term with a sigil (`#x`, `^x`, `@x`) is never a plain word, and its meaning does not depend on the items of the catalog. When no item has the tag, the id or the cross reference, the term matches no item, and its exclusion excludes no item. To search for the word, write it in quotes: `"@Test"`, `"#include"`.
 - The date form is `YYYY-MM-DD`. A day starts at midnight of the time zone of the caller.
+- Two tags are the same when they differ only in letter case and in their separators. A space, a `-`, a `_` and each other white space are one separator, a run of separators is one, and a separator at the start or at the end does not count. Each other character stays: `Bug Fix`, `bug-fix` and `bug_fix` are one tag, and `c++`, `c#` and `c` are three tags. The rule is `TagKey` of FoundationModelsExtras, and it is the rule of each noun.
 
 On a board:
 
 - A task refers to its column, its assignees, its tags, its comments, and the tasks that it depends on. `column:todo` or `@todo` gives the tasks of a column, `@alice` the tasks of an actor, and `@fix-the-login-bug` the tasks that depend on that task.
 - An id is a URI, a ULID, a short id, or a slug. The slug of a task title is also an id, for example `^fix-the-login-bug`. A shared short id or title slug matches each task that has it.
 - A virtual tag is a tag: `#READY`.
-- A tag matches as it is: `#needs_review` and `#needs-review` are different tags. The slug of a tag has `-`, so write `#needs-review`.
+- A tag matches by its key: letter case does not count, and a space, `-` and `_` are the same, so `#needs_review` and `#Needs-Review` find one tag. Each other character stays: `#c++`, `#c#` and `#c` are three tags.
 - `type` is the node type: `type:task`, `type:column`, `type:tag`, `type:actor`, `type:comment`, or `type:board`. Use it with `history`.
 - `searchTasks` ranks, and a plain word of its `query` only ranks there. A `filter` tests each item, so the text must have each plain word; this is also true for the `filter` of `searchTasks`. Thus `tasks` and `searchTasks` can give different tasks for the same words.
 - A list with no filter gives each task that is not in the Trash, also the done tasks. Use `!#DONE` for the open tasks. `is:trashed` lists the Trash.
@@ -415,7 +417,8 @@ return { warnings: r.extensions.warnings.map(w => w.code), todo: todo.data.board
 
 - `tagTask` and `untagTask` add and remove tags. `addTask` takes the first `tags` of a new task. `updateTask` takes `addTags` and `removeTags`, and changes only the tags that it names. A tag that the board does not have is made.
 - A `#tag` in the body is also a tag. `untagTask` also removes it from the body.
-- `updateTag` with a `name` of a new slug renames a tag. The old name then points to the new tag.
+- A `#tag` marker starts at the start of a line, or after a space, an opening bracket or a quote. It ends at the next space, and the characters `. , ; : ! ? ) ] } " '` at its end are not part of the tag. So `#bug,` and `(#bug)` are the tag `bug`, and `#c++` is `c++`. A tag whose name ends in one of those characters cannot be a marker: use `tagTask`.
+- `updateTag` with a `name` of a new key renames a tag. The old name then points to the new tag. A name with the same key changes only the display name.
 
 ```js
 const r = await tools.kanban.runKanban({

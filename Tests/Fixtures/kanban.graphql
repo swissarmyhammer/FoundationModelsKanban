@@ -125,7 +125,7 @@ type Board implements Node {
   ): Actor
 
   """
-  One live tag of the board by its id: its slug, its name, tag/<slug>, or the full kanban:// URI. Null, with no error, when no live tag has the id.
+  One live tag of the board by its id: its name, its id, tag/<id>, or the full kanban:// URI. Null, with no error, when no live tag has the id.
   """
   tag(
     """The id of the node: its full kanban:// URI, or a short form."""
@@ -135,7 +135,7 @@ type Board implements Node {
   """One page of the tasks that the filter selects, in board order."""
   tasks(
     """
-    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. Here each plain word is a test: the text of the item must have it. A task refers to its column, its assignees, its tags, the tasks that it depends on, and its comments. Examples: column:todo, assignee:alice, dependsOn:<task>. A virtual tag, for example #READY, is also a tag. No filter gives each live task, done or not. A task in the Trash shows only with is:trashed.
+    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. In a tag, letter case does not count, and a space, - and _ are the same. Here each plain word is a test: the text of the item must have it. A task refers to its column, its assignees, its tags, the tasks that it depends on, and its comments. Examples: column:todo, assignee:alice, dependsOn:<task>. A virtual tag, for example #READY, is also a tag. No filter gives each live task, done or not. A task in the Trash shows only with is:trashed.
     """
     filter: String
 
@@ -151,7 +151,7 @@ type Board implements Node {
   """
   nextTask(
     """
-    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. Here each plain word is a test: the text of the item must have it. A task refers to its column, its assignees, its tags, the tasks that it depends on, and its comments. Examples: column:todo, assignee:alice, dependsOn:<task>. A virtual tag, for example #READY, is also a tag.
+    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. In a tag, letter case does not count, and a space, - and _ are the same. Here each plain word is a test: the text of the item must have it. A task refers to its column, its assignees, its tags, the tasks that it depends on, and its comments. Examples: column:todo, assignee:alice, dependsOn:<task>. A virtual tag, for example #READY, is also a tag.
     """
     filter: String
   ): Task
@@ -161,12 +161,12 @@ type Board implements Node {
   """
   searchTasks(
     """
-    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. A task refers to its column, its assignees, its tags, the tasks that it depends on, and its comments. Examples: column:todo, assignee:alice, dependsOn:<task>. A virtual tag, for example #READY, is also a tag.
+    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. In a tag, letter case does not count, and a space, - and _ are the same. A task refers to its column, its assignees, its tags, the tasks that it depends on, and its comments. Examples: column:todo, assignee:alice, dependsOn:<task>. A virtual tag, for example #READY, is also a tag.
     """
     query: String!
 
     """
-    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. Each task must pass the filter, also each plain word of it. The filter does not rank: only the query ranks.
+    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. In a tag, letter case does not count, and a space, - and _ are the same. Each task must pass the filter, also each plain word of it. The filter does not rank: only the query ranks.
     """
     filter: String
 
@@ -195,7 +195,7 @@ type Board implements Node {
   """
   history(
     """
-    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. Here each plain word is a test: the text of the item must have it. An update stays when its node matches. The key type is the node type: type:task, type:column, type:tag, type:actor, type:comment, or type:board. Of the updates of a task in the Trash, only its move to the Trash stays, unless the filter has is:trashed. No filter in Change.updates keeps each update of the change.
+    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. In a tag, letter case does not count, and a space, - and _ are the same. Here each plain word is a test: the text of the item must have it. An update stays when its node matches. The key type is the node type: type:task, type:column, type:tag, type:actor, type:comment, or type:board. Of the updates of a task in the Trash, only its move to the Trash stays, unless the filter has is:trashed. No filter in Change.updates keeps each update of the change.
     """
     filter: String
 
@@ -276,7 +276,7 @@ type Column implements Node {
   """
   tasks(
     """
-    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. Here each plain word is a test: the text of the item must have it. A task refers to its column, its assignees, its tags, the tasks that it depends on, and its comments. Examples: column:todo, assignee:alice, dependsOn:<task>. A virtual tag, for example #READY, is also a tag. No filter gives each live task, done or not. A task in the Trash shows only with is:trashed.
+    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. In a tag, letter case does not count, and a space, - and _ are the same. Here each plain word is a test: the text of the item must have it. A task refers to its column, its assignees, its tags, the tasks that it depends on, and its comments. Examples: column:todo, assignee:alice, dependsOn:<task>. A virtual tag, for example #READY, is also a tag. No filter gives each live task, done or not. A task in the Trash shows only with is:trashed.
     """
     filter: String
 
@@ -318,7 +318,7 @@ type Actor implements Node {
   name: String!
 
   """
-  The display color: the text that the last write stored, with no check of its form. A tag with no color gets a fixed color from its slug: 6 hex digits with no #. An actor with no color gives null.
+  The display color: the text that the last write stored, with no check of its form. A tag with no color gets a fixed color from its id: 6 hex digits with no #. An actor with no color gives null.
   """
   color: String
 
@@ -327,7 +327,7 @@ type Actor implements Node {
   """
   tasks(
     """
-    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. Here each plain word is a test: the text of the item must have it. A task refers to its column, its assignees, its tags, the tasks that it depends on, and its comments. Examples: column:todo, assignee:alice, dependsOn:<task>. A virtual tag, for example #READY, is also a tag. No filter gives each live task, done or not. A task in the Trash shows only with is:trashed.
+    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. In a tag, letter case does not count, and a space, - and _ are the same. Here each plain word is a test: the text of the item must have it. A task refers to its column, its assignees, its tags, the tasks that it depends on, and its comments. Examples: column:todo, assignee:alice, dependsOn:<task>. A virtual tag, for example #READY, is also a tag. No filter gives each live task, done or not. A task in the Trash shows only with is:trashed.
     """
     filter: String
 
@@ -350,7 +350,7 @@ type Actor implements Node {
 }
 
 """
-A label of tasks. A task gets a tag from a tag edge or from a #tag marker in its body.
+A label of tasks. A task gets a tag from a tag edge or from a #tag marker in its body. Two tag names are one tag when they differ only in letter case and in their separators: a space, - and _ are the same, so Bug Fix and bug-fix are one tag. Each other character stays, so c++, c# and c are three tags.
 """
 type Tag implements Node {
   """The full kanban:// URI of the node."""
@@ -379,7 +379,7 @@ type Tag implements Node {
   name: String!
 
   """
-  The display color: the text that the last write stored, with no check of its form. A tag with no color gets a fixed color from its slug: 6 hex digits with no #. An actor with no color gives null.
+  The display color: the text that the last write stored, with no check of its form. A tag with no color gets a fixed color from its id: 6 hex digits with no #. An actor with no color gives null.
   """
   color: String!
 
@@ -388,7 +388,7 @@ type Tag implements Node {
   """
   tasks(
     """
-    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. Here each plain word is a test: the text of the item must have it. A task refers to its column, its assignees, its tags, the tasks that it depends on, and its comments. Examples: column:todo, assignee:alice, dependsOn:<task>. A virtual tag, for example #READY, is also a tag. No filter gives each live task, done or not. A task in the Trash shows only with is:trashed.
+    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. In a tag, letter case does not count, and a space, - and _ are the same. Here each plain word is a test: the text of the item must have it. A task refers to its column, its assignees, its tags, the tasks that it depends on, and its comments. Examples: column:todo, assignee:alice, dependsOn:<task>. A virtual tag, for example #READY, is also a tag. No filter gives each live task, done or not. A task in the Trash shows only with is:trashed.
     """
     filter: String
 
@@ -491,7 +491,7 @@ type Task implements Node {
   assignees: [Actor!]!
 
   """
-  The live tags of the task, from the tag edges and the #tag markers of the body, by slug.
+  The live tags of the task, from the tag edges and the #tag markers of the body, by id.
   """
   tags: [Tag!]!
 
@@ -744,7 +744,7 @@ type Change {
   """The updates of the change that the filter keeps."""
   updates(
     """
-    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. Here each plain word is a test: the text of the item must have it. An update stays when its node matches. The key type is the node type: type:task, type:column, type:tag, type:actor, type:comment, or type:board. Of the updates of a task in the Trash, only its move to the Trash stays, unless the filter has is:trashed. No filter in Change.updates keeps each update of the change.
+    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. In a tag, letter case does not count, and a space, - and _ are the same. Here each plain word is a test: the text of the item must have it. An update stays when its node matches. The key type is the node type: type:task, type:column, type:tag, type:actor, type:comment, or type:board. Of the updates of a task in the Trash, only its move to the Trash stays, unless the filter has is:trashed. No filter in Change.updates keeps each update of the change.
     """
     filter: String
   ): [NodeUpdate!]
@@ -1196,7 +1196,7 @@ input AddTaskInput {
   assignees: [ID!]
 
   """
-  The tags of the task. Each tag is a tag name, a slug, the stored form tag/<slug>, or a tag URI. A tag that the board does not have is made.
+  The tags of the task. Each tag is a tag name, the stored form tag/<id>, or a tag URI. Two names with the same key are one tag: letter case does not count, and a space, - and _ are the same. A tag that the board does not have is made.
   """
   tags: [String!]
 
@@ -1237,12 +1237,12 @@ input UpdateTaskInput {
   assignees: [ID!]
 
   """
-  The tags to add to the task, the same as tagTask. The other tags of the task do not change. A tag cannot also be in removeTags. Each tag is a tag name, a slug, the stored form tag/<slug>, or a tag URI.
+  The tags to add to the task, the same as tagTask. The other tags of the task do not change. A tag cannot also be in removeTags. Each tag is a tag name, the stored form tag/<id>, or a tag URI. Two names with the same key are one tag: letter case does not count, and a space, - and _ are the same.
   """
   addTags: [String!]
 
   """
-  The tags to remove from the task, the same as untagTask: also their #markers in the body. The other tags of the task do not change. Each tag is a tag name, a slug, the stored form tag/<slug>, or a tag URI.
+  The tags to remove from the task, the same as untagTask: also their #markers in the body. The other tags of the task do not change. Each tag is a tag name, the stored form tag/<id>, or a tag URI. Two names with the same key are one tag: letter case does not count, and a space, - and _ are the same.
   """
   removeTags: [String!]
 
@@ -1334,7 +1334,7 @@ input TagTaskInput {
   id: ID!
 
   """
-  The tags to add or to remove. Each tag is a tag name, a slug, the stored form tag/<slug>, or a tag URI.
+  The tags to add or to remove. Each tag is a tag name, the stored form tag/<id>, or a tag URI. Two names with the same key are one tag: letter case does not count, and a space, - and _ are the same.
   """
   tags: [String!]!
 }
@@ -1345,7 +1345,7 @@ input UntagTaskInput {
   id: ID!
 
   """
-  The tags to add or to remove. Each tag is a tag name, a slug, the stored form tag/<slug>, or a tag URI.
+  The tags to add or to remove. Each tag is a tag name, the stored form tag/<id>, or a tag URI. Two names with the same key are one tag: letter case does not count, and a space, - and _ are the same.
   """
   tags: [String!]!
 }
@@ -1610,16 +1610,16 @@ input RejectTaskInput {
 """The fields of addTag. The input gives an id, a name, or both."""
 input AddTagInput {
   """
-  The id of the new tag: a full URI, the stored form tag/<id>, or a name. The slug of the name or of the <id> part is the id. No id gives the slug of the name field.
+  The id of the tag: a full URI, the stored form tag/<id>, or a text. A tag with that id is the tag; else the tag with the key of the text. No id gives the tag with the key of the name field. A new tag gets the key as its id, with each character other than a-z, 0-9 and - percent-encoded: c++ gives c%2B%2B. When a tag with a different key has that id, the new tag gets the first free suffix, for example c~2.
   """
   id: ID
 
   """
-  The tag name. The tag name rule removes NUL and the white space at the two ends, and changes each run of white space to _. No name gives the id after this rule: a short form, or the <id> part of a full URI or of the stored form tag/<id>.
+  The tag name. The tag name rule removes NUL and the white space at the two ends, and changes each run of white space to _. No name gives the text of the id, with its percent-encoding decoded, after this rule: a short form, or the <id> part of a full URI or of the stored form tag/<id>.
   """
   name: String
 
-  """The color of the tag. No color gives the auto color of the slug."""
+  """The color of the tag. No color gives the auto color of the id."""
   color: String
 
   """The Markdown body: the full text. No body gives an empty body."""
@@ -1636,12 +1636,12 @@ The fields of updateTag. A field that is not set does not change. Null clears th
 """
 input UpdateTagInput {
   """
-  The tag: a full URI, the stored form tag/<slug>, the slug, or a tag name. A renamed slug names the tag that it redirects to.
+  The tag: a full URI, the stored form tag/<id>, the id, or a tag name. A renamed tag names the tag that it redirects to.
   """
   id: ID!
 
   """
-  The new tag name. A name with the same slug changes only the display name, and a name with a new slug renames the tag. Null gives no change and a warning.
+  The new tag name. A name with the same key changes only the display name, and a name with a new key renames the tag. Null gives no change and a warning.
   """
   name: String
 
@@ -1943,7 +1943,7 @@ type Query {
     board: String
 
     """
-    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. Here each plain word is a test: the text of the item must have it. A task refers to its column, its assignees, its tags, the tasks that it depends on, and its comments. Examples: column:todo, assignee:alice, dependsOn:<task>. A virtual tag, for example #READY, is also a tag. No filter gives each live task, done or not. A task in the Trash shows only with is:trashed.
+    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. In a tag, letter case does not count, and a space, - and _ are the same. Here each plain word is a test: the text of the item must have it. A task refers to its column, its assignees, its tags, the tasks that it depends on, and its comments. Examples: column:todo, assignee:alice, dependsOn:<task>. A virtual tag, for example #READY, is also a tag. No filter gives each live task, done or not. A task in the Trash shows only with is:trashed.
     """
     filter: String
 
@@ -1975,12 +1975,12 @@ type Query {
     board: String
 
     """
-    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. A task refers to its column, its assignees, its tags, the tasks that it depends on, and its comments. Examples: column:todo, assignee:alice, dependsOn:<task>. A virtual tag, for example #READY, is also a tag.
+    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. In a tag, letter case does not count, and a space, - and _ are the same. A task refers to its column, its assignees, its tags, the tasks that it depends on, and its comments. Examples: column:todo, assignee:alice, dependsOn:<task>. A virtual tag, for example #READY, is also a tag.
     """
     query: String!
 
     """
-    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. Each task must pass the filter, also each plain word of it. The filter does not rank: only the query ranks.
+    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. In a tag, letter case does not count, and a space, - and _ are the same. Each task must pass the filter, also each plain word of it. The filter does not rank: only the query ranks.
     """
     filter: String
 
@@ -2298,7 +2298,7 @@ type Mutation {
   ): Task
 
   """
-  Makes a tag. When the board has a tag with the slug, the call writes no name, color, or body: it follows the rename redirect, gives the tag at the end of the rename chain, and puts that tag back when it is in the Trash.
+  Makes a tag. When the board has a tag with the key of the name, or with the id, the call writes no name, color, or body: it follows the rename redirect, gives the tag at the end of the rename chain, and puts that tag back when it is in the Trash.
   """
   addTag(
     """
@@ -2308,7 +2308,7 @@ type Mutation {
   ): Tag
 
   """
-  Changes the name, the color, or the body of a tag. A name with a new slug renames the tag: the old slug redirects to the new slug, so each task with the old tag shows the new tag. A new slug that a tag has already merges the two tags.
+  Changes the name, the color, or the body of a tag. A name with a new key renames the tag: the old tag redirects to the new tag, so each task with the old tag shows the new tag. A new key that a tag has already merges the two tags.
   """
   updateTag(
     """
@@ -2392,7 +2392,7 @@ type Subscription {
     board: String
 
     """
-    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. Here each plain word is a test: the text of the item must have it. An update stays when its node matches. The key type is the node type: type:task, type:column, type:tag, type:actor, type:comment, or type:board. Of the updates of a task in the Trash, only its move to the Trash stays, unless the filter has is:trashed. No filter in Change.updates keeps each update of the change.
+    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. In a tag, letter case does not count, and a space, - and _ are the same. Here each plain word is a test: the text of the item must have it. An update stays when its node matches. The key type is the node type: type:task, type:column, type:tag, type:actor, type:comment, or type:board. Of the updates of a task in the Trash, only its move to the Trash stays, unless the filter has is:trashed. No filter in Change.updates keeps each update of the change.
     """
     filter: String
   ): Change!

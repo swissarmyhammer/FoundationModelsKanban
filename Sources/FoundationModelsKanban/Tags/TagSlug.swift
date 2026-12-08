@@ -1,22 +1,23 @@
 import Foundation
+import FoundationModelsExtras
 
-/// The slug of a tag, a column, or an actor: the identifier of the node (plan.md §3.2).
+/// The slug of a column or an actor: the identifier of the node (plan.md §3.2). A tag has its own rule (``TagName``).
 ///
 /// A slug has only lowercase ASCII letters, ASCII digits, and `-`. It does not start or end with `-`, and it is not
-/// empty. Two names that differ only in case give the same slug, so `Bug` and `bug` are one node, and one file on a
-/// disk that ignores case.
+/// empty. Two names that differ only in case give the same slug, so `Doing` and `doing` are one node, and one file
+/// on a disk that ignores case.
 ///
 /// The initializers of this type check the rule. Thus, each `Slug` value obeys it.
 struct Slug: Hashable, Sendable, CustomStringConvertible {
     /// The character that replaces each run of characters that a slug does not keep.
     static let separator: Character = "-"
 
-    /// The slug that no column, actor, or tag can have: `board`, the last segment of the board URI
+    /// The local id that no column, actor, or tag can have: `board`, the last segment of the board URI
     /// `kanban://<board-key>/board` (plan.md §3.2). The parse reads each URI whose last segment is `board` as the
     /// board URI, so the URI `kanban://<board-key>/column/board` is the board of the key `<board-key>/column`.
     static let reservedForBoard = PatchNodeType.board.pathSegment
 
-    /// The slug text, for example `bug-fix`.
+    /// The slug text, for example `claude-code`.
     let value: String
 
     /// The slug as text.
@@ -26,8 +27,8 @@ struct Slug: Hashable, Sendable, CustomStringConvertible {
 
     /// Makes the slug of a name, when the slug is not empty.
     ///
-    /// - Parameter name: The name, for example `Bug Fix`.
-    fileprivate init?(nonEmptySlugOf name: String) {
+    /// - Parameter name: The name, for example `Claude Code`.
+    private init?(nonEmptySlugOf name: String) {
         let text = Self.normalizedText(of: name)
         guard !text.isEmpty else {
             return nil
@@ -57,8 +58,8 @@ struct Slug: Hashable, Sendable, CustomStringConvertible {
     /// Unicode scalar, as the Rust function examines each `char`. Thus, `e` followed by a combining accent keeps
     /// the `e`. The lowercase change comes after the ASCII check, so the Kelvin sign (U+212A) does not become `k`.
     ///
-    /// - Parameter name: The name, for example `Bug Fix`.
-    /// - Returns: The slug text, for example `bug-fix`, or the empty text.
+    /// - Parameter name: The name, for example `Claude Code`.
+    /// - Returns: The slug text, for example `claude-code`, or the empty text.
     static func normalizedText(of name: String) -> String {
         var text = ""
         // A separator before the first kept scalar is not written, so the start counts as a separator.
@@ -80,14 +81,14 @@ struct Slug: Hashable, Sendable, CustomStringConvertible {
 }
 
 extension LocalRef {
-    /// Checks that a mutation can make a node with this ref: a column, an actor, or a tag must not have the slug
-    /// ``Slug/reservedForBoard`` (plan.md §3.2), and a tag must not have the name of a virtual tag as its slug
-    /// (plan.md §6). A slug is in lowercase, so the check ignores the case of the name that gave the slug. Replay does
-    /// not use this check, so a log that already has such a node still loads.
+    /// Checks that a mutation can make a node with this ref: a column, an actor, or a tag must not have the local id
+    /// ``Slug/reservedForBoard`` (plan.md §3.2), and the id of a tag must not be the name of a virtual tag by the tag
+    /// rule (plan.md §6, ``VirtualTag/init(named:)``). Replay does not use this check, so a log that already has such
+    /// a node still loads.
     ///
-    /// - Throws: ``KanbanError/virtualTagName(tag:)`` for a tag whose slug is the name of a virtual tag.
+    /// - Throws: ``KanbanError/virtualTagName(tag:)`` for a tag whose id is the name of a virtual tag.
     ///   ``KanbanError/reservedTagName`` for a tag, and ``KanbanError/reservedSlug(type:)`` for a column or an actor,
-    ///   when the slug is ``Slug/reservedForBoard``.
+    ///   when the local id is ``Slug/reservedForBoard``.
     func checkSlugIsNotReserved() throws(KanbanError) {
         if nodeType == .tag, let virtualTag = localID.flatMap(VirtualTag.init(named:)) {
             throw .virtualTagName(tag: virtualTag)
@@ -107,9 +108,11 @@ extension Unicode.Scalar {
     }
 }
 
-/// The name of a tag, and its slug (plan.md §6).
+/// The name of a tag, and its key (plan.md §6).
 ///
-/// The name keeps the case of the caller. The slug is the identifier of the tag.
+/// The name keeps the case of the caller. The key is the compare key of the one tag rule of FoundationModelsExtras
+/// (`TagKey.normalized(_:)`, "letters stay, separators are equal"): two names with the same key name the same tag.
+/// The key is not the id of the tag. A graph gives the id (``Graph/tagRef(forKey:)``).
 struct TagName: Hashable, Sendable {
     /// The character that replaces each run of white space in a tag name.
     static let spaceReplacement: Character = "_"
@@ -120,25 +123,34 @@ struct TagName: Hashable, Sendable {
     /// The tag name, for example `Bug_Fix`.
     let name: String
 
-    /// The slug of the tag name, for example `bug-fix`.
-    let slug: Slug
+    /// The key of the tag name, for example `bug-fix`.
+    let key: String
 
     /// Makes a tag name with the tag name rule.
     ///
     /// The rule removes each NUL, removes the white space at the two ends, and changes each run of white space to
-    /// one ``spaceReplacement``. The slug is the slug of the result. NUL is removed first, so that a NUL between two
+    /// one ``spaceReplacement``. The key is the key of the result. NUL is removed first, so that a NUL between two
     /// spaces does not stop one run of spaces.
     ///
     /// - Parameter raw: The tag name as the caller wrote it, for example `  Bug  Fix `.
-    /// - Throws: ``KanbanError/invalidTagName(name:)`` when the name gives an empty slug. An empty name also gives
-    ///   an empty slug.
+    /// - Throws: ``KanbanError/invalidTagName(name:)`` when the name has no key: it is empty, or it has only
+    ///   separators.
     init(normalizing raw: String) throws(KanbanError) {
         let name = Self.cleanedName(from: raw)
-        guard let slug = Slug(nonEmptySlugOf: name) else {
+        guard let key = TagKey.normalized(name) else {
             throw .invalidTagName(name: raw)
         }
         self.name = name
-        self.slug = slug
+        self.key = key
+    }
+
+    /// Makes the tag name of a `#tag` marker: the key of the marker is the name and the key, so the tag of a marker
+    /// has the same name in each case and with each separator of the marker text.
+    ///
+    /// - Parameter key: The key of the marker (``TagMarkers/keys(in:)``), for example `bug-fix` for `#Bug_Fix`.
+    init(key: String) {
+        name = key
+        self.key = key
     }
 
     /// Applies the tag name rule to a name: no NUL, no white space at the two ends, and one ``spaceReplacement`` for

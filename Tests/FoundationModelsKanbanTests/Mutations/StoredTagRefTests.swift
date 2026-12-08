@@ -19,9 +19,6 @@ struct StoredTagRefTests {
     /// A tag name with a `/` that does not start with `tag/`.
     static let slashedName = "area/backend"
 
-    /// The slug of ``slashedName``.
-    static let slashedSlug = "area-backend"
-
     /// Each task mutation field that takes a tag list: `addTask`, `updateTask` with `addTags`, and `tagTask`.
     static let tagListFields: [ReservedSlugTests.Refusal] = [.addTaskTag, .updateTaskTag, .tagTask]
 
@@ -92,11 +89,14 @@ struct StoredTagRefTests {
         #expect(try ColumnActorTests.patches(of: .tag(slug: Self.slug), in: directory) == [tagPatch])
     }
 
-    @Test("A tag name with a / that does not start with tag/ stays a tag name", arguments: tagListFields)
+    @Test(
+        "A tag name with a / that does not start with tag/ stays a tag name, and #area/backend finds it",
+        arguments: tagListFields
+    )
     func slashedNameStaysTagName(field: ReservedSlugTests.Refusal) async throws {
         let response = try await Self.boardTags(
             after: { task in [field.field(on: task, naming: Self.slashedName)] },
-            selecting: Self.slashedSlug,
+            selecting: Self.slashedName,
             in: try TemporaryDirectory()
         )
         #expect(response == Self.tagsResponse(named: Self.slashedName))

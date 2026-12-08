@@ -73,16 +73,16 @@ enum KanbanError: CodedError, Hashable {
     /// contract, the search section). The code and the text come from the toolkit, so they are the same on each noun.
     case page(PageError)
 
-    /// `INVALID_TAG_NAME`: the tag name gives an empty slug.
+    /// `INVALID_TAG_NAME`: the tag name has no key: it has no character other than a separator (``TagName``).
     case invalidTagName(name: String)
 
-    /// `INVALID_TAG_NAME`: the tag name gives the slug ``Slug/reservedForBoard``, which the board URI reserves
+    /// `INVALID_TAG_NAME`: the tag name gives the id ``Slug/reservedForBoard``, which the board URI reserves
     /// (plan.md §3.2).
     case reservedTagName
 
-    /// `INVALID_TAG_NAME`: the tag name gives a slug that is the name of a virtual tag, in lowercase (plan.md §6). The
-    /// filter atom of that name matches only the virtual tag, so a real tag with this slug is not useful. The tag is
-    /// the virtual tag that the slug names.
+    /// `INVALID_TAG_NAME`: the tag name is the name of a virtual tag by the tag rule (plan.md §6,
+    /// ``VirtualTag/init(named:)``). The filter atom of that name matches only the virtual tag, so a real tag with
+    /// this name is not useful. The tag is the virtual tag that the name names.
     case virtualTagName(tag: VirtualTag)
 
     /// `INVALID_SLUG`: the name of a column or an actor gives an empty slug.
@@ -198,8 +198,8 @@ extension KanbanError {
     /// The correction for a name that gives an empty slug.
     static let emptySlugCorrection = "Use a name that has one or more letters or digits."
 
-    /// The correction for a tag name whose slug no tag can have.
-    static let tagNameCorrection = "Use a tag name that gives a different slug."
+    /// The correction for a tag name that no tag can have.
+    static let tagNameCorrection = "Use a tag name with a different key."
 
     /// The code of the error, as `extensions.code` gives it, for example `NOT_FOUND`.
     var code: String {
@@ -293,11 +293,12 @@ extension KanbanError {
         case .page(let error):
             error.message
         case .invalidTagName(let name):
-            "The tag name \"\(name)\" gives an empty slug. \(Self.emptySlugCorrection)"
+            "The tag name \"\(name)\" has no character other than a space, a - or a _, so it has no key. "
+                + "Use a tag name with one or more other characters."
         case .reservedTagName:
             "\(Self.reservedSlugProblem(for: .tag)) \(Self.tagNameCorrection)"
         case .virtualTagName(let tag):
-            "The slug \"\(tag.rawValue.lowercased())\" is the name of the virtual tag \(tag.rawValue), and the filter "
+            "The tag key \"\(tag.rawValue.lowercased())\" is the key of the virtual tag \(tag.rawValue), and the filter "
                 + "#\(tag.rawValue) matches only the virtual tag, so a tag cannot have it. "
                 + Self.tagNameCorrection
         case .invalidSlug(let name):

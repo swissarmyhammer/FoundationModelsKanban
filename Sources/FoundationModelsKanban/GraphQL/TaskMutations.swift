@@ -115,10 +115,11 @@ private struct UpdateTaskInput: TaskReferenceInput, TaskPriorityInput, ChangedBo
 /// The rule of the tags of one `updateTask` field: a tag can be in `addTags` or in `removeTags`, not in the two.
 enum TagChange {
     /// Checks that no tag is in the two lists. Each name is read as the write reads it
-    /// (``RefResolver/tag(named:includingTombstones:)``): a name, a slug, the stored form `tag/<slug>`, or a tag URI,
-    /// after the rename redirect. A tag URI of `addTags` names no tombstone, as for `tagTask`; one of `removeTags` can,
-    /// as for `untagTask`. Thus `Bug`, `bug`, `tag/bug`, and the URI of the tag are one tag, and the name
-    /// `area/backend` stays a name.
+    /// (``RefResolver/tag(named:includingTombstones:)``): a name, the stored form `tag/<id>`, or a tag URI, after the
+    /// rename redirect. Two names are one tag when they have the same key (``TagName/key``). A tag URI of `addTags`
+    /// names no tombstone, as for `tagTask`; one of `removeTags` can, as for `untagTask`. Thus `Bug Fix`, `bug_fix`,
+    /// `tag/bug-fix`, and the URI of the tag are one tag, `c++` and `c#` are two tags, and the name `area/backend`
+    /// stays a name.
     ///
     /// - Parameters:
     ///   - added: The `addTags` of the input, or `nil`.
@@ -150,7 +151,7 @@ enum TagChange {
     }
 
     /// Gives the tag that a name names, with no write, after the rename redirect: the read of `untagTask`
-    /// (``TagReference/ref``, ``Graph/tagRef(redirectedFrom:)``).
+    /// (``TagReference/ref(in:)``, ``Graph/tagRef(redirectedFrom:)``).
     ///
     /// - Parameters:
     ///   - name: The name.
@@ -163,7 +164,8 @@ enum TagChange {
         includingTombstones includesTombstones: Bool,
         resolvingWith resolver: RefResolver
     ) throws(KanbanError) -> LocalRef {
-        resolver.graph.tagRef(redirectedFrom: try resolver.tag(named: name, includingTombstones: includesTombstones).ref)
+        let reference = try resolver.tag(named: name, includingTombstones: includesTombstones)
+        return resolver.graph.tagRef(redirectedFrom: reference.ref(in: resolver.graph))
     }
 }
 
@@ -396,56 +398,57 @@ extension RefResolver {
     }
 
     /// Changes the forgiving ref of one tag to the tag that it names (plan.md §6.1). A URI must name a tag of the
-    /// graph. A name, a slug, or the stored local form `tag/<slug>` gives its tag name, also when the board has no
-    /// tag with that slug (``tagName(of:)``).
+    /// graph. The stored local form `tag/<id>`, as the log stores a tag ref, names the tag with that id when the graph
+    /// has it (divergence.md R18a); else it is the tag name of the id (``TagID/name(ofID:)``). The type segment ignores
+    /// case. Each other text is a tag name, also when it holds a `/`, for example `area/backend`, and a graph finds its
+    /// tag by its key (``Graph/tagRef(forKey:)``).
     ///
     /// - Parameters:
-    ///   - name: The tag name, the slug, the stored local form `tag/<slug>`, or the tag URI.
+    ///   - name: The tag name, the stored local form `tag/<id>`, or the tag URI.
     ///   - includesTombstones: `true` when a URI can name a tombstoned tag.
-    /// - Returns: The tag node that a URI names, or the tag name of each other form.
+    /// - Returns: The tag node that a URI or a stored local form names, or the tag name of each other form.
     /// - Throws: ``KanbanError/notFound(type:reference:)`` when a URI names no tag that the lookup accepts.
-    ///   ``KanbanError/invalidTagName(name:)`` when a name gives an empty slug.
+    ///   ``KanbanError/invalidTagName(name:)`` with the text as the caller wrote it, when the name has no key.
     func tag(named name: String, includingTombstones includesTombstones: Bool) throws(KanbanError) -> TagReference {
-        guard NodeURI.hasScheme(atStartOf: name) else {
-            return .name(try Self.tagName(of: name))
+        if NodeURI.hasScheme(atStartOf: name) {
+            return .node(try nodeRef(for: NodeID(text: name), ofType: .tag, includingTombstones: includesTombstones))
         }
-        return .node(try nodeRef(for: NodeID(text: name), ofType: .tag, includingTombstones: includesTombstones))
-    }
-
-    /// Gives the tag name of a tag text that is not a URI. A text in the stored local form `tag/<slug>`, as the log
-    /// stores a tag ref, gives the tag name of the slug (divergence.md R18a). The type segment ignores case. Each other
-    /// text is a tag name, also when it holds a `/`, for example `area/backend`.
-    ///
-    /// - Parameter text: The tag text as the caller wrote it.
-    /// - Returns: The tag name.
-    /// - Throws: ``KanbanError/invalidTagName(name:)`` with the text as the caller wrote it, when the tag name or the
-    ///   slug of the stored local form gives an empty slug.
-    private static func tagName(of text: String) throws(KanbanError) -> TagName {
-        guard let slug = localID(inStoredLocalForm: text, ofType: .tag) else {
-            return try TagName(normalizing: text)
+        guard let id = Self.localID(inStoredLocalForm: name, ofType: .tag) else {
+            return .name(try TagName(normalizing: name))
+        }
+        let ref = LocalRef.tag(slug: id)
+        if graph.hasNode(ref) {
+            return .stored(ref)
         }
         do {
-            return try TagName(normalizing: slug)
+            return .name(try TagName(normalizing: TagID.name(ofID: id)))
         } catch {
-            throw .invalidTagName(name: text)
+            throw .invalidTagName(name: name)
         }
     }
 }
 
-/// The tag that one forgiving tag ref names: a tag name, a slug, the stored local form `tag/<slug>`, or a tag URI
-/// (plan.md §6.1, divergence.md R18a).
+/// The tag that one forgiving tag ref names: a tag name, the stored local form `tag/<id>`, or a tag URI (plan.md
+/// §6.1, divergence.md R18a).
 enum TagReference {
     /// A tag node of the graph, that a URI names.
     case node(LocalRef)
 
-    /// A tag name. The board can have no tag with its slug.
+    /// A tag node of the graph, that the stored local form `tag/<id>` names by its id, live or tombstoned.
+    case stored(LocalRef)
+
+    /// A tag name. The board can have no tag with its key.
     case name(TagName)
 
-    /// The local ref of the tag: the node, or the tag with the slug of the name.
-    var ref: LocalRef {
+    /// Gives the local ref of the tag in a graph: the node, or the tag with the key of the name
+    /// (``Graph/tagRef(forKey:)``), which is a new tag when the graph has no tag with the key.
+    ///
+    /// - Parameter graph: The graph of the board.
+    /// - Returns: The local ref. It does not follow the rename redirect.
+    func ref(in graph: Graph) -> LocalRef {
         switch self {
-        case .node(let ref): ref
-        case .name(let name): .tag(slug: name.slug.value)
+        case .node(let ref), .stored(let ref): ref
+        case .name(let name): graph.tagRef(forKey: name.key)
         }
     }
 }
@@ -657,13 +660,13 @@ extension WorkingCopy {
     /// `delete: false` patch, so that each tag is live (plan.md §6.1).
     ///
     /// - Parameters:
-    ///   - names: The tag names, slugs, stored local forms `tag/<slug>`, or tag URIs.
+    ///   - names: The tag names, stored local forms `tag/<id>`, or tag URIs.
     ///   - resolver: The resolver of the forgiving refs of the board, for a tag URI.
     ///   - time: The time of the change.
-    /// - Returns: The stored refs of the tags, after the rename redirect.
-    /// - Throws: ``KanbanError/invalidTagName(name:)`` when a name gives an empty slug.
-    ///   ``KanbanError/reservedTagName`` when an unknown tag would get the slug ``Slug/reservedForBoard``.
-    ///   ``KanbanError/virtualTagName(tag:)`` when an unknown tag would get the name of a virtual tag as its slug.
+    /// - Returns: The stored refs of the tags. A name and a stored local form follow the rename redirect.
+    /// - Throws: ``KanbanError/invalidTagName(name:)`` when a name has no key.
+    ///   ``KanbanError/reservedTagName`` when an unknown tag would get the id ``Slug/reservedForBoard``.
+    ///   ``KanbanError/virtualTagName(tag:)`` when an unknown tag would get the name of a virtual tag.
     ///   ``KanbanError/notFound(type:reference:)`` when a tag URI names no live tag.
     mutating func tagRefs(
         named names: [String],
@@ -674,6 +677,8 @@ extension WorkingCopy {
             switch try resolver.tag(named: name, includingTombstones: false) {
             case .node(let ref):
                 return .local(ref)
+            case .stored(let ref):
+                return .local(try ensureLiveTag(ref, setting: [:], at: time))
             case .name(let tagName):
                 return .local(try addTag(tagName, at: time))
             }
@@ -681,34 +686,35 @@ extension WorkingCopy {
     }
 
     /// Makes sure that each new `#marker` of a body names a live tag (plan.md §6.1). A marker that the old body
-    /// already had does not change. A marker that names a virtual tag, in any case, makes no tag: it stays a filter
-    /// word only (plan.md §6).
+    /// already had does not change. A marker that names a virtual tag by the tag rule makes no tag: it stays a filter
+    /// word only (plan.md §6). A new tag of a marker gets the key of the marker as its name (``TagName/init(key:)``).
     ///
     /// - Parameters:
     ///   - newBody: The body after the change.
     ///   - oldBody: The body before the change.
     ///   - time: The time of the change.
-    /// - Throws: ``KanbanError/reservedTagName`` when a new marker gives the slug ``Slug/reservedForBoard`` and the
-    ///   graph has no tag with it. An ``EventError`` when a patch breaks a rule of the log.
+    /// - Throws: ``KanbanError/reservedTagName`` when a new marker gives the id ``Slug/reservedForBoard`` and the
+    ///   graph has no tag with its key. An ``EventError`` when a patch breaks a rule of the log.
     private mutating func addMarkerTags(in newBody: String, after oldBody: String, at time: DateTime) throws {
-        let oldSlugs = Set(TagMarkers.slugs(in: oldBody))
-        let newSlugs = TagMarkers.slugs(in: newBody).filter { slug in !oldSlugs.contains(slug) }
-        for slug in newSlugs where VirtualTag(named: slug.value) == nil {
-            _ = try addTag(TagName(normalizing: slug.value), at: time)
+        let oldKeys = Set(TagMarkers.keys(in: oldBody))
+        let newKeys = TagMarkers.keys(in: newBody).filter { key in !oldKeys.contains(key) }
+        for key in newKeys where VirtualTag(named: key) == nil {
+            _ = try addTag(TagName(key: key), at: time)
         }
     }
 
-    /// Makes a tag live with ``ensureLiveTag(_:setting:body:at:)``. An unknown tag gets a `set` patch with the name.
+    /// Makes the tag of a name live with ``ensureLiveTag(_:setting:body:at:)``: the tag with the key of the name
+    /// (``Graph/tagRef(forKey:)``). An unknown tag gets a `set` patch with the name.
     ///
     /// - Parameters:
     ///   - name: The tag name.
     ///   - time: The time of the change.
     /// - Returns: The local ref of the tag at the end of the rename chain.
-    /// - Throws: ``KanbanError/reservedTagName`` when an unknown tag would get the slug ``Slug/reservedForBoard``.
-    ///   ``KanbanError/virtualTagName(tag:)`` when an unknown tag would get the name of a virtual tag as its slug. An
+    /// - Throws: ``KanbanError/reservedTagName`` when an unknown tag would get the id ``Slug/reservedForBoard``.
+    ///   ``KanbanError/virtualTagName(tag:)`` when an unknown tag would get the name of a virtual tag. An
     ///   ``EventError`` when a patch breaks a rule of the log.
     private mutating func addTag(_ name: TagName, at time: DateTime) throws -> LocalRef {
-        try ensureLiveTag(.tag(slug: name.slug.value), setting: [PropertyName.name: .string(name.name)], at: time)
+        try ensureLiveTag(graph.tagRef(forKey: name.key), setting: [PropertyName.name: .string(name.name)], at: time)
     }
 }
 

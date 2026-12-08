@@ -349,27 +349,27 @@ struct BoardQueryTests {
         #expect(try Self.sampleMatches(of: "#nonexistent-tag").isEmpty)
     }
 
-    @Test("A tag marker stops at a character that a slug does not keep")
+    @Test("A tag marker keeps a dot in the tag and loses the dot at its end, and the old parse stopped at each dot")
     func markerWithDot() throws {
         var board = ReadinessFixture()
         board.addTag(withSlug: "v2")
-        board.addTag(withSlug: "bug-fix")
+        board.addTag(withSlug: "v2.0")
         try board.addTask(withULID: Self.first, fields: ReadinessFixture.fields(body: "#v2.0 release"))
-        try board.addTask(withULID: Self.second, fields: ReadinessFixture.fields(body: "#bug-fix found"))
+        try board.addTask(withULID: Self.second, fields: ReadinessFixture.fields(body: "ship #v2."))
         try board.addTask(withULID: Self.third)
-        #expect(try Self.matches(of: "#v2", in: board) == [Self.first])
-        #expect(try Self.matches(of: "#bug-fix", in: board) == [Self.second])
+        #expect(try Self.matches(of: "#v2.0", in: board) == [Self.first])
+        #expect(try Self.matches(of: "#v2", in: board) == [Self.second])
     }
 
-    @Test("The slug of a marker with _ matches the marker, and the text before the _ does not")
+    @Test("The key of a marker with _ matches the marker, and the text before the _ does not")
     func markerWithUnderscore() throws {
         var board = ReadinessFixture()
-        board.addTag(withSlug: TagMarkersTests.underscoreMarkerSlug)
+        board.addTag(withSlug: TagMarkersTests.underscoreMarkerKey)
         board.addTag(withSlug: TagMarkersTests.underscoreMarkerHead)
         let body = ReadinessFixture.fields(body: "#\(TagMarkersTests.underscoreMarker) found")
         try board.addTask(withULID: Self.first, fields: body)
         try board.addTask(withULID: Self.second)
-        #expect(try Self.matches(of: "#\(TagMarkersTests.underscoreMarkerSlug)", in: board) == [Self.first])
+        #expect(try Self.matches(of: "#\(TagMarkersTests.underscoreMarkerKey)", in: board) == [Self.first])
         #expect(try Self.matches(of: "#\(TagMarkersTests.underscoreMarkerHead)", in: board) == [])
     }
 

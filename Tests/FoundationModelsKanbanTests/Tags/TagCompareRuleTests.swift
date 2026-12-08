@@ -1,0 +1,127 @@
+import Foundation
+import Testing
+
+@testable import FoundationModelsKanban
+
+/// Tests the one compare rule of tags: "letters stay, separators are equal" (a decision of the user, 2026-12-07).
+///
+/// The rule is `TagKey` of FoundationModelsExtras, and the `#tag` marker rule is `TagMarker` of FoundationModelsExtras.
+/// Each test that names a behavior change says what the old slug rule gave.
+@Suite("Tag compare rule")
+struct TagCompareRuleTests {
+    /// The name of the old tag in the collision tests: its key is `c#`.
+    static let cSharpName = "C#"
+
+    /// The id that the old slug rule gave to ``cSharpName``.
+    static let oldCSharpID = "c"
+
+    /// Gives a graph with tags.
+    ///
+    /// - Parameter tags: The id and the name of each tag.
+    /// - Returns: The graph.
+    static func graph(withTags tags: [(id: String, name: String)]) -> Graph {
+        var graph = Graph()
+        for tag in tags {
+            graph.update(with: .tag(TagNode(slug: tag.id, fields: TagResolveTests.liveFields, name: tag.name)))
+        }
+        return graph
+    }
+
+    // MARK: - Keys
+
+    @Test("Bug Fix, bug-fix and bug_fix give one tag key")
+    func separatorsAreEqual() throws {
+        let keys = try ["Bug Fix", "bug-fix", "bug_fix"].map { name in try TagName(normalizing: name).key }
+        #expect(Set(keys) == ["bug-fix"])
+    }
+
+    @Test("c++, c# and c give three tag keys, and the old slug rule gave one")
+    func otherCharactersStay() throws {
+        let keys = try ["c++", "c#", "c"].map { name in try TagName(normalizing: name).key }
+        #expect(keys == ["c++", "c#", "c"])
+    }
+
+    @Test("straße and STRASSE give one tag key, and the old slug rule gave two")
+    func caseFoldingIsFull() throws {
+        #expect(try TagName(normalizing: "straße").key == TagName(normalizing: "STRASSE").key)
+    }
+
+    @Test("A name with no ASCII letter is a tag, and the old slug rule refused it")
+    func lettersThatAreNotASCIIStay() throws {
+        #expect(try TagName(normalizing: "日本").key == "日本")
+    }
+
+    // MARK: - Ids
+
+    @Test("The id of a new tag percent-encodes each character other than a-z, 0-9 and -")
+    func newIDIsPercentEncoded() {
+        #expect(Graph().tagRef(forKey: "c++") == .tag(slug: "c%2B%2B"))
+    }
+
+    @Test("A new tag whose id an old tag of another key has gets the first free suffix")
+    func collisionGetsSuffix() {
+        let graph = Self.graph(withTags: [(Self.oldCSharpID, Self.cSharpName)])
+        #expect(graph.tagRef(forKey: "c") == .tag(slug: "c~2"))
+    }
+
+    @Test("A suffix that a tag has already is not free")
+    func takenSuffixIsSkipped() {
+        let graph = Self.graph(withTags: [(Self.oldCSharpID, Self.cSharpName), ("c~2", "c!")])
+        #expect(graph.tagRef(forKey: "c") == .tag(slug: "c~3"))
+    }
+
+    @Test("An old tag keeps its id, and the key of its stored name finds it")
+    func oldTagIsFoundByTheKeyOfItsName() {
+        let graph = Self.graph(withTags: [(Self.oldCSharpID, Self.cSharpName)])
+        #expect(graph.tagRef(forKey: "c#") == .tag(slug: Self.oldCSharpID))
+    }
+
+    // MARK: - Markers
+
+    /// Each body with the keys of its markers, in text order.
+    static let markerCases: [(String, [String])] = [
+        ("fix #c++ and #c# and #c", ["c++", "c#", "c"]),
+        ("(#bug), then #Bug_Fix.", ["bug", "bug-fix"]),
+        ("#emoji🎉", ["emoji🎉"]),
+        ("#-x", ["x"]),
+    ]
+
+    @Test("A marker keeps each character but the punctuation at its end", arguments: markerCases)
+    func markerKeepsCharacters(body: String, expected: [String]) {
+        #expect(TagMarkers.keys(in: body) == expected)
+    }
+
+    // MARK: - Virtual tags
+
+    @Test("A virtual tag name compares by the tag key")
+    func virtualTagComparesByKey() {
+        #expect(VirtualTag(named: "_Ready") == .ready)
+    }
+}
+
+/// Tests the one compare rule of tags through the GraphQL endpoint, on the fixture board of ``KanbanGraphTests``.
+@Suite("Tag compare rule in the endpoint", .watcherBudget)
+struct TagCompareRuleEndpointTests {
+    @Test("#c finds the task with the tag c and not the task with the tag C#, and the old slug rule found both")
+    func filterComparesByKey() async throws {
+        let directory = try TemporaryDirectory()
+        let graph = try ColumnActorTests.makeFixtureGraph(in: directory).graph
+        for tag in [TagCompareRuleTests.cSharpName, TagCompareRuleTests.oldCSharpID] {
+            let field = AddUpdateTaskTests.addTask(with: #"tags: ["\#(tag)"]"#)
+            _ = try await KanbanGraphTests.execute(AddUpdateTaskTests.mutation(of: field), on: graph)
+        }
+        let response = try await KanbanGraphTests.execute(TitleSlugRefTests.countQuery(filter: "#c"), on: graph)
+        #expect(try SharedShortIDTests.taskCount(in: response) == 1)
+    }
+
+    @Test("addTag of C++ makes the tag with the id c%2B%2B, and the old slug rule gave the id c")
+    func newTagGetsPercentEncodedID() async throws {
+        let directory = try TemporaryDirectory()
+        let response = try await ColumnActorTests.respond(
+            to: AddUpdateTaskTests.mutation(of: #"addTag(input: { name: "C++" }) { id }"#),
+            onFixtureIn: directory
+        )
+        let tag = AddUpdateTaskTests.idJSON(of: .tag(slug: "c%2B%2B"))
+        #expect(KanbanGraphTests.withoutTransaction(response) == #"{"data":{"addTag":\#(tag)}}"#)
+    }
+}

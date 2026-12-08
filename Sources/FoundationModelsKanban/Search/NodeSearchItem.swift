@@ -1,4 +1,5 @@
 import Foundation
+import FoundationModelsExtras
 import FoundationModelsMetadataRegistry
 import ULID
 
@@ -11,7 +12,8 @@ import ULID
 /// The metadata of each node:
 ///
 /// - `id`: the full URI, which is the id of the item, the local ref, the local id, and the other ids of the node: the
-///   short id of a ULID, the slug of a task title, and the name of a column, an actor, or a tag.
+///   short id of a ULID, the slug of a task title, the name and its slug of a column or an actor, and the name and
+///   its key of a tag (`TagKey.normalized(_:)` of FoundationModelsExtras).
 /// - `type`: the node type, for example `task`.
 /// - `name`, `description` (the body), `created`, and `updated`.
 ///
@@ -131,9 +133,11 @@ struct NodeSearchItem: SearchableMetadata, Hashable {
 extension NodeSearchItem {
     /// Gives the metadata that only a task has.
     ///
-    /// A real tag of an old log that has the name of a virtual tag is not in `tags`, so that `#READY` gives only the
-    /// tasks that are ready (plan.md §6). A task that has the old name of a renamed tag, as an edge or a marker, has the
-    /// new name and the old name (plan.md §6.2).
+    /// `tags` holds the name of each real tag (``TagNode/comparedName``), and the registry compares a tag by the one tag
+    /// rule of FoundationModelsExtras, so `#bug-fix` finds `Bug Fix`. The id of a tag is not in `tags`: the old tag
+    /// `C#` with the id `c` is not a match of `#c`. A real tag of an old log that has the name of a virtual tag is not
+    /// in `tags`, so that `#READY` gives only the tasks that are ready (plan.md §6). A task that has the old name of a
+    /// renamed tag, as an edge or a marker, has the new name and the old name (plan.md §6.2).
     ///
     /// - Parameter task: The task.
     /// - Returns: The values by key.
@@ -141,13 +145,13 @@ extension NodeSearchItem {
         let graph = task.view.graph
         let tagSlots = graph.tagSlots(of: task.state)
         let writtenSlots = task.state.tags.compactMap(\.resolvedSlot)
-            + TagMarkers.slugs(in: task.state.fields.body).compactMap { slug in graph.slot(for: .tag(slug: slug.value)) }
+            + TagMarkers.keys(in: task.state.fields.body).compactMap(graph.tagSlot(forKey:))
         let renamedSlots = writtenSlots.filter { slot in
             !tagSlots.contains(slot) && graph.renameTarget(ofTagAt: slot).map(tagSlots.contains) ?? false
         }
-        let realTags = (tagSlots + renamedSlots).compactMap { slot in graph.node(at: slot, as: TagNode.self) }
-            .filter { tag in VirtualTag(named: tag.slug) == nil }
-            .flatMap { tag in NodeNames(of: .tag(tag)).ids }
+        let realTags = (tagSlots + renamedSlots)
+            .compactMap { slot in graph.node(at: slot, as: TagNode.self)?.comparedName }
+            .filter { name in VirtualTag(named: name) == nil }
         return [
             SearchMetadata.Key.tags: .list((realTags + task.virtualTags).map(MetadataValue.text)),
             Key.trashed: .bool(task.state.fields.isDeleted),
@@ -283,11 +287,12 @@ private struct NodeNames {
         case .task(let task):
             name = task.title
             self.ids = Self.unique(ids + [Slug.normalizedText(of: task.title)])
-        case .column(let named as any SlugNamedState),
-            .actor(let named as any SlugNamedState),
-            .tag(let named as any SlugNamedState):
+        case .column(let named as any SlugNamedState), .actor(let named as any SlugNamedState):
             name = named.name
             self.ids = Self.unique(ids + [named.name, Slug.normalizedText(of: named.name)])
+        case .tag(let tag):
+            name = tag.name
+            self.ids = Self.unique(ids + [tag.name, tag.key ?? ""])
         case .comment:
             name = ""
             self.ids = ids

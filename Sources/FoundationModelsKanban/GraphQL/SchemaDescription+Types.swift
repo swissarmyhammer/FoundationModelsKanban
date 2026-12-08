@@ -173,7 +173,11 @@ extension SchemaDescription {
     static let actor = "A person or an agent: an assignee of tasks, the author of comments, and the actor of changes."
 
     /// The `Tag` type.
-    static let tag = "A label of tasks. A task gets a tag from a tag edge or from a #tag marker in its body."
+    static let tag = """
+        A label of tasks. A task gets a tag from a tag edge or from a #tag marker in its body. Two tag names are one \
+        tag when they differ only in letter case and in their separators: a space, - and _ are the same, so Bug Fix \
+        and bug-fix are one tag. Each other character stays, so c++, c# and c are three tags.
+        """
 
     /// The `name` field of `Actor` and `Tag`.
     static let labelName = "The display name."
@@ -181,7 +185,7 @@ extension SchemaDescription {
     /// The `color` field of `Actor` and `Tag`.
     static let labelColor = """
         The display color: the text that the last write stored, with no check of its form. A tag with no color gets \
-        a fixed color from its slug: 6 hex digits with no #. An actor with no color gives null.
+        a fixed color from its id: 6 hex digits with no #. An actor with no color gives null.
         """
 
     // MARK: - Summary and virtual tags
@@ -241,7 +245,7 @@ extension SchemaDescription {
         """
 
     /// The `Task.tags` field.
-    static let taskTags = "The live tags of the task, from the tag edges and the #tag markers of the body, by slug."
+    static let taskTags = "The live tags of the task, from the tag edges and the #tag markers of the body, by id."
 
     /// The `Task.progress` field.
     static let taskProgress = "The counts of the checklist lines of the body."

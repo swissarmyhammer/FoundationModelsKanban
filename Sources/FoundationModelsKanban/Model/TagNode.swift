@@ -1,4 +1,5 @@
 import Foundation
+import FoundationModelsExtras
 
 /// The state of a tag node (plan.md §3.1, §6.2).
 struct TagNode: NodeState {
@@ -17,6 +18,17 @@ struct TagNode: NodeState {
 
     /// The `renamedTo` edge: the tag that a rename made this tag point to, or `nil` when the tag is not renamed.
     var renamedTo: EdgeTarget?
+
+    /// The name that the tag compares by: the ``name``, or the ``slug`` when no patch set a name.
+    var comparedName: String {
+        name.isEmpty ? slug : name
+    }
+
+    /// The key of the tag: the key of ``comparedName`` by the one tag rule of FoundationModelsExtras
+    /// (`TagKey.normalized(_:)`), or `nil` when the name has no key. Two tags with the same key are the same tag.
+    var key: String? {
+        TagKey.normalized(comparedName)
+    }
 
     /// The local ref of the tag.
     var ref: LocalRef {

@@ -248,15 +248,16 @@ extension SchemaDescription {
 
     /// The `Mutation.addTag` field.
     static let addTag = """
-        Makes a tag. When the board has a tag with the slug, the call writes no name, color, or body: it follows the \
+        Makes a tag. When the board has a tag with the key of the name, or with the id, the call writes no name, \
+        color, or body: it follows the \
         rename redirect, gives the tag at the end of the rename chain, and puts that tag back when it is in the \
         Trash.
         """
 
     /// The `Mutation.updateTag` field.
     static let updateTag = """
-        Changes the name, the color, or the body of a tag. A name with a new slug renames the tag: the old slug \
-        redirects to the new slug, so each task with the old tag shows the new tag. A new slug that a tag has already \
+        Changes the name, the color, or the body of a tag. A name with a new key renames the tag: the old tag \
+        redirects to the new tag, so each task with the old tag shows the new tag. A new key that a tag has already \
         merges the two tags.
         """
 
@@ -293,8 +294,8 @@ extension SchemaDescription {
     /// The rule of `null` on a required text field of an `input` type that changes a node (``IgnoredNull``).
     static let nullIgnored = "Null gives no change and a warning."
 
-    /// The rule of a tag ref that is a slug that a rename redirects (plan.md §6.2).
-    static let renamedSlugRule = "A renamed slug names the tag that it redirects to."
+    /// The rule of a tag ref that names a tag that a rename redirects (plan.md §6.2).
+    static let renamedTagRule = "A renamed tag names the tag that it redirects to."
 
     /// The rule of the place fields of `MoveTaskInput` and `CopyTaskInput`.
     static let placementRule = "Give at most one of ordinal, before, and after."
@@ -318,7 +319,10 @@ extension SchemaDescription {
     static let actorReference = slugReferenceText(of: .actor)
 
     /// The tag forms of a list of tags in an `input` type.
-    static let tagForms = "Each tag is a tag name, a slug, the stored form tag/<slug>, or a tag URI."
+    static let tagForms = """
+        Each tag is a tag name, the stored form tag/<id>, or a tag URI. Two names with the same key are one tag: \
+        letter case does not count, and a space, - and _ are the same.
+        """
 
     // MARK: - Board input
 
@@ -735,17 +739,22 @@ extension SchemaDescription {
     static let addTagInput = "The fields of addTag. The input gives an id, a name, or both."
 
     /// The `id` field of `AddTagInput`.
-    static let newTagID = newIDText(of: .tag)
+    static let newTagID = """
+        The id of the tag: a full URI, the stored form tag/<id>, or a text. A tag with that id is the tag; else the \
+        tag with the key of the text. No id gives the tag with the key of the name field. A new tag gets the key as \
+        its id, with each character other than a-z, 0-9 and - percent-encoded: c++ gives c%2B%2B. When a tag with \
+        a different key has that id, the new tag gets the first free suffix, for example c~2.
+        """
 
     /// The `name` field of `AddTagInput` (``TagName/init(normalizing:)``).
     static let newTagName = """
         The tag name. The tag name rule removes NUL and the white space at the two ends, and changes each run of white \
-        space to _. No name gives the id after this rule: a short form, or the <id> part of a full URI or of the \
-        stored form tag/<id>.
+        space to _. No name gives the text of the id, with its percent-encoding decoded, after this rule: a short \
+        form, or the <id> part of a full URI or of the stored form tag/<id>.
         """
 
     /// The `color` field of `AddTagInput`.
-    static let newTagColor = "The color of the tag. No color gives the auto color of the slug."
+    static let newTagColor = "The color of the tag. No color gives the auto color of the id."
 
     /// The `UpdateTagInput` type.
     static let updateTagInput = """
@@ -754,14 +763,14 @@ extension SchemaDescription {
         """
 
     /// The forms of a ref to one tag (``RefResolver``).
-    private static let tagReferenceForms = "a full URI, the stored form tag/<slug>, the slug, or a tag name"
+    private static let tagReferenceForms = "a full URI, the stored form tag/<id>, the id, or a tag name"
 
     /// The `id` field of `UpdateTagInput`.
-    static let tagReference = "The tag: \(tagReferenceForms). \(renamedSlugRule)"
+    static let tagReference = "The tag: \(tagReferenceForms). \(renamedTagRule)"
 
     /// The `name` field of `UpdateTagInput` (divergence.md C4).
     static let changedTagName = """
-        The new tag name. A name with the same slug changes only the display name, and a name with a new slug renames \
+        The new tag name. A name with the same key changes only the display name, and a name with a new key renames \
         the tag. \(nullIgnored)
         """
 

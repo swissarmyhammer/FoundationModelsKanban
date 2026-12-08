@@ -23,12 +23,25 @@ struct Graph: Equatable, Sendable {
     /// it. An insert of the ref resolves the edges of these nodes, with no scan of the full table.
     private var waiting: [LocalRef: Set<Int>] = [:]
 
+    /// For each tag key (``TagNode/key``): the slots of the tags with that key, in slot order. A tag with no key is
+    /// not in it. The graph keeps it with each insert and each remove, so that a lookup of a tag by its key reads no
+    /// other node.
+    private var tagSlotsByKey: [String: [Int]] = [:]
+
     /// Gives the slot of a local ref.
     ///
     /// - Parameter ref: The local ref of the node.
     /// - Returns: The slot, or `nil` when the graph never had the ref. A ref keeps its slot after a remove.
     func slot(for ref: LocalRef) -> Int? {
         slots[ref]
+    }
+
+    /// Gives the slots of the tags whose key is a key, live or tombstoned.
+    ///
+    /// - Parameter key: The tag key, for example `bug-fix`.
+    /// - Returns: The slots, in slot order. The result is empty when no tag has the key.
+    func tagSlots(withKey key: String) -> [Int] {
+        tagSlotsByKey[key] ?? []
     }
 
     /// Gives the node in a slot.
@@ -93,7 +106,9 @@ struct Graph: Equatable, Sendable {
         resolvedNode.updateEdges { edge in
             resolve(edge, heldBy: slot)
         }
+        removeTagKey(ofNodeAt: slot)
         nodes[slot] = resolvedNode
+        addTagKey(ofNodeAt: slot)
         resolveWaitingEdges(to: ref, at: slot)
         return slot
     }
@@ -108,6 +123,7 @@ struct Graph: Equatable, Sendable {
         guard let slot = slots[ref], nodes[slot] != nil else {
             return
         }
+        removeTagKey(ofNodeAt: slot)
         nodes[slot] = nil
         let removedEdge = EdgeTarget.slot(slot)
         let unresolvedEdge = EdgeTarget.unresolved(.local(ref))
@@ -160,6 +176,31 @@ extension Graph {
         nodes.append(nil)
         slots[ref] = slot
         return slot
+    }
+
+    /// Adds the slot of a tag to the index of the tag keys. A slot that holds no tag, or a tag with no key, changes
+    /// nothing.
+    ///
+    /// - Parameter slot: The slot of the node.
+    private mutating func addTagKey(ofNodeAt slot: Int) {
+        guard let key = node(at: slot, as: TagNode.self)?.key else {
+            return
+        }
+        var keySlots = tagSlotsByKey[key] ?? []
+        keySlots.insert(slot, at: keySlots.firstIndex { other in other > slot } ?? keySlots.endIndex)
+        tagSlotsByKey[key] = keySlots
+    }
+
+    /// Removes the slot of a tag from the index of the tag keys. A slot that holds no tag, or a tag with no key,
+    /// changes nothing.
+    ///
+    /// - Parameter slot: The slot of the node.
+    private mutating func removeTagKey(ofNodeAt slot: Int) {
+        guard let key = node(at: slot, as: TagNode.self)?.key else {
+            return
+        }
+        let keySlots = (tagSlotsByKey[key] ?? []).filter { other in other != slot }
+        tagSlotsByKey[key] = keySlots.isEmpty ? nil : keySlots
     }
 
     /// Resolves one edge of a node that goes into the graph.

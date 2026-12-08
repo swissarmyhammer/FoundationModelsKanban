@@ -118,11 +118,12 @@ struct AddUpdateTaskTests {
     /// The tag name that the tag name with a `/` test removes.
     private static let backendTag = "backend"
 
-    /// A tag name with a `/`. It is a name, not a ref, so its slug is ``areaBackendSlug``, not ``backendTag``.
+    /// A tag name with a `/`. It is a name, not a ref, so its id is ``areaBackendID``, not ``backendTag``. The tag
+    /// rule keeps the `/`, and the id percent-encodes it; the old slug rule gave `area-backend`.
     private static let areaBackendName = "area/backend"
 
-    /// The slug of ``areaBackendName``.
-    private static let areaBackendSlug = "area-backend"
+    /// The id of ``areaBackendName``.
+    private static let areaBackendID = "area%2Fbackend"
 
     /// A name that gives an empty slug.
     private static let emptySlugName = "---"
@@ -925,7 +926,7 @@ struct AddUpdateTaskTests {
         let response = try await ColumnActorTests.respond(to: Self.mutation(of: add), onFixtureIn: directory)
         #expect(
             KanbanGraphTests.withoutTransaction(response)
-                == #"{"data":{"addTask":{"tags":[{"name":"\#(TagMarkersTests.underscoreMarkerSlug)"}]}}}"#
+                == #"{"data":{"addTask":{"tags":[{"name":"\#(TagMarkersTests.underscoreMarkerKey)"}]}}}"#
         )
         let head = LocalRef.tag(slug: TagMarkersTests.underscoreMarkerHead)
         #expect(try ColumnActorTests.patches(of: head, in: directory) == [])
@@ -1264,7 +1265,7 @@ struct AddUpdateTaskTests {
         #expect(error == .notFound(type: .tag, reference: uri), "\(error)")
     }
 
-    @Test("updateTask with the tag name area/backend in addTags and backend in removeTags adds area-backend")
+    @Test("updateTask with the tag name area/backend in addTags and backend in removeTags adds area%2Fbackend")
     func updateTaskTagNameWithSlashIsNotConflict() async throws {
         let directory = try TemporaryDirectory()
         let task = try Self.fixtureTask()
@@ -1275,7 +1276,7 @@ struct AddUpdateTaskTests {
             removing: Self.backendTag,
             in: directory
         )
-        let expected = try Self.tagChangePatches(of: task, adding: Self.areaBackendSlug, removing: Self.backendTag)
+        let expected = try Self.tagChangePatches(of: task, adding: Self.areaBackendID, removing: Self.backendTag)
         #expect(patches == expected, "\(patches)")
     }
 

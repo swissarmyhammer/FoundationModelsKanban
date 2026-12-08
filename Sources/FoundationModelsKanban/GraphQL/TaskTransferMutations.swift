@@ -344,7 +344,9 @@ extension WorkingCopy {
     /// newline: an empty line, so that the line is a new paragraph.
     private static let paragraphBreak = "\n\n"
 
-    /// Writes the new task of a transfer to the board of this working copy (divergence.md Q21, E6).
+    /// Writes the new task of a transfer to the board of this working copy (divergence.md Q21, E6). Each tag of the
+    /// old task is the tag of its key on this board (``Graph/tagRef(forKey:)``): the tag that has the key, else a new
+    /// tag with the name and the color of the old tag.
     ///
     /// - Parameters:
     ///   - copy: The parts of the old task.
@@ -373,7 +375,8 @@ extension WorkingCopy {
             resolvingWith: resolver
         )
         let tags = try copy.tags.map { tag in
-            StoredRef.local(try ensureLiveTag(tag.ref, setting: tag.copiedValues, at: time))
+            let ref = tag.key.map(graph.tagRef(forKey:)) ?? tag.ref
+            return StoredRef.local(try ensureLiveTag(ref, setting: tag.copiedValues, at: time))
         }
         let edges = [
             PropertyName.assignees: copy.assignees.map { edge in edge.carried(from: sourceKey, to: key) },

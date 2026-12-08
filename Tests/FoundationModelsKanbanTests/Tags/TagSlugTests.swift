@@ -3,8 +3,9 @@ import Testing
 
 @testable import FoundationModelsKanban
 
-/// Tests the slug rule (plan.md §3.2) and the tag name rule (plan.md §6). The slug cases are a port of
-/// `test_normalize_slug` in the Rust file `swissarmyhammer-kanban/src/tag_parser.rs`, with the slugs in lowercase.
+/// Tests the slug rule of a column and an actor (plan.md §3.2) and the tag name rule (plan.md §6). The slug cases are
+/// a port of `test_normalize_slug` in the Rust file `swissarmyhammer-kanban/src/tag_parser.rs`, with the slugs in
+/// lowercase. A tag name gives a key by the one tag rule of FoundationModelsExtras, not a slug.
 @Suite("Slugs and tag names")
 struct TagSlugTests {
     /// Each raw name of the Rust slug test, with the slug that the Swift rule gives.
@@ -72,12 +73,19 @@ struct TagSlugTests {
 
     // MARK: - Tag names
 
-    @Test("Bug and bug give the same tag slug")
-    func tagSlugIgnoresCase() throws {
+    /// Names that have no tag key: no character other than a separator, after the tag name rule removes NUL.
+    static let namesWithoutKey = ["", "   ", "---", "-_ -", "\u{0}"]
+
+    /// Names that the old slug rule refused, because they have no ASCII letter or digit, with the key that the tag rule
+    /// gives them. The Kelvin sign `K` (U+212A) is the letter `K` in NFC, so its key is `k`.
+    static let namesWithKeyAndNoSlug: [(String, String)] = [("#!?", "#!?"), ("🎉", "🎉"), ("\u{212A}", "k")]
+
+    @Test("Bug and bug give the same tag key")
+    func tagKeyIgnoresCase() throws {
         let upper = try TagName(normalizing: "Bug")
         let lower = try TagName(normalizing: "bug")
-        #expect(upper.slug == lower.slug)
-        #expect(upper.slug.value == "bug")
+        #expect(upper.key == lower.key)
+        #expect(upper.key == "bug")
     }
 
     @Test("The tag name keeps its case")
@@ -89,7 +97,7 @@ struct TagSlugTests {
     func tagNameTrimsAndJoinsSpaces() throws {
         let tag = try TagName(normalizing: "  Bug   Fix \n")
         #expect(tag.name == "Bug_Fix")
-        #expect(tag.slug.value == "bug-fix")
+        #expect(tag.key == "bug-fix")
     }
 
     @Test("The tag name has no NUL")
@@ -98,11 +106,19 @@ struct TagSlugTests {
         #expect(try TagName(normalizing: "a \u{0} b").name == "a_b")
     }
 
-    @Test("A tag name with an empty slug gives INVALID_TAG_NAME", arguments: namesWithoutSlug)
+    @Test("A tag name with no key gives INVALID_TAG_NAME", arguments: namesWithoutKey)
     func emptyTagNameIsRefused(raw: String) {
         #expect(throws: KanbanError.invalidTagName(name: raw)) {
             try TagName(normalizing: raw)
         }
         #expect(KanbanError.invalidTagName(name: raw).code == "INVALID_TAG_NAME")
+    }
+
+    @Test(
+        "A tag name with no ASCII letter or digit has a key, and the old slug rule refused it",
+        arguments: namesWithKeyAndNoSlug
+    )
+    func tagNameWithoutASCIIHasKey(raw: String, expected: String) throws {
+        #expect(try TagName(normalizing: raw).key == expected)
     }
 }

@@ -5,11 +5,11 @@ import GraphQL
 // MARK: - Names
 
 extension MutationName {
-    /// The mutation that makes a tag. It is idempotent on the slug.
+    /// The mutation that makes a tag. It is idempotent on the key of the name, and on the id.
     static let addTag = "addTag"
 
-    /// The mutation that changes the name, the color, or the body of a tag. A name of a new slug renames the tag with
-    /// a redirect from the old slug (divergence.md C4, plan.md §6.2). It is the one rename of a tag: the audit of the
+    /// The mutation that changes the name, the color, or the body of a tag. A name of a new key renames the tag with
+    /// a redirect from the old tag (divergence.md C4, plan.md §6.2). It is the one rename of a tag: the audit of the
     /// operations (answer K1, 2026-12-07) removed `renameTag`, and `updateTag` took its `board` field.
     static let updateTag = "updateTag"
 
@@ -24,16 +24,17 @@ extension MutationName {
 
 /// The `input` object of `addTag` (plan.md §4.2). The input gives the id, the name, or the two.
 private struct AddTagInput: NewNodeBodyInput, TargetBoardInput {
-    /// The id of the tag, or `nil` for the slug of ``name``. The id is the slug of this text, or the slug of a full
-    /// tag URI of the board (plan.md §3.2).
+    /// The id of the tag, or `nil` for the tag of the key of ``name``. The id is this text, the `<id>` part of the
+    /// stored form `tag/<id>`, or the local id of a full tag URI of the board (plan.md §3.2). A tag with that id is
+    /// the tag; else the tag of the key of the text of the id (``Graph/tagID(forID:)``).
     let id: NodeID?
 
-    /// The tag name, or `nil` for the key of ``id`` (``RefResolver/newNodeKey(for:ofType:)``): a short form as the
-    /// caller wrote it, the local id of a full URI, or the `<id>` part of the stored form `tag/<id>`. The tag name
-    /// rule applies to the name and to the key (``TagName/init(normalizing:)``, plan.md §6).
+    /// The tag name, or `nil` for the text of ``id`` (``RefResolver/newNodeKey(for:ofType:)``, ``TagID/name(ofID:)``):
+    /// a short form as the caller wrote it, the local id of a full URI, or the `<id>` part of the stored form
+    /// `tag/<id>`. The tag name rule applies (``TagName/init(normalizing:)``, plan.md §6).
     let name: String?
 
-    /// The color of the tag, or `nil` for the auto color of the slug.
+    /// The color of the tag, or `nil` for the auto color of the id.
     let color: String?
 
     /// The Markdown body of the tag: the full text, or `nil` for no body.
@@ -47,12 +48,12 @@ private struct AddTagInput: NewNodeBodyInput, TargetBoardInput {
 /// The `input` object of `updateTag` (plan.md §4.2). A field that is not set does not change, and `null` clears the
 /// field. The `name` is required, so `null` does not change it (``IgnoredNull``).
 private struct UpdateTagInput: ChangedColorInput, ChangedBodyInput, TargetBoardInput {
-    /// The tag: a full URI, the stored form `tag/<slug>`, the slug, or a tag name (plan.md §3.2). A renamed slug
-    /// names the rename target.
+    /// The tag: a full URI, the stored form `tag/<id>`, or a tag name (plan.md §3.2). A renamed tag names the rename
+    /// target.
     let id: NodeID
 
-    /// The new name of the tag. The tag name rule applies. A name of the same slug changes only the display name, and
-    /// a name of a new slug renames the tag (divergence.md C4). `null` gives no change and a warning (``IgnoredNull``).
+    /// The new name of the tag. The tag name rule applies. A name of the same key changes only the display name, and
+    /// a name of a new key renames the tag (divergence.md C4). `null` gives no change and a warning (``IgnoredNull``).
     let name: FieldUpdate<String>
 
     /// The new color of the tag.
@@ -83,11 +84,12 @@ private enum RestoreTagMutation: SharedInputMutation {
 
 extension KanbanResolver {
     /// Resolves `Mutation.addTag`: makes a tag with a `set` of the name and the color, and an `edit` of the body, in
-    /// one patch (plan.md §4.2). The color is the auto color of the slug when the input gives no color.
+    /// one patch (plan.md §4.2). The color is the auto color of the id when the input gives no color.
     ///
-    /// The mutation is idempotent on the slug: when the board has the tag, the mutation follows the rename redirect,
-    /// and returns the tag at the end of the chain with no change. A tombstone at the end of the chain gets a
-    /// `delete: false` patch.
+    /// The mutation is idempotent: when the board has the tag of the key of the name, or the tag of the id
+    /// (``Graph/tagID(forID:)``), the mutation follows the rename redirect, and returns the tag at the end of the chain
+    /// with no change. A tombstone at the end of the chain gets a `delete: false` patch. A new tag gets the id of the
+    /// key (``Graph/tagID(forKey:)``).
     ///
     /// - Parameters:
     ///   - context: The context of the call.
@@ -95,10 +97,9 @@ extension KanbanResolver {
     ///     and no name.
     /// - Returns: The tag. The GraphQL field is nullable, so that an error gives `null` for this field only.
     /// - Throws: ``KanbanError/notFound(type:reference:)`` when the id is a URI that does not name a tag of the
-    ///   board. ``KanbanError/invalidTagName(name:)`` when the id or the name gives an empty slug, or when the input
-    ///   gives no id and no name. ``KanbanError/reservedTagName`` when a new tag would get the slug
-    ///   ``Slug/reservedForBoard``. ``KanbanError/virtualTagName(tag:)`` when a new tag would get the name of a
-    ///   virtual tag as its slug.
+    ///   board. ``KanbanError/invalidTagName(name:)`` when the id or the name has no key, or when the input gives no
+    ///   id and no name. ``KanbanError/reservedTagName`` when a new tag would get the id ``Slug/reservedForBoard``.
+    ///   ``KanbanError/virtualTagName(tag:)`` when a new tag would get the name of a virtual tag as its id.
     fileprivate func addTag(
         context: KanbanContext,
         arguments: InputArguments<AddTagInput>
@@ -106,30 +107,31 @@ extension KanbanResolver {
         let input = arguments.input
         let board = MutationBoard.named(input.board)
         return try await context.changeNode(named: MutationName.addTag, on: board) { work, resolver, time in
-            let key = try resolver.newNodeKey(for: input.id, named: input.name ?? "", ofType: .tag)
-            let name = try TagName(normalizing: input.name ?? key)
-            let slug = try TagName(normalizing: key).slug
+            let text = try resolver.newNodeKey(for: input.id, named: input.name ?? "", ofType: .tag)
+            let name = try TagName(normalizing: input.name ?? TagID.name(ofID: text))
+            let id = try input.id == nil ? work.graph.tagID(forKey: name.key) : work.graph.tagID(forID: text)
             let values = [
                 PropertyName.name: PatchValue.string(name.name),
-                PropertyName.color: .string(input.color ?? slug.autoColor),
+                PropertyName.color: .string(input.color ?? AutoColor.color(forText: id)),
             ]
-            return try work.ensureLiveTag(.tag(slug: slug.value), setting: values, body: input.body, at: time)
+            return try work.ensureLiveTag(.tag(slug: id), setting: values, body: input.body, at: time)
         }
     }
 
-    /// Resolves `Mutation.updateTag`: changes the given fields of a tag. A renamed slug names the rename target
+    /// Resolves `Mutation.updateTag`: changes the given fields of a tag. A renamed tag names the rename target
     /// (plan.md §6.2).
     ///
-    /// A name whose slug is the slug of the tag changes only the display name. A name whose slug is different renames
-    /// the tag (divergence.md C4, E1): a redirect from the old slug, or a merge into a tag that has the new slug. The color and the body then go to the tag at the end of the rename.
+    /// A name whose key is the key of the tag changes only the display name. A name whose key is different renames
+    /// the tag (divergence.md C4, E1): a redirect from the old tag, or a merge into a tag that has the new key. The
+    /// color and the body then go to the tag at the end of the rename.
     ///
     /// - Parameters:
     ///   - context: The context of the call.
     ///   - arguments: The tag and the changes.
     /// - Returns: The tag after the change: the tag at the end of the rename chain when the name renames the tag.
     /// - Throws: ``KanbanError/notFound(type:reference:)`` when no live tag has the id.
-    ///   ``KanbanError/invalidTagName(name:)`` when the new name gives an empty slug.
-    ///   ``KanbanError/reservedTagName`` when the new name renames the tag to the slug ``Slug/reservedForBoard``.
+    ///   ``KanbanError/invalidTagName(name:)`` when the new name has no key.
+    ///   ``KanbanError/reservedTagName`` when the new name renames the tag to the id ``Slug/reservedForBoard``.
     ///   ``KanbanError/virtualTagName(tag:)`` when the new name renames the tag to the name of a virtual tag.
     ///   ``KanbanError/tagRenameCycle(path:)`` when the rename makes a rename cycle.
     fileprivate func updateTag(
@@ -150,7 +152,7 @@ extension KanbanResolver {
         return tag
     }
 
-    /// Resolves `Mutation.trashTag`: moves the tag to the Trash, as a tombstone (plan.md §3.3). A renamed slug names
+    /// Resolves `Mutation.trashTag`: moves the tag to the Trash, as a tombstone (plan.md §3.3). A renamed tag names
     /// the rename target, so the target goes to the Trash (plan.md §6.2).
     ///
     /// - Parameters:
@@ -195,8 +197,8 @@ extension WorkingCopy {
     ///   - body: The body of an unknown tag, or `nil` for no body.
     ///   - time: The time of the change.
     /// - Returns: The local ref of the tag at the end of the rename chain.
-    /// - Throws: ``KanbanError/reservedTagName`` when an unknown tag has the slug ``Slug/reservedForBoard``.
-    ///   ``KanbanError/virtualTagName(tag:)`` when an unknown tag has the name of a virtual tag as its slug. An
+    /// - Throws: ``KanbanError/reservedTagName`` when an unknown tag has the id ``Slug/reservedForBoard``.
+    ///   ``KanbanError/virtualTagName(tag:)`` when an unknown tag has the name of a virtual tag as its id. An
     ///   ``EventError`` when a patch breaks a rule of the log.
     mutating func ensureLiveTag(
         _ ref: LocalRef,
@@ -233,14 +235,14 @@ extension WorkingCopy {
 
     /// Renames a tag with a redirect (plan.md §6.2). The rename writes up to two patches:
     ///
-    /// 1. When the graph does not have the new slug: the new tag gets a `set` of the new name and of the color of the
-    ///    old tag, and an `edit` with the body of the old tag.
+    /// 1. When the graph has no tag with the new key: the new tag gets the id of the key (``Graph/tagID(forKey:)``), a
+    ///    `set` of the new name and of the color of the old tag, and an `edit` with the body of the old tag.
     /// 2. The old tag gets a `set` of `renamedTo`.
     ///
-    /// A rename to a slug that the graph has is a merge: patch 1 is not written. The merge writes a patch on the target
-    /// only when the end of the rename chain of that slug is a tombstone: that tag gets a `delete: false` patch before
-    /// patch 2, from ``restoreTag(redirectedFrom:at:)``. A merge into a live tag writes no patch on the target. A
-    /// rename to the slug of the tag itself writes nothing.
+    /// A rename to a key that a tag of the graph has is a merge: patch 1 is not written. The merge writes a patch on
+    /// the target only when the end of the rename chain of that tag is a tombstone: that tag gets a `delete: false`
+    /// patch before patch 2, from ``restoreTag(redirectedFrom:at:)``. A merge into a live tag writes no patch on the
+    /// target. A rename to the tag itself writes nothing.
     ///
     /// - Parameters:
     ///   - source: The local ref of the tag to rename.
@@ -250,7 +252,7 @@ extension WorkingCopy {
     /// - Throws: ``KanbanError/tagRenameCycle(path:)`` when the redirect makes a rename cycle. An ``EventError`` when
     ///   a patch breaks a rule of the log.
     fileprivate mutating func renameTag(_ source: LocalRef, to name: TagName, at time: DateTime) throws -> LocalRef {
-        let target = LocalRef.tag(slug: name.slug.value)
+        let target = graph.tagRef(forKey: name.key)
         guard target != source else {
             return source
         }
@@ -271,9 +273,9 @@ extension WorkingCopy {
 
     /// Changes the given fields of a tag (divergence.md C4, E1).
     ///
-    /// A name whose slug is different from the slug of the tag renames the tag with ``renameTag(_:to:at:)``, and the
+    /// A name whose key is different from the key of the tag renames the tag with ``renameTag(_:to:at:)``, and the
     /// color and the body go to the tag at the end of the rename. That tag keeps its own name: the new tag of a rename
-    /// gets the new name, and the target of a merge keeps its name. A name of the same slug is the new display name.
+    /// gets the new name, and the target of a merge keeps its name. A name of the same key is the new display name.
     ///
     /// - Parameters:
     ///   - ref: The local ref of the tag.
@@ -292,23 +294,23 @@ extension WorkingCopy {
         body: FieldUpdate<String>,
         at time: DateTime
     ) throws -> LocalRef {
-        let newSlugName = Self.name(name, renaming: ref)
-        let target = try newSlugName.map { newName in try renameTag(ref, to: newName, at: time) } ?? ref
-        let displayName = newSlugName == nil ? name.map { newName in PatchValue.string(newName.name) } : .unchanged
+        let newKeyName = renamingName(in: name, of: ref)
+        let target = try newKeyName.map { newName in try renameTag(ref, to: newName, at: time) } ?? ref
+        let displayName = newKeyName == nil ? name.map { newName in PatchValue.string(newName.name) } : .unchanged
         let values = [PropertyName.name: displayName, PropertyName.color: color.map(PatchValue.string)]
         try updateNode(target, updating: values, body: body, at: time)
         return target
     }
 
-    /// Gives the new name of a tag when the name renames the tag: when its slug is different from the slug of the tag
-    /// (divergence.md C4).
+    /// Gives the new name of a tag when the name renames the tag: when its key is different from the key of the tag
+    /// (``TagNode/key``, divergence.md C4).
     ///
     /// - Parameters:
     ///   - name: The new name of the tag.
     ///   - ref: The local ref of the tag.
-    /// - Returns: The new name, or `nil` when the input gives no name or a name of the same slug.
-    private static func name(_ name: FieldUpdate<TagName>, renaming ref: LocalRef) -> TagName? {
-        guard case .changed(let newName) = name, LocalRef.tag(slug: newName.slug.value) != ref else {
+    /// - Returns: The new name, or `nil` when the input gives no name or a name of the same key.
+    private func renamingName(in name: FieldUpdate<TagName>, of ref: LocalRef) -> TagName? {
+        guard case .changed(let newName) = name, (graph.node(for: ref)?.state as? TagNode)?.key != newName.key else {
             return nil
         }
         return newName
@@ -317,8 +319,8 @@ extension WorkingCopy {
     /// Checks that the rename chain from a tag has no cycle (plan.md §6.2).
     ///
     /// - Parameter start: The slot of the first tag, or `nil` when the graph does not have the tag.
-    /// - Throws: ``KanbanError/tagRenameCycle(path:)`` with the slug of each tag on the walk, from the first tag to
-    ///   the first slug that repeats.
+    /// - Throws: ``KanbanError/tagRenameCycle(path:)`` with the id of each tag on the walk, from the first tag to
+    ///   the first id that repeats.
     func checkNoRenameCycle(fromTagAt start: Int?) throws(KanbanError) {
         guard let cycle = start.flatMap(graph.renameCycle(fromTagAt:)) else {
             return

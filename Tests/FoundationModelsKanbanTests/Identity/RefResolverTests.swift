@@ -318,9 +318,16 @@ struct RefResolverTests {
         }
     }
 
-    @Test("A tag name is normalized to its slug", arguments: ["Bug Fix", "#bug-fix", "BUG_FIX"])
-    func tagNameResolvesBySlug(reference: String) throws {
+    @Test("A tag name names the tag of its key", arguments: ["Bug Fix", "-bug-fix-", "BUG_FIX"])
+    func tagNameResolvesByKey(reference: String) throws {
         #expect(try Self.resolve(reference, as: .tag) == .local(.tag(slug: Self.spacedTag)))
+    }
+
+    @Test("A # in a tag name stays, so #bug-fix names no tag, and the old slug rule gave bug-fix")
+    func hashInTagNameStays() {
+        #expect(throws: Self.notFound("#bug-fix", as: .tag)) {
+            try Self.resolve("#bug-fix", as: .tag)
+        }
     }
 
     @Test("A tag ref follows the rename redirect")
@@ -337,7 +344,7 @@ struct RefResolverTests {
         #expect(resolved == .local(.tag(slug: Self.retiredTag)))
     }
 
-    @Test("A tag name that gives an empty slug gives NOT_FOUND")
+    @Test("A tag name that no tag has gives NOT_FOUND")
     func emptyTagSlugGivesNotFound() {
         #expect(throws: Self.notFound("###", as: .tag)) {
             try Self.resolve("###", as: .tag)

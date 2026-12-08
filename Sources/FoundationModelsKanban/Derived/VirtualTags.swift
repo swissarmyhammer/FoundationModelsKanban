@@ -1,12 +1,13 @@
 import Foundation
+import FoundationModelsExtras
 
 /// A virtual tag: a tag that the projection calculates for a task at read time, from the board state (plan.md §5.5,
 /// §6). No patch writes it. The filter `#READY` and the other `#` atoms match it.
 ///
 /// The cases are in the order of the Rust virtual tag registry. The new tags `CONFLICT`, `TRASHED`, and `DONE`, and
 /// then the priority tags `HIGH`, `MEDIUM`, and `LOW`, come last. The Rust tag `BLOCKING` is not a virtual tag here
-/// (divergence.md Q1), so `#BLOCKING` is an ordinary tag atom. The raw value is the slug of the tag, and the match
-/// ignores case (``init(named:)``).
+/// (divergence.md Q1), so `#BLOCKING` is an ordinary tag atom. The raw value is the name of the tag, and the match
+/// uses the one tag rule (``init(named:)``).
 enum VirtualTag: String, CaseIterable, Sendable {
     /// The task is live, it is not done, and no dependency blocks it (``BlockerWalk``): each dependency that is not a
     /// tombstone is done, and no chain of dependencies from it comes back to the task.
@@ -37,11 +38,12 @@ enum VirtualTag: String, CaseIterable, Sendable {
 }
 
 extension VirtualTag {
-    /// Finds the virtual tag that a tag name names.
+    /// Finds the virtual tag that a tag name names, by the one tag rule of FoundationModelsExtras
+    /// (`TagKey.isSame(_:as:)`): letter case does not count, and a space, a `-` and a `_` are the same.
     ///
-    /// - Parameter name: The name as a filter writes it, in any case, for example `ready`.
+    /// - Parameter name: The name as a filter writes it, for example `ready` or `_Ready`.
     init?(named name: String) {
-        let isNamed: (Self) -> Bool = { tag in tag.rawValue.caseInsensitiveCompare(name) == .orderedSame }
+        let isNamed: (Self) -> Bool = { tag in TagKey.isSame(tag.rawValue, as: name) }
         guard let tag = Self.allCases.first(where: isNamed) else {
             return nil
         }

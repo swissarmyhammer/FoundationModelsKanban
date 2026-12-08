@@ -3,9 +3,11 @@ import Testing
 
 @testable import FoundationModelsKanban
 
-/// Tests the `#tag` markers of a task body: the parse and the remove (plan.md §6.1). The cases are a port of the
-/// tests in the Rust file `swissarmyhammer-kanban/src/tag_parser.rs`. The Swift parse gives each marker as its slug,
-/// so the expected tags are in lowercase.
+/// Tests the `#tag` markers of a task body: the parse and the remove (plan.md §6.1). Most cases are a port of the
+/// tests in the Rust file `swissarmyhammer-kanban/src/tag_parser.rs`. The parse uses the marker rule of
+/// FoundationModelsExtras (`TagMarker.markers(in:)`), and gives each marker as its key (`TagKey.normalized(_:)`), so
+/// the expected tags are in lowercase. The cases marked "the old parse" name a behavior change of the one tag rule
+/// (2026-12-07).
 @Suite("Tag markers")
 struct TagMarkersTests {
     /// A tag name with a space, as the caller writes it.
@@ -14,16 +16,16 @@ struct TagMarkersTests {
     /// The tag name that the tag name rule gives for ``spacedTagName``: the space becomes `_` (plan.md §6).
     static let underscoreMarker = "needs_review"
 
-    /// The slug of ``underscoreMarker``.
-    static let underscoreMarkerSlug = "needs-review"
+    /// The key of ``underscoreMarker``.
+    static let underscoreMarkerKey = "needs-review"
 
-    /// The text of ``underscoreMarker`` before its `_`. A marker of ``underscoreMarker`` must not give this slug.
+    /// The text of ``underscoreMarker`` before its `_`. A marker of ``underscoreMarker`` must not give this key.
     static let underscoreMarkerHead = "needs"
 
     /// The tag name that most remove cases take out of a body.
     static let bugTagName = "bug"
 
-    /// Each body with the slugs that the parse gives, in text order.
+    /// Each body with the keys that the parse gives, in text order.
     static let parseCases: [(String, [String])] = [
         // The bodies of the Rust parse tests.
         ("Fix the #bug in #login", ["bug", "login"]),
@@ -36,11 +38,14 @@ struct TagMarkersTests {
         ("at the end #bug", ["bug"]),
         ("no tags here", []),
         ("", []),
-        ("#Bug #sample! #CamelCase #emoji🎉", ["bug", "sample", "camelcase", "emoji"]),
-        ("#[serial(cwd)]", []),
-        ("#(foo)", []),
-        ("#!x", []),
-        ("#-x", []),
+        // A marker keeps each character that is not a separator; the old parse stopped at the emoji.
+        ("#Bug #sample! #CamelCase #emoji🎉", ["bug", "sample", "camelcase", "emoji🎉"]),
+        // A marker loses only the closing punctuation at its end; the old parse found no marker in these.
+        ("#[serial(cwd)]", ["[serial(cwd"]),
+        ("#(foo)", ["(foo"]),
+        ("#!x", ["!x"]),
+        // A separator at the start of the tag does not count; the old parse found no marker.
+        ("#-x", ["x"]),
         ("#bug,", ["bug"]),
         ("#bug.", ["bug"]),
         ("#bug", ["bug"]),
@@ -49,7 +54,7 @@ struct TagMarkersTests {
         ("#Bug and #bug and #BUG", ["bug"]),
         // A marker glued to the end of a word is not a tag.
         ("a#bug b_#bug c9#bug", []),
-        // A trailing hyphen is not part of the slug.
+        // A trailing hyphen is not part of the key.
         ("see #bug- now", ["bug"]),
         // A marker in a fence that opens with tildes is not a tag.
         ("~~~\n#fake\n~~~\n#real", ["real"]),
@@ -58,12 +63,13 @@ struct TagMarkersTests {
         ("~~~\n```\n#fake\n~~~\n#real", ["real"]),
         // A marker in a double-backtick code span is not a tag.
         ("use ``#fake ` #fake`` but #real", ["real"]),
-        // A marker keeps each `_` in its text and gives the slug of the full name.
-        ("Fix #\(underscoreMarker) now", [underscoreMarkerSlug]),
-        ("#Needs_Review", [underscoreMarkerSlug]),
-        ("#needs__review_ and #\(underscoreMarkerHead)", [underscoreMarkerSlug, underscoreMarkerHead]),
-        ("#_needs", []),
-        ("#a_#b", ["a"]),
+        // A marker keeps each `_` in its text and gives the key of the full name.
+        ("Fix #\(underscoreMarker) now", [underscoreMarkerKey]),
+        ("#Needs_Review", [underscoreMarkerKey]),
+        ("#needs__review_ and #\(underscoreMarkerHead)", [underscoreMarkerKey, underscoreMarkerHead]),
+        // The old parse found no marker in `#_needs`, and stopped `#a_#b` at the second `#`.
+        ("#_needs", [underscoreMarkerHead]),
+        ("#a_#b", ["a-#b"]),
     ]
 
     /// Each remove of a tag from a body: the tag name, the body, and the body after the remove.
@@ -94,9 +100,9 @@ struct TagMarkersTests {
         (bugTagName, "#bug", ""),
         (bugTagName, "prose\n\n#bug", "prose\n"),
         (bugTagName, "body   \n#bug", "body   "),
-        // A remove takes out a marker that differs from the slug only in case.
+        // A remove takes out a marker that differs from the key only in case.
         (bugTagName, "fix #Bug and #BUG now", "fix and now"),
-        // A remove takes out a full marker with `_`, and only for its slug.
+        // A remove takes out a full marker with `_`, and only for its key.
         (spacedTagName, "fix #\(underscoreMarker) now", "fix now"),
         (underscoreMarkerHead, "fix #\(underscoreMarker) now", "fix #\(underscoreMarker) now"),
     ] + bystanderBodies.map { body in (bugTagName, body, body) }
@@ -129,21 +135,13 @@ struct TagMarkersTests {
     /// The line breaks that the line walk keeps.
     static let lineBreaks = ["\n", "\r\n"]
 
-    /// Gives the slug of a tag name.
+    /// Gives the key of a tag name.
     ///
     /// - Parameter name: The tag name.
-    /// - Returns: The slug.
-    /// - Throws: An error when the name gives an empty slug.
-    static func slug(of name: String) throws -> Slug {
-        try TagName(normalizing: name).slug
-    }
-
-    /// Gives the text of the slugs that the parse finds in a body.
-    ///
-    /// - Parameter body: The body.
-    /// - Returns: The slug texts, in text order.
-    static func slugTexts(in body: String) -> [String] {
-        TagMarkers.slugs(in: body).map(\.value)
+    /// - Returns: The key.
+    /// - Throws: An error when the name has no key.
+    static func key(of name: String) throws -> String {
+        try TagName(normalizing: name).key
     }
 
     /// Gives the content of each line of a body that the parse skips, with the position of the line.
@@ -159,29 +157,29 @@ struct TagMarkersTests {
 
     // MARK: - Parse
 
-    @Test("The parse gives the slug of each marker one time, in text order", arguments: parseCases)
-    func parseGivesSlugs(body: String, expected: [String]) {
-        #expect(Self.slugTexts(in: body) == expected)
+    @Test("The parse gives the key of each marker one time, in text order", arguments: parseCases)
+    func parseGivesKeys(body: String, expected: [String]) {
+        #expect(TagMarkers.keys(in: body) == expected)
     }
 
     // MARK: - Remove
 
     @Test("A remove takes each marker of the tag out of the body", arguments: removeCases)
     func removeTakesOutMarkers(name: String, body: String, expected: String) throws {
-        let slug = try Self.slug(of: name)
-        let result = TagMarkers.removing(markersOf: slug, from: body)
+        let key = try Self.key(of: name)
+        let result = TagMarkers.removing(markersWithKey: key, from: body)
         #expect(result == expected)
-        #expect(!Self.slugTexts(in: result).contains(slug.value))
+        #expect(!TagMarkers.keys(in: result).contains(key))
     }
 
     @Test("A remove keeps each line that the parse skips, at its position", arguments: lineBreaks)
     func removeKeepsSkippedLines(lineBreak: String) throws {
-        let slug = try Self.slug(of: Self.bugTagName)
+        let key = try Self.key(of: Self.bugTagName)
         for above in Self.lineShapes {
             for middle in Self.lineShapes {
                 for below in Self.lineShapes {
                     let body = [above, middle, below].joined(separator: lineBreak)
-                    let written = TagMarkers.removing(markersOf: slug, from: body)
+                    let written = TagMarkers.removing(markersWithKey: key, from: body)
                     let after = BodyLines.lines(of: written).map(BodyLines.content(of:))
                     for line in Self.skippedLines(of: body) {
                         #expect(after.dropFirst(line.position).first == line.content, "\(body.debugDescription)")

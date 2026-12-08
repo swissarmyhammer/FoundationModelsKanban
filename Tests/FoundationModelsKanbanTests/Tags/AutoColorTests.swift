@@ -27,7 +27,8 @@ struct AutoColorTests {
         ("foobar", 0xbf9c_f968),
     ]
 
-    /// Each slug of the Rust tests, with the color that the Rust `auto_color` gives for it.
+    /// Each slug of the Rust tests, which is also the id of a tag, with the color that the Rust `auto_color` gives
+    /// for it.
     static let pinnedColors: [(String, String)] = [
         ("bug", "1d76db"),
         ("feature", "bfd4f2"),
@@ -45,15 +46,16 @@ struct AutoColorTests {
     }
 
     @Test("The auto color equals the Rust result", arguments: pinnedColors)
-    func colorEqualsRustResult(slugText: String, expected: String) throws {
-        #expect(try Slug(columnOrActorName: slugText).autoColor == expected)
+    func colorEqualsRustResult(slugText: String, expected: String) {
+        #expect(AutoColor.color(forText: slugText) == expected)
     }
 
-    @Test("Two names with the same slug give the same color")
-    func sameSlugGivesSameColor() throws {
-        let upper = try Slug(columnOrActorName: "Bug")
-        let lower = try Slug(columnOrActorName: "bug")
-        #expect(upper.autoColor == lower.autoColor)
+    @Test("Two tag names with the same key give the same color")
+    func sameKeyGivesSameColor() throws {
+        let colors = try ["Bug Fix", "bug_fix"].map { name in
+            AutoColor.color(forText: Graph().tagID(forKey: try TagName(normalizing: name).key))
+        }
+        #expect(Set(colors).count == 1)
     }
 
     @Test("The palette has 16 different 6-character hex colors")
@@ -67,15 +69,15 @@ struct AutoColorTests {
     }
 
     @Test("Each color comes from the palette")
-    func colorComesFromPalette() throws {
+    func colorComesFromPalette() {
         for (slugText, _) in Self.pinnedColors {
-            #expect(AutoColor.palette.contains(try Slug(columnOrActorName: slugText).autoColor))
+            #expect(AutoColor.palette.contains(AutoColor.color(forText: slugText)))
         }
     }
 
     @Test("Many tags get at least half of the palette")
-    func manyTagsCoverHalfOfPalette() throws {
-        let colors = try (0..<Self.coverageTagCount).map { try Slug(columnOrActorName: "tag-\($0)").autoColor }
+    func manyTagsCoverHalfOfPalette() {
+        let colors = (0..<Self.coverageTagCount).map { AutoColor.color(forText: "tag-\($0)") }
         #expect(Set(colors).count >= Self.minimumCoverage)
     }
 }

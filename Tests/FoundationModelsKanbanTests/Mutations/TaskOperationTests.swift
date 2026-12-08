@@ -63,7 +63,7 @@ struct TaskOperationTests {
     /// `_` from the tag name rule.
     private static let markerTexts = [
         (AddUpdateTaskTests.markerSlug, AddUpdateTaskTests.markerSlug),
-        (TagMarkersTests.underscoreMarker, TagMarkersTests.underscoreMarkerSlug),
+        (TagMarkersTests.underscoreMarker, TagMarkersTests.underscoreMarkerKey),
     ]
 
     /// ``markedBody`` after the remove of the marker and its adjacent space.
