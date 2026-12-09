@@ -3,36 +3,18 @@ import FoundationModelsExtras
 import FoundationModelsMetadataRegistry
 
 /// One page of a list of tasks, as the GraphQL `TaskPage` type (catalog contract, the search section): the tasks of
-/// `Board.tasks`, `Query.tasks`, and the `tasks` fields of `Column`, `Actor`, and `Tag`.
-///
-/// The page has the shape of each page of the GraphQL toolkit of FoundationModelsExtras (``GraphQLPage``): `items` and
-/// `nextCursor`. It also has `unknownKeys`, as the page of a search has, so that an empty list with a filter tells
-/// why.
-struct TaskPage: Sendable {
-    /// The tasks of the page, in the order of the list (``TaskPageOrder``).
-    let items: [TaskObject]
-
-    /// The cursor of the next page, or `nil` on the last page.
-    let nextCursor: String?
-
-    /// The metadata keys of the filter that no task of the list has. Only an empty first page with a filter has them
-    /// (`SearchQuery.listPage` of the registry).
-    let unknownKeys: [String]
-
-    /// The count of the tasks of the whole list that the filter keeps (`Page.total` of the toolkit). The list counts
-    /// them before it cuts the page, so the value is never `nil`. The optional type makes the GraphQL field nullable,
-    /// as the shared page type has it.
-    let total: Int?
-}
-
-extension TaskPage {
+/// `Board.tasks`, `Query.tasks`, and the `tasks` fields of `Column`, `Actor`, and `Tag`. The type is the shared page
+/// type of FoundationModelsExtras (``GraphQLPage/objectType(of:itemType:)``), with `items`, `nextCursor`,
+/// `unknownKeys`, and `total`.
+extension Page<TaskObject> {
     /// Gives one page of a list of tasks: the tasks of a board, or the tasks that a column, an actor, or a tag holds.
     ///
     /// `SearchQuery.listPage` of the registry parses and applies the filter, pages the list, and gives the
     /// `unknownKeys` of an empty page (`QUERY.md`, "A list with a filter"). Thus a filter that does not parse gives
     /// `INVALID_QUERY`, the default of the registry hides a task in the Trash unless the filter names `trashed`, and a
     /// cursor of another filter gives `INVALID_CURSOR`. The page size and the cursor are read first, so a wrong
-    /// `first` gives `INVALID_PAGE_SIZE` before a wrong filter.
+    /// `first` gives `INVALID_PAGE_SIZE` before a wrong filter. The page of the registry holds `unknownKeys` and
+    /// `total`; this page keeps them, with the task of each item.
     ///
     /// The cursor is a keyset of the toolkit: the order value of the last task of the page (``TaskPageOrder``) and its
     /// id. Thus a task that moves or goes away between two calls does not move the other tasks of the next page.
@@ -80,9 +62,7 @@ extension TaskPage {
         } catch let error as PageError {
             throw KanbanError.page(error)
         }
-        self.init(
-            items: page.items.map(\.task), nextCursor: page.nextCursor, unknownKeys: page.unknownKeys,
-            total: page.total)
+        self = page.map(\.task)
     }
 }
 

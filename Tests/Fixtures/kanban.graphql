@@ -503,7 +503,12 @@ type ColumnPage {
   nextCursor: String
 
   """
-  The count of the items of the whole list that match the request, on each page.
+  The filter keys that no item of the list has, sorted. Empty unless a filtered first page is empty.
+  """
+  unknownKeys: [String!]!
+
+  """
+  The count of the items that match the request, when the list can count them with no extra read. Null when it cannot.
   """
   total: Int
 }
@@ -519,7 +524,12 @@ type ActorPage {
   nextCursor: String
 
   """
-  The count of the items of the whole list that match the request, on each page.
+  The filter keys that no item of the list has, sorted. Empty unless a filtered first page is empty.
+  """
+  unknownKeys: [String!]!
+
+  """
+  The count of the items that match the request, when the list can count them with no extra read. Null when it cannot.
   """
   total: Int
 }
@@ -535,7 +545,12 @@ type TagPage {
   nextCursor: String
 
   """
-  The count of the items of the whole list that match the request, on each page.
+  The filter keys that no item of the list has, sorted. Empty unless a filtered first page is empty.
+  """
+  unknownKeys: [String!]!
+
+  """
+  The count of the items that match the request, when the list can count them with no extra read. Null when it cannot.
   """
   total: Int
 }
@@ -551,7 +566,12 @@ type VirtualTagPage {
   nextCursor: String
 
   """
-  The count of the items of the whole list that match the request, on each page.
+  The filter keys that no item of the list has, sorted. Empty unless a filtered first page is empty.
+  """
+  unknownKeys: [String!]!
+
+  """
+  The count of the items that match the request, when the list can count them with no extra read. Null when it cannot.
   """
   total: Int
 }
@@ -569,7 +589,12 @@ type BoardPage {
   nextCursor: String
 
   """
-  The count of the items of the whole list that match the request, on each page.
+  The filter keys that no item of the list has, sorted. Empty unless a filtered first page is empty.
+  """
+  unknownKeys: [String!]!
+
+  """
+  The count of the items that match the request, when the list can count them with no extra read. Null when it cannot.
   """
   total: Int
 }
@@ -763,12 +788,12 @@ type TaskPage {
   nextCursor: String
 
   """
-  The metadata keys of the filter that no task of the list has. They tell why a page is empty, so only an empty first page with a filter has them.
+  The filter keys that no item of the list has, sorted. Empty unless a filtered first page is empty.
   """
   unknownKeys: [String!]!
 
   """
-  The count of the items of the whole list that match the request, on each page.
+  The count of the items that match the request, when the list can count them with no extra read. Null when it cannot.
   """
   total: Int
 }
@@ -918,7 +943,12 @@ type ChangePage {
   nextCursor: String
 
   """
-  The count of the items of the whole list that match the request, on each page.
+  The filter keys that no item of the list has, sorted. Empty unless a filtered first page is empty.
+  """
+  unknownKeys: [String!]!
+
+  """
+  The count of the items that match the request, when the list can count them with no extra read. Null when it cannot.
   """
   total: Int
 }
@@ -1119,7 +1149,12 @@ type TimelineEntryPage {
   nextCursor: String
 
   """
-  The count of the items of the whole list that match the request, on each page.
+  The filter keys that no item of the list has, sorted. Empty unless a filtered first page is empty.
+  """
+  unknownKeys: [String!]!
+
+  """
+  The count of the items that match the request, when the list can count them with no extra read. Null when it cannot.
   """
   total: Int
 }
@@ -1202,7 +1237,12 @@ type LinkCheckPage {
   nextCursor: String
 
   """
-  The count of the items of the whole list that match the request, on each page.
+  The filter keys that no item of the list has, sorted. Empty unless a filtered first page is empty.
+  """
+  unknownKeys: [String!]!
+
+  """
+  The count of the items that match the request, when the list can count them with no extra read. Null when it cannot.
   """
   total: Int
 }

@@ -183,7 +183,7 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
                 fields: Self.linkCheckFields(of: \.self)
             )
             .description(SchemaDescription.linkCheck)
-            Self.pageType(of: LinkCheck.self, itemType: "LinkCheck", description: SchemaDescription.linkCheckPage)
+            GraphQLPage.objectType(of: LinkCheck.self, itemType: "LinkCheck").description(SchemaDescription.linkCheckPage)
         }
     }
 

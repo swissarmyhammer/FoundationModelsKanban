@@ -382,7 +382,7 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
         add {
             Self.enumType(NodeType.self)
             Self.enumType(UpdateKind.self)
-            Self.pageType(of: Change.self, itemType: "Change", description: SchemaDescription.changePage)
+            GraphQLPage.objectType(of: Change.self, itemType: "Change").description(SchemaDescription.changePage)
             Type(Change.self) {
                 Field("cursor", at: Change.cursor).description(SchemaDescription.changeCursor)
                 Field("txn", at: \.txn).description(SchemaDescription.changeTxn)

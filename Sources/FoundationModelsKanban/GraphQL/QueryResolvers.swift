@@ -468,13 +468,13 @@ extension BoardObject {
     /// - Parameters:
     ///   - context: The context of the call. The field does not read it.
     ///   - arguments: The filter, the page size, and the cursor before the page.
-    /// - Returns: The page (``TaskPage/init(of:within:heldBy:filter:first:after:)``). The value is never `nil`. The
+    /// - Returns: The page (``Page/init(of:within:heldBy:filter:first:after:)``). The value is never `nil`. The
     ///   optional type makes the GraphQL field nullable.
     /// - Throws: ``KanbanError/query(_:)`` (`INVALID_QUERY`) when a filter that is not blank does not parse. A blank
     ///   filter is no filter.
     ///   ``KanbanError/page(_:)`` for a page size below 1 or a text that is not a cursor of the list.
-    func tasks(context _: KanbanContext, arguments: TasksArguments) throws -> TaskPage? {
-        try TaskPage(of: view, filter: arguments.filter, first: arguments.first, after: arguments.after)
+    func tasks(context _: KanbanContext, arguments: TasksArguments) throws -> Page<TaskObject>? {
+        try Page(of: view, filter: arguments.filter, first: arguments.first, after: arguments.after)
     }
 }
 
@@ -506,8 +506,8 @@ extension TaskHolderObject {
     /// - Throws: ``KanbanError/query(_:)`` (`INVALID_QUERY`) when a filter that is not blank does not parse. A blank
     ///   filter is no filter.
     ///   ``KanbanError/page(_:)`` for a page size below 1 or a text that is not a cursor of the list.
-    func tasks(context _: KanbanContext, arguments: TasksArguments) throws -> TaskPage? {
-        try TaskPage(
+    func tasks(context _: KanbanContext, arguments: TasksArguments) throws -> Page<TaskObject>? {
+        try Page(
             of: view,
             within: scope,
             heldBy: id.text,

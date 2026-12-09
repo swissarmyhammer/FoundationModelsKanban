@@ -348,23 +348,8 @@ extension SchemaDescription {
     /// The `TimelineEntryPage` type.
     static let timelinePage = "One page of the timeline of a task, newest first."
 
-    /// The `items` field of a page.
-    static let pageItems = "The items of the page, in the order of the list."
-
-    /// The `nextCursor` field of a page.
-    static let pageNextCursor = "The cursor of the next page, for the argument after. Null on the last page."
-
-    /// The `total` field of a page of a list: the list counts its items before it cuts the page, so it is never null.
-    static let pageTotal = "The count of the items of the whole list that match the request, on each page."
-
     /// The `TaskSearchPage.total` field.
     static let searchTotal = "The count of the tasks that match the query and the filter, on each page."
-
-    /// The `TaskPage.unknownKeys` field.
-    static let listUnknownKeys = """
-        The metadata keys of the filter that no task of the list has. They tell why a page is empty, so only an empty \
-        first page with a filter has them.
-        """
 
     /// The `TaskHit.task` field.
     static let theTask = "The task."

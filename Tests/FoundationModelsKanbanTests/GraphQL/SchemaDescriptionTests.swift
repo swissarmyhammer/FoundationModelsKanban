@@ -27,6 +27,18 @@ struct SchemaDescriptionTests {
     /// The field of a page type that holds the cursor of the next page.
     static let pageNextCursorField = GraphQLPage.nextCursorField
 
+    /// The fields of the shared page type of the toolkit (`GraphQLPage.objectType(of:itemType:)`), each with its
+    /// text, in the order of the SDL.
+    static let sharedPageFields = [
+        (GraphQLPage.itemsField, GraphQLPage.itemsText),
+        (GraphQLPage.nextCursorField, GraphQLPage.nextCursorText),
+        (GraphQLPage.unknownKeysField, GraphQLPage.unknownKeysText),
+        (GraphQLPage.totalField, GraphQLPage.totalText),
+    ]
+
+    /// The search page of the tasks. It is not a list page, so it is not a shared list page type.
+    static let taskSearchPageType = "TaskSearchPage"
+
     /// The field of the old connection type that held the edges. No type of the schema has it now.
     static let connectionEdgesField = "edges"
 
@@ -175,6 +187,18 @@ struct SchemaDescriptionTests {
             #expect(!(nextCursor.description ?? "").isEmpty)
         }
         #expect(try Self.objectTypes(withField: Self.connectionEdgesField).isEmpty)
+    }
+
+    @Test("Each list page type is the shared page type of the toolkit, with its four fields and their texts")
+    func listPageTypesAreTheSharedPageType() throws {
+        let pages = try Self.objectTypes(withField: Self.pageItemsField).filter { page in
+            page.name != Self.taskSearchPageType
+        }
+        let shared = Self.sharedPageFields.map { name, text in "\(name): \(text)" }
+        let misfits = try pages.filter { page in
+            try page.fields().map { name, field in "\(name): \(field.description ?? "")" } != shared
+        }
+        #expect(misfits.map(\.name) == [])
     }
 
     @Test("Introspection of Task.dependsOn names the full kanban:// URI of a task on a different board")

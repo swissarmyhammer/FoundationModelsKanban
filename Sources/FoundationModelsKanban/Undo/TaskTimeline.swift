@@ -367,7 +367,8 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
                 Field("commentUpdate", at: \.commentUpdate).description(SchemaDescription.timelineCommentUpdate)
             }
             .description(SchemaDescription.timelineEntry)
-            Self.pageType(of: TimelineEntry.self, itemType: "TimelineEntry", description: SchemaDescription.timelinePage)
+            GraphQLPage.objectType(of: TimelineEntry.self, itemType: "TimelineEntry")
+                .description(SchemaDescription.timelinePage)
         }
     }
 }

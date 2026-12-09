@@ -1160,27 +1160,16 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
                 Field("description", at: \.explanation).description(SchemaDescription.virtualTagDescription)
             }
             .description(SchemaDescription.virtualTag)
-            Self.pageType(
-                of: ColumnObject.self,
-                itemType: GraphQLTypeName.column,
-                description: SchemaDescription.columnPage
-            )
-            Self.pageType(
-                of: ActorObject.self,
-                itemType: GraphQLTypeName.actor,
-                description: SchemaDescription.actorPage
-            )
-            Self.pageType(of: TagObject.self, itemType: GraphQLTypeName.tag, description: SchemaDescription.tagPage)
-            Self.pageType(
-                of: VirtualTag.self,
-                itemType: GraphQLTypeName.virtualTag,
-                description: SchemaDescription.virtualTagPage
-            )
-            Self.pageType(
-                of: BoardObject.self,
-                itemType: GraphQLTypeName.board,
-                description: SchemaDescription.boardPage
-            )
+            GraphQLPage.objectType(of: ColumnObject.self, itemType: GraphQLTypeName.column)
+                .description(SchemaDescription.columnPage)
+            GraphQLPage.objectType(of: ActorObject.self, itemType: GraphQLTypeName.actor)
+                .description(SchemaDescription.actorPage)
+            GraphQLPage.objectType(of: TagObject.self, itemType: GraphQLTypeName.tag)
+                .description(SchemaDescription.tagPage)
+            GraphQLPage.objectType(of: VirtualTag.self, itemType: GraphQLTypeName.virtualTag)
+                .description(SchemaDescription.virtualTagPage)
+            GraphQLPage.objectType(of: BoardObject.self, itemType: GraphQLTypeName.board)
+                .description(SchemaDescription.boardPage)
         }
     }
 
@@ -1221,13 +1210,8 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
                 Field("percent", at: \.percent).description(SchemaDescription.progressPercent)
             }
             .description(SchemaDescription.progress)
-            Type(TaskPage.self, as: GraphQLPage.typeName(itemType: GraphQLTypeName.task)) {
-                Field(GraphQLPage.itemsField, at: \.items).description(SchemaDescription.pageItems)
-                Field(GraphQLPage.nextCursorField, at: \.nextCursor).description(SchemaDescription.pageNextCursor)
-                Field("unknownKeys", at: \.unknownKeys).description(SchemaDescription.listUnknownKeys)
-                Field(GraphQLPage.totalField, at: \.total).description(SchemaDescription.pageTotal)
-            }
-            .description(SchemaDescription.taskPage)
+            GraphQLPage.objectType(of: TaskObject.self, itemType: GraphQLTypeName.task)
+                .description(SchemaDescription.taskPage)
             Type(TaskHit.self) {
                 Field("task", at: \.task).description(SchemaDescription.theTask)
             }
@@ -1316,7 +1300,7 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
     }
 
     /// Gives a `tasks(filter:first:after:)` field: of the board, or of a column, an actor, or a tag. Each one gives a
-    /// ``TaskPage``.
+    /// `TaskPage`, the shared page type of the tasks (``GraphQLPage/objectType(of:itemType:)``).
     ///
     /// - Parameters:
     ///   - resolver: The resolver of the field.
@@ -1324,7 +1308,7 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
     /// - Returns: The field. Its type is nullable, so that a filter that does not parse gives `null` for the field
     ///   only, and the other fields keep their data.
     private static func taskListField<Object: Sendable>(
-        at resolver: @escaping @Sendable (Object) -> (KanbanContext, TasksArguments) throws -> TaskPage?,
+        at resolver: @escaping @Sendable (Object) -> (KanbanContext, TasksArguments) throws -> Page<TaskObject>?,
         description: String
     ) -> FieldComponent<Object, KanbanContext> {
         pageField(
@@ -1365,27 +1349,6 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
             Argument("query", at: \.query).description(SchemaDescription.searchQuery),
             Argument("filter", at: \.filter).description(SchemaDescription.searchFilter),
         ]
-    }
-
-    /// Gives the GraphQL type of a page of the toolkit (``Page``, ``GraphQLPage``): `<Item>Page` with `items`,
-    /// `nextCursor`, and `total`.
-    ///
-    /// - Parameters:
-    ///   - item: The Swift type of the items.
-    ///   - itemType: The GraphQL name of the item type, for example `Change`.
-    ///   - description: The description of the page type.
-    /// - Returns: The type.
-    static func pageType<Item: Sendable>(
-        of item: Item.Type,
-        itemType: String,
-        description: String
-    ) -> Graphiti.`Type`<KanbanResolver, KanbanContext, Page<Item>> {
-        Graphiti.`Type`(Page<Item>.self, as: GraphQLPage.typeName(itemType: itemType)) {
-            Field(GraphQLPage.itemsField, at: \.items).description(SchemaDescription.pageItems)
-            Field(GraphQLPage.nextCursorField, at: \.nextCursor).description(SchemaDescription.pageNextCursor)
-            Field(GraphQLPage.totalField, at: \.total).description(SchemaDescription.pageTotal)
-        }
-        .description(description)
     }
 
     /// Gives the argument `first` of a field that gives a page: the page size, with the default

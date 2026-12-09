@@ -4,7 +4,7 @@ import Foundation
 /// of the call.
 ///
 /// The selection applies to `Board.nextTask` and to the count of the live tasks of a column. A list in pages uses
-/// ``TaskPage/init(of:within:heldBy:filter:first:after:)``. A filter that is not blank and does not parse gives
+/// ``Page/init(of:within:heldBy:filter:first:after:)``. A filter that is not blank and does not parse gives
 /// `INVALID_QUERY`, and a blank filter is no filter. A name that names nothing gives no task. The selection leaves out
 /// the tasks in the Trash, unless the filter names the key `trashed`: the registry gives that default.
 struct TaskSelection {

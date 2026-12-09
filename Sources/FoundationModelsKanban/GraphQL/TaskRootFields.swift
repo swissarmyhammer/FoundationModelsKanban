@@ -1,3 +1,5 @@
+import FoundationModelsExtras
+
 extension KanbanResolver {
     /// Resolves `Query.tasks` (catalog contract): `Board.tasks` of the board that `board` names, or of the current
     /// board.
@@ -8,9 +10,9 @@ extension KanbanResolver {
     /// - Returns: The page.
     /// - Throws: An error of `Query.board` or of `Board.tasks`. ``KanbanError/unreadableBoard(reference:)`` when the
     ///   board gives no view, for example a related board that cannot be read.
-    func tasks(context: KanbanContext, arguments: TasksArguments) async throws -> TaskPage {
+    func tasks(context: KanbanContext, arguments: TasksArguments) async throws -> Page<TaskObject> {
         try await readableBoard(arguments.board, context: context).tasks(context: context, arguments: arguments)
-            ?? TaskPage(items: [], nextCursor: nil, unknownKeys: [], total: 0)
+            ?? Page(items: [], nextCursor: nil, cursors: [], total: 0)
     }
 
     /// Resolves `Query.task` (catalog contract): `Board.task` of the board that `board` names, or of the current board.

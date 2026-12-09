@@ -518,9 +518,11 @@ always null. A host shows these rows in the section `task` of its one search.
 The `tasks` fields (of the board, a column, an actor, and a tag),
 `searchTasks`, `history`, `Task.timeline`, the `columns`, `actors`, `tags`, and
 `virtualTags` of the board, `boards`, and `checkLinks` give a page of 10 items:
-`items`, `nextCursor`, and `total`, the count of the items of the whole list
-that match the filter (for `searchTasks`, the query and the filter), on each
-page. The lists of a task, for example `comments`, `tags`,
+`items`, `nextCursor`, `unknownKeys`, and `total`, the count of the items of the
+whole list that match the filter (for `searchTasks`, the query and the filter),
+on each page. `unknownKeys` holds the filter keys that no item of the list has;
+it is empty unless a filtered first page is empty. Each list page is the shared
+page type of FoundationModelsExtras (`GraphQLPage.objectType(of:itemType:)`). The lists of a task, for example `comments`, `tags`,
 `dependsOn`, and `blockedBy`, are plain lists.
 Give `first` for another size; there is no maximum, so a caller that needs the
 whole list gives a larger `first` in one call. Give the `nextCursor` of a page
