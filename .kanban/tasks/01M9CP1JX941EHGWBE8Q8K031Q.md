@@ -10,6 +10,10 @@ comments:
   id: 01m9da33z0q621yacz3k7bpb9j
   text: 'CHANGE (FolderWatch''s owner, 2026-12-09): FolderWatch main from ed8d268 to 5afe8a1 (dd07265 and f3a6b46 included) LEAKS directory descriptors over long runs. Do NOT pin f3a6b46 or dd07265; stay on 3256d473 or older until FolderWatch sends a new id.'
   timestamp: 2026-12-09T11:47:47.296845+00:00
+- actor: claude-code
+  id: 01m9dgt9a0ym6r7gmbyyjfm7b7
+  text: 'Also in this pin lane: registry main e71698c (the user''s decision "Match as you type", 2026-12-09): in SearchQuery.matches, the LAST plain, non-negated word of a query also passes as the START of a word ("rev" finds "review"); every other term stays whole. It changes Kanban''s uses: ChangeFilter.swift:74,96 (the change feed), TaskSelection.swift:34 (nextTask and a column''s live count), TaskPage.swift:48. Pin the registry e71698c or later; run the tests; for each test that expected the old whole-word miss for the last word, decide: adapt it (the rule is right for lists, nextTask and the feed) or report to the registry if the rule is wrong for that use. Update docs that state the old rule.'
+  timestamp: 2026-12-09T13:45:17.888039+00:00
 position_column: todo
 position_ordinal: '9580'
 title: Pin Multitool 838ee7b9 and guard the release of a session view

@@ -1,6 +1,18 @@
 ---
 assignees:
 - claude-code
+comments:
+- actor: claude-code
+  id: 01m9ddm9pkd1a7xf7w51m4pys7
+  text: |-
+    Research (lane/unload, rebased on 54dd0cf5). Design:
+    - The host keeps a set of holders (session views, by ObjectIdentifier) for each engine object. The lookups engine(ofSessionBoardAt:) / relatedEngine(...) add the holder in the same actor turn as the table lookup, so no unload can come between the lookup and the hold. After a wait for a load task, the host checks that the engine is still the loaded one; else it looks up again (a new load).
+    - A view holds its current board and each related board (relatedBoards) from its first use until close(). Hold == registered: close() releases; a later call or subscription of the view holds again until the next close. close() ends the subscriptions of the view, so an open subscription always is in a holding view.
+    - In-flight work: the view counts its running work (calls through runningOnBoard, and publish rounds). A close during work releases when the last work ends. Each write runs inside a call, so no write is in flight on an engine whose holder set is empty.
+    - Unload (holder set empty and engine is the loaded one): in ONE actor turn the engine leaves `engines` and its bareBoardWatches entry; then the watches stop. A new session after that turn loads a new engine. The engine stops with stop(), not end(): a release can come inside a serial gate (publish round), and end() waits for the consumer task that can wait for that gate (deadlock).
+    - Kept as is: place watches, knownFolders (path-ref records), unloadableBoards, boardChanges(inFolder:) feeds (own watcher, stops at the stream end) -- they are not per engine.
+    - Old test closeOfViewKeepsBoard asserted the old behavior (stays loaded after the last view); replaced by BoardUnloadTests.
+  timestamp: 2026-12-09T12:49:35.955845+00:00
 position_column: doing
 position_ordinal: '8280'
 title: A board unloads, with its watches, when its last session view closes
