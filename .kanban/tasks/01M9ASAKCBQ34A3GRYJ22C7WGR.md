@@ -9,8 +9,8 @@ comments:
 depends_on:
 - 01M9ASAB1N4XTZP9W1T3WDFVA9
 - 01M9ASAHRT1JQSMVSXW66WZWKH
-position_column: todo
-position_ordinal: '9280'
+position_column: doing
+position_ordinal: '8180'
 title: 'Tool surface 6: the skill document and README say a model uses graphql, group kanban'
 ---
 Part of ^b1bzgpy. Documentation/kanban/SKILL.md and README.md: a model reads and changes the board through the `graphql` tool, group `kanban`; examples are GraphQL documents of the group. No text about the old tool operations.
