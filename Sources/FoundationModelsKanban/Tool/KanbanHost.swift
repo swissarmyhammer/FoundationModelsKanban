@@ -17,13 +17,17 @@ import Logging
 /// closes. A read reads memory only. A write goes to the log files and to memory in the same commit, so each other
 /// session sees it at once. The file watcher of each board brings the changes from outside the process into memory.
 ///
-/// The app makes one host for the process, with the one ``FolderWatcher`` of the process (divergence.md §50). Each
-/// host loads its own copy of a board, so a second host loads each board a second time. Get a session view with
-/// ``session(workingDirectory:actor:)``:
+/// The host package of the process (FoundationModelsACPAgent) makes the one host, one time, with the one
+/// ``FolderWatcher`` of the process, and gives it to each package and to the app that need it (divergence.md §50).
+/// Each host loads its own copy of a board, so a second host loads each board a second time, and it logs a warning
+/// (``init(watchingWith:)``). Get a session view with ``session(workingDirectory:actor:)``:
 ///
 /// ```swift
+/// // The host package, one time when the process starts:
 /// let folderWatcher = FolderWatcher()
 /// let host = KanbanHost(watchingWith: folderWatcher)
+///
+/// // Each user of the host that the host package gives:
 /// let graph = try await host.session(workingDirectory: folder, actor: "Claude Code")
 /// ```
 public actor KanbanHost {
@@ -33,7 +37,8 @@ public actor KanbanHost {
     /// The one folder watcher of the host: one FSEvents stream for each folder that a file watcher of the host watches,
     /// the board directories, the scan places, the boards that could not load, and the folders that a path ref named
     /// (divergence.md §16). fseventsd can refuse a stream when a process has too many, so the host does not start one
-    /// for each folder. The app gives the same watcher to each other package of the process that watches folders.
+    /// for each folder. The host package gives the same watcher to each other package of the process that watches
+    /// folders.
     public nonisolated let folderWatcher: FolderWatcher
 
     /// Finds the related boards (plan.md §6.6). ``configure(locator:embedder:)`` can change it before the
@@ -98,30 +103,50 @@ public actor KanbanHost {
     /// `true` after ``close()``: no file watcher starts.
     private var isClosed = false
 
-    /// Makes the host of an app, with the default configuration: the git readers, the system clock, the system
-    /// ULIDs, the default locator, no embedder, the log writer of the files, and the iCloud conflict versions.
+    /// `true` for a host of ``init(watchingWith:)``: the host is in ``liveAppHostCount``.
+    private nonisolated let isAppHost: Bool
+
+    /// Makes the one host of the process, with the default configuration: the git readers, the system clock, the
+    /// system ULIDs, the default locator, no embedder, the log writer of the files, and the iCloud conflict versions.
     ///
-    /// The host makes no ``FolderWatcher`` of its own. The app makes one watcher for the process, and gives it to the
-    /// host and to each other package of the process that watches folders, so that the process has one FSEvents
-    /// stream.
+    /// The host package of the process calls it one time, and gives the host to each package and to the app that
+    /// need it. The host makes no ``FolderWatcher`` of its own. The host package makes one watcher for the process, and
+    /// gives it to the host and to each other package of the process that watches folders, so that the process has
+    /// one FSEvents stream.
+    ///
+    /// When a different host of this initializer is alive, the new host logs a warning on ``Log/kanban`` that names
+    /// the fix: the rule is more than one live host of this initializer (divergence.md §50, the decision of
+    /// 2026-12-09). The warning comes in each build, and it stops nothing.
     ///
     /// - Parameter folderWatcher: The one folder watcher of the process.
     public init(watchingWith folderWatcher: FolderWatcher) {
-        self.init(configuration: HostConfiguration(), watchingWith: folderWatcher)
+        self.init(configuration: HostConfiguration(), watchingWith: folderWatcher, warningTo: Log.kanban)
     }
 
     /// Makes a host with a configuration. A test makes its own host, so that it can give fake readers and close the
-    /// host at the end.
+    /// host at the end. Such a host is not in ``liveAppHostCount``.
     ///
     /// - Parameters:
     ///   - configuration: The readers, the clock, the ULID source, the writer, and the observers.
     ///   - folderWatcher: The folder watcher of the host. Hosts that share one watcher share one FSEvents stream. A
     ///     close of the host stops the watches of the host, and the watcher stays for its other users.
-    init(configuration: HostConfiguration, watchingWith folderWatcher: FolderWatcher) {
+    ///   - logger: Gets the warning of a second live host of an app, or `nil` for a host that is not in
+    ///     ``liveAppHostCount``. Only ``init(watchingWith:)`` and the tests of the count give a logger.
+    init(configuration: HostConfiguration, watchingWith folderWatcher: FolderWatcher, warningTo logger: Logger? = nil) {
         self.configuration = configuration
         self.folderWatcher = folderWatcher
         locator = configuration.locator
         embedder = configuration.embedder
+        isAppHost = logger != nil
+        if let logger {
+            LiveAppHosts.add(warningTo: logger)
+        }
+    }
+
+    deinit {
+        if isAppHost {
+            LiveAppHosts.remove()
+        }
     }
 
     /// Sets the locator of the related boards and the embedder of the search. Call it one time when the process starts,

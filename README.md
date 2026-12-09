@@ -22,27 +22,33 @@ Add the package to the dependencies of your `Package.swift`:
 ```
 
 Then add the `FoundationModelsKanban` product to your target. The host
-watches folders with a `FolderWatcher` that your app makes, so also add the
-`FolderWatch` product of
+watches folders with the one `FolderWatcher` of the process, so the package
+that makes the host also adds the `FolderWatch` product of
 [swissarmyhammer/FolderWatch](https://github.com/swissarmyhammer/FolderWatch)
-and `import FolderWatch`. The examples
+and does `import FolderWatch`. The examples
 below also give GraphQL variables as `Map` values. For these, add the `GraphQL`
 product of [GraphQLSwift/GraphQL](https://github.com/GraphQLSwift/GraphQL) and
 `import GraphQL`.
 
 ### 1. Open a board in a folder
 
-Make one `FolderWatcher` and one `KanbanHost` when your app starts. Then get
-a session for the folder that you choose from the host:
+The host package of the process (FoundationModelsACPAgent) makes the one
+`KanbanHost`, one time, with the one `FolderWatcher` of the process. It gives
+that host to each package and to the app that need it. Other packages and the
+app do not make a `FolderWatcher` or a `KanbanHost`. The host package does
+this when the process starts, and then gets a session for the folder that you
+choose from the host:
 
 ```swift
 import FolderWatch
 import Foundation
 import FoundationModelsKanban
 
+// The host package, one time when the process starts:
 let folderWatcher = FolderWatcher()
 let host = KanbanHost(watchingWith: folderWatcher)
 
+// Each user of the host that the host package gives:
 let graph = try await host.session(
     workingDirectory: URL(filePath: "/path/to/my-project"),
     actor: nil
@@ -95,12 +101,14 @@ The host loads each board one time, also when many sessions
 use the same repo, a symbolic link to it, or a subfolder of it. The board then
 stays in memory, and a file watcher brings each change from outside the
 process into memory. A write of one session shows at once in a read of each
-other session. The file watchers of the host use the `FolderWatcher` that you
-give to `KanbanHost(watchingWith:)`. The package makes no `FolderWatcher` of
-its own. Make one watcher for the process, and give the same watcher to each
-other package of your process that watches folders, so that the process has
-one FSEvents stream. Make one host for the process too: each host loads its
-own copy of a board. `host.watchedFolders` gives the state of
+other session. The file watchers of the host use the `FolderWatcher` that the
+host package gives to `KanbanHost(watchingWith:)`. This package makes no
+`FolderWatcher` of its own. The host package gives the same watcher to each
+other package of the process that watches folders, so that the process has one
+FSEvents stream. Each host loads its own copy of a board, so the process has
+one host too. When a second host of `KanbanHost(watchingWith:)` is made while
+one is alive, the second host logs a warning that names the fix. The warning
+stops nothing. `host.watchedFolders` gives the state of
 each folder of that watcher. To give the related boards more search roots, or to give the
 search an embedder, call
 `await host.configure(locator:embedder:)` one time, before the

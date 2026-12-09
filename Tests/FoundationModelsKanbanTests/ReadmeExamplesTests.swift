@@ -193,7 +193,7 @@ struct ReadmeExamplesTests {
     ///
     /// - Parameter text: The text, for example one line of a Swift code block.
     /// - Throws: An error when the README cannot be read.
-    private static func expectReadmeContains(_ text: String) throws {
+    static func expectReadmeContains(_ text: String) throws {
         #expect(try RepositoryFile.text(at: readmePath).contains(text), "README.md must contain \(text)")
     }
 

@@ -33,6 +33,17 @@ comments:
     - evidence: 16 files — Sources/FoundationModelsKanban/Tool/KanbanHost.swift, Sources/FoundationModelsKanban/Tool/KanbanGraph.swift, Tests (KanbanHostTests, SharedFolderEvents, ReadmeExamplesTests, BoardStampTests, BoardSnapshotTests, EmptyTrashTests, KanbanGraphTests), IntegrationTests (Package.swift, IntegrationHost, BoardSmokeTests, CrossRepoDependencyTests), README.md, divergence.md. /tmp/sah-build-remote swift test: Test run with 2080 tests in 182 suites passed after 43.911 seconds; IntegrationTests build complete.
     - next: /review; merge to main only in the watcher window of the coordinator, then send the id to ACPAgent, TestudoApp, KanbanViewKit and the coordinator.
   timestamp: 2026-12-09T19:31:28.907501+00:00
+- actor: claude-code
+  id: 01m9e5r9f79y53jsme48htgr53
+  text: |-
+    ### implement — changed (follow-up of 409504b9)
+    - The decision (coordinator, ACPAgent, TestudoApp): the host package of the process (FoundationModelsACPAgent) makes the one host, one time, with the one FolderWatcher of the process. README, divergence.md §50, and the KanbanHost doc comment say this.
+    - Second-host warning: new Sources/FoundationModelsKanban/Tool/LiveAppHosts.swift (the FolderWatch 8a4459c LiveCounts pattern: a Mutex count, onChange actions for tests). Each host of init(watchingWith:) adds 1 at init, removes 1 at deinit; a second live one logs a Log.kanban warning that names the fix (each build, stops nothing). Rule: more than one live host (the decision of 2026-12-09). A host with a HostConfiguration (tests, KanbanHost.testProcess) is not counted — the same opt-out as a FolderWatcher of a fake service.
+    - Tests: AppHostCountTests (.serialized; each test waits for no live app host first, limit FolderEventWait.timeLimit): README example 1 code runs with a fake events service + expectReadmeContains of its 3 lines; watcher identity; count +1/-1; a test host not counted; a second live host warns once with the fix text; no warning after a release.
+    - Review items: the README example test (above), §50 names §17 and what IntegrationHost does now, IntegrationTests/Package.swift uses a swissArmyHammerOrg constant. The two migration-file items were fixed by the coordinator; I also updated its What-changed bullets to the decision and the warning.
+    - evidence: /tmp/sah-build-remote swift test: Test run with 2085 tests in 183 suites passed after 42.938 seconds; no warning from this package's files. IntegrationTests (from a copy named FoundationModelsKanban): Build complete.
+    - next: /review of the follow-up commit.
+  timestamp: 2026-12-09T19:51:12.615776+00:00
 depends_on:
 - 01M9DD5ZCJN2NVH6DNRR5V2K7M
 position_column: doing

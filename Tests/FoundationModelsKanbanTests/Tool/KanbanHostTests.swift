@@ -42,14 +42,6 @@ struct KanbanHostTests {
         #"{"data":{"board":{"summary":{"total":\#(count)}}}}"#
     }
 
-    // MARK: - One host
-
-    @Test("A host that an app makes watches with the folder watcher that the app gives")
-    func appHostWatchesWithGivenWatcher() {
-        let watcher = FolderWatcher(events: QuietFolderEvents())
-        #expect(KanbanHost(watchingWith: watcher).folderWatcher === watcher)
-    }
-
     // MARK: - One engine for each board
 
     @Test("Sessions on a repo, on a symlink to it, on a path with .., and on a related sibling share one engine each")
