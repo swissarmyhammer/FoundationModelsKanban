@@ -49,15 +49,29 @@ struct NameWithNoMatchTests {
         }
     }
 
-    /// The former mutation names of the lists of tasks, of an undo, and of a redo. `deleteChecklistItem` and `id` in
-    /// place of `ids` are not here: the general verb `delete` of FoundationModelsExtras gives `removeChecklistItem`,
-    /// and its name matcher reads `id` as the singular of `ids`.
+    /// The other former names of the schema: the mutations of the lists of tasks, of an undo, of a redo, of the remove
+    /// of a checklist item, and of the rename of a tag; a field of the update of a task; a field of a task; a field of
+    /// a task list; a root query; and an `input` type. ``oldNamesThatReachField`` has the former names that the
+    /// general rules of FoundationModelsExtras still read.
     private static let oldMutations = ["removeTasks", "deleteTasks", "undeleteTasks"].map { name in
         OldNameCase(document: "mutation { \(name)\(taskListInput) }", name: name)
     } + [
         OldNameCase(document: "mutation { undeleteTask\(nodeInput) }", name: "undeleteTask"),
         OldNameCase(document: "mutation { undo(input: {}) { txn } }", name: "undo"),
         OldNameCase(document: "mutation { redo(input: {}) { txn } }", name: "redo"),
+        OldNameCase(
+            document: #"mutation { deleteChecklistItem(input: { id: "x", item: 0 }) { id } }"#,
+            name: "deleteChecklistItem"
+        ),
+        OldNameCase(
+            document: #"mutation { renameTag(input: { from: "x", to: "y" }) { id } }"#,
+            name: "renameTag"
+        ),
+        OldNameCase(document: #"mutation { updateTask(input: { id: "x", tags: ["y"] }) { id } }"#, name: "tags"),
+        OldNameCase(document: "{ board { tasks { items { deleted } } } }", name: "deleted"),
+        OldNameCase(document: "{ board { tasks { totalCount } } }", name: "totalCount"),
+        OldNameCase(document: #"{ translateFilter(text: "x") { filter } }"#, name: "translateFilter"),
+        OldNameCase(document: "mutation ($i: UndoInput!) { undoChange(input: $i) { txn } }", name: "UndoInput"),
     ]
 
     /// The parameters of the Rust kanban MCP tool that the schema does not have: each `input` field of a task, and
@@ -74,6 +88,23 @@ struct NameWithNoMatchTests {
 
     /// Each old name of the schema and of the Rust kanban, in a document.
     static let oldNameCases = oldTrashMutations + oldMutations + oldRustParameters
+
+    /// The former names of the schema that still reach a field, with the field: the shared Trash table of
+    /// FoundationModelsExtras gives `removeTask` and `deleteTask` to `trashTask` (step 3 of its name matcher, the alias
+    /// table), and its name matcher reads `id` as the singular of `ids` (step 4, the number of the last word). Kanban
+    /// has no rule that comes before these steps (divergence.md §48).
+    static let oldNamesThatReachField = [
+        (document: "mutation { removeTask\(nodeInput) }", from: "removeTask", path: #"["removeTask"]"#, to: "trashTask"),
+        (document: "mutation { deleteTask\(nodeInput) }", from: "deleteTask", path: #"["deleteTask"]"#, to: "trashTask"),
+        (
+            document: #"mutation { trashTasks(input: { id: ["x"] }) { id } }"#,
+            from: "id", path: #"["trashTasks","input","id"]"#, to: "ids"
+        ),
+        (
+            document: #"mutation { restoreTasks(input: { id: ["x"] }) { id } }"#,
+            from: "id", path: #"["restoreTasks","input","id"]"#, to: "ids"
+        ),
+    ]
 
     // MARK: - Helpers
 
@@ -162,6 +193,18 @@ struct NameWithNoMatchTests {
             #expect(ErrorCoverageTests.code(of: error) == Self.validationCode, "\(response)")
             #expect((error["message"] as? String)?.contains("\"\(old.name)\"") == true, "\(response)")
             #expect(try KanbanGraphTests.object(of: response)["extensions"] == nil, "\(response)")
+        }
+    }
+
+    @Test(
+        "A former name that a general rule of Extras reads reaches its field, and the response gives the rewrite",
+        arguments: oldNamesThatReachField
+    )
+    func oldNameOfExtrasGivesRewrite(document: String, from: String, path: String, to: String) async throws {
+        try await Self.withFixture { graph in
+            let response = try await KanbanGraphTests.execute(document, on: graph)
+            let rewrite = #"{"from":"\#(from)","path":\#(path),"to":"\#(to)"}"#
+            #expect(response.hasSuffix(#","extensions":{"rewrites":[\#(rewrite)]}}"#), "\(response)")
         }
     }
 

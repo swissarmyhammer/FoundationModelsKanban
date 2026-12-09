@@ -71,12 +71,22 @@ private enum KanbanVerbs {
     /// `createBoard` and `newBoard` give `initBoard` (divergence.md Q11). A noun of ``trashNouns`` has `trash<Noun>`
     /// and no `remove<Noun>`, so `rm` and `del` give `trash` before it: `rmTag` gives `trashTag`. `remove<Noun>`
     /// and `delete<Noun>` are former names, so they give no `trash` (``formerTrashVerbs``). Each other noun keeps
-    /// the general map of `delete`, `rm`, and `del` to `remove`, for example `rmChecklistItem`.
+    /// the general map of `delete`, `rm`, and `del` to `remove`, for example `rmChecklistItem`, but the checklist
+    /// item: `deleteChecklistItem` is a former name, so `delete` stays `delete` before it and gives no mutation.
     static let nounSynonyms: [String: [String: String]] = trashNouns.reduce(into: [
         "board": ["create": "init", "new": "init"],
+        checklistItemNoun: [formerChecklistItemVerb: formerChecklistItemVerb],
     ]) { synonyms, noun in
         synonyms[noun] = trashSynonyms
     }
+
+    /// The noun of `removeChecklistItem`, as the name matcher of the toolkit keys it: its words in lowercase, with no
+    /// space.
+    private static let checklistItemNoun = "checklistitem"
+
+    /// The verb of the former name `deleteChecklistItem` of `removeChecklistItem` (divergence.md §32, §48). The verb
+    /// gives itself before ``checklistItemNoun``, so the general map of `delete` to `remove` does not apply there.
+    private static let formerChecklistItemVerb = "delete"
 
     /// The query verbs of the board that the general table does not have (divergence.md Q10): `search` and `next`
     /// give `searchTasks` and `nextTask`.

@@ -557,13 +557,16 @@ of that board. No `board` reads the current board:
 
 `trashTask(input: { id })` moves a task to the Trash, and
 `trashTasks(input: { ids })` does the same for a list. `restoreTask` and
-`restoreTasks` put the tasks back. `removeTask` and `deleteTask` are aliases of
-`trashTask`, `rm` and `del` are other verbs of the trash, and `untrash`,
-`unarchive`, and `recover` are other verbs of the restore. `putBackTask` is
-another name of `restoreTask`. A former name of the schema is not an alias:
-`removeTasks`, `deleteTasks`, `undelete<Noun>`, `remove<Noun>` and
-`delete<Noun>` of a column, a comment, a tag, or an actor, `undo`, and `redo`
-give `GRAPHQL_VALIDATION_FAILED`. A parameter of the old Rust kanban, for example
+`restoreTasks` put the tasks back. `rm` and `del` are other verbs of the trash,
+and `untrash`, `unarchive`, and `recover` are other verbs of the restore.
+`putBackTask` is another name of `restoreTask`. A former name of the schema is
+not an alias: `removeTasks`, `deleteTasks`, `undelete<Noun>`, `remove<Noun>`
+and `delete<Noun>` of a column, a comment, a tag, or an actor, `undo`, `redo`,
+and `deleteChecklistItem` give `GRAPHQL_VALIDATION_FAILED`. Three former names
+still work by the rules of FoundationModelsExtras, and the response gives the
+rewrite in `extensions.rewrites`: `removeTask` and `deleteTask` reach
+`trashTask` by the shared Trash table, and `id` reaches `ids` in `trashTasks`
+and `restoreTasks` as its singular. Use the current names. A parameter of the old Rust kanban, for example
 `due` or `excludeDone`, gives the same error. A column,
 a comment, a tag, and an actor have `trash<Noun>` and `restore<Noun>` too. Only
 an empty column can go to the Trash. The `trashedAt` field of each node gives the

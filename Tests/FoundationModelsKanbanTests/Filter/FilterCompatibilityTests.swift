@@ -11,8 +11,8 @@ import Testing
 /// (`../skills/skills/`) is one test case. Each gives the tasks that the Rust `list tasks` gives on the same board with
 /// `excludeDone: false`. A `$project` example is not a case: that form does not exist (`QUERY.md` of the registry). The Rust arguments `tag`,
 /// `assignee`, `column`, and `excludeDone` are not in the schema: the filter selects the tasks, and a list with no
-/// filter gives each live task, done or not. `!#DONE` gives the open tasks. The name rewrite ignores `excludeDone`
-/// with a warning, because it is a removed Rust parameter (divergence.md Q12 as P4 changed it).
+/// filter gives each live task, done or not. `!#DONE` gives the open tasks. `excludeDone` gives
+/// `GRAPHQL_VALIDATION_FAILED`, as each other Rust argument does (divergence.md §48).
 @Suite("Filter compatibility")
 struct FilterCompatibilityTests {
     /// The ULID text of a task in `todo` with the tag `bug`, assigned to `alice`.

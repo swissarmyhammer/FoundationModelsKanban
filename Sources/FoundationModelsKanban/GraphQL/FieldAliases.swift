@@ -106,7 +106,7 @@ enum KanbanFieldAliases {
     /// The aliases of the fields of `TrashTasksInput` and `RestoreTasksInput`: their list field is `ids` (the shared
     /// name of `docs/SHARED-SURFACES.md` of FoundationModelsExtras), and the other names of a list of tasks are its
     /// aliases. `id` is not in the table: it was the former name of the list field (divergence.md §48). The name
-    /// matcher of FoundationModelsExtras still reads `id` as the singular of `ids`.
+    /// matcher of FoundationModelsExtras still reads `id` as the singular of `ids`, and no rule of Kanban can stop it.
     private static let trashList = ["ids": taskListID.filter { alias in alias != "ids" }]
 
     /// Gives the aliases of `MoveTaskInput` with no `board` field, together with more aliases. Each input that moves
@@ -210,8 +210,8 @@ enum KanbanFieldAliases {
 
     /// The aliases of each object type and each `input` object type, by its GraphQL name. No alias is a former name
     /// of the schema (divergence.md §48): `undo`, `redo`, `remove<Noun>`, `delete<Noun>`, and `deleteChecklistItem`
-    /// were mutations, so the table does not give them. `deleteChecklistItem` still reaches `removeChecklistItem`
-    /// by the general verb `delete` of FoundationModelsExtras.
+    /// were mutations, so the table does not give them. The verbs of ``GraphQLNameRules/kanban`` give none of them
+    /// either.
     private static let byType: [String: [String: [String]]] = [
         // `find` is an alias of the search on each noun (catalog contract). The noun table gives `findTasks` at the
         // root, and this gives the same aliases in `board { … }`.
