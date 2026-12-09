@@ -98,18 +98,22 @@ let graph = try await host.session(
 
 The host loads each board one time, also when many sessions
 use the same repo, a symbolic link to it, or a subfolder of it. The board then
-stays in memory, and a file watcher brings each change from outside the
-process into memory. A write of one session shows at once in a read of each
-other session. The file watchers of the host use the `FolderWatcher` that the
-host package gives to `KanbanHost(watchingWith:)`. This package makes no
-`FolderWatcher` of its own. The host package gives the same watcher to each
-other package of the process that watches folders, so that the process has one
-FSEvents stream. Each host loads its own copy of a board, so the process has
-one host too. When a second host of `KanbanHost(watchingWith:)` is made while
-one is alive, the second host logs a warning that names the fix. The warning
-stops nothing. `host.watchedFolders` gives the state of
-each folder of that watcher. To give the related boards more search roots, or to give the
-search an embedder, call
+stays in memory, and while a session holds the board, a file watcher brings
+each change from outside the process into memory. When the last session of a
+board closes, its file watchers stop. When a session holds the board again, its
+watchers start first, and then the board reads again only the files that
+changed, were added, or were removed while no watcher ran. Each read of the
+board, also of a related board, comes after that read of the files. A write of
+one session shows at once in a read of each other session. The file watchers of
+the host use the `FolderWatcher` that the host package gives to
+`KanbanHost(watchingWith:)`. This package makes no `FolderWatcher` of its own.
+The host package gives the same watcher to each other package of the process
+that watches folders, so that the process has one FSEvents stream. Each host
+loads its own copy of a board, so the process has one host too. When a second
+host of `KanbanHost(watchingWith:)` is made while one is alive, the second host
+logs a warning that names the fix. The warning stops nothing.
+`host.watchedFolders` gives the state of each folder of that watcher. To give
+the related boards more search roots, or to give the search an embedder, call
 `await host.configure(locator:embedder:)` one time, before the
 first session. A session is ready before the embeddings of its
 board are done: until then, `searchTasks` ranks with the keyword index
@@ -396,8 +400,9 @@ _ = try await graph.execute(query: """
     """, variables: [:], operationName: nil, viewer: person)
 ```
 
-`close()` ends each stream of the session. The board stays loaded for the
-other sessions. After `close()`, the loop of `watcher` ends:
+`close()` ends each stream of the session. The board stays loaded. Its file
+watchers stop when no other session holds it, so close each session that you
+do not use any more. After `close()`, the loop of `watcher` ends:
 
 ```swift
 await graph.close()

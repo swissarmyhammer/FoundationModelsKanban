@@ -42,6 +42,30 @@ protocol BoardLoadObserver: Sendable {
     ///
     /// - Parameter root: The root directory of the repo of the board.
     func unreadableBoardDidChange(at root: URL)
+
+    /// Tells that a hold of a board waits for an earlier step of the chain of the file watches of the board, for
+    /// example a stop that runs now (card ^r5v2k7m).
+    ///
+    /// A test uses it to know that the hold is queued after a stop that the test holds.
+    ///
+    /// - Parameter root: The root directory of the repo of the board.
+    func boardHoldWillWait(at root: URL)
+
+    /// Tells that a step of the chain of the file watches of a board starts the file watcher again, because a caller
+    /// holds the board again (card ^r5v2k7m). The start waits until this method returns.
+    ///
+    /// A test uses it to hold the start, so that a different hold or release comes during the start.
+    ///
+    /// - Parameter root: The root directory of the repo of the board.
+    func boardWatcherWillStart(at root: URL) async
+
+    /// Tells that a step of the chain of the file watches of a board stops the watches, because no caller holds the
+    /// board (card ^r5v2k7m). The stop waits until this method returns.
+    ///
+    /// A test uses it to hold the stop, so that a hold comes during the stop.
+    ///
+    /// - Parameter root: The root directory of the repo of the board.
+    func boardWatchesWillStop(at root: URL) async
 }
 
 extension BoardLoadObserver {
@@ -55,15 +79,31 @@ extension BoardLoadObserver {
     ///
     /// - Parameter root: The root directory of the repo of the board.
     func unreadableBoardDidChange(at root: URL) {}
+
+    /// Does nothing. An observer that records only the file loads does not wait for a queued hold.
+    ///
+    /// - Parameter root: The root directory of the repo of the board.
+    func boardHoldWillWait(at root: URL) {}
+
+    /// Does nothing. An observer that records only the file loads does not hold a start of a watcher.
+    ///
+    /// - Parameter root: The root directory of the repo of the board.
+    func boardWatcherWillStart(at root: URL) async {}
+
+    /// Does nothing. An observer that records only the file loads does not hold a stop of the watches.
+    ///
+    /// - Parameter root: The root directory of the repo of the board.
+    func boardWatchesWillStop(at root: URL) async {}
 }
 
 /// The engine of one board in a process: its live graph and commit path, its file watcher, its serial gate, its
 /// search, and its change feed (plan.md §5.4, §5.6, §6.4, §6.7, divergence.md §16).
 ///
 /// The ``KanbanHost`` makes one engine for each board, and gives it to each session view whose current board or
-/// related board it is. The engine owns its watcher: the watcher starts when the engine loads, and stops only when
-/// the engine closes. A board with no `.kanban/` directory yet has a watcher on its repo directory; the watcher moves
-/// to `.kanban/` when the directory appears (X13).
+/// related board it is. The engine owns its watcher: the watcher starts when the engine loads, stops when no session
+/// view holds the board (``stopWatching()``) or when the engine closes, and starts again when a view holds the board
+/// again (``startWatching(in:)``, card ^r5v2k7m). A board with no `.kanban/` directory yet has a watcher on its repo
+/// directory; the watcher moves to `.kanban/` when the directory appears (X13).
 ///
 /// The board stays in memory until the host closes. A session view that reads the board reads ``readSession()``: the
 /// session with the cursor of the change log of the board; it reads no file. A call that writes holds ``gate``, runs
@@ -76,6 +116,11 @@ extension BoardLoadObserver {
 actor BoardEngine {
     /// The identity of the repo directory of the board: the key of the engine in the host.
     nonisolated let identity: FolderIdentity
+
+    /// The number that the host gave to the engine at its load (card ^r5v2k7m). The host gives each engine the next
+    /// number, so two engines of one host never have the same number, also after a retired engine is gone. The host
+    /// keys the holds and the steps of the file watches of the engine by it.
+    nonisolated let number: UInt64
 
     /// The root directory of the repo of the board, as the first load found it.
     nonisolated let root: URL
@@ -132,6 +177,7 @@ actor BoardEngine {
     ///
     /// - Parameters:
     ///   - identity: The identity of the repo directory of the board.
+    ///   - number: The number that the host gives to the engine.
     ///   - root: The root directory of the repo of the board.
     ///   - session: The loaded session of the board.
     ///   - capacity: The number of the newest changes that the change log of the board keeps.
@@ -141,6 +187,7 @@ actor BoardEngine {
     ///   - reportRetirement: Tells the host that the engine retired.
     private init(
         identity: FolderIdentity,
+        number: UInt64,
         root: URL,
         session: CommitSession,
         keepingChanges capacity: Int,
@@ -152,6 +199,7 @@ actor BoardEngine {
         let feed = ChangeFeed(capacity: capacity)
         let cursor = await feed.cursor
         self.identity = identity
+        self.number = number
         self.root = root
         canonicalRoot = root.canonicalPath
         self.session = session
@@ -220,6 +268,7 @@ actor BoardEngine {
         let started = try await starting
         let engine = await BoardEngine(
             identity: request.identity,
+            number: request.number,
             root: request.root,
             session: session,
             keepingChanges: request.configuration.changeLogCapacity,
@@ -399,14 +448,72 @@ actor BoardEngine {
         await watch?.end()
     }
 
+    /// Stops the file watcher, because no session view holds the board (card ^r5v2k7m). The board stays in memory,
+    /// with its live graph, its search, and its change feed, so the cursors of its change log stay valid. After the
+    /// call returns, the folder watcher of the host does not watch the board directory for this engine, and a change
+    /// of a file applies nothing until ``startWatching(in:)``. An engine with no running watcher stays as it is.
+    ///
+    /// The host runs each stop and each start of the watcher of one engine one after the other.
+    ///
+    /// The caller can hold a serial gate, and the task of the watch can wait for a gate to give a batch. Thus the
+    /// engine does not wait for the end of that task (``BoardWatch/stop()``, not ``BoardWatch/end()``). A batch that
+    /// the task still gives applies nothing, because the engine has no active watch.
+    func stopWatching() async {
+        guard case .watching(let watch) = watchState else {
+            return
+        }
+        watchState = .paused
+        await watch.stop()
+    }
+
+    /// Starts the file watcher again after ``stopWatching()``, because a session view holds the board again (card
+    /// ^r5v2k7m), and then compares each file of the board with the signatures in memory, inside the serial gate of the
+    /// board. The engine reads again only the files that changed, were added, or were removed while no watcher ran, and
+    /// sends the changes to the session views, the same as a batch of the watcher. The host waits for this call before
+    /// it gives the hold to its caller, so each read of the board comes after the compare.
+    ///
+    /// The watcher starts first, so a change after its start gives its own batch and is not lost. Each apply reads
+    /// only the files whose signature differs from memory, so a change in the compare and in a batch is read one time.
+    ///
+    /// The host runs each stop and each start of the watcher of one engine one after the other. An engine whose
+    /// watcher runs, a closed engine, a retired engine, and an engine of a closed host (with no watcher) stay as they
+    /// are. When ``close()`` or ``retire()`` comes during the start of the watcher, the new watcher stops, and the
+    /// engine stays closed or retired.
+    ///
+    /// The caller must hold no serial gate of this board. The host starts a watcher again only when the first caller
+    /// holds the board after a time with no hold, and no call and no change round holds the gate of a board that no
+    /// caller holds.
+    ///
+    /// - Parameter folderWatcher: The folder watcher of the host.
+    /// - Throws: ``FolderWatchError/streamNotStarted(path:)`` when the watcher cannot start. Then the engine has no
+    ///   watcher, and the next start tries again.
+    func startWatching(in folderWatcher: FolderWatcher) async throws(FolderWatchError) {
+        guard case .paused = watchState else {
+            return
+        }
+        let started = try await BoardWatcher.started(onBoardAt: root, in: folderWatcher)
+        guard case .paused = watchState else {
+            await started.watcher.stop()
+            return
+        }
+        let watch = BoardWatch(of: started, heldWeaklyBy: self, sendingBatchesTo: Self.batchDidArrive)
+        watchState = .watching(watch)
+        await receive([watch.directory])
+    }
+
     /// Stops the file watcher of an engine whose folder is not at its root path any more (divergence.md §16, Gap 6).
     /// After the call returns, a change of a file at the path applies nothing. The feed stays open: each session view
     /// that holds the engine moves its subscribers to the engine of the folder that is now at the path, or ends them.
-    /// A stopped engine (closed or retired) stays as it is.
+    /// A closed or retired engine stays as it is. An engine whose watcher ``stopWatching()`` stopped retires too, and
+    /// then starts no watcher again.
     ///
     /// The caller can hold ``gate``, and the task of the watch can wait for the gate to give a batch. Thus the engine
     /// does not wait for the end of that task (``BoardWatch/stop()``, not ``BoardWatch/end()``).
     func retire() async {
+        if case .paused = watchState {
+            watchState = .retired
+            return
+        }
         guard !isStopped else {
             return
         }
@@ -614,10 +721,11 @@ actor BoardEngine {
         return true
     }
 
-    /// `true` after ``close()`` or ``retire()``: the engine applies no batch and keeps no watch.
+    /// `true` after ``close()`` or ``retire()``, and after ``stopWatching()`` until ``startWatching(in:)``: the engine
+    /// applies no batch and keeps no watch.
     private var isStopped: Bool {
         switch watchState {
-        case .closed, .retired:
+        case .closed, .retired, .paused:
             true
         case .unwatched, .watching:
             false
@@ -658,6 +766,9 @@ struct EngineLoad: Sendable {
 
     /// The identity of the root directory.
     let identity: FolderIdentity
+
+    /// The number that the host gives to the engine (``BoardEngine/number``).
+    let number: UInt64
 
     /// The key of the board when the caller knows it (a board of the scan), or `nil` to read it from git.
     let knownKey: BoardKey?
@@ -754,6 +865,10 @@ private enum EngineWatchState {
 
     /// The watcher runs.
     case watching(BoardWatch)
+
+    /// ``BoardEngine/stopWatching()`` stopped the watcher, because no session view holds the board (card ^r5v2k7m).
+    /// A batch that comes now changes nothing. ``BoardEngine/startWatching(in:)`` starts a new watcher.
+    case paused
 
     /// ``BoardEngine/close()`` stopped the watcher. No watcher starts again, and a batch that comes now changes
     /// nothing.

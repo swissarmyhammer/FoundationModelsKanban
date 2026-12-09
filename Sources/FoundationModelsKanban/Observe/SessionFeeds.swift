@@ -60,6 +60,18 @@ final class SessionFeeds: Sendable {
         old?.finish(ownedBy: owner)
     }
 
+    /// Takes away the feed of each board, and ends the stream of each subscriber of the view, because the view lets go
+    /// of its boards (card ^r5v2k7m). The next feed of a path is the feed of the engine that the view holds then.
+    func removeAll() {
+        let old = table.withLock { feeds in
+            defer { feeds = [:] }
+            return feeds
+        }
+        for feed in old.values {
+            feed.finish(ownedBy: owner)
+        }
+    }
+
     /// Adds a subscriber of the view to the feed of a board.
     ///
     /// - Parameters:

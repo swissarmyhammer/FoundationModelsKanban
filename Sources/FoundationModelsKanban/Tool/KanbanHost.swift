@@ -15,7 +15,11 @@ import Logging
 ///
 /// The boards are fully cached: a loaded board stays in memory until the process ends, also when its last session
 /// closes. A read reads memory only. A write goes to the log files and to memory in the same commit, so each other
-/// session sees it at once. The file watcher of each board brings the changes from outside the process into memory.
+/// session sees it at once. The file watcher of each board brings the changes from outside the process into memory
+/// while a session view holds the board: the board of the working directory of the view, and each related board that a
+/// call of the view loaded. When the last view that holds a board closes, the file watches of the board stop, and the
+/// board stays in memory. When a view holds it again, its watches start again, and the board reads again only the files
+/// that changed while it was not watched (the ruling of 2026-12-09, "Keep in memory, stop watching", card ^r5v2k7m).
 ///
 /// The host package of the process (FoundationModelsACPAgent) makes the one host, one time, with the one
 /// ``FolderWatcher`` of the process, and gives it to each package and to the app that need it (divergence.md §50).
@@ -50,6 +54,18 @@ public actor KanbanHost {
 
     /// The engine of each board, by the identity of its repo directory: loaded, or loading.
     private var engines: [FolderIdentity: EngineSlot] = [:]
+
+    /// The holds and the state of the file watches of each engine that a caller held, by the number of the engine
+    /// (``BoardEngine/number``, card ^r5v2k7m). Each start and each stop of the watches of one engine runs as one step
+    /// of its chain (``runWatchStep(of:)``), one after the other.
+    private var watchControls: [UInt64: EngineWatchControl] = [:]
+
+    /// The number of the last engine that the host loaded (``BoardEngine/number``). Each load gets the next number, so
+    /// no number comes two times, also after a retired engine is gone.
+    private var lastEngineNumber: UInt64 = 0
+
+    /// The number of the last hold that the host gave (``EngineHold``). Each hold gets the next number.
+    private var lastHoldNumber: UInt64 = 0
 
     /// Each engine that the host let go of because its folder moved away from its root path (divergence.md §16,
     /// Gap 6). The host does not keep an engine alive: a session view that still holds the engine keeps it until the
@@ -372,7 +388,8 @@ public actor KanbanHost {
 
     // MARK: - Engines
 
-    /// Gives the engine of a board, and loads the board when no engine has it yet (divergence.md §16).
+    /// Gives the engine of a board, and loads the board when no engine has it yet (divergence.md §16). The caller
+    /// holds the engine until it releases the hold (``release(_:)``, card ^r5v2k7m).
     ///
     /// The host finds the engine by the identity of the repo directory, so each path to the folder gives the same
     /// engine. The host stores the load task in its table before it waits, so a second caller waits for the same
@@ -382,9 +399,9 @@ public actor KanbanHost {
     /// - Parameters:
     ///   - root: The root directory of the repo of the board.
     ///   - knownKey: The key of the board when the caller knows it, or `nil` to read it from git.
-    /// - Returns: The engine.
+    /// - Returns: The engine and the hold of the caller. The file watcher of the engine runs.
     /// - Throws: ``EventLogError/fileSystem(path:detail:)`` when the folder cannot be read. An error of the load.
-    func engine(ofBoardAt root: URL, knownKey: BoardKey? = nil) async throws -> BoardEngine {
+    func engine(ofBoardAt root: URL, knownKey: BoardKey? = nil) async throws -> HeldEngine {
         try await engine(identifiedBy: try FolderIdentity(of: root), at: root, knownKey: knownKey)
     }
 
@@ -394,12 +411,12 @@ public actor KanbanHost {
     ///
     /// - Parameter root: The root directory of the board: the top folder of the worktree, or the folder of a board
     ///   outside git.
-    /// - Returns: The engine.
+    /// - Returns: The engine and the hold of the caller.
     /// - Throws: ``EventLogError/fileSystem(path:detail:)`` when the folder cannot be read. An error of the load.
-    func engine(ofSessionBoardAt root: URL) async throws -> BoardEngine {
-        let engine = try await engine(ofBoardAt: root)
-        await watchGitInit(of: engine)
-        return engine
+    func engine(ofSessionBoardAt root: URL) async throws -> HeldEngine {
+        let held = try await engine(ofBoardAt: root)
+        await watchGitInit(of: held.engine)
+        return held
     }
 
     /// Gives the engine of a related board, as ``engine(ofBoardAt:knownKey:)`` does, and marks a board that cannot
@@ -414,10 +431,10 @@ public actor KanbanHost {
     /// - Parameters:
     ///   - root: The root directory of the repo of the board.
     ///   - knownKey: The key of the board when the caller knows it, or `nil` to read it from git.
-    /// - Returns: The engine.
+    /// - Returns: The engine and the hold of the caller.
     /// - Throws: ``EventLogError/fileSystem(path:detail:)`` when the folder cannot be read. An error of the load, or
     ///   the kept error of the last load while the board did not change.
-    func relatedEngine(ofBoardAt root: URL, knownKey: BoardKey?) async throws -> BoardEngine {
+    func relatedEngine(ofBoardAt root: URL, knownKey: BoardKey?) async throws -> HeldEngine {
         let identity = try FolderIdentity(of: root)
         if engines[identity] == nil, let board = unloadableBoards[identity] {
             throw board.error
@@ -430,8 +447,12 @@ public actor KanbanHost {
         }
     }
 
-    /// Gives the engine of a board by the identity of its repo directory, and loads the board when no engine has it
-    /// yet.
+    /// Gives the engine of a board by the identity of its repo directory, loads the board when no engine has it yet,
+    /// and holds the engine for the caller (``hold(_:)``).
+    ///
+    /// The folder of an engine that no view held can move while no watcher runs. Then the identity gives the engine,
+    /// but its root path does not hold the folder any more: the host retires the engine (``retire(_:)``), and loads the
+    /// folder again at its new path. Thus no engine reads the files at a path that holds a different folder.
     ///
     /// A caller that knows the key read it from git after the engine loaded: the scan, or a path ref whose record
     /// expired. When that key is not the key of the engine, the engine takes it (``BoardEngine/changeKey(to:)``,
@@ -442,23 +463,188 @@ public actor KanbanHost {
     ///   - identity: The identity of the root directory.
     ///   - root: The root directory of the repo of the board.
     ///   - knownKey: The key of the board when the caller knows it, or `nil` to read it from git.
-    /// - Returns: The engine.
-    /// - Throws: An error of the load.
+    /// - Returns: The engine and the hold of the caller.
+    /// - Throws: An error of the load. ``FolderWatchError/streamNotStarted(path:)`` when the watcher of the engine
+    ///   cannot start again; then the caller holds nothing.
     private func engine(
         identifiedBy identity: FolderIdentity,
         at root: URL,
         knownKey: BoardKey?
-    ) async throws -> BoardEngine {
-        let engine =
-            switch engines[identity] {
-            case .loaded(let engine): engine
-            case .loading(let load): try await load.value
-            case nil: try await startLoad(ofBoardAt: root, identity: identity, knownKey: knownKey)
-            }
+    ) async throws -> HeldEngine {
+        var engine = try await lookUpEngine(identifiedBy: identity, at: root, knownKey: knownKey)
+        if !engine.isAtRoot {
+            await retire(engine)
+            engine = try await lookUpEngine(identifiedBy: identity, at: root, knownKey: knownKey)
+        }
+        let hold = try await hold(engine)
         if let knownKey {
             await engine.changeKey(to: knownKey)
         }
-        return engine
+        return HeldEngine(engine: engine, hold: hold)
+    }
+
+    /// Gives the engine of a board from the table: the loaded engine, the engine of the load that runs now, or the
+    /// engine of a new load.
+    ///
+    /// - Parameters:
+    ///   - identity: The identity of the root directory.
+    ///   - root: The root directory of the repo of the board.
+    ///   - knownKey: The key of the board when the caller knows it, or `nil` to read it from git.
+    /// - Returns: The engine.
+    /// - Throws: An error of the load.
+    private func lookUpEngine(
+        identifiedBy identity: FolderIdentity,
+        at root: URL,
+        knownKey: BoardKey?
+    ) async throws -> BoardEngine {
+        switch engines[identity] {
+        case .loaded(let engine): engine
+        case .loading(let load): try await load.value
+        case nil: try await startLoad(ofBoardAt: root, identity: identity, knownKey: knownKey)
+        }
+    }
+
+    // MARK: - Held boards
+
+    /// Gives a new hold of an engine to a caller, and makes the file watches of the engine run (card ^r5v2k7m).
+    ///
+    /// The hold is in the table before the first wait, so a stop that runs later sees it. Then the hold runs one step of
+    /// the chain of the engine (``runWatchStep(of:)``), and waits for it: after each earlier step, for example a stop
+    /// of the watches that runs now. When the watches of the engine do not run, the step starts them
+    /// (``BoardEngine/startWatching(in:)``). A closed host starts no watcher.
+    ///
+    /// A start of the watcher also compares the files of the board with memory, inside the gate of the board, before
+    /// the step ends. Thus each read of the caller has each change of a file from the time when no watcher ran. The
+    /// step can take that gate with no risk of a deadlock: a start comes only when no caller held the engine, and no
+    /// call and no change round holds the gate of an engine that no caller holds.
+    ///
+    /// - Parameter engine: The engine.
+    /// - Returns: The hold. Give it to ``release(_:)`` when the caller does not use the engine any more.
+    /// - Throws: ``FolderWatchError/streamNotStarted(path:)`` when the watcher cannot start. Then the caller holds
+    ///   nothing, and the next hold starts the watcher again.
+    private func hold(_ engine: BoardEngine) async throws -> EngineHold {
+        let key = engine.number
+        lastHoldNumber += 1
+        let hold = EngineHold(engine: key, number: lastHoldNumber)
+        var control = watchControls[key] ?? EngineWatchControl(engine: engine, isWatching: !isClosed)
+        control.holds.insert(hold.number)
+        watchControls[key] = control
+        if control.runningSteps > 0 {
+            configuration.loadObserver?.boardHoldWillWait(at: engine.root)
+        }
+        if case .failure(let error) = await runWatchStep(of: key) {
+            await release(hold)
+            throw error
+        }
+        return hold
+    }
+
+    /// Lets go of a hold of an engine (card ^r5v2k7m). When no hold of the engine is left, its file watches stop, and
+    /// the board stays in memory: the release runs one step of the chain of the engine, and waits for it. A second
+    /// release of the same hold, and a release of a hold of a retired engine, do nothing.
+    ///
+    /// A session view lets go of its holds only after its last call ended, and each write of a board runs inside a
+    /// call of a view that holds the board. Thus no write of a view is in flight when the watches of the board stop.
+    /// The step of a release waits for no serial gate, so a caller that holds a gate can release.
+    ///
+    /// - Parameter hold: The hold.
+    func release(_ hold: EngineHold) async {
+        guard watchControls[hold.engine]?.holds.remove(hold.number) != nil else {
+            return
+        }
+        _ = await runWatchStep(of: hold.engine)
+    }
+
+    /// Runs one step of the chain of the file watches of an engine, after each earlier step of the same engine, and
+    /// waits for it (card ^r5v2k7m). The step reads the holds when it runs, not when it is queued, so it does what the
+    /// holds of that time need (``performWatchStep(of:)``). Thus a start and a stop of one engine never run at the same
+    /// time, and the last step leaves the watches as the last holds need them.
+    ///
+    /// - Parameter key: The number of the engine (``BoardEngine/number``).
+    /// - Returns: The result of the step: a failure only when the step had to start the watcher and could not.
+    private func runWatchStep(of key: UInt64) async -> Result<Void, FolderWatchError> {
+        await queueStep(of: key, after: watchControls[key]?.lastStep).value
+    }
+
+    /// Queues one step of the chain of an engine.
+    ///
+    /// - Parameters:
+    ///   - key: The number of the engine (``BoardEngine/number``).
+    ///   - earlier: The step before it, or `nil` when the engine has no step yet.
+    /// - Returns: The task of the step. It runs on the host.
+    private func queueStep(
+        of key: UInt64,
+        after earlier: Task<Result<Void, FolderWatchError>, Never>?
+    ) -> Task<Result<Void, FolderWatchError>, Never> {
+        let step = Task {
+            _ = await earlier?.value
+            let result = await self.performWatchStep(of: key)
+            self.watchControls[key]?.runningSteps -= 1
+            return result
+        }
+        watchControls[key]?.lastStep = step
+        watchControls[key]?.runningSteps += 1
+        return step
+    }
+
+    /// Runs one step for an engine: it starts the watches when the engine has a hold and its watches do not run, and
+    /// it stops them when the engine has no hold and its watches run. Else it does nothing.
+    ///
+    /// - Parameter key: The number of the engine (``BoardEngine/number``).
+    /// - Returns: A failure when the start of the watcher failed. Then the watches do not run, and the next step starts
+    ///   them again.
+    private func performWatchStep(of key: UInt64) async -> Result<Void, FolderWatchError> {
+        guard let control = watchControls[key] else {
+            return .success(())
+        }
+        let needsWatches = !control.holds.isEmpty && !isClosed
+        if needsWatches, !control.isWatching {
+            return await startWatches(of: control.engine)
+        }
+        if !needsWatches, control.isWatching {
+            await stopWatches(of: control.engine)
+        }
+        return .success(())
+    }
+
+    /// Starts the file watcher of an engine again: a step of its chain.
+    ///
+    /// - Parameter engine: The engine.
+    /// - Returns: The result of the start.
+    private func startWatches(of engine: BoardEngine) async -> Result<Void, FolderWatchError> {
+        await configuration.loadObserver?.boardWatcherWillStart(at: engine.root)
+        do {
+            try await engine.startWatching(in: folderWatcher)
+        } catch {
+            return .failure(error)
+        }
+        watchControls[engine.number]?.isWatching = true
+        return .success(())
+    }
+
+    /// Stops the file watches of an engine that no caller holds: a step of its chain. The watch of a `git init` in its
+    /// folder (``watchGitInit(of:)``) and the file watcher of the engine (``BoardEngine/stopWatching()``) stop. The
+    /// engine stays in the table, with its live graph. The `git init` watch of a different engine of the same folder
+    /// stays.
+    ///
+    /// The stops do not wait for the tasks of the watches, because a caller of the chain can hold a serial gate.
+    ///
+    /// - Parameter engine: The engine.
+    private func stopWatches(of engine: BoardEngine) async {
+        await configuration.loadObserver?.boardWatchesWillStop(at: engine.root)
+        watchControls[engine.number]?.isWatching = false
+        if isLoaded(engine) {
+            await bareBoardWatches.removeValue(forKey: engine.identity)?.stop()
+        }
+        await engine.stopWatching()
+    }
+
+    /// Tells whether a caller holds an engine.
+    ///
+    /// - Parameter engine: The engine.
+    /// - Returns: `true` when the engine has at least one hold.
+    private func isHeld(_ engine: BoardEngine) -> Bool {
+        !(watchControls[engine.number]?.holds.isEmpty ?? true)
     }
 
     /// Starts the load of a board, stores the load task, and waits for it.
@@ -474,9 +660,11 @@ public actor KanbanHost {
         identity: FolderIdentity,
         knownKey: BoardKey?
     ) async throws -> BoardEngine {
+        lastEngineNumber += 1
         let request = EngineLoad(
             root: root,
             identity: identity,
+            number: lastEngineNumber,
             knownKey: knownKey,
             configuration: configuration,
             embedder: embedder,
@@ -534,6 +722,7 @@ public actor KanbanHost {
     ///
     /// - Parameter engine: The engine whose folder moved away from its root path.
     func retire(_ engine: BoardEngine) async {
+        watchControls[engine.number] = nil
         if isLoaded(engine) {
             engines[engine.identity] = nil
             retiredEngines.removeGoneObjects()
@@ -637,7 +826,9 @@ public actor KanbanHost {
 
     /// Gives the copy of each loaded board with a key, for `undo` and `redo` of a transaction that changed a board with
     /// that key (plan.md §6.5, many boards; divergence.md X5). Each worktree of a repo has its own board with the same
-    /// key, so one key can give more than one copy. A board that is still loading is not in the list.
+    /// key, so one key can give more than one copy. A board that is still loading is not in the list. An engine whose
+    /// folder moved away from its root path, or was replaced, while no watcher ran (card ^r5v2k7m) is not in the list:
+    /// the host retires it (``retire(_:)``), so no key of a different repo goes to the board that is now at that path.
     ///
     /// - Parameter key: The key, with the host in lowercase. Each name of a board matches (``BoardNames``,
     ///   divergence.md M9), so an old git key in the `boards` value of an old event still finds its board.
@@ -645,6 +836,10 @@ public actor KanbanHost {
     func loadedCopies(withKey key: String) async -> [BoardCopy] {
         var copies: [BoardCopy] = []
         for engine in loadedEngines {
+            guard engine.isAtRoot else {
+                await retire(engine)
+                continue
+            }
             let copy = await engine.session.copy(at: engine.root)
             if copy.names.contains(key) {
                 copies.append(copy)
@@ -1081,8 +1276,8 @@ public actor KanbanHost {
     /// The host watches only an engine whose key is a board ID, and it starts one watcher for each engine. A closed
     /// host starts no watcher. When the watcher cannot start, the board keeps its board ID key after a `git init`, and
     /// the host records the failure with swift-log. The host can run other calls while the watcher starts, so it
-    /// checks the state again after the start. It stops the new watcher when a close, a parallel start, or a retire
-    /// came first.
+    /// checks the state again after the start. It stops the new watcher when a close, a parallel start, a retire, or
+    /// the release of the last view that held the engine came first.
     ///
     /// - Parameter engine: The engine of the current board of a session.
     private func watchGitInit(of engine: BoardEngine) async {
@@ -1103,7 +1298,7 @@ public actor KanbanHost {
             )
             return
         }
-        guard !isClosed, bareBoardWatches[identity] == nil, isLoaded(engine) else {
+        guard !isClosed, bareBoardWatches[identity] == nil, isLoaded(engine), isHeld(engine) else {
             await watch.end()
             return
         }
@@ -1487,6 +1682,54 @@ private enum EngineSlot {
 
     /// The board is loaded.
     case loaded(BoardEngine)
+}
+
+/// One hold of an engine by a caller (card ^r5v2k7m). A release of the hold (``KanbanHost/release(_:)``) lets go of
+/// this hold only, so a later hold of the same caller stays.
+struct EngineHold: Hashable, Sendable {
+    /// The number of the engine (``BoardEngine/number``).
+    fileprivate let engine: UInt64
+
+    /// The number of the hold. The host gives each hold the next number.
+    fileprivate let number: UInt64
+}
+
+/// An engine and the hold of the caller that got it (card ^r5v2k7m).
+struct HeldEngine: Sendable {
+    /// The engine.
+    let engine: BoardEngine
+
+    /// The hold of the caller.
+    let hold: EngineHold
+}
+
+/// The holds of one engine and the state of its file watches, in the table of a ``KanbanHost`` (card ^r5v2k7m).
+private struct EngineWatchControl {
+    /// The engine.
+    let engine: BoardEngine
+
+    /// The number of each hold that a caller did not release yet.
+    var holds: Set<UInt64> = []
+
+    /// `true` when the last step of the chain left the watches running: the file watcher of the engine, and the watch
+    /// of a `git init` in its folder when the engine has one.
+    var isWatching: Bool
+
+    /// The last step of the chain, or `nil` before the first step. A new step waits for it.
+    var lastStep: Task<Result<Void, FolderWatchError>, Never>?
+
+    /// The number of steps of the chain that are queued or run now.
+    var runningSteps = 0
+
+    /// Makes the control of an engine with no hold.
+    ///
+    /// - Parameters:
+    ///   - engine: The engine.
+    ///   - isWatching: `true` when the watches of the engine run now.
+    init(engine: BoardEngine, isWatching: Bool) {
+        self.engine = engine
+        self.isWatching = isWatching
+    }
 }
 
 /// A related board that could not load (divergence.md Q7): the error of its last load, and the file watcher whose

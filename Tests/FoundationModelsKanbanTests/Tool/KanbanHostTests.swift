@@ -148,21 +148,6 @@ struct KanbanHostTests {
         await host.close()
     }
 
-    @Test("close() of one view keeps the board for a second view, and the board stays loaded after the last view")
-    func closeOfViewKeepsBoard() async throws {
-        let directory = try TemporaryDirectory()
-        _ = try KanbanGraphTests.writeFixture(inRepoAt: directory.url)
-        let host = HostFixture.makeHost()
-        let first = try await host.session(workingDirectory: directory.url, actor: Self.firstActor)
-        let second = try await host.session(workingDirectory: directory.url, actor: Self.secondActor)
-        await first.close()
-        #expect(try await KanbanGraphTests.execute(Self.countQuery, on: second) == Self.countResponse(of: 1))
-        await second.close()
-        #expect(await host.engineCount == 1)
-        #expect(await host.runningWatcherCount == 1)
-        await host.close()
-    }
-
     @Test("A subscription that starts after close() of its view gets the change of a second session")
     func subscriptionAfterCloseGetsChanges() async throws {
         let directory = try TemporaryDirectory()
@@ -211,7 +196,7 @@ struct KanbanHostTests {
         let directory = try TemporaryDirectory()
         _ = try KanbanGraphTests.writeFixture(inRepoAt: directory.url)
         let host = HostFixture.makeHost()
-        let engine = try await host.engine(ofBoardAt: directory.url)
+        let engine = try await host.engine(ofBoardAt: directory.url).engine
         await engine.close()
         let moved = BoardWatch(
             watcher: try await BoardWatcher(watching: directory.url, in: host.folderWatcher),
@@ -231,7 +216,7 @@ struct KanbanHostTests {
         let directory = try TemporaryDirectory()
         _ = try KanbanGraphTests.writeFixture(inRepoAt: directory.url)
         let host = HostFixture.makeHost()
-        let engine = try await host.engine(ofBoardAt: directory.url)
+        let engine = try await host.engine(ofBoardAt: directory.url).engine
         await engine.close()
         let consumer = HeldConsumer()
         defer { consumer.release() }
@@ -267,7 +252,7 @@ struct KanbanHostTests {
         _ = try KanbanGraphTests.writeFixture(inRepoAt: folder)
         let reader = ScanKeyReader()
         let host = HostFixture.makeHost(readingKeyWith: reader.keyReader, findingTopWith: reader.topReader)
-        let engine = try await host.engine(ofBoardAt: folder)
+        let engine = try await host.engine(ofBoardAt: folder).engine
         let events = await engine.session.live.events.count
         _ = try PathRepo.moveAndMakeNewRepo(at: folder, movingOldRepoInto: staging.url, keyedBy: reader)
         var (task, ids) = try KanbanGraphTests.writeFixture(inRepoAt: folder)
@@ -670,15 +655,27 @@ enum HostFixture {
 
     /// Makes a host that reads the worktree tops and the board keys from git.
     ///
-    /// - Parameter ids: The source of the transaction ULIDs and the event ids. Two boards of one host each continue
-    ///   their own copy of the source, so a test that merges two boards gives a source of random ids. The default is
-    ///   ``KanbanGraphTests/mutationIDs``.
+    /// - Parameters:
+    ///   - ids: The source of the transaction ULIDs and the event ids. Two boards of one host each continue their own
+    ///     copy of the source, so a test that merges two boards gives a source of random ids. The default is
+    ///     ``KanbanGraphTests/mutationIDs``.
+    ///   - loadObserver: Gets a call when each board load starts and ends, and at each step of the file watches of a
+    ///     board, or `nil` for no calls.
+    ///   - folderWatcher: The folder watcher of the host. The default is the watcher that each host of the tests
+    ///     shares (``FolderWatcher/testHosts``). A test that counts the watched folders of the host gives its own
+    ///     `FolderWatcher(events: QuietFolderEvents())`.
     /// - Returns: The host.
-    static func makeGitHost(mintingFrom ids: any ULIDSource = KanbanGraphTests.mutationIDs) -> KanbanHost {
+    static func makeGitHost(
+        mintingFrom ids: any ULIDSource = KanbanGraphTests.mutationIDs,
+        observingLoadsWith loadObserver: (any BoardLoadObserver)? = nil,
+        watchingWith folderWatcher: FolderWatcher = .testHosts
+    ) -> KanbanHost {
         makeHost(
             readingKeyWith: BoardKey.read(fromRepoAt:),
             findingTopWith: BoardKey.worktreeTop(of:),
-            mintingFrom: ids
+            mintingFrom: ids,
+            observingLoadsWith: loadObserver,
+            watchingWith: folderWatcher
         )
     }
 
