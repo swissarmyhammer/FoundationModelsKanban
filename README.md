@@ -247,6 +247,17 @@ change:
 - The group gives this engine for each session. The scope is `sessionFolder`,
   so the host makes the group of its one schema with its own map from a session
   to the engine of its folder (`GraphQLCatalogGroup.with(endpoint:)`).
+- Each root field has an operation mark (`KanbanGraph.fieldMarks`, also in the
+  group): the operations of the tool `kanban` whose work the field does, with
+  their facts. The gate of a host gives each field to its rule checks with
+  these facts. A read has `read`, for example `tasks` is `list tasks` and
+  `board` is `show board`. An edit has `change`, for example `updateTask` is
+  `edit task`, `tag task`, and `untag task`, and `moveTask` is `move task`. A
+  move to the Trash or back has `change`. `emptyTrash` has `delete`, and
+  `collectBoards` has `change` and `delete`. The feed `changes` is
+  `watch changes`. No mark has `network`, `send`, or `delegate`: the board is
+  local files. A field that `KanbanOperationTool` has no operation for has a
+  declared GraphQL-only operation, which a model does not see.
 
 ### 4. Code mode
 

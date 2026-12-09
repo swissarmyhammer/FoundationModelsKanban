@@ -70,7 +70,33 @@ extension KanbanGraph {
         .init(root: .mutation, packageField: "collectBoards", verb: "collect", noun: "boards"),
     ]
 
-    /// The group of this endpoint.
+    /// The operation marks of the root fields of the endpoint (divergence.md §45): the marks that the group derives
+    /// from the operations of the tool `kanban` (`GraphQLCatalogGroup.derivedFieldMarks(tool:operations:)`).
+    ///
+    /// Each root field, the feed included, has a mark with its declared operations and their facts
+    /// (``KanbanFieldOperations``). The gate gives each field to the rule checks with those facts.
+    public nonisolated var fieldMarks: GraphQLFieldMarks {
+        let tool: KanbanOperationTool
+        do {
+            tool = try KanbanOperationTool(graph: self)
+        } catch {
+            // The operations of the tool are a static list, and the tests of the tool build it: a schema that does
+            // not fuse is an error of the code.
+            preconditionFailure("The operations of the kanban tool do not fuse into one schema: \(error)")
+        }
+        let group = group(marks: .none)
+        return GraphQLFieldMarks(
+            group.derivedFieldMarks(
+                tool: KanbanFieldOperations(tool: tool),
+                operations: KanbanFieldOperations.operations(feeds: group.feeds.keys)))
+    }
+
+    /// The group of this endpoint, with the marks of the endpoint (``fieldMarks``).
+    public nonisolated var catalogGroup: GraphQLCatalogGroup {
+        group(marks: fieldMarks)
+    }
+
+    /// The group of this endpoint, with some marks.
     ///
     /// The standard fields come from the noun table of the task and the columns: `list`, `show`, `search`, `cursor`,
     /// `add`, `update`, `trash`, `restore`, and `emptyTrash`. The other root fields of the endpoint are the declared
@@ -81,7 +107,10 @@ extension KanbanGraph {
     /// The group gives this endpoint for each session. The endpoint has the scope `sessionFolder`, so the host makes
     /// the group of the composed schema with its own map from a session to the endpoint of its folder
     /// (`GraphQLCatalogGroup.with(endpoint:)`).
-    public nonisolated var catalogGroup: GraphQLCatalogGroup {
+    ///
+    /// - Parameter marks: The marks of the group.
+    /// - Returns: The group.
+    nonisolated func group(marks: GraphQLFieldMarks) -> GraphQLCatalogGroup {
         GraphQLCatalogGroup(
             name: name,
             owner: Self.owner,
@@ -92,7 +121,7 @@ extension KanbanGraph {
             standardFields: GraphQLCatalogGroup.standardFields(of: KanbanNoun.task, columns: Self.catalogColumns),
             declaredExtraFields: Self.extraQueries + Self.extraMutations,
             feeds: GraphQLCatalogGroup.feeds(ofGroup: name),
-            fieldMarks: fieldMarks,
+            fieldMarks: marks,
             endpoint: { [self] _ in self })
     }
 }

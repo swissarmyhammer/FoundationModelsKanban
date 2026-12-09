@@ -128,8 +128,9 @@ struct KanbanGroupTests {
         let directory = try TemporaryDirectory()
         let tool = try Self.makeTool(in: directory)
         let group = tool.graph.catalogGroup
+        let marks = tool.graph.fieldMarks
         await tool.graph.close()
-        #expect(group.sdl == KanbanGraph.schemaSDL && group.scope == .sessionFolder && group.fieldMarks.isNone)
+        #expect(group.sdl == KanbanGraph.schemaSDL && group.scope == .sessionFolder && group.fieldMarks == marks)
     }
 
     @Test("Each root query of the endpoint is one field of the group")

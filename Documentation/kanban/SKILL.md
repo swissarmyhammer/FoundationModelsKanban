@@ -55,6 +55,7 @@ return { board: r.data.board, errors: r.errors ?? [], warnings: r.extensions?.wa
 - Each mutation takes one `input` argument, and `input` is required. A mutation with no field to give takes `input: {}`, for example `mutation { undoChange(input: {}) { ops } }`.
 - All mutation fields of one document are one transaction. `undoChange` reverses all of the transaction.
 - To learn the schema, query `__schema` or `__type`.
+- Each root field has an operation mark with its facts, which the rule checks of the host read. A query reads. A mutation changes the board, and only `emptyTrash` and `collectBoards` delete data for good. No field uses the network or sends a message.
 
 ## The board
 
