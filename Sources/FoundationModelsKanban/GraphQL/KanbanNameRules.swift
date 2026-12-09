@@ -3,24 +3,24 @@ import FoundationModelsExtras
 extension GraphQLNameRules {
     /// The rules of the forgiving name rewrite of the public schema (plan.md §4.5): the alias tables of
     /// ``KanbanFieldAliases`` and of the noun table ``KanbanNoun/task``, the verbs of the noun table, the query verbs
-    /// of the board, the `board { … }` root container, and the removed Rust parameters of ``RemovedParameter``.
+    /// of the board, and the `board { … }` root container. The rules read no former name of the schema and no
+    /// parameter of the Rust kanban: a document with such a name fails the schema validation (divergence.md §48).
     static let kanban = GraphQLNameRules(
         aliases: KanbanFieldAliases.table,
         nouns: [KanbanNoun.task],
         verbSynonyms: standardVerbSynonyms.merging(KanbanVerbs.synonyms) { _, kanban in kanban },
         nounVerbSynonyms: KanbanVerbs.nounSynonyms,
         queryVerbs: standardQueryVerbs.merging(KanbanVerbs.queryVerbs) { _, kanban in kanban },
-        rootContainer: GraphQLRootContainer(field: KanbanVerbs.boardField, responseKeyPrefix: KanbanVerbs.rootMoveKey),
-        removedParameters: RemovedParameter.allCases.map(\.toolkitParameter)
+        rootContainer: GraphQLRootContainer(field: KanbanVerbs.boardField, responseKeyPrefix: KanbanVerbs.rootMoveKey)
     )
 }
 
 /// The verbs that the kanban name rewrite adds to the general verbs of the toolkit.
 private enum KanbanVerbs {
     /// The verbs of the noun table ``KanbanNoun/task`` whose aliases give the verb before each noun of a board.
-    /// `restore` puts a node back from the Trash, so `undeleteColumn` gives `restoreColumn` (plan.md §12, item 21;
-    /// decision of the user, 2026-12-07). `archive` is no alias: an archive is a different fact from a trash (decision
-    /// of the coordinator, 2026-12-07).
+    /// `restore` puts a node back from the Trash, so `recoverColumn` gives `restoreColumn` (decision of the user,
+    /// 2026-12-07). `archive` is no alias: an archive is a different fact from a trash (decision of the coordinator,
+    /// 2026-12-07).
     private static let tableVerbs = [
         KanbanNoun.completeVerb, KanbanNoun.tagVerb, KanbanNoun.untagVerb, KanbanNoun.restoreVerb,
     ]
@@ -35,8 +35,13 @@ private enum KanbanVerbs {
     private static let trashNouns = ["task", "column", "comment", "tag", "actor"]
 
     /// The verbs that give `trash` before a noun of ``trashNouns``: the aliases of `trash` in the noun table of a
-    /// task, which are the verb `remove` of the contract and its general aliases.
+    /// task, which are the verb `remove` of the contract and its general aliases, but ``formerTrashVerbs``.
     private static let trashSynonyms = verbMap(of: [KanbanNoun.trashVerb])
+        .filter { alias, _ in !formerTrashVerbs.contains(alias) }
+
+    /// The verbs of the former names of the mutations of the Trash: `remove<Noun>` and `delete<Noun>` were mutations
+    /// of this schema (divergence.md §37, §48). A former name gives no other name, so these verbs give no `trash`.
+    private static let formerTrashVerbs: Set = ["remove", "delete"]
 
     /// Gives the verb of each alias of one word of some verbs of the noun table ``KanbanNoun/task``.
     ///
@@ -64,9 +69,9 @@ private enum KanbanVerbs {
 
     /// The verb synonyms of a top-level mutation for one noun. The schema has `initBoard` and no `addBoard`, so
     /// `createBoard` and `newBoard` give `initBoard` (divergence.md Q11). A noun of ``trashNouns`` has `trash<Noun>`
-    /// and no `remove<Noun>`, so `remove`, `delete`, `rm`, and `del` give `trash` before it: `rmTag` gives
-    /// `trashTag`. Each other noun keeps the general map of `delete`, `rm`, and `del` to `remove`, for example
-    /// `deleteChecklistItem`.
+    /// and no `remove<Noun>`, so `rm` and `del` give `trash` before it: `rmTag` gives `trashTag`. `remove<Noun>`
+    /// and `delete<Noun>` are former names, so they give no `trash` (``formerTrashVerbs``). Each other noun keeps
+    /// the general map of `delete`, `rm`, and `del` to `remove`, for example `rmChecklistItem`.
     static let nounSynonyms: [String: [String: String]] = trashNouns.reduce(into: [
         "board": ["create": "init", "new": "init"],
     ]) { synonyms, noun in

@@ -28,14 +28,14 @@ struct TrashTests {
 
     /// Each name that puts one task back from the Trash: the canonical name and the verbs that reach it.
     static let restoreTaskNames = [
-        "restoreTask", "untrashTask", "putBackTask", "undeleteTask", "unarchiveTask", "recoverTask",
+        "restoreTask", "untrashTask", "putBackTask", "unarchiveTask", "recoverTask",
     ]
 
     /// Each name that moves a list of tasks to the Trash.
-    static let trashTasksNames = ["trashTasks", "removeTasks", "deleteTasks", "rmTasks", "delTasks"]
+    static let trashTasksNames = ["trashTasks", "rmTasks", "delTasks"]
 
     /// Each name that puts a list of tasks back from the Trash.
-    static let restoreTasksNames = ["restoreTasks", "untrashTasks", "undeleteTasks", "unarchiveTasks", "recoverTasks"]
+    static let restoreTasksNames = ["restoreTasks", "untrashTasks", "unarchiveTasks", "recoverTasks"]
 
     /// The virtual tag of a task in the Trash.
     private static let trashedTag = "TRASHED"
@@ -85,15 +85,14 @@ struct TrashTests {
         #"{"data":{"\#(mutation)":\#(liveJSON(value, as: property))}}"#
     }
 
-    /// Makes a field of a list mutation that names one task in its list field.
+    /// Makes a field of a list mutation that names one task in its list field `ids`.
     ///
     /// - Parameters:
     ///   - name: The name of the mutation, for example `trashTasks`.
     ///   - task: The ULID of the task.
-    ///   - key: The name of the list field as the call writes it. The default is the canonical `ids`.
     /// - Returns: The field.
-    private static func listField(_ name: String, of task: ULID, key: String = "ids") -> String {
-        #"\#(name)(input: { \#(key): ["\#(AddUpdateTaskTests.sigilRef(of: task))"] }) { id }"#
+    private static func listField(_ name: String, of task: ULID) -> String {
+        #"\#(name)(input: { ids: ["\#(AddUpdateTaskTests.sigilRef(of: task))"] }) { id }"#
     }
 
     /// Makes the `after` argument of a page, with a comma before it.
@@ -208,17 +207,6 @@ struct TrashTests {
         #expect(try ColumnActorTests.lastPatch(of: .task(fixture.task), isDelete: false, in: directory))
     }
 
-    @Test("id is an alias of ids in the input of the list forms", arguments: ["trashTasks", "restoreTasks"])
-    func idReachesIds(name: String) async throws {
-        let directory = try TemporaryDirectory()
-        let fixture = try ColumnActorTests.makeFixtureGraph(in: directory)
-        _ = try await CommentTests.run(Self.listField("trashTasks", of: fixture.task), on: fixture.graph)
-        let field = Self.listField(name, of: fixture.task, key: "id")
-        let response = try await KanbanGraphTests.execute(AddUpdateTaskTests.mutation(of: field), on: fixture.graph)
-        let rewrite = #"{"from":"id","path":["\#(name)","input","id"],"to":"ids"}"#
-        #expect(response.contains(rewrite), "\(response)")
-    }
-
     /// Adds a node of each other noun to the fixture board: the empty column ``emptyColumn``, the tag ``tagSlug``, the
     /// actor ``actorSlug``, and a comment on the fixture task.
     ///
@@ -238,10 +226,9 @@ struct TrashTests {
     // MARK: - The other nouns
 
     @Test(
-        "rmTag, delComment, deleteColumn, and removeActor reach the trash of their noun",
+        "rmTag, delComment, delColumn, and rmActor reach the trash of their noun",
         arguments: [
-            ("rmTag", tagSlug), ("delComment", ""), ("deleteColumn", emptyColumn),
-            ("removeActor", actorSlug),
+            ("rmTag", tagSlug), ("delComment", ""), ("delColumn", emptyColumn), ("rmActor", actorSlug),
         ]
     )
     func otherNounAliasReachesTrash(name: String, node: String) async throws {

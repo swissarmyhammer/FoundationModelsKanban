@@ -550,8 +550,56 @@ struct NameRewriteTests {
         #expect(try await Self.lastPatch(afterRunning: ["rmTask"], isDelete: true))
     }
 
-    @Test("undeleteTask runs restoreTask through execute")
-    func undeleteTaskRunsRestoreTask() async throws {
-        #expect(try await Self.lastPatch(afterRunning: ["deleteTask", "undeleteTask"], isDelete: false))
+    /// The GraphQL toolkit of FoundationModelsExtras takes out the definition of a variable that the operation never
+    /// reads, with an `UNUSED_VARIABLE` warning (divergence.md §14). Thus validation does not fail the call.
+    @Test("A variable that the operation does not read goes out with a warning")
+    func unreadVariableGoesOutWithWarning() throws {
+        let rewritten = try Self.rewritten(from: #"mutation ($u: String) { addTask(input: { title: "x" }) { title } }"#)
+        #expect(rewritten.text == #"mutation  { addTask(input: { title: "x" }) { title } }"#)
+        #expect(rewritten.warnings.map(\.code).contains(DocumentRewriter.unreadVariableWarningCode))
+    }
+
+    // MARK: - Warnings of a failed call
+
+    /// The start of a mutation with a variable that the operation does not read: the rewrite gives its warning.
+    private static let unreadVariableMutation = "mutation ($u: String) "
+
+    /// Expects that the response of a failed call has one error with a code, and the one warning of the variable of
+    /// ``unreadVariableMutation``.
+    ///
+    /// - Parameters:
+    ///   - code: The code of the error.
+    ///   - response: The response JSON text.
+    /// - Throws: An error when the response has no `errors` list or no warnings.
+    private static func expectFailure(coded code: String, withUnreadVariableWarningIn response: String) throws {
+        let errors = try errors(of: response)
+        #expect(errors.count == 1, "\(response)")
+        #expect(errors.first.flatMap(ErrorCoverageTests.code(of:)) == code, "\(response)")
+        let warnings = try ResponseWarningsTests.warnings(of: response)
+        #expect(warnings.map(\.code) == [DocumentRewriter.unreadVariableWarningCode], "\(response)")
+    }
+
+    @Test("A warning of the rewrite in a call whose field fails stays in the response, and the next call gives none")
+    func rewriteWarningInFailedFieldStays() async throws {
+        let directory = try TemporaryDirectory()
+        let graph = try ColumnActorTests.makeFixtureGraph(in: directory).graph
+        let update = #"updateTask(input: { id: "\#(AddUpdateTaskTests.unknownTask)" }) { id }"#
+        let failed = try await KanbanGraphTests.execute(Self.unreadVariableMutation + "{ \(update) }", on: graph)
+        try Self.expectFailure(coded: "NOT_FOUND", withUnreadVariableWarningIn: failed)
+        let next = try await KanbanGraphTests.execute(KanbanGraphTests.nameQuery, on: graph)
+        #expect(try UnreadableRelatedBoardTests.hasNoWarning(next), "\(next)")
+    }
+
+    @Test("A warning of the rewrite in a BOARD_BUSY call stays in the response, and the next call gives none")
+    func rewriteWarningInBusyCallStays() async throws {
+        let (harness, clock) = try AgentPlanPostTests.makeHarnessWithOtherProcess()
+        try await harness.addTask(titled: AgentPlanPostTests.firstTitle)
+        clock.arm(.writingAtEachRead)
+        let add = #"addTask(input: { title: "\#(AgentPlanPostTests.secondTitle)" }) { id }"#
+        let busy = try await harness.call(Self.unreadVariableMutation + "{ \(add) }")
+        clock.arm(.idle)
+        try Self.expectFailure(coded: "BOARD_BUSY", withUnreadVariableWarningIn: busy)
+        let next = try await harness.call(AgentPlanPostTests.addTask(titled: AgentPlanPostTests.secondTitle))
+        #expect(try UnreadableRelatedBoardTests.hasNoWarning(next), "\(next)")
     }
 }

@@ -209,19 +209,16 @@ struct TaskListMutationTests {
         #expect(response == Self.response(of: "trashTasks", giving: []))
     }
 
-    @Test("rmTasks and unarchiveTasks name trashTasks and restoreTasks, and id names ids")
+    @Test("rmTasks and unarchiveTasks name trashTasks and restoreTasks")
     func removeVerbsNameListMutations() async throws {
         let tasks = try await TaskOperationTests.threeTasks(in: try TemporaryDirectory())
         let refs = AddUpdateTaskTests.list(of: [tasks.first, tasks.second].map(AddUpdateTaskTests.sigilRef(of:)))
-        let remove = #"rmTasks(input: { id: \#(refs) }) \#(AddUpdateTaskTests.idSelection)"#
+        let remove = #"rmTasks(input: { ids: \#(refs) }) \#(AddUpdateTaskTests.idSelection)"#
         let response = try await KanbanGraphTests.runWithoutTransaction(remove, on: tasks.graph)
-        let rewrites = [
-            #"{"from":"rmTasks","path":["rmTasks"],"to":"trashTasks"}"#,
-            #"{"from":"id","path":["rmTasks","input","id"],"to":"ids"}"#,
-        ]
+        let rewrite = #"{"from":"rmTasks","path":["rmTasks"],"to":"trashTasks"}"#
         let data = #""rmTasks":\#(Self.idsJSON(of: [tasks.first, tasks.second]))"#
-        #expect(response == #"{"data":{\#(data)},"extensions":{"rewrites":[\#(rewrites.joined(separator: ","))]}}"#)
-        let unarchive = #"unarchiveTasks(input: { id: \#(refs) }) \#(AddUpdateTaskTests.idSelection)"#
+        #expect(response == #"{"data":{\#(data)},"extensions":{"rewrites":[\#(rewrite)]}}"#)
+        let unarchive = #"unarchiveTasks(input: { ids: \#(refs) }) \#(AddUpdateTaskTests.idSelection)"#
         _ = try await CommentTests.run(unarchive, on: tasks.graph)
         #expect(try await TaskOperationTests.listedTasks(on: tasks.graph) == [tasks.first, tasks.second, tasks.third])
     }

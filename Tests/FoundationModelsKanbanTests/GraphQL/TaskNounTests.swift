@@ -108,13 +108,12 @@ struct TaskNounTests {
         }
     }
 
-    @Test("trashTasks moves each task of a list to the Trash, and removeTasks and deleteTasks are its aliases")
-    func trashTasksAndItsAliases() async throws {
-        for name in ["trashTasks", "removeTasks", "deleteTasks"] {
-            let response = try await Self.respond(to: #"mutation { \#(name)(input: { ids: ["TASK"] }) { trashedAt } }"#)
-            let payload = try #require(KanbanGraphTests.data(of: response)[name] as? [[String: Any]], "\(response)")
-            #expect(payload.first?["trashedAt"] is String, "\(response)")
-        }
+    @Test("trashTasks moves each task of a list to the Trash")
+    func trashTasksMovesTasksToTrash() async throws {
+        let name = "trashTasks"
+        let response = try await Self.respond(to: #"mutation { \#(name)(input: { ids: ["TASK"] }) { trashedAt } }"#)
+        let payload = try #require(KanbanGraphTests.data(of: response)[name] as? [[String: Any]], "\(response)")
+        #expect(payload.first?["trashedAt"] is String, "\(response)")
     }
 
     @Test("createTask and editTask are aliases of addTask and updateTask")
@@ -166,7 +165,7 @@ struct TaskNounTests {
     /// Each verb alias of the endpoint, and the verb that it gives.
     static let verbAliases = [
         ("done", "complete"), ("finish", "complete"), ("close", "complete"), ("label", "tag"), ("unlabel", "untag"),
-        ("untrash", "restore"), ("undelete", "restore"), ("unarchive", "restore"), ("recover", "restore"),
+        ("untrash", "restore"), ("unarchive", "restore"), ("recover", "restore"),
     ]
 
     @Test("The noun table has each verb alias of the endpoint", arguments: verbAliases)
@@ -176,7 +175,7 @@ struct TaskNounTests {
 
     @Test("The noun table gives the restore verb the aliases of the shared Trash, before the aliases of the board")
     func restoreAliasesStartWithSharedTrash() {
-        #expect(KanbanNoun.task.verbs["restore"] == ["untrash", "putBack", "undelete", "unarchive", "recover"])
+        #expect(KanbanNoun.task.verbs["restore"] == ["untrash", "putBack", "unarchive", "recover"])
     }
 
     @Test("An alias of more than one word, putBack, is not a verb synonym, because the name matcher reads one word")

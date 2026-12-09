@@ -107,10 +107,8 @@ struct FilterCompatibilityTests {
         ("#bug || #feature", [polishUI], [fixLogin, addSearch]),
     ]
 
-    /// The arguments that a task list does not have. The filter selects the tasks (plan.md §6.3). `excludeDone` is
-    /// not in the list: the name rewrite ignores that removed Rust parameter with a warning
-    /// (``RemovedParameterTests``).
-    static let removedArguments = [#"tag: "bug""#, #"assignee: "alice""#, #"column: "done""#]
+    /// The arguments that a task list does not have. The filter selects the tasks (plan.md §6.3).
+    static let removedArguments = [#"tag: "bug""#, #"assignee: "alice""#, #"column: "done""#, "excludeDone: true"]
 
     /// Each filter with a `#DONE` atom, with the tasks that it lists, in board order.
     static let doneExamples: [(filter: String, tasks: [String])] = [

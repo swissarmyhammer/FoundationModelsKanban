@@ -713,8 +713,8 @@ public actor KanbanGraph: GraphQLEndpoint {
     /// - Parameters:
     ///   - run: The board of the working directory, the gates that the call holds, and the write actor of the call.
     ///   - answer: Gives the output of a ``KanbanError`` that fails the call as a whole, from the error and the
-    ///     warnings that the last run of the call collected (plan.md §4.4), for example the warnings of the removed
-    ///     Rust parameters of a call that fails with `BOARD_BUSY`.
+    ///     warnings that the last run of the call collected (plan.md §4.4), for example the warning of the name
+    ///     rewrite for a variable that a call that fails with `BOARD_BUSY` does not read.
     ///   - call: Runs the document against the schema and the context of one run, and gives the output.
     /// - Returns: ``CallResult/completed(_:)`` with the output of the run that committed or kept no patch, or
     ///   ``CallResult/failed(_:)`` with the output of `answer`.

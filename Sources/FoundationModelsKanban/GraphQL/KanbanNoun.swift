@@ -17,7 +17,8 @@ enum KanbanNoun {
     /// - A task keeps its id in the Trash (`trashIdentity: .itemID` of Extras): `restore` takes the id of the task and no
     ///   `trashID`, so the catalog contract asks for no `trashID` input.
     /// - The verbs of the board that the shared table does not give are here: `complete` has the aliases `done`,
-    ///   `finish` and `close`, and `restore` also has `undelete`, `unarchive` and `recover` (plan.md §12, item 21).
+    ///   `finish` and `close`, and `restore` also has `unarchive` and `recover`. `undelete` is no alias, because
+    ///   `undelete<Noun>` was a former name of `restore<Noun>` (divergence.md §48).
     ///   ``GraphQLNameRules/kanban`` reads these verbs, so this table is the one place of each verb alias.
     static let task: NounAliasTable = {
         var table = NounAliasTable.makeCatalog(
@@ -68,7 +69,7 @@ enum KanbanNoun {
     static let restoreVerb = "restore"
 
     /// The aliases of ``restoreVerb`` that the board adds to the aliases of the shared Trash.
-    private static let restoreAliases = ["undelete", "unarchive", "recover"]
+    private static let restoreAliases = ["unarchive", "recover"]
 
     /// The verb that moves a task to the last column.
     static let completeVerb = "complete"

@@ -78,7 +78,6 @@ struct EndpointConventionTests {
         PriorityMove.ordinalIgnoredCode,
         RefResolver.sharedShortIDWarningCode,
         RefResolver.sharedTitleSlugWarningCode,
-        GraphQLRemovedParameter.warningCode,
         ChecklistItemUpdate.nothingToChangeWarningCode,
         ChecklistItemAddition.sameTextWarningCode,
     ]

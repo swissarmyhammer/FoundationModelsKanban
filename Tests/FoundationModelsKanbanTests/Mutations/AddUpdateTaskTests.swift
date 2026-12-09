@@ -993,8 +993,8 @@ struct AddUpdateTaskTests {
         #expect(error == .notFound(type: .task, reference: Self.unknownTask))
     }
 
-    /// The name rewrite ignores the removed Rust parameters `due` and `scheduled` with a warning
-    /// (``RemovedParameterTests``), so only `created` stays a validation error.
+    /// The parameters `due` and `scheduled` of the Rust kanban give the same validation error
+    /// (``NameWithNoMatchTests``).
     @Test("A created time in the input is a validation error, and the call writes nothing")
     func timeInputIsRefused() async throws {
         let field = "created"

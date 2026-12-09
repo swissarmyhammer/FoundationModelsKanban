@@ -104,9 +104,10 @@ enum KanbanFieldAliases {
     private static let taskList = ["id": taskListID]
 
     /// The aliases of the fields of `TrashTasksInput` and `RestoreTasksInput`: their list field is `ids` (the shared
-    /// name of `docs/SHARED-SURFACES.md` of FoundationModelsExtras), and `id` and the other names of a list of tasks
-    /// are its aliases, so that an old call with `id: [...]` still runs.
-    private static let trashList = ["ids": ["id"] + taskListID.filter { alias in alias != "ids" }]
+    /// name of `docs/SHARED-SURFACES.md` of FoundationModelsExtras), and the other names of a list of tasks are its
+    /// aliases. `id` is not in the table: it was the former name of the list field (divergence.md §48). The name
+    /// matcher of FoundationModelsExtras still reads `id` as the singular of `ids`.
+    private static let trashList = ["ids": taskListID.filter { alias in alias != "ids" }]
 
     /// Gives the aliases of `MoveTaskInput` with no `board` field, together with more aliases. Each input that moves
     /// tasks only in their own board, for example `MoveTasksInput` and `RejectTaskInput`, uses this table.
@@ -207,8 +208,10 @@ enum KanbanFieldAliases {
         ["id": refAliases(ofType: type)]
     }
 
-    /// The aliases of each object type and each `input` object type, by its GraphQL name. The alias of a mutation
-    /// name can be the bare verb (EXTRAS-9 rule 7): `undo` names `undoChange`.
+    /// The aliases of each object type and each `input` object type, by its GraphQL name. No alias is a former name
+    /// of the schema (divergence.md §48): `undo`, `redo`, `remove<Noun>`, `delete<Noun>`, and `deleteChecklistItem`
+    /// were mutations, so the table does not give them. `deleteChecklistItem` still reaches `removeChecklistItem`
+    /// by the general verb `delete` of FoundationModelsExtras.
     private static let byType: [String: [String: [String]]] = [
         // `find` is an alias of the search on each noun (catalog contract). The noun table gives `findTasks` at the
         // root, and this gives the same aliases in `board { … }`.
@@ -218,22 +221,14 @@ enum KanbanFieldAliases {
             "timeline": ["history", "activity", "events", "log", "taskHistory"],
         ],
         "Mutation": [
-            // `trash` is the verb of the Trash (decision of the user, 2026-12-07). The old names `remove` and
-            // `delete` of a trash stay as its aliases, and `rm` and `del` reach `trash` by the verbs of the noun
-            // (``GraphQLNameRules/kanban``). The noun table gives the aliases of `trashTask`.
-            "trashTasks": ["removeTasks", "deleteTasks"],
-            "unassignTask": ["removeAssignee"], "assignTask": ["addAssignee"], "undoChange": ["undo"],
-            "redoChange": ["redo"], "rejectTask": ["rejectReview"],
+            // `trash` is the verb of the Trash (decision of the user, 2026-12-07). `rm` and `del` reach `trash` by
+            // the verbs of the noun (``GraphQLNameRules/kanban``). The noun table gives the aliases of `trashTask`.
+            "unassignTask": ["removeAssignee"], "assignTask": ["addAssignee"], "rejectTask": ["rejectReview"],
             "updateChecklistItem": ["checkSubtask", "updateSubtask", "checkItem"],
             "addChecklistItem": ["addSubtask", "addItem", "appendSubtask"],
-            // A checklist item is a line of a body, so it has no Trash: `remove` is its verb. The old `delete` name
-            // stays as its alias (catalog contract, rule 3), and `rm` and `del` reach `remove` by the verbs of the
-            // toolkit.
-            "removeChecklistItem": [
-                "deleteChecklistItem", "deleteSubtask", "deleteItem", "removeSubtask", "removeItem",
-            ],
-            "trashColumn": ["removeColumn", "deleteColumn"], "trashActor": ["removeActor", "deleteActor"],
-            "trashComment": ["removeComment", "deleteComment"], "trashTag": ["removeTag", "deleteTag"],
+            // A checklist item is a line of a body, so it has no Trash: `remove` is its verb, and `rm` and `del`
+            // reach `remove` by the verbs of the toolkit.
+            "removeChecklistItem": ["deleteSubtask", "deleteItem", "removeSubtask", "removeItem"],
         ],
         "Subscription": ["changes": ["kanbanChanges"]],
         "AddTaskInput": [

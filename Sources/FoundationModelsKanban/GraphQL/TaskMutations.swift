@@ -18,8 +18,8 @@ extension MutationName {
 // MARK: - Arguments
 
 /// The `input` object of `addTask` (plan.md §4.2). The input has no time value: a `created` field is not in the
-/// schema, so the schema validation refuses it (plan.md §12, item 20). The name rewrite takes the removed Rust
-/// parameters `due` and `scheduled` out of the input with a warning (``RemovedParameter``).
+/// schema, so the schema validation refuses it (plan.md §12, item 20). The parameters `due` and `scheduled` of the
+/// Rust kanban are not in the schema either, so the schema validation refuses them too (divergence.md §48).
 private struct AddTaskInput: TaskPriorityInput, TargetBoardInput, NewNodeBodyInput {
     /// The title of the task.
     let title: String

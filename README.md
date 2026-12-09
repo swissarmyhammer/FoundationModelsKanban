@@ -556,11 +556,15 @@ of that board. No `board` reads the current board:
 ```
 
 `trashTask(input: { id })` moves a task to the Trash, and
-`trashTasks(input: { ids })` does the same for a list (`id` is an alias of
-`ids`). `restoreTask` and `restoreTasks` put the tasks back. `removeTask`,
-`deleteTask`, `removeTasks`, and `deleteTasks` are aliases of the trash, and
-`untrash`, `undelete`, `unarchive`, and `recover` are other verbs of the restore.
-`putBackTask` is another name of `restoreTask`. A column,
+`trashTasks(input: { ids })` does the same for a list. `restoreTask` and
+`restoreTasks` put the tasks back. `removeTask` and `deleteTask` are aliases of
+`trashTask`, `rm` and `del` are other verbs of the trash, and `untrash`,
+`unarchive`, and `recover` are other verbs of the restore. `putBackTask` is
+another name of `restoreTask`. A former name of the schema is not an alias:
+`removeTasks`, `deleteTasks`, `undelete<Noun>`, `remove<Noun>` and
+`delete<Noun>` of a column, a comment, a tag, or an actor, `undo`, and `redo`
+give `GRAPHQL_VALIDATION_FAILED`. A parameter of the old Rust kanban, for example
+`due` or `excludeDone`, gives the same error. A column,
 a comment, a tag, and an actor have `trash<Noun>` and `restore<Noun>` too. Only
 an empty column can go to the Trash. The `trashedAt` field of each node gives the
 time when the node went to the Trash.

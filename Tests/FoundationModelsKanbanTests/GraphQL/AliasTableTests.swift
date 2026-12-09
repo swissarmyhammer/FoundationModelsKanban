@@ -233,15 +233,6 @@ struct AliasTableTests {
         #expect(rewritten.text == "mutation { \(written): \(canonical)(input: { id: \"a\", actor: \"b\" }) { id } }")
     }
 
-    @Test(
-        "The bare verbs undo and redo give undoChange and redoChange (EXTRAS-9 rule 7)",
-        arguments: [("undo", MutationName.undoChange), ("redo", MutationName.redoChange)]
-    )
-    func bareReverseVerbGetsCanonicalName(written: String, canonical: String) throws {
-        let rewritten = try Self.rewritten(from: "mutation { \(written)(input: {}) { txn } }")
-        #expect(rewritten.text == "mutation { \(written): \(canonical)(input: {}) { txn } }")
-    }
-
     // MARK: - Selection fields
 
     @Test(

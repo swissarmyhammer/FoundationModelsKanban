@@ -461,13 +461,13 @@ struct KanbanOperationToolTests {
         #expect(try Self.value("trashedAt", in: trashed) is String, "\(trashed)")
     }
 
-    /// The noun table gives the verb `restore` the aliases `untrash` and `putBack` of the shared Trash, and `undelete`,
+    /// The noun table gives the verb `restore` the aliases `untrash` and `putBack` of the shared Trash, and
     /// `unarchive` and `recover` of the board, so each one is a name of `restore task`. The aliases of the restore mutations are in the tests of ``NameMatcherTests`` for each noun,
     /// and in ``TrashTests/restoreTaskNames`` for a task.
     @Test(
         "Each name of restore task puts a task back from the Trash",
         arguments: [
-            "restore task", "untrash task", "putBack task", "undelete task", "unarchive task", "recover task",
+            "restore task", "untrash task", "putBack task", "unarchive task", "recover task",
         ]
     )
     func restoreTaskNames(op: String) async throws {
