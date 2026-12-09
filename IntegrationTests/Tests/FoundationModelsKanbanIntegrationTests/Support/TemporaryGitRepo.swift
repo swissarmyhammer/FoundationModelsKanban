@@ -9,14 +9,22 @@ import Testing
 /// local identity of the author, and no commit signatures. A `KanbanGraph` on the repo gives an empty board with the
 /// name of the repo directory.
 enum TemporaryGitRepo {
-    /// The base folder of the run folders of the tests. It is not in the temporary folder of the user
-    /// (`/var/folders/…/T`), because FSEvents can give the events of that folder 60 s or more late. The path starts
-    /// with the symbolic link `/tmp`, the form of each path that the package gives (`/private` removed). The unit
-    /// tests of the root package use the same base folder (`TestFolderRoot`).
-    private static let basePath = "/tmp/fmk-tests"
+    /// The folder of the run folders of the tests: `/tmp`, the symbolic link to `/private/tmp`.
+    ///
+    /// Each test process has one run folder, `/tmp/fmk-integration-<user ID>-<UUID>`. The user ID (`getuid(2)`) gives
+    /// each account its own run folders, and the UUID gives each test process its own run folder. A fixed shared
+    /// folder such as `/tmp/fmk-tests` is not correct: when a different account made it first, each write in it fails
+    /// (`NSCocoaErrorDomain` code 513). The folder is not in the temporary folder of the account (`/var/folders/…/T`),
+    /// because FSEvents can give the events of that folder 60 s or more late. The path starts with the symbolic link
+    /// `/tmp`, the form of each path that the package gives (`/private` removed). The unit tests of the root package
+    /// use the same folder (`TestFolderRoot`).
+    private static let temporaryFolderPath = "/tmp"
 
-    /// The prefix of the name of the run folder of this package. The rest of the name is the run id.
-    private static let runFolderPrefix = "integration-"
+    /// The prefix of the name of the run folder of this package. The user ID, a separator, and the UUID follow it.
+    private static let runFolderPrefix = "fmk-integration-"
+
+    /// The separator between the user ID and the UUID in the name of the run folder.
+    private static let nameSeparator = "-"
 
     /// The run folder of this test process, the shared folder of its temporary repos, or the error that stopped its
     /// make. The folder is made at the first use.
@@ -106,8 +114,9 @@ enum TemporaryGitRepo {
     /// - Returns: The run folder.
     /// - Throws: An error from `FileManager` when the folder cannot be made.
     private static func makeRunFolder() throws -> URL {
-        let folder = URL(filePath: basePath, directoryHint: .isDirectory).appending(
-            path: runFolderPrefix + UUID().uuidString,
+        let name = runFolderPrefix + String(getuid()) + nameSeparator + UUID().uuidString
+        let folder = URL(filePath: temporaryFolderPath, directoryHint: .isDirectory).appending(
+            path: name,
             directoryHint: .isDirectory
         )
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
