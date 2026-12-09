@@ -166,7 +166,7 @@ struct BoardSnapshotTests {
                 BoardSnapshot.Column(id: try localID(of: column.id), name: column.name, order: column.order)
             },
             tasks: try board.tasks.items.map { task in try expectedTask(from: task) },
-            stamp: try #require(KanbanHost.shared.boardStamp(ofFolder: folder))
+            stamp: try #require(KanbanHost.testProcess.boardStamp(ofFolder: folder))
         )
     }
 
@@ -236,7 +236,7 @@ struct BoardSnapshotTests {
             add: ["dependsOn": [target]]
         )
         try LoaderTests.append(patch, atStep: firstWriteStep, to: EventLog(repositoryAt: directory.url))
-        let snapshot = try #require(try await KanbanHost.shared.readBoard(inFolder: directory.url).snapshot)
+        let snapshot = try #require(try await KanbanHost.testProcess.readBoard(inFolder: directory.url).snapshot)
         return try #require(snapshot.tasks.first).dependsOn
     }
 
@@ -299,7 +299,7 @@ struct BoardSnapshotTests {
     @Test("A folder with no .kanban folder gives no board, not an error")
     func folderWithNoBoardGivesNoBoard() async throws {
         let directory = try TemporaryDirectory()
-        #expect(try await KanbanHost.shared.readBoard(inFolder: directory.url) == .noBoard)
+        #expect(try await KanbanHost.testProcess.readBoard(inFolder: directory.url) == .noBoard)
     }
 
     @Test("A .kanban folder of the old Rust kanban gives the error of a session")
@@ -309,7 +309,7 @@ struct BoardSnapshotTests {
         let rustDirectory = log.directory.appending(path: "boards", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: rustDirectory, withIntermediateDirectories: true)
         await #expect(throws: KanbanError.incompatibleBoard(directory: log.directory.path)) {
-            try await KanbanHost.shared.readBoard(inFolder: directory.url)
+            try await KanbanHost.testProcess.readBoard(inFolder: directory.url)
         }
     }
 
@@ -318,7 +318,7 @@ struct BoardSnapshotTests {
         let directory = try TemporaryDirectory()
         let file = EventLog(repositoryAt: directory.url).directory.path
         try #require(FileManager.default.createFile(atPath: file, contents: Data()))
-        #expect(try await KanbanHost.shared.readBoard(inFolder: directory.url) == .noBoard)
+        #expect(try await KanbanHost.testProcess.readBoard(inFolder: directory.url) == .noBoard)
     }
 
     // MARK: - Values
@@ -330,7 +330,7 @@ struct BoardSnapshotTests {
         let expected = try await Self.expectedSnapshot(from: board.graph, in: directory.url)
         await board.graph.close()
         try Self.requireSessionValues(in: expected, firstTask: board.firstTask)
-        #expect(try await KanbanHost.shared.readBoard(inFolder: directory.url) == .board(expected))
+        #expect(try await KanbanHost.testProcess.readBoard(inFolder: directory.url) == .board(expected))
     }
 
     @Test("Tag markers and dependency markers in a body give the values of the GraphQL query of the session")
@@ -346,18 +346,18 @@ struct BoardSnapshotTests {
         await board.graph.close()
         let markerTask = try #require(expected.tasks.first { task in task.title == Self.markerTitle })
         try #require(markerTask.tags == [Self.markerTag] && markerTask.dependsOn == [board.firstTask])
-        #expect(try await KanbanHost.shared.readBoard(inFolder: directory.url) == .board(expected))
+        #expect(try await KanbanHost.testProcess.readBoard(inFolder: directory.url) == .board(expected))
     }
 
     @Test("A deleted comment is not in the snapshot")
     func deletedCommentIsLeftOut() async throws {
         let directory = try TemporaryDirectory()
         let board = try await Self.writeSessionBoard(in: directory.url)
-        let before = try #require(try await KanbanHost.shared.readBoard(inFolder: directory.url).snapshot)
+        let before = try #require(try await KanbanHost.testProcess.readBoard(inFolder: directory.url).snapshot)
         let comment = try #require(before.tasks.first { task in task.id == board.firstTask }?.comments.first)
         _ = try await CommentTests.run(CommentTests.nodeField("trashComment", naming: comment.id), on: board.graph)
         await board.graph.close()
-        let after = try #require(try await KanbanHost.shared.readBoard(inFolder: directory.url).snapshot)
+        let after = try #require(try await KanbanHost.testProcess.readBoard(inFolder: directory.url).snapshot)
         #expect(after.tasks.first { task in task.id == board.firstTask }?.comments == [])
     }
 
@@ -368,7 +368,7 @@ struct BoardSnapshotTests {
         let deletion = CommentTests.nodeField("trashColumn", naming: Self.emptyColumn)
         _ = try await CommentTests.run(deletion, on: board.graph)
         await board.graph.close()
-        let snapshot = try #require(try await KanbanHost.shared.readBoard(inFolder: directory.url).snapshot)
+        let snapshot = try #require(try await KanbanHost.testProcess.readBoard(inFolder: directory.url).snapshot)
         let kept = DefaultColumn.all.map(\.slug).filter { slug in slug != Self.emptyColumn }
         #expect(snapshot.columns.map(\.id) == kept)
     }
@@ -391,7 +391,7 @@ struct BoardSnapshotTests {
         let deletion = CommentTests.nodeField(MutationName.trashTask, naming: board.firstTask)
         _ = try await CommentTests.run(deletion, on: board.graph)
         await board.graph.close()
-        let snapshot = try #require(try await KanbanHost.shared.readBoard(inFolder: directory.url).snapshot)
+        let snapshot = try #require(try await KanbanHost.testProcess.readBoard(inFolder: directory.url).snapshot)
         #expect(snapshot.tasks.map(\.title) == [Self.secondTitle])
     }
 
@@ -402,7 +402,7 @@ struct BoardSnapshotTests {
         let directory = try TemporaryDirectory()
         let folder = try await Self.makeRepoWithNoCommit(in: directory)
         let before = try Self.pathDates(under: folder)
-        _ = try await KanbanHost.shared.readBoard(inFolder: folder)
+        _ = try await KanbanHost.testProcess.readBoard(inFolder: folder)
         #expect(try Self.pathDates(under: folder) == before)
     }
 
@@ -410,7 +410,7 @@ struct BoardSnapshotTests {
     func readMakesNoCommit() async throws {
         let directory = try TemporaryDirectory()
         let folder = try await Self.makeRepoWithNoCommit(in: directory)
-        _ = try await KanbanHost.shared.readBoard(inFolder: folder)
+        _ = try await KanbanHost.testProcess.readBoard(inFolder: folder)
         #expect(try await GitSandbox.output(ofGit: ["rev-list", "--count", "--all"], in: folder) == "0")
     }
 
@@ -440,7 +440,7 @@ struct BoardSnapshotTests {
         let torn = try EventLogTests.titleEvent(atStep: Self.secondWriteStep, setting: Self.tornTitle)
         let text = "\(try whole.encodedLine())\n\(try torn.encodedLine())"
         try EventLogTests.writeLogFile(text, of: try ReplayTests.taskRef(), in: log)
-        let snapshot = try #require(try await KanbanHost.shared.readBoard(inFolder: directory.url).snapshot)
+        let snapshot = try #require(try await KanbanHost.testProcess.readBoard(inFolder: directory.url).snapshot)
         #expect(snapshot.tasks.map(\.title) == [Self.wholeTitle])
     }
 
@@ -448,7 +448,8 @@ struct BoardSnapshotTests {
     func incompleteTransactionIsHeld() async throws {
         let fixture = try TransactionCheckTests.makeFixture()
         try TransactionCheckTests.write(fixture.events.prefix(1), to: fixture.log)
-        let snapshot = try #require(try await KanbanHost.shared.readBoard(inFolder: fixture.directory.url).snapshot)
+        let read = try await KanbanHost.testProcess.readBoard(inFolder: fixture.directory.url)
+        let snapshot = try #require(read.snapshot)
         let heldTask = try #require(fixture.tasks.first)
         let heldID = try #require(heldTask.localID)
         #expect(snapshot.tasks.first { task in task.id == heldID }?.title == heldTask.description)

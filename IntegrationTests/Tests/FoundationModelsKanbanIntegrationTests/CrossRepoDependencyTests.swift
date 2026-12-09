@@ -5,7 +5,7 @@ import Testing
 /// The integration test of a dependency between two real git repos side by side (plan.md §6.6): a task of one repo
 /// depends on a task of the repo beside it, and it becomes ready when that task is done.
 ///
-/// The test uses only the public API of the library. Two sessions from `KanbanHost.shared` work in the two repos, and
+/// The test uses only the public API of the library. Two sessions from `IntegrationHost` work in the two repos, and
 /// the engine runs the real `git` to read the board keys and to find the repo beside the current repo.
 @Suite("Integration: a task depends on a task of the repo beside it")
 struct CrossRepoDependencyTests {

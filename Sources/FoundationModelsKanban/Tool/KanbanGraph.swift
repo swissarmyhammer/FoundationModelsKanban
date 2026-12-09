@@ -139,8 +139,7 @@ public actor KanbanGraph: GraphQLEndpoint {
     ///   - logWriter: The writer of the appends of each commit. The default writes the log files.
     ///   - extend: Adds test fields to the public schema, for example a field that adds a warning. The default adds no
     ///     field.
-    ///   - folderWatcher: The folder watcher of the file watchers. The default is the one folder watcher of the process
-    ///     (``KanbanHost/folderWatcher`` of ``KanbanHost/shared``).
+    ///   - folderWatcher: The folder watcher of the file watchers. Each test gives its own watcher.
     ///   - fileVersions: The store of the iCloud conflict versions of the board files. The default is the store of
     ///     iCloud Drive.
     ///   - deriveMarks: Builds the table of ``fieldMarks`` one time. The default is
@@ -159,7 +158,7 @@ public actor KanbanGraph: GraphQLEndpoint {
         observingBatchesWith batchObserver: (any LiveGraphObserver)? = nil,
         writingLogsWith logWriter: any EventLogWriter = FileEventLogWriter(),
         extendingSchemaWith extend: SchemaExtension? = nil,
-        watchingWith folderWatcher: FolderWatcher = KanbanHost.shared.folderWatcher,
+        watchingWith folderWatcher: FolderWatcher,
         readingVersionsWith fileVersions: any FileVersionSource = ICloudFileVersions(),
         derivingMarksWith deriveMarks: @Sendable () -> GraphQLFieldMarks = derivedFieldMarks
     ) throws {

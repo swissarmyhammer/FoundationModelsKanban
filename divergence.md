@@ -1621,3 +1621,26 @@ A person can type English where a filter goes, for example "bugs that alice has 
 - **The alias probes of EXTRAS-9.** The conformance check of the endpoint conventions (`GraphQLEndpointConformance.problems`) asks for a mutation probe and a subscription probe whose name the rewrite changes. The probes were `createTask` and `kanbanChanges`, which now fail. The probes are now `taskAdd` (a different word order of `addTask`) and `Changes` (a different case of `changes`): names that only the steps of Extras change.
 - **Two "Did you mean …?" sentences.** The message of an unknown field can have two such sentences: the first from the GraphQL engine, the second from the name rewrite of Extras. Only a change of Extras can make one sentence of the two.
 - **Tests.** `NameWithNoMatchTests` (`wrongNameGivesValidationErrorWithRealName`: `description`, `status`, `labels`, `limit`, `getTask`, `createTask`, `editTask`, `doneTask`, `labelTask`, and `createBoard` give one validation error that names the wrong name and lists the real name, and the response has no `extensions`; `oldNameGivesValidationError` now also has `removeTask` and `deleteTask`; `oldNameOfExtrasGivesRewrite`: `id` → `ids`), `NameRewriteTests` (the steps of Extras that still change a name), `TaskNounTests`, `SingleItemFieldTests` (`column`, `actor`, and `tag` at the root fail the validation), `TrashTests`, `PriorityInputTests` (only `priority`), `EndpointConventionTests`, and `KanbanOperationToolTests` (the group check only). `NameMatcherTests`, `AliasTableTests`, `AliasExecutionTests`, and `VariableRewriteTests` tested the removed tables, and they are gone. The tests of one alias each are gone too: `addSubtask`, `checkSubtask`, `removeSubtask`, `rejectReview`, `rmTasks` and `unarchiveTasks`, `findTasks`, `kanbanChanges`, `skill` and `autoAdvance`, `image`, the aliases of `ifVersion`, the forgiving names of `copyTask` and `repairLinks`, and the aliases of `id` of a single-item field.
+
+## 50. One watcher for each process: the app gives the host its FolderWatcher
+
+**DECIDED (2026-12-09, card ^sg9m11q; the user's decision "ONE FolderWatcher for each app process", through the coordinator).** `KanbanHost.shared` made its own `FolderWatcher()`. In an app, that watcher was one of four FSEvents streams: each package that watches folders made its own. Where §16 says that `KanbanHost.shared` is the only way to get a host and that the host has no public `init`, and where §34 says that `KanbanHost.shared` makes the `FolderWatcher` of the process, this section is correct.
+
+- **The rule.** The app makes one `FolderWatcher` when it starts, and gives the same watcher to each package that watches folders. The package makes no `FolderWatcher` of its own: no file of `Sources` calls `FolderWatcher()`.
+- **Removed.** `KanbanHost.shared`. There is no deprecated name and no alias.
+- **Added.** `public init(watchingWith folderWatcher: FolderWatcher)` of `KanbanHost`. The host gets the default configuration (`HostConfiguration()`: the git readers, the system clock, the system ULIDs, the default locator, no embedder, the log writer of the files, and the iCloud conflict versions). The initializer that takes a `HostConfiguration` stays internal, for the tests. `KanbanHost.folderWatcher` gives the watcher that the app gave.
+- **One host for each process.** The package cannot stop a second host now. Each host loads its own copy of a board, with its own file watchers. Thus the app makes one host, keeps it, and gets each session from it. The rule of §16 that a process loads each board one time stays a rule of the app.
+- **The test initializer.** The internal `KanbanGraph.init(root:…, watchingWith:…)` has no default watcher. Each caller gives one.
+- **The new shape.** An app does this one time when it starts:
+
+  ```swift
+  import FolderWatch
+  import FoundationModelsKanban
+
+  let folderWatcher = FolderWatcher()
+  let host = KanbanHost(watchingWith: folderWatcher)
+  ```
+
+  The app then calls `host.session(workingDirectory:actor:)`, `host.configure(locator:embedder:)`, `host.readBoard(inFolder:)`, `host.boardStamp(ofFolder:)`, `host.boardChanges(inFolder:)`, and `host.purgedFiles(inFolder:)` where it called them on `KanbanHost.shared`, and gives `folderWatcher` to each other package that watches folders. The target of the app needs the product `FolderWatch` of the package FolderWatch.
+- **What a client must do.** FoundationModelsACPAgent and TestudoApp: make the one `FolderWatcher` of the process and the one `KanbanHost` when the process starts, and use them in place of `KanbanHost.shared` and `KanbanHost.shared.folderWatcher`.
+- **Tests.** `KanbanHostTests.appHostWatchesWithGivenWatcher` (the host of `init(watchingWith:)` watches with the watcher that the test gives). The tests that used `KanbanHost.shared` use `KanbanHost.testProcess`, a host with the default configuration over `FolderWatcher.testHosts`, the one watcher of the tests. `KanbanHostTests.sharedHostUsesDefaultGroupingLatency` is gone, because the package makes no watcher. The integration tests get their sessions from `IntegrationHost`, which makes the one `FolderWatcher` and the one host of the integration test process; thus the integration package depends on the product `FolderWatch`, with the same pin as `../Package.resolved`.

@@ -1,5 +1,6 @@
 import FolderWatch
 import FolderWatchTestSupport
+@testable import FoundationModelsKanban
 
 extension GivenFolderEvents {
     /// The fake FSEvents service of each host of the test run that has no service of its own.
@@ -20,4 +21,12 @@ extension FolderWatcher {
     /// the hosts and the packages of one process share one watcher. A test that gives events of its own makes its own
     /// `FolderWatcher(events:)`, so that no host of a different test changes the stream or the proofs of its folders.
     static let testHosts = FolderWatcher(events: GivenFolderEvents.shared)
+}
+
+extension KanbanHost {
+    /// The host of the test run that has the default configuration, as an app makes it with
+    /// ``KanbanHost/init(watchingWith:)``: the git readers, the system clock, and the files. It watches with
+    /// ``FolderWatcher/testHosts``, the one watcher of the tests. A test that reads a folder with no session, or that
+    /// opens a session the same way as an app, uses it.
+    static let testProcess = KanbanHost(watchingWith: .testHosts)
 }

@@ -12,8 +12,8 @@ import ULID
 /// (divergence.md §16).
 ///
 /// Each test makes its own host with the internal initializer, and closes it at the end, so that its file watchers
-/// stop. The shared host of the process is not used, because a board of the shared host stays loaded until the
-/// process ends.
+/// stop. ``KanbanHost/testProcess`` is not used, because a board of that host stays loaded until the test process
+/// ends.
 @Suite("KanbanHost: one engine per board, and a session view per working directory", .watcherBudget)
 struct KanbanHostTests {
     /// The name of the session actor of the first session of a test.
@@ -44,9 +44,10 @@ struct KanbanHostTests {
 
     // MARK: - One host
 
-    @Test("The shared host is one object for the whole process")
-    func sharedHostIsOneObject() {
-        #expect(KanbanHost.shared === KanbanHost.shared)
+    @Test("A host that an app makes watches with the folder watcher that the app gives")
+    func appHostWatchesWithGivenWatcher() {
+        let watcher = FolderWatcher(events: QuietFolderEvents())
+        #expect(KanbanHost(watchingWith: watcher).folderWatcher === watcher)
     }
 
     // MARK: - One engine for each board
@@ -504,11 +505,6 @@ struct KanbanHostTests {
         await shared.first.close()
         #expect(Array(shared.second.watchedFolders.keys) == [shared.secondBoardFolder])
         await shared.close()
-    }
-
-    @Test("The host of the process watches with the default grouping latency of FolderWatch")
-    func sharedHostUsesDefaultGroupingLatency() {
-        #expect(KanbanHost.shared.folderWatcher.groupingLatency == FolderWatcher.defaultGroupingLatency)
     }
 
     @Test("A manual edit of a board while a second board loads reaches the first board")

@@ -5,7 +5,7 @@ import Testing
 /// The smoke test of the integration package: the package builds, and the engine reads a board in a real git repo.
 ///
 /// The test uses only the public API of the library, and runs the real `git` to read the board key.
-@Suite("Integration smoke: a session from KanbanHost.shared reads a board in a git repo")
+@Suite("Integration smoke: a session from the host of the process reads a board in a git repo")
 struct BoardSmokeTests {
     /// The name of the repo directory. A repo with no `.kanban/` directory gives a board with this name.
     static let repoName = "smoke-repo"
@@ -19,7 +19,7 @@ struct BoardSmokeTests {
     /// The response to ``nameQuery``: the name of the board is ``repoName``.
     static let nameResponse = #"{"data":{"board":{"name":"\#(repoName)"}}}"#
 
-    /// A session from `KanbanHost.shared` on a new git repo with no `.kanban/` directory reads an empty board with the
+    /// A session from `IntegrationHost` on a new git repo with no `.kanban/` directory reads an empty board with the
     /// name of the repo directory.
     @Test("{ board { name } } gives the name of the repo directory")
     func boardNameIsTheRepoDirectoryName() async throws {

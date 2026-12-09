@@ -1,11 +1,15 @@
+import FolderWatch
 import Foundation
 import FoundationModelsKanban
 
-/// The host of the sessions of the integration tests, `KanbanHost.shared`.
+/// The one host of the integration test process, with the one ``FolderWatcher`` of the process, as an app makes them.
 ///
 /// The host has its default configuration: the default locator, and a search with no embedder.
 enum IntegrationHost {
-    /// Makes a session of `KanbanHost.shared`.
+    /// The one host of the process. It watches with a `FolderWatcher` of the FSEvents service of the system.
+    static let host = KanbanHost(watchingWith: FolderWatcher())
+
+    /// Makes a session of ``host``.
     ///
     /// - Parameters:
     ///   - workingDirectory: The working directory of the session.
@@ -13,6 +17,6 @@ enum IntegrationHost {
     /// - Returns: The session view.
     /// - Throws: The errors of `KanbanHost.session(workingDirectory:actor:)`.
     static func session(workingDirectory: URL, actor: String) async throws -> KanbanGraph {
-        try await KanbanHost.shared.session(workingDirectory: workingDirectory, actor: actor)
+        try await host.session(workingDirectory: workingDirectory, actor: actor)
     }
 }

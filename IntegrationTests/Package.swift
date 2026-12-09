@@ -8,6 +8,10 @@ import PackageDescription
 /// The root manifest holds the same name in its own `packageName` constant.
 private let productPackageName = "FoundationModelsKanban"
 
+/// The name of the package of the one folder watcher of a process, and of its product. The root manifest holds the
+/// same name in its own `folderWatchPackage` constant.
+private let folderWatchPackage = "FolderWatch"
+
 /// The SwiftPM manifest of the integration suite of FoundationModelsKanban.
 ///
 /// **Why this is a package of its own.** The org test contract (the README of swissarmyhammer/workflows) says:
@@ -44,6 +48,8 @@ let package = Package(
     ],
     dependencies: [
         .package(path: ".."),
+        // The host of the tests watches with the one `FolderWatcher` of the test process, as an app does.
+        .package(url: "git@github.com:swissarmyhammer/\(folderWatchPackage).git", branch: "main"),
     ],
     targets: [
         // The integration suite. It links the library product of the root package.
@@ -51,6 +57,7 @@ let package = Package(
             name: "\(productPackageName)IntegrationTests",
             dependencies: [
                 .product(name: productPackageName, package: productPackageName),
+                .product(name: folderWatchPackage, package: folderWatchPackage),
             ],
             path: "Tests/\(productPackageName)IntegrationTests"
         )

@@ -21,21 +21,29 @@ Add the package to the dependencies of your `Package.swift`:
 .package(url: "https://github.com/swissarmyhammer/FoundationModelsKanban.git", branch: "main"),
 ```
 
-Then add the `FoundationModelsKanban` product to your target. The examples
+Then add the `FoundationModelsKanban` product to your target. The host
+watches folders with a `FolderWatcher` that your app makes, so also add the
+`FolderWatch` product of
+[swissarmyhammer/FolderWatch](https://github.com/swissarmyhammer/FolderWatch)
+and `import FolderWatch`. The examples
 below also give GraphQL variables as `Map` values. For these, add the `GraphQL`
 product of [GraphQLSwift/GraphQL](https://github.com/GraphQLSwift/GraphQL) and
 `import GraphQL`.
 
 ### 1. Open a board in a folder
 
-Get a session for the folder that you choose from the host of the process,
-`KanbanHost.shared`:
+Make one `FolderWatcher` and one `KanbanHost` when your app starts. Then get
+a session for the folder that you choose from the host:
 
 ```swift
+import FolderWatch
 import Foundation
 import FoundationModelsKanban
 
-let graph = try await KanbanHost.shared.session(
+let folderWatcher = FolderWatcher()
+let host = KanbanHost(watchingWith: folderWatcher)
+
+let graph = try await host.session(
     workingDirectory: URL(filePath: "/path/to/my-project"),
     actor: nil
 )
@@ -83,17 +91,19 @@ let graph = try await KanbanHost.shared.session(
 - The first mutation makes the board. The new board has the default columns
   `todo` (To Do), `doing` (Doing), `review` (Review), and `done` (Done).
 
-The host loads each board one time for the process, also when many sessions
+The host loads each board one time, also when many sessions
 use the same repo, a symbolic link to it, or a subfolder of it. The board then
 stays in memory, and a file watcher brings each change from outside the
 process into memory. A write of one session shows at once in a read of each
-other session. The file watchers of the host use one `FolderWatcher` of the
-FolderWatch package, `KanbanHost.shared.folderWatcher`. Give that watcher to
-each other package of your process that watches folders, so that the process
-has one FSEvents stream. `KanbanHost.shared.watchedFolders` gives the state of
+other session. The file watchers of the host use the `FolderWatcher` that you
+give to `KanbanHost(watchingWith:)`. The package makes no `FolderWatcher` of
+its own. Make one watcher for the process, and give the same watcher to each
+other package of your process that watches folders, so that the process has
+one FSEvents stream. Make one host for the process too: each host loads its
+own copy of a board. `host.watchedFolders` gives the state of
 each folder of that watcher. To give the related boards more search roots, or to give the
 search an embedder, call
-`await KanbanHost.shared.configure(locator:embedder:)` one time, before the
+`await host.configure(locator:embedder:)` one time, before the
 first session. A session is ready before the embeddings of its
 board are done: until then, `searchTasks` ranks with the keyword index
 only. When a session ends, call `await graph.close()`.
@@ -371,7 +381,7 @@ folder has no `.kanban/` folder:
 
 ```swift
 let folder = URL(filePath: "/path/to/my-project")
-let read = try await KanbanHost.shared.readBoard(inFolder: folder)
+let read = try await host.readBoard(inFolder: folder)
 switch read {
 case .noBoard:
     print("The folder has no board")
@@ -396,7 +406,7 @@ stamp of the snapshot, and read the board again only after a change:
 
 ```swift
 if case .board(let snapshot) = read,
-   KanbanHost.shared.boardStamp(ofFolder: folder) == snapshot.stamp {
+   host.boardStamp(ofFolder: folder) == snapshot.stamp {
     print("The board did not change after the read")
 }
 ```
@@ -421,7 +431,7 @@ Each `BoardFolderChange` has the folder, the stamp of the board after the
 change, and a kind:
 
 ```swift
-let changes = try await KanbanHost.shared.boardChanges(inFolder: folder)
+let changes = try await host.boardChanges(inFolder: folder)
 let follower = Task {
     for await change in changes {
         switch change.kind {

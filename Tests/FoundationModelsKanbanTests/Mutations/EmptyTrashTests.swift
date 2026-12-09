@@ -448,7 +448,7 @@ struct EmptyTrashTests {
     func purgedFilesOfCleanBoardIsEmpty() async throws {
         let directory = try TemporaryDirectory()
         _ = try await Self.trashedFixture(in: directory)
-        #expect(try await KanbanHost.shared.purgedFiles(inFolder: directory.url).isEmpty)
+        #expect(try await KanbanHost.testProcess.purgedFiles(inFolder: directory.url).isEmpty)
     }
 
     @Test("purgedFiles gives the log file of a purged task that is on the disk again")
@@ -460,7 +460,7 @@ struct EmptyTrashTests {
         _ = try await CommentTests.run(Self.emptyTrashField, on: fixture.graph)
         await fixture.graph.close()
         try bytes.write(to: file)
-        #expect(try await KanbanHost.shared.purgedFiles(inFolder: directory.url) == [file])
+        #expect(try await KanbanHost.testProcess.purgedFiles(inFolder: directory.url) == [file])
     }
 
     // MARK: - Undo

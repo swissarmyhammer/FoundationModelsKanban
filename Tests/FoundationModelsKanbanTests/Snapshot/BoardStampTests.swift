@@ -50,7 +50,7 @@ struct BoardStampTests {
     /// - Returns: The stamp.
     /// - Throws: An error when the folder gives no stamp.
     func stamp() throws -> BoardStamp {
-        try #require(KanbanHost.shared.boardStamp(ofFolder: directory.url))
+        try #require(KanbanHost.testProcess.boardStamp(ofFolder: directory.url))
     }
 
     // MARK: - No board
@@ -58,7 +58,7 @@ struct BoardStampTests {
     @Test("A folder with no .kanban folder gives no board")
     func folderWithNoBoardGivesNil() throws {
         let empty = try TemporaryDirectory()
-        #expect(KanbanHost.shared.boardStamp(ofFolder: empty.url) == nil)
+        #expect(KanbanHost.testProcess.boardStamp(ofFolder: empty.url) == nil)
     }
 
     @Test("A file with the name .kanban, not a folder, gives no board")
@@ -66,7 +66,7 @@ struct BoardStampTests {
         let folder = try TemporaryDirectory()
         let file = EventLog(repositoryAt: folder.url).directory.path
         try #require(FileManager.default.createFile(atPath: file, contents: Data()))
-        #expect(KanbanHost.shared.boardStamp(ofFolder: folder.url) == nil)
+        #expect(KanbanHost.testProcess.boardStamp(ofFolder: folder.url) == nil)
     }
 
     // MARK: - No change
@@ -74,7 +74,7 @@ struct BoardStampTests {
     @Test("The stamp is the same after a read with no change")
     func readKeepsStamp() async throws {
         let before = try stamp()
-        _ = try await KanbanHost.shared.readBoard(inFolder: directory.url)
+        _ = try await KanbanHost.testProcess.readBoard(inFolder: directory.url)
         #expect(try stamp() == before)
     }
 
@@ -89,7 +89,7 @@ struct BoardStampTests {
 
     @Test("The snapshot of a read holds the stamp of the board when nothing changed after the read")
     func snapshotHoldsStamp() async throws {
-        let snapshot = try #require(try await KanbanHost.shared.readBoard(inFolder: directory.url).snapshot)
+        let snapshot = try #require(try await KanbanHost.testProcess.readBoard(inFolder: directory.url).snapshot)
         #expect(snapshot.stamp == (try stamp()))
     }
 

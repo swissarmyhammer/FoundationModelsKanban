@@ -440,7 +440,7 @@ struct KanbanGraphTests {
     @Test("A read of an engine in a folder that is not a git repo gives the empty board, and makes no .kanban/")
     func boardInPlainFolder() async throws {
         let directory = try TemporaryDirectory()
-        let graph = try await KanbanHost.shared.session(workingDirectory: directory.url, actor: Self.actorName)
+        let graph = try await KanbanHost.testProcess.session(workingDirectory: directory.url, actor: Self.actorName)
         let response = try await Self.execute("{ board { tasks { items { id } } } }", on: graph)
         await graph.close()
         #expect(response == #"{"data":{"board":{"tasks":{"items":[]}}}}"#)

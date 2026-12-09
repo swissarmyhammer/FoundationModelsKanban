@@ -74,13 +74,13 @@ struct ReadmeExamplesTests {
     private static let createdKind = UpdateKind.created.rawValue
 
     /// The call of example 6 that reads the board of a folder with no session.
-    private static let readBoardCall = "try await KanbanHost.shared.readBoard(inFolder: folder)"
+    private static let readBoardCall = "try await host.readBoard(inFolder: folder)"
 
     /// The check of example 6 that compares the stamp of the board now with the stamp of the read.
-    private static let stampCheck = "KanbanHost.shared.boardStamp(ofFolder: folder) == snapshot.stamp"
+    private static let stampCheck = "host.boardStamp(ofFolder: folder) == snapshot.stamp"
 
     /// The call of example 6 that starts the change stream of the board of a folder.
-    private static let boardChangesCall = "try await KanbanHost.shared.boardChanges(inFolder: folder)"
+    private static let boardChangesCall = "try await host.boardChanges(inFolder: folder)"
 
     /// The call of example 6 that ends the loop that reads the change stream.
     private static let followerCancel = "follower.cancel()"
@@ -138,7 +138,7 @@ struct ReadmeExamplesTests {
                 withArguments: ["commit", "--quiet", "--allow-empty", "-m", "Example board \(UUID().uuidString)"],
                 in: root
             )
-            graph = try await KanbanHost.shared.session(workingDirectory: root, actor: actor)
+            graph = try await KanbanHost.testProcess.session(workingDirectory: root, actor: actor)
         }
 
         /// The `.kanban/` directory of the board.
@@ -412,7 +412,7 @@ struct ReadmeExamplesTests {
     @Test("readBoard(inFolder:) of a folder with no .kanban/ folder gives noBoard")
     func readOfFolderWithNoBoardGivesNoBoard() async throws {
         let directory = try TemporaryDirectory()
-        let read = try await KanbanHost.shared.readBoard(inFolder: directory.url)
+        let read = try await KanbanHost.testProcess.readBoard(inFolder: directory.url)
         #expect(read == .noBoard)
         try Self.expectReadmeContains(Self.readBoardCall)
     }
@@ -421,9 +421,9 @@ struct ReadmeExamplesTests {
     func stampAfterReadWithNoChangeIsSnapshotStamp() async throws {
         let directory = try TemporaryDirectory()
         _ = try KanbanGraphTests.writeFixture(inRepoAt: directory.url)
-        let read = try await KanbanHost.shared.readBoard(inFolder: directory.url)
+        let read = try await KanbanHost.testProcess.readBoard(inFolder: directory.url)
         let snapshot = try #require(Self.snapshot(of: read), "the folder must have a board")
-        #expect(KanbanHost.shared.boardStamp(ofFolder: directory.url) == snapshot.stamp)
+        #expect(KanbanHost.testProcess.boardStamp(ofFolder: directory.url) == snapshot.stamp)
         try Self.expectReadmeContains(Self.stampCheck)
     }
 
@@ -447,7 +447,7 @@ struct ReadmeExamplesTests {
     @Test("A cancel of the task that reads the change stream ends its loop")
     func cancelEndsLoopOfFolderStream() async throws {
         let directory = try TemporaryDirectory()
-        let changes = try await KanbanHost.shared.boardChanges(inFolder: directory.url)
+        let changes = try await KanbanHost.testProcess.boardChanges(inFolder: directory.url)
         let follower = Task {
             for await _ in changes {}
             return Task.isCancelled

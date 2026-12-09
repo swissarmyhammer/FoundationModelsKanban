@@ -17,26 +17,23 @@ import Logging
 /// closes. A read reads memory only. A write goes to the log files and to memory in the same commit, so each other
 /// session sees it at once. The file watcher of each board brings the changes from outside the process into memory.
 ///
-/// ``shared`` is the only host of a process. Get a session view with ``session(workingDirectory:actor:)``:
+/// The app makes one host for the process, with the one ``FolderWatcher`` of the process (divergence.md §50). Each
+/// host loads its own copy of a board, so a second host loads each board a second time. Get a session view with
+/// ``session(workingDirectory:actor:)``:
 ///
 /// ```swift
-/// let graph = try await KanbanHost.shared.session(workingDirectory: folder, actor: "Claude Code")
+/// let folderWatcher = FolderWatcher()
+/// let host = KanbanHost(watchingWith: folderWatcher)
+/// let graph = try await host.session(workingDirectory: folder, actor: "Claude Code")
 /// ```
 public actor KanbanHost {
-    /// The host of the process. It is the only host: the host has no public initializer.
-    ///
-    /// Its folder watcher is the one ``FolderWatcher`` of the process, with the measured default grouping latency of
-    /// FolderWatch (``FolderWatcher/defaultGroupingLatency``). Give ``folderWatcher`` to each other package of the
-    /// process that watches folders, so that the process has one FSEvents stream.
-    public static let shared = KanbanHost(configuration: HostConfiguration(), watchingWith: FolderWatcher())
-
     /// The readers, the clock, the ULID source, the writer, and the observers of the boards of the host.
     nonisolated let configuration: HostConfiguration
 
     /// The one folder watcher of the host: one FSEvents stream for each folder that a file watcher of the host watches,
     /// the board directories, the scan places, the boards that could not load, and the folders that a path ref named
     /// (divergence.md §16). fseventsd can refuse a stream when a process has too many, so the host does not start one
-    /// for each folder, and it shares the watcher with each other package of the process that gets it.
+    /// for each folder. The app gives the same watcher to each other package of the process that watches folders.
     public nonisolated let folderWatcher: FolderWatcher
 
     /// Finds the related boards (plan.md §6.6). ``configure(locator:embedder:)`` can change it before the
@@ -101,8 +98,20 @@ public actor KanbanHost {
     /// `true` after ``close()``: no file watcher starts.
     private var isClosed = false
 
-    /// Makes a host. A process has one host, ``shared``. A test makes its own host, so that it can give fake readers
-    /// and close the host at the end.
+    /// Makes the host of an app, with the default configuration: the git readers, the system clock, the system
+    /// ULIDs, the default locator, no embedder, the log writer of the files, and the iCloud conflict versions.
+    ///
+    /// The host makes no ``FolderWatcher`` of its own. The app makes one watcher for the process, and gives it to the
+    /// host and to each other package of the process that watches folders, so that the process has one FSEvents
+    /// stream.
+    ///
+    /// - Parameter folderWatcher: The one folder watcher of the process.
+    public init(watchingWith folderWatcher: FolderWatcher) {
+        self.init(configuration: HostConfiguration(), watchingWith: folderWatcher)
+    }
+
+    /// Makes a host with a configuration. A test makes its own host, so that it can give fake readers and close the
+    /// host at the end.
     ///
     /// - Parameters:
     ///   - configuration: The readers, the clock, the ULID source, the writer, and the observers.
@@ -1288,8 +1297,8 @@ public actor KanbanHost {
     /// outside git then does not change its key. With no watcher on its places, a scan index is not current any more.
     /// A board that could not load loads again at its next related load. The host forgets what git told about each
     /// folder that a path ref named: a ref with the key of such a board does not find it, and each path ref reads git
-    /// again. The shared host stays open for the life of the process; a test closes its own host. Each retired engine
-    /// that is still alive closes too, so that its subscriptions end.
+    /// again. The host of an app stays open for the life of the process; a test closes its own host. Each retired
+    /// engine that is still alive closes too, so that its subscriptions end.
     func close() async {
         isClosed = true
         let watches =
