@@ -739,8 +739,8 @@ public actor KanbanHost {
         }
     }
 
-    /// Starts the file watcher of each place that has none yet, and waits until each watcher of the places runs. A
-    /// closed host starts no watcher.
+    /// Starts the file watcher of each place that has none yet, and waits until the start of the watcher of each place
+    /// ends. When a start fails, the place has no watcher after the call. A closed host starts no watcher.
     ///
     /// The watchers of all the new places start with one start of the FSEvents stream
     /// (``StartedWatcher/started(watching:in:)``), not with one start for each place in turn. When the start of the
@@ -750,7 +750,7 @@ public actor KanbanHost {
     ///
     /// The call waits for the start, because the scan after it must read the places only when each watcher runs. A
     /// change before the start of a watcher gives no event, and FolderWatch gives no compare batch to a second watch
-    /// of a folder that is live already. Thus a scan that ran while its watchers armed could lose a change and still
+    /// of a folder that is live already. Thus a scan that ran while its watchers started could lose a change and still
     /// record its index as current.
     ///
     /// - Parameter places: The places.
@@ -789,8 +789,8 @@ public actor KanbanHost {
     /// (``keepPlaceWatch(_:at:)``).
     ///
     /// The start is "all or nothing" (``FolderWatcher/watch(folders:)``). When it fails, no place of the list has a
-    /// watcher, also a place that a start of its own could watch. The indexes of these places are then never
-    /// current, so each call that needs more than the index scans again, and tries the start again. The host records
+    /// watcher. This is also true for a place that a start of its own can watch. The indexes of these places are then
+    /// never current, so each call that needs more than the index scans again, and tries the start again. The host records
     /// the failure with swift-log one time for each place of the list, with the error of the list.
     ///
     /// - Parameter places: The places.

@@ -447,7 +447,47 @@ struct KanbanHostTests {
         let host = HostFixture.makeHost(watchingWith: FolderWatcher(events: events))
         await host.configure(locator: BoardLocator(searchRoots: searchRoots.map(\.url)), embedder: nil)
         _ = try await host.currentScanIndex(around: place.app)
+        let places = await host.locator.places(around: place.app)
         #expect(events.startCount == 1)
+        #expect(events.startedPaths.map(Set.init) == [Set(places.map(FolderWatcher.eventPath(of:)))])
+        await host.close()
+    }
+
+    @Test("A failed start of the watchers of the scan places gives no place a watcher, and the next call scans again")
+    func failedPlaceStartScansAgain() async throws {
+        let place = try ScanPlace.make()
+        let searchRoot = try TemporaryDirectory()
+        let events = QuietFolderEvents(refusingStarts: true)
+        let recorder = ScanRecorder()
+        let host = HostFixture.makeHost(observingScansWith: recorder, watchingWith: FolderWatcher(events: events))
+        await host.configure(locator: BoardLocator(searchRoots: [searchRoot.url]), embedder: nil)
+        _ = try await host.currentScanIndex(around: place.app)
+        #expect(host.watchedFolders.isEmpty)
+        _ = try await host.currentScanIndex(around: place.app)
+        #expect(recorder.scanCount == 2)
+        #expect(events.startCount == 2)
+        await host.close()
+    }
+
+    @Test("A scan whose places overlap a held start waits for that start, and starts only its new places")
+    func overlappingScansStartEachPlaceOneTime() async throws {
+        let (first, second) = (try ScanPlace.make(), try ScanPlace.make())
+        let sharedRoot = try TemporaryDirectory()
+        let gate = FolderWatchTestSupport.TestGate()
+        defer { gate.release() }
+        let events = QuietFolderEvents(holdingFirstStartWith: gate)
+        let recorder = ScanRecorder()
+        let host = HostFixture.makeHost(observingScansWith: recorder, watchingWith: FolderWatcher(events: events))
+        await host.configure(locator: BoardLocator(searchRoots: [sharedRoot.url]), embedder: nil)
+        let firstCall = Task { try await host.currentScanIndex(around: first.app) }
+        await gate.waitForArrival()
+        let secondCall = Task { try await host.currentScanIndex(around: second.app) }
+        #expect(events.startCount == 1)
+        gate.release()
+        _ = try await (firstCall.value, secondCall.value)
+        _ = try await host.currentScanIndex(around: second.app)
+        #expect(recorder.scanCount == 2)
+        #expect(events.startCount == 2)
         await host.close()
     }
 
