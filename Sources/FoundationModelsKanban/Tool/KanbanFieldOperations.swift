@@ -146,9 +146,15 @@ struct KanbanFieldOperations: OperationDescribing {
     /// The parameters of the tool.
     var parameters: GenerationSchema { tool.parameters }
 
-    /// The operations of ``KanbanOperationTool``, then the declared GraphQL-only operations.
+    /// The operations of ``KanbanOperationTool``, then the declared GraphQL-only operations: ``descriptors``.
     var operationDescriptors: [OperationDescriptor] {
-        tool.operationDescriptors + Self.declarations.map(\.descriptor)
+        Self.descriptors
+    }
+
+    /// The operations of ``KanbanOperationTool``, then the declared GraphQL-only operations. They come from the
+    /// operation types and the declarations, so they need no graph and no tool.
+    static var descriptors: [OperationDescriptor] {
+        KanbanOperationTool.descriptors + declarations.map(\.descriptor)
     }
 
     /// Runs one operation of the model tool.

@@ -70,33 +70,35 @@ extension KanbanGraph {
         .init(root: .mutation, packageField: "collectBoards", verb: "collect", noun: "boards"),
     ]
 
-    /// The operation marks of the root fields of the endpoint (divergence.md §45): the marks that the group derives
-    /// from the operations of the tool `kanban` (`GraphQLCatalogGroup.derivedFieldMarks(tool:operations:)`).
+    /// Builds the table of the operation marks of the root fields of an endpoint `kanban` (divergence.md §45).
     ///
-    /// Each root field, the feed included, has a mark with its declared operations and their facts
-    /// (``KanbanFieldOperations``). The gate gives each field to the rule checks with those facts.
-    public nonisolated var fieldMarks: GraphQLFieldMarks {
-        let tool: KanbanOperationTool
-        do {
-            tool = try KanbanOperationTool(graph: self)
-        } catch {
-            // The operations of the tool are a static list, and the tests of the tool build it: a schema that does
-            // not fuse is an error of the code.
-            preconditionFailure("The operations of the kanban tool do not fuse into one schema: \(error)")
+    /// The init of the graph calls it one time and keeps the table in ``fieldMarks``. The marks are the marks that
+    /// the group derives (`GraphQLCatalogGroup.derivedFieldMarks(toolName:descriptors:operations:)`) from the
+    /// descriptors of the declared operations (``KanbanFieldOperations/descriptors``), which need no graph and no
+    /// tool. Each root field, the feed included, has a mark with its declared operations and their facts. The gate
+    /// gives each field to the rule checks with those facts.
+    ///
+    /// - Returns: The table of marks.
+    static func derivedFieldMarks() -> GraphQLFieldMarks {
+        // The derivation reads only the fields, the feeds, and the noun of the group: never its SDL and never its
+        // endpoint. The init of the graph calls this function before the graph exists, so this group has no endpoint
+        // to give and no SDL (the SDL of the graph is a print of its schema, which the derivation does not need).
+        let group = group(marks: .none, sdl: "") { _ in
+            preconditionFailure("The group of the derivation of the field marks gives no endpoint.")
         }
-        let group = group(marks: .none)
         return GraphQLFieldMarks(
             group.derivedFieldMarks(
-                tool: KanbanFieldOperations(tool: tool),
+                toolName: KanbanOperationTool.toolName,
+                descriptors: KanbanFieldOperations.descriptors,
                 operations: KanbanFieldOperations.operations(feeds: group.feeds.keys)))
     }
 
     /// The group of this endpoint, with the marks of the endpoint (``fieldMarks``).
     public nonisolated var catalogGroup: GraphQLCatalogGroup {
-        group(marks: fieldMarks)
+        Self.group(marks: fieldMarks, sdl: schema) { [self] _ in self }
     }
 
-    /// The group of this endpoint, with some marks.
+    /// Makes the group of an endpoint `kanban`.
     ///
     /// The standard fields come from the noun table of the task and the columns: `list`, `show`, `search`, `cursor`,
     /// `add`, `update`, `trash`, `restore`, and `emptyTrash`. The other root fields of the endpoint are the declared
@@ -104,25 +106,32 @@ extension KanbanGraph {
     /// other field keeps the name of its root field. Each field keeps the optional `board` argument of its root field,
     /// which chooses the board. The feed is `kanbanChanged`.
     ///
-    /// The group gives this endpoint for each session. The endpoint has the scope `sessionFolder`, so the host makes
+    /// The group gives one endpoint for each session. The endpoint has the scope `sessionFolder`, so the host makes
     /// the group of the composed schema with its own map from a session to the endpoint of its folder
     /// (`GraphQLCatalogGroup.with(endpoint:)`).
     ///
-    /// - Parameter marks: The marks of the group.
+    /// - Parameters:
+    ///   - marks: The marks of the group.
+    ///   - sdl: The SDL of the endpoint.
+    ///   - endpoint: Gives the endpoint of the group.
     /// - Returns: The group.
-    nonisolated func group(marks: GraphQLFieldMarks) -> GraphQLCatalogGroup {
+    static func group(
+        marks: GraphQLFieldMarks,
+        sdl: String,
+        endpoint: @escaping @Sendable (String?) -> any GraphQLEndpoint
+    ) -> GraphQLCatalogGroup {
         GraphQLCatalogGroup(
-            name: name,
-            owner: Self.owner,
+            name: endpointName,
+            owner: owner,
             noun: KanbanNoun.task,
-            scope: scope,
+            scope: endpointScope,
             form: .catalog,
-            sdl: schema,
-            standardFields: GraphQLCatalogGroup.standardFields(of: KanbanNoun.task, columns: Self.catalogColumns),
-            declaredExtraFields: Self.extraQueries + Self.extraMutations,
-            feeds: GraphQLCatalogGroup.feeds(ofGroup: name),
+            sdl: sdl,
+            standardFields: GraphQLCatalogGroup.standardFields(of: KanbanNoun.task, columns: catalogColumns),
+            declaredExtraFields: extraQueries + extraMutations,
+            feeds: GraphQLCatalogGroup.feeds(ofGroup: endpointName),
             fieldMarks: marks,
-            endpoint: { [self] _ in self })
+            endpoint: endpoint)
     }
 }
 

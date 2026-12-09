@@ -117,6 +117,8 @@ struct KanbanGraphTests {
     ///   - extend: Adds test fields to the public schema. The default adds no field.
     ///   - fileVersions: The store of the iCloud conflict versions of the board files. The default is a fake store with
     ///     no conflict version, so that no test reads the iCloud Drive store of the machine.
+    ///   - deriveMarks: Builds the table of the field marks of the engine, one time in the init. The default is
+    ///     ``KanbanGraph/derivedFieldMarks()``.
     /// - Returns: The engine.
     static func makeGraph(
         at root: URL,
@@ -130,7 +132,8 @@ struct KanbanGraphTests {
         observingBatchesWith batchObserver: (any LiveGraphObserver)? = nil,
         writingLogsWith writer: any EventLogWriter = FileEventLogWriter(),
         extendingSchemaWith extend: SchemaExtension? = nil,
-        readingVersionsWith fileVersions: any FileVersionSource = FakeFileVersionSource(conflicts: [:])
+        readingVersionsWith fileVersions: any FileVersionSource = FakeFileVersionSource(conflicts: [:]),
+        derivingMarksWith deriveMarks: @Sendable () -> GraphQLFieldMarks = KanbanGraph.derivedFieldMarks
     ) throws -> KanbanGraph {
         try KanbanGraph(
             root: root,
@@ -145,7 +148,8 @@ struct KanbanGraphTests {
             writingLogsWith: writer,
             extendingSchemaWith: extend,
             watchingWith: .testHosts,
-            readingVersionsWith: fileVersions
+            readingVersionsWith: fileVersions,
+            derivingMarksWith: deriveMarks
         )
     }
 

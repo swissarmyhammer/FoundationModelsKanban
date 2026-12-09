@@ -1,6 +1,7 @@
 import Foundation
 import FoundationModelsExtras
 import GraphQL
+import Synchronization
 import Testing
 
 @testable import FoundationModelsKanban
@@ -41,6 +42,9 @@ struct KanbanFieldMarksTests {
     /// an agent.
     static let foreignFacts: Set<OperationFact> = [.network, .send, .delegate]
 
+    /// The number of times that ``tableIsBuiltOnce()`` reads each value that holds the table of marks.
+    static let readCount = 5
+
     /// The read operation of each root field that gives content, by the coordinate of the field.
     static let reads = [
         "Query.tasks": "list tasks", "Query.task": "show task", "Query.searchTasks": "search tasks",
@@ -78,6 +82,25 @@ struct KanbanFieldMarksTests {
     /// - Returns: The facts, or none when the field has no mark.
     static func facts(of coordinate: String, in marks: GraphQLFieldMarks) -> Set<OperationFact> {
         Set((marks[coordinate]?.operations ?? []).flatMap(\.facts))
+    }
+
+    @Test("The graph builds its table of marks one time, also when fieldMarks, catalogGroup, and graphQLGroups read it many times")
+    func tableIsBuiltOnce() async throws {
+        let directory = try TemporaryDirectory()
+        _ = try KanbanGraphTests.writeFixture(inRepoAt: directory.url)
+        let builds = MarkBuildCounter()
+        let graph = try KanbanGraphTests.makeGraph(
+            at: directory.url,
+            derivingMarksWith: {
+                builds.countBuild()
+                return KanbanGraph.derivedFieldMarks()
+            })
+        let tool = try KanbanOperationTool(graph: graph)
+        for _ in 0..<Self.readCount {
+            _ = (graph.fieldMarks, graph.catalogGroup, tool.graphQLGroups)
+        }
+        await graph.close()
+        #expect(builds.count == 1)
     }
 
     @Test("Each root field of the endpoint has a mark that names at least one operation")
@@ -133,5 +156,21 @@ struct KanbanFieldMarksTests {
         let marks = try await Self.marks()
         let tools = Set(marks.coordinates.flatMap { coordinate in (marks[coordinate]?.operations ?? []).map(\.tool) })
         #expect(tools == [KanbanOperationTool.toolName])
+    }
+}
+
+/// Counts the builds of the table of marks of a graph.
+private final class MarkBuildCounter: Sendable {
+    /// The number of builds, behind a lock, because the build function of a graph is `@Sendable`.
+    private let builds = Mutex(0)
+
+    /// The number of builds so far.
+    var count: Int {
+        builds.withLock { builds in builds }
+    }
+
+    /// Counts one build.
+    func countBuild() {
+        builds.withLock { builds in builds += 1 }
     }
 }

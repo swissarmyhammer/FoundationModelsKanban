@@ -257,7 +257,10 @@ change:
   `collectBoards` has `change` and `delete`. The feed `changes` is
   `watch changes`. No mark has `network`, `send`, or `delegate`: the board is
   local files. A field that `KanbanOperationTool` has no operation for has a
-  declared GraphQL-only operation, which a model does not see.
+  declared GraphQL-only operation, which a model does not see. The engine
+  builds the table one time, when it is made, from the declared operations;
+  the table does not change after that. The gate denies a mutation with no
+  mark (`UNMARKED_MUTATION`), so each mutation of the endpoint has one.
 
 ### 4. Code mode
 

@@ -46,15 +46,21 @@ public struct KanbanOperationTool: GraphQLEndpointTool, OperationDescribing {
             name: Self.toolName,
             description: Self.toolDescription,
             context: KanbanToolContext(graph: graph),
-            operations: [
-                AnyOperation(ListTasks.self), AnyOperation(ShowTask.self), AnyOperation(SearchTasks.self),
-                AnyOperation(AddTask.self), AnyOperation(EditTask.self), AnyOperation(TrashTask.self),
-                AnyOperation(RestoreTask.self), AnyOperation(TagTask.self), AnyOperation(UntagTask.self),
-                AnyOperation(RunKanban.self),
-            ],
-            resolver: OperationResolver(nouns: [KanbanNoun.task])
+            operations: Self.operations,
+            resolver: Self.resolver
         )
     }
+
+    /// The operations of the tool.
+    static let operations: [AnyOperation<KanbanToolContext>] = [
+        AnyOperation(ListTasks.self), AnyOperation(ShowTask.self), AnyOperation(SearchTasks.self),
+        AnyOperation(AddTask.self), AnyOperation(EditTask.self), AnyOperation(TrashTask.self),
+        AnyOperation(RestoreTask.self), AnyOperation(TagTask.self), AnyOperation(UntagTask.self),
+        AnyOperation(RunKanban.self),
+    ]
+
+    /// The resolver of the tool, with the noun table of the noun `task`.
+    static let resolver = OperationResolver(nouns: [KanbanNoun.task])
 
     /// The name of the tool.
     public var name: String { operationTool.name }
@@ -72,7 +78,14 @@ public struct KanbanOperationTool: GraphQLEndpointTool, OperationDescribing {
     /// `variables: { … }` with no `JSON.stringify`. The parameter of the `@Operation` type is a text, because a
     /// `@Generable` value cannot be a free JSON object, and ``call(arguments:)`` changes an object to its text.
     public var operationDescriptors: [OperationDescriptor] {
-        operationTool.operationDescriptors.map { descriptor in
+        Self.descriptors
+    }
+
+    /// The operations of the tool, as ``operationDescriptors`` gives them. The descriptors come from the operation
+    /// types, so they need no graph: the field marks of a graph come from them in the init of the graph
+    /// (``KanbanGraph/derivedFieldMarks()``).
+    static var descriptors: [OperationDescriptor] {
+        OperationDescriptor.descriptors(of: operations, resolver: resolver).map { descriptor in
             guard descriptor.opString == RunKanban.opString else {
                 return descriptor
             }

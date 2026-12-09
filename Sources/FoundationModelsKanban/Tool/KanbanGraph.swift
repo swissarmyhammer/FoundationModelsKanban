@@ -52,6 +52,14 @@ public actor KanbanGraph: GraphQLEndpoint {
     /// The public schema that each call runs against.
     private let publicSchema: PublicSchema
 
+    /// The operation marks of the root fields of the endpoint (divergence.md §45), from
+    /// ``derivedFieldMarks()``.
+    ///
+    /// The init builds the table one time, from the declared operations, and the table does not change after the
+    /// init. The gate reads it on each request, and ``catalogGroup`` and `KanbanOperationTool.graphQLGroups` give the
+    /// same table, so no read builds it again.
+    public nonisolated let fieldMarks: GraphQLFieldMarks
+
     /// The change feed of each board that the view loaded. The subscribers of the view are in them (plan.md §6.7).
     private let feeds = SessionFeeds()
 
@@ -89,6 +97,8 @@ public actor KanbanGraph: GraphQLEndpoint {
     ///   - locator: Finds the related boards.
     ///   - observer: Gets a call when each call starts and ends, or `nil` for no calls.
     ///   - extend: Adds test fields to the public schema. The default adds no field.
+    ///   - deriveMarks: Builds the table of ``fieldMarks``. The init calls it one time. The default is
+    ///     ``derivedFieldMarks()``; a test gives a function that counts the builds.
     /// - Throws: An error from Graphiti when a type of the public schema is not valid.
     init(
         host: KanbanHost,
@@ -97,7 +107,8 @@ public actor KanbanGraph: GraphQLEndpoint {
         actingAs actor: SessionActor,
         locatedBy locator: BoardLocator,
         reportingTo observer: (any KanbanCallObserver)? = nil,
-        extendingSchemaWith extend: SchemaExtension? = nil
+        extendingSchemaWith extend: SchemaExtension? = nil,
+        derivingMarksWith deriveMarks: @Sendable () -> GraphQLFieldMarks = derivedFieldMarks
     ) throws {
         self.host = host
         self.ownsHost = ownsHost
@@ -106,6 +117,7 @@ public actor KanbanGraph: GraphQLEndpoint {
         self.locator = locator
         self.observer = observer
         publicSchema = try PublicSchema(extendedWith: extend)
+        fieldMarks = deriveMarks()
     }
 
     /// Makes a view with its own host, with a key reader, a clock, a session actor, a ULID source, a locator, an
@@ -131,6 +143,8 @@ public actor KanbanGraph: GraphQLEndpoint {
     ///     (``KanbanHost/folderWatcher`` of ``KanbanHost/shared``).
     ///   - fileVersions: The store of the iCloud conflict versions of the board files. The default is the store of
     ///     iCloud Drive.
+    ///   - deriveMarks: Builds the table of ``fieldMarks`` one time. The default is
+    ///     ``derivedFieldMarks()``.
     /// - Throws: An error from Graphiti when a type of the public schema is not valid.
     init(
         root: URL,
@@ -146,7 +160,8 @@ public actor KanbanGraph: GraphQLEndpoint {
         writingLogsWith logWriter: any EventLogWriter = FileEventLogWriter(),
         extendingSchemaWith extend: SchemaExtension? = nil,
         watchingWith folderWatcher: FolderWatcher = KanbanHost.shared.folderWatcher,
-        readingVersionsWith fileVersions: any FileVersionSource = ICloudFileVersions()
+        readingVersionsWith fileVersions: any FileVersionSource = ICloudFileVersions(),
+        derivingMarksWith deriveMarks: @Sendable () -> GraphQLFieldMarks = derivedFieldMarks
     ) throws {
         let configuration = HostConfiguration(
             keyReader: keyReader,
@@ -166,7 +181,8 @@ public actor KanbanGraph: GraphQLEndpoint {
             actingAs: actor,
             locatedBy: locator,
             reportingTo: observer,
-            extendingSchemaWith: extend
+            extendingSchemaWith: extend,
+            derivingMarksWith: deriveMarks
         )
     }
 
@@ -210,16 +226,22 @@ public actor KanbanGraph: GraphQLEndpoint {
 
     // MARK: - Endpoint
 
-    /// The name of the endpoint: the name of the tool (EXTRAS-9 rule 1).
-    public nonisolated let name = "kanban"
+    /// The name of the endpoint and of its group: the name of the tool (EXTRAS-9 rule 1).
+    static let endpointName = KanbanOperationTool.toolName
+
+    /// The scope of the endpoint: the board of the folder of a session (EXTRAS-9 rule 3).
+    static let endpointScope = GraphQLEndpointScope.sessionFolder
+
+    /// The name of the endpoint: ``endpointName``.
+    public nonisolated let name = endpointName
 
     /// The version of the schema of the endpoint (EXTRAS-9 rule 1). A change that removes or renames a field, or
     /// makes a field stricter, increases it. Version 2 gives each mutation the form `verbNoun(input: VerbNounInput!)`
     /// (EXTRAS-9 rule 7): one required argument `input`, whose type has the name of the mutation.
     public nonisolated let version = "2"
 
-    /// The scope of the endpoint: the board of the folder of a session (EXTRAS-9 rule 3).
-    public nonisolated let scope = GraphQLEndpointScope.sessionFolder
+    /// The scope of the endpoint: ``endpointScope``.
+    public nonisolated let scope = endpointScope
 
     /// The public schema of the view in the GraphQL schema definition language (SDL).
     public nonisolated var schema: String {
