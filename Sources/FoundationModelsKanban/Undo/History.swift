@@ -117,8 +117,9 @@ extension BoardObject {
     ///   - arguments: The filter, the start, the page size, and the cursor before the page.
     /// - Returns: One page of the changes after `since` that the filter keeps, newest first. The cursor is a keyset
     ///   of the toolkit on the transaction ULID, whose text sorts in time order, so a new change does not move an
-    ///   older page. The value is never
-    ///   `nil`. The optional type makes the GraphQL field nullable.
+    ///   older page. An empty page with a filter has the `unknownKeys` of
+    ///   ``ChangeFilter/unknownKeys(of:readingNodesOf:)``. The value is never `nil`. The optional type makes the
+    ///   GraphQL field nullable.
     /// - Throws: An error of ``ChangeFilter/init(parsing:)``, and ``KanbanError/page(_:)`` for a page size below 1 or
     ///   a text that is not a cursor of the list.
     func history(context: KanbanContext, arguments: HistoryArguments) async throws(KanbanError) -> Page<Change>? {
@@ -127,7 +128,7 @@ extension BoardObject {
         let events = view.source?.events ?? currentEvents
         let changes = History(of: events, inBoard: view.boardKey).changes(after: arguments.since?.text)
         let kept = Array(filter.applied(to: changes.reversed(), readingNodesOf: view))
-        return try KanbanPaging.page(
+        let page = try KanbanPaging.page(
             of: kept,
             id: \.txn.text,
             list: PageList(kind: .history, parts: [view.boardKey, arguments.filter ?? "", arguments.since?.text ?? ""]),
@@ -136,5 +137,10 @@ extension BoardObject {
             first: arguments.first,
             after: arguments.after
         )
+        // An empty list has no cursor, so an empty page here is the first page.
+        guard kept.isEmpty else {
+            return page
+        }
+        return page.withUnknownKeys(filter.unknownKeys(of: changes, readingNodesOf: view))
     }
 }

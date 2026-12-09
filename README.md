@@ -522,8 +522,10 @@ The `tasks` fields (of the board, a column, an actor, and a tag),
 whole list that match the filter (for `searchTasks`, the query and the filter),
 on each page. `unknownKeys` holds the filter keys that no item of the list has;
 it is empty unless a filtered first page is empty. Each list page is the shared
-page type of FoundationModelsExtras (`GraphQLPage.objectType(of:itemType:)`). The lists of a task, for example `comments`, `tags`,
-`dependsOn`, and `blockedBy`, are plain lists.
+page type of FoundationModelsExtras (`GraphQLPage.objectType(of:itemType:)`).
+`searchTasks` is the exception: its page is Kanban's own `TaskSearchPage`, with
+the `rows` of the unified search. The lists of a task, for example `comments`,
+`tags`, `dependsOn`, and `blockedBy`, are plain lists.
 Give `first` for another size; there is no maximum, so a caller that needs the
 whole list gives a larger `first` in one call. Give the `nextCursor` of a page
 as `after` to get the next page. `tasks` (also of a column, an actor, and a tag)

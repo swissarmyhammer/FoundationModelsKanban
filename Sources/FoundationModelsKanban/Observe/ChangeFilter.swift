@@ -1,4 +1,5 @@
 import Foundation
+import FoundationModelsMetadataRegistry
 
 /// The filter of the change feed: the `filter` argument of `Board.history`, `Subscription.changes`, and
 /// `Change.updates` (plan.md §6.7, filters).
@@ -45,6 +46,25 @@ struct ChangeFilter: Sendable {
         }
     }
 
+    /// Gives the metadata keys that the filter names and that no node of some changes has: the `unknownKeys` of an
+    /// empty filtered first page of `Board.history` (`SearchQuery.unknownKeys(in:parents:canSeeTarget:)` of the
+    /// registry, the rule of the lists of tasks).
+    ///
+    /// - Parameters:
+    ///   - changes: The changes before the filter.
+    ///   - view: The read view of the graph whose nodes the filter tests.
+    /// - Returns: The keys, in the order of the filter, or no key when there is no filter.
+    func unknownKeys(of changes: some Sequence<Change>, readingNodesOf view: BoardView) -> [String] {
+        guard let query else {
+            return []
+        }
+        let items = changes.flatMap { change in
+            change.nodeUpdates.compactMap { update in item(of: update, in: view) }
+                + change.purged.map(NodeSearchItem.init(purged:))
+        }
+        return query.query.unknownKeys(in: items)
+    }
+
     /// Tests a node that `emptyTrash` removed for good. The node was in the Trash, so the default query does not
     /// apply.
     ///
@@ -69,15 +89,25 @@ struct ChangeFilter: Sendable {
     /// - Parameter view: The read view of the graph whose nodes the filter tests.
     /// - Returns: The test. It keeps an update when the graph has the node of the update and the node passes the query.
     private func test(over view: BoardView) -> (NodeUpdate) -> Bool {
-        let graph = view.graph
-        return { update in
-            guard let slot = graph.slot(for: update.ref), let node = graph.node(at: slot) else {
+        { update in
+            guard let item = item(of: update, in: view) else {
                 return false
             }
-            return query.matches(
-                NodeSearchItem(of: node, at: slot, in: view),
-                showingTrash: update.kind == .trashed
-            )
+            return query.matches(item, showingTrash: update.kind == .trashed)
         }
+    }
+
+    /// Gives the item of the node of an update, as the node is in the graph of a read view.
+    ///
+    /// - Parameters:
+    ///   - update: The update.
+    ///   - view: The read view of the graph.
+    /// - Returns: The item, or `nil` when the graph does not have the node.
+    private func item(of update: NodeUpdate, in view: BoardView) -> NodeSearchItem? {
+        let graph = view.graph
+        guard let slot = graph.slot(for: update.ref), let node = graph.node(at: slot) else {
+            return nil
+        }
+        return NodeSearchItem(of: node, at: slot, in: view)
     }
 }

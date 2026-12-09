@@ -38,6 +38,16 @@ struct HistoryTests {
     /// The arguments of a `history` call that keeps the updates of the deleted tasks.
     static let deletedFilterArguments = ##"(filter: "is:trashed")"##
 
+    /// A metadata key that no node of the base board has.
+    static let unknownKey = "project"
+
+    /// The arguments of a `history` call whose filter names only ``unknownKey``, so that it keeps no change.
+    static let unknownKeyFilterArguments = ##"(filter: "\##(unknownKey):kanban")"##
+
+    /// The arguments of a `history` call whose filter names ``unknownKey`` beside `type:column`, so that it keeps the
+    /// changes of the columns.
+    static let keptUnknownKeyFilterArguments = ##"(filter: "type:column || \##(unknownKey):kanban")"##
+
     /// The arguments of a `history` call that keeps the updates of the done tasks.
     static let doneFilterArguments = ##"(filter: "#DONE")"##
 
@@ -59,6 +69,19 @@ struct HistoryTests {
         let field = "{ board { history\(arguments) { items { \(selection) } } } }"
         let result = try await ChangeBuilderTests.run(field, in: &copy)
         return try #require(result.data?["board"]["history"]["items"].array)
+    }
+
+    /// Runs `board { history }` in a session, and reads the `unknownKeys` of the page.
+    ///
+    /// - Parameters:
+    ///   - arguments: The arguments of the field, with their parentheses.
+    ///   - session: The commit session. The query runs on a copy.
+    /// - Returns: The `unknownKeys` of the page.
+    static func unknownKeys(with arguments: String, in session: CommitSession) async throws -> [String] {
+        var copy = session
+        let field = "{ board { history\(arguments) { unknownKeys } } }"
+        let result = try await ChangeBuilderTests.run(field, in: &copy)
+        return try #require(result.data?["board"]["history"]["unknownKeys"].array).compactMap(\.string)
     }
 
     /// Runs mutation fields in a session, each one in its own call.
@@ -285,6 +308,22 @@ struct HistoryTests {
         #expect(Self.values(named: "id", of: Self.updates(of: changes)) == [task])
         #expect(Self.updateTexts(of: changes.first) == ["TASK UPDATED \(task)"])
         #expect(Self.updateTexts(of: changes.last) == ["TASK CREATED \(task)"])
+    }
+
+    @Test("history(filter:) whose empty first page names a key that no node has gives the key in unknownKeys")
+    func historyEmptyFilteredPageGivesUnknownKey() async throws {
+        let directory = try TemporaryDirectory()
+        let session = try await ChangeBuilderTests.baseSession(inRepoAt: directory).session
+        let keys = try await Self.unknownKeys(with: Self.unknownKeyFilterArguments, in: session)
+        #expect(keys == [Self.unknownKey])
+    }
+
+    @Test("history(filter:) whose page is not empty gives no unknownKeys, also when the filter names an unknown key")
+    func historyFilledPageGivesNoUnknownKeys() async throws {
+        let directory = try TemporaryDirectory()
+        let session = try await ChangeBuilderTests.baseSession(inRepoAt: directory).session
+        let keys = try await Self.unknownKeys(with: Self.keptUnknownKeyFilterArguments, in: session)
+        #expect(keys == [])
     }
 
     @Test("history(filter: \"^id\") with a ref that names no node gives no transaction")
