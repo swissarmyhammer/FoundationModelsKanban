@@ -17,8 +17,8 @@ comments:
   id: 01m9bk6wgmswa43ckqhkzxbeqn
   text: 'Extras main 5078c03 (^9akpm41): OperationTool has a new last init parameter `graphQLGroup: String? = nil`. On the exposure branch: rebase on lane/step3 (after its fix), pin Extras 5078c03 or later, pass `graphQLGroup: "kanban"`, and remove the named known issue of the corrective. The pin can also go into lane/step3 (it is additive).'
   timestamp: 2026-12-08T19:48:39.060269+00:00
-position_column: todo
-position_ordinal: '8e80'
+position_column: done
+position_ordinal: fff980
 title: 'Tool surface 2: state `exposure:` on each Kanban operation, and the marks from the field view'
 ---
 Part of ^b1bzgpy. Each Kanban operation states `exposure: graphql` (there is no default). Kanban is GraphQL only (TestudoApp `features/catalog-contract.md` main 1e06c3fd). The marks come from the field view of Extras.
