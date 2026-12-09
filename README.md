@@ -657,6 +657,12 @@ is the one definition of the syntax. These are the facts of a board:
   its `query` only ranks there. Thus they can give different tasks for a query
   with a plain word. The `filter` of `searchTasks` is a test, the same as the
   filter of `tasks`.
+- A filter matches as you type (the rule of the registry): when the last term
+  of a filter is a plain word, and no "not" holds it, that word also matches
+  the start of a word. Thus `tes` finds `Write the tests`, but `tes #bug` does
+  not, because `tes` is then not the last term. Each other word, a word in a
+  phrase, and each term with a key or a sigil match only the whole word or
+  value.
 - `history` and `changes` take no `type`, `node`, `actor`, or `derived`
   argument. To get the author of a change, read `actor` of the `Change`.
 
@@ -684,23 +690,39 @@ the root `Package.resolved`. When you change the root pins, copy them to
 
 ## Known build warnings
 
-A clean `swift build --build-tests` shows two kinds of warnings. These
+A clean `swift build --build-tests` shows three kinds of warnings. These
 warnings are known, and the build check accepts them:
 
 1. The SwiftPM warning
    `warning: missing creator for mutated node: (.../mlx-swift_Cmlx.bundle/Contents/MacOS)`.
 2. The `-Wc++17-extensions` warnings from the Metal sources in
    `.build/checkouts/mlx-swift/Source/Cmlx/mlx-generated/metal/`.
+3. The warnings of the headers of `swift-libgit2` 1.9.7 in
+   `.build/checkouts/swift-libgit2/include/git2/`:
+   `warning: import of C++ module 'libgit2' appears within extern "C" language linkage specification`
+   (at `buffer.h:10`, `oid.h:10`, `oid.h:11`, `types.h:69`, and `types.h:70`),
+   and the same warning for `'_DarwinFoundation2.sys_types'` (at `types.h:34`):
+   six warnings in a fresh build on 2026-12-09.
 
-Both warnings come from a dependency chain:
+The first two warnings come from a dependency chain:
 `FoundationModelsMetadataRegistry` → `FoundationModelsExtras` → `mlx-swift`.
 The `searchTasks` query uses `FoundationModelsMetadataRegistry`.
 
+The third warning comes from the headers of `swift-libgit2`: each header puts
+its `#include` lines inside `GIT_BEGIN_DECL` (`extern "C" {`). Clang gives the
+warning when a Swift module that builds with C++ interoperability imports the
+`libgit2` module: the test target of this package, and the targets of
+`FoundationModelsMultitool` and `FoundationModelsCodeContext`, which build with
+C++ interoperability because they reach the C++ modules of
+`FoundationModelsRouter`. The library target of this package builds with no
+C++ interoperability, so it gives no such warning.
+
 The root package cannot fix these warnings. SwiftPM does not let a root
 package set the build settings of the targets of a dependency. Also, the
-registry has no product without the MLX dependency. The fix must come from
-the dependency chain or from SwiftPM.
+registry has no product without the MLX dependency, and the test target must
+build with C++ interoperability. The fix must come from the dependency chain,
+from `swift-libgit2`, or from SwiftPM.
 
-These two warnings are the only accepted warnings. A warning from the
+These three warnings are the only accepted warnings. A warning from the
 sources of this package, or a different warning from a dependency, still
 fails the build check.

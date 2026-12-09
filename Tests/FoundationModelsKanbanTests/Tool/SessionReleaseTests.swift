@@ -10,16 +10,19 @@ import Testing
 /// view alive.
 @Suite("A session view of an open host goes away at its release", .watcherBudget)
 struct SessionReleaseTests {
+    /// Expects that a view that no one holds any more goes away while its host stays open.
     @Test("The release of a view of an open host releases the view")
     func viewOfOpenHostGoesAway() async throws {
         try await Self.expectRelease { _ in }
     }
 
+    /// Expects that the catalog group of a view, which the tool of the view gives, does not keep the view alive.
     @Test("The release of the catalog group of a view releases the view")
     func groupOfViewGoesAway() async throws {
         try await Self.expectRelease { graph in _ = try KanbanOperationTool(graph: graph).graphQLGroups }
     }
 
+    /// Expects that a composed schema of the catalog group of a view does not keep the view alive.
     @Test("The release of a composed schema of the catalog group of a view releases the view")
     func composedGroupOfViewGoesAway() async throws {
         try await Self.expectRelease { graph in _ = try ComposedGraphQLSchema(groups: [graph.catalogGroup]) }
@@ -28,7 +31,8 @@ struct SessionReleaseTests {
     /// Makes a view of an open host, gives it to `body`, and expects that the view goes away after the release.
     ///
     /// - Parameter body: Uses the view.
-    static func expectRelease(after body: (KanbanGraph) throws -> Void) async throws {
+    /// - Throws: An error when the fixture cannot be written, the view cannot open, or `body` throws.
+    private static func expectRelease(after body: (KanbanGraph) throws -> Void) async throws {
         let directory = try TemporaryDirectory()
         _ = try KanbanGraphTests.writeFixture(inRepoAt: directory.url)
         let host = HostFixture.makeHost()

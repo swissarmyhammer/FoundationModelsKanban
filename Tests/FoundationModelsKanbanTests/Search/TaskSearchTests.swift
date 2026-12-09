@@ -381,6 +381,23 @@ struct TaskSearchTests {
         var testDescription: String { query }
     }
 
+    /// The start of ``titleWord``: the text of a filter that a person types into a box, one key at a time.
+    static let titleWordStart = String(titleWord.prefix(3))
+
+    @Test(
+        "A filter matches as you type: only its last plain word also matches the start of a word",
+        arguments: [
+            (filter: titleWordStart, tasks: [ReadinessFixture.second]),
+            (filter: "\(titleWordStart) -#\(QueryFixture.tagSlug)", tasks: []),
+        ]
+    )
+    func filterMatchesAsYouType(filter: String, tasks: [String]) async throws {
+        let fixture = try QueryFixture()
+        let view = BoardView(of: fixture.graph, inBoard: DependencyMarkersTests.boardKey)
+        let listed = try TaskSelection(filtering: filter).tasks(in: view)
+        #expect(listed.map(\.id.text) == tasks.map(Self.id(ofTask:)))
+    }
+
     /// The cases of ``searchAndListAgree(syntaxCase:)``. They have no plain word, which only ranks in a search.
     static let syntaxCases = [
         SyntaxCase(query: #"\"write the tests\""#, tasks: [ReadinessFixture.second]),
