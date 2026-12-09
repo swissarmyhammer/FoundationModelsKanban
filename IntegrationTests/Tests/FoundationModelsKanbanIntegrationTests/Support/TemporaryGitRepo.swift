@@ -14,8 +14,8 @@ enum TemporaryGitRepo {
     /// Each test process has one run folder, `/tmp/fmk-integration-<user ID>-<UUID>`. The user ID (`getuid(2)`) gives
     /// each account its own run folders, and the UUID gives each test process its own run folder. A fixed shared
     /// folder such as `/tmp/fmk-tests` is not correct: when a different account made it first, each write in it fails
-    /// (`NSCocoaErrorDomain` code 513). The folder is not in the temporary folder of the account (`/var/folders/…/T`),
-    /// because FSEvents can give the events of that folder 60 s or more late. The path starts with the symbolic link
+    /// (`NSCocoaErrorDomain` code 513). The folder is not in the temporary folder of the account (`/var/folders/…/T`).
+    /// FSEvents can give the events of that folder 60 s or more late (card ^wphkeqk). The path starts with the symbolic link
     /// `/tmp`, the form of each path that the package gives (`/private` removed). The unit tests of the root package
     /// use the same folder (`TestFolderRoot`).
     private static let temporaryFolderPath = "/tmp"

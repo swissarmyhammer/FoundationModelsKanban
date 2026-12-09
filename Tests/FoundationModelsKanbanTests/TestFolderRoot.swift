@@ -5,15 +5,18 @@ import Foundation
 /// The root folder of the folders that the tests make on the disk.
 ///
 /// Each test process has one run folder, `/private/tmp/fmk-tests-<user ID>-<UUID>`. The user ID (`getuid(2)`) gives
-/// each account its own run folders, and the UUID gives each test process its own run folder. A fixed shared folder
-/// such as `/tmp/fmk-tests` is not correct: when a different account made it first, each write in it fails
-/// (`NSCocoaErrorDomain` code 513, 1789 failed tests on a second Mac on 2026-12-08), and two test processes that run
-/// at the same time write in the same folder.
+/// each account its own run folders. The UUID gives each test process its own run folder.
 ///
-/// The folders are not in the temporary folder of the account (`/var/folders/…/T`). A probe of card ^wphkeqk with no
-/// package code gave the FSEvents event of a write in that folder after 60 to 144 s, while that folder held about
-/// 188,000 entries, and the event of a write in `/private/tmp` after 2.5 to 2.9 s. A test that waits for an FSEvents
-/// event has a time limit of 60 s (``FolderEventWait``).
+/// Do not use a fixed shared folder such as `/tmp/fmk-tests`. When a different account made it first, each write in it
+/// fails (`NSCocoaErrorDomain` code 513). On a second Mac on 2026-12-08, 1789 tests failed for this reason. Also, two
+/// test processes that run at the same time write in the same folder.
+///
+/// The folders are not in the temporary folder of the account (`/var/folders/…/T`). Card ^wphkeqk records a probe with
+/// no package code and one write in that folder. In 60 s, the probe got 0 of 4 FSEvents events. One event came after
+/// 144 s. In `/private/tmp`, the same probe got each event after 2.5 to 2.9 s. A later probe got the event after
+/// 8.63 s in the temporary folder of the account and in `/private/tmp`. At the time of the two probes, fseventsd used
+/// 100 % CPU. fseventsd was restarted after them. The delay occurred one time, and it can occur again. A test that
+/// waits for an FSEvents event has a time limit of 60 s (``FolderEventWait``). Thus the folders are in `/private/tmp`.
 ///
 /// The path of the run folder starts with `/tmp`, the symbolic link to `/private/tmp`. This is the form of
 /// `URL.canonicalPath`, which the package uses for each path that it gives and compares: it removes `/private` from a
@@ -85,8 +88,8 @@ enum TestFolderRoot {
 
 /// A group of test folders in the run folder of ``TestFolderRoot``. The raw value is the name of the group folder.
 ///
-/// The groups keep a parent scan small: a test that uses a ``TemporaryDirectory`` as a repo root makes the engine
-/// scan the parent folder (plan.md §6.6), and the parent holds only the other temporary directories.
+/// The groups keep a parent scan small. A test that uses a ``TemporaryDirectory`` as a repo root makes the engine scan
+/// the parent folder (plan.md §6.6). The parent holds only the other temporary directories.
 enum TestFolderGroup: String, CaseIterable {
     /// The folders of ``TemporaryDirectory``.
     case temporaryDirectories = "TemporaryDirectory"
