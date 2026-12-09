@@ -472,7 +472,7 @@ struct ChangeCursorTests {
         let host = HostFixture.makeHost()
         let graph = try await host.session(workingDirectory: directory.url, actor: Self.firstActor)
         let start = try await Self.cursor(on: graph)
-        let engine = try await host.engine(ofBoardAt: directory.url)
+        let engine = try await host.engine(ofBoardAt: directory.url).engine
         let window = try await Self.commitReadingInWindow(retitling: task, on: engine, publishingTo: host)
         for read in window {
             #expect(read.source.cursor == start)

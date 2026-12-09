@@ -97,7 +97,7 @@ struct ReplacedRepoTests {
     func oldEngineDoesNotApplyNewBoard() async throws {
         let repo = try await PathRepo.make()
         _ = try await PathBoardKeyTests.addTask(inFolderAt: repo.folder, on: repo.session)
-        let oldEngine = try await repo.host.relatedEngine(ofBoardAt: repo.folder, knownKey: nil)
+        let oldEngine = try await repo.host.relatedEngine(ofBoardAt: repo.folder, knownKey: nil).engine
         let oldEvents = await oldEngine.session.live.events.count
         _ = try await repo.replace()
         _ = try await PathBoardKeyTests.addTask(inFolderAt: repo.folder, on: repo.session)
@@ -292,7 +292,7 @@ struct PathRepo {
     ///   the new board has no event.
     func newBoardChangesOfOldEngine() async throws -> [String: BoardChanges] {
         let oldIdentity = try FolderIdentity(of: oldFolder)
-        let newSession = try await host.relatedEngine(ofBoardAt: folder, knownKey: nil).session
+        let newSession = try await host.relatedEngine(ofBoardAt: folder, knownKey: nil).engine.session
         let change = LiveGraphChange(before: Graph(), after: newSession.live.graph, events: newSession.live.events)
         let changes = try #require(BoardChanges(of: newSession, changes: [change], madeBy: oldIdentity))
         return [folder.canonicalPath: changes]

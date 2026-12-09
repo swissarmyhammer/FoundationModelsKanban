@@ -23,7 +23,9 @@ import GraphQL
 ///
 /// The view also reads the related boards: the boards of the other repos that the ``BoardLocator`` finds (plan.md
 /// §6.6). A call loads a related board when it names the board (`Query.board(id:)`, `Query.boards`, `node(id:)` with
-/// a URI of the board) or when a cross-board dependency reads it. The host keeps the board in memory after that.
+/// a URI of the board) or when a cross-board dependency reads it. The host keeps the board in memory after that. The
+/// view holds each board that it loaded until ``close()``, and the file watches of a board run only while a view holds
+/// it (card ^r5v2k7m).
 ///
 /// The view is the `kanban` ``GraphQLEndpoint`` of its folder (KANBAN-5, EXTRAS-9): ``KanbanOperationTool`` gives it
 /// in ``KanbanOperationTool/graphQLEndpoints``, so a host and the model use the same engine and the same serial gate.
@@ -83,6 +85,20 @@ public actor KanbanGraph: GraphQLEndpoint {
 
     /// The engine of each related board that a call of the view loaded, by the canonical path of its repo directory.
     private var relatedBoards: [String: BoardEngine] = [:]
+
+    /// The number of operations of the view that run now: the calls and the subscription starts
+    /// (``runningOnBoard(postingPlansTo:_:)``), and the change rounds (``publish(_:skipping:)``). A ``close()``
+    /// during an operation lets go of the boards when the last operation ends (card ^r5v2k7m), so that the watches of
+    /// no board stop under a write of the view.
+    private var runningOperations = 0
+
+    /// `true` from ``close()`` until the next call or subscription of the view. The view then holds no board, or lets
+    /// go of its boards when its last operation ends.
+    private var isClosed = false
+
+    /// The hold of each engine that the view holds in the host (card ^r5v2k7m): the board of the working directory and
+    /// each related board. The view releases each hold one time, so a release never lets go of a later hold.
+    private var holds = ViewHolds()
 
     /// The public schema in the GraphQL schema definition language (SDL), generated from the Graphiti schema.
     public static var schemaSDL: String {
@@ -465,19 +481,69 @@ public actor KanbanGraph: GraphQLEndpoint {
         )?.responseJSON()
     }
 
-    /// Ends each subscription of this session view that runs now, and takes the view out of the host until its next
-    /// subscription (plan.md §7.2, divergence.md §16).
+    /// Closes this session view: it ends each subscription of the view that runs now, and then the view leaves the
+    /// host and lets go of each board that it holds (plan.md §7.2, divergence.md §16, card ^r5v2k7m).
     ///
-    /// The boards stay loaded in the host, with their file watchers, for each other session and for a later session.
-    /// A later call of this view still runs, and a later ``subscribe(query:variables:operationName:)`` starts a
-    /// subscription that gets the changes of each session and of each file watcher. A view that a test made with its
-    /// own host also closes that host: its file watchers stop, its subscriptions end, and its graphs stay in memory
-    /// but do not follow the files any more.
+    /// The subscriptions end at once. The view leaves the host (it gets no more change rounds) and lets go of its
+    /// boards when no operation of the view runs: at once, or when the last call, subscription start, or change round
+    /// that runs now ends. A call or subscription of the view that starts before that keeps the view open: the view
+    /// stays in the host and keeps its boards. After the view let go of its boards, a later call or subscription finds
+    /// its board again, and the view holds its boards and is in the host until its next close.
+    ///
+    /// The boards stay loaded in the host. The file watches of a board run while a view holds it. When no view holds a
+    /// board any more, its file watches stop. When a view holds it again, its watches start again, and the board reads
+    /// again the files that changed while no watcher ran, before the first read of that view. A view that a test made
+    /// with its own host also closes that host: its file watchers stop, its subscriptions end, and its graphs stay in
+    /// memory but do not follow the files any more.
     public func close() async {
+        isClosed = true
         feeds.finish()
-        await host.unregister(self)
+        if runningOperations == 0 {
+            await releaseBoards()
+        }
         if ownsHost {
             await host.close()
+        }
+    }
+
+    /// Takes the view out of the host and lets go of each hold of the view (card ^r5v2k7m): the board of the working
+    /// directory and each related board. The view then has no board, and its next call finds its board again. The
+    /// streams of the subscribers of the view end.
+    ///
+    /// A call that starts during the waits of this method finds its board again and gets new holds: the method
+    /// releases only the holds that it took away, and registers the view again for that call.
+    private func releaseBoards() async {
+        let released = holds.all
+        holds = ViewHolds()
+        boardState = .unresolved
+        relatedBoards = [:]
+        feeds.removeAll()
+        await host.unregister(self)
+        for hold in released {
+            await host.release(hold)
+        }
+        if case .resolved = boardState {
+            await host.register(self)
+        }
+    }
+
+    /// Records the start of an operation of the view (``runningOperations``).
+    ///
+    /// - Parameter reopens: `true` for a call or a subscription start: it keeps the view open after a ``close()``
+    ///   whose release did not run yet. `false` for a change round, which the host sends only to a registered view.
+    private func operationDidStart(reopening reopens: Bool) {
+        runningOperations += 1
+        if reopens {
+            isClosed = false
+        }
+    }
+
+    /// Records the end of an operation of the view. When the view closed during its operations, it leaves the host and
+    /// lets go of its boards after the last one.
+    private func operationDidFinish() async {
+        runningOperations -= 1
+        if runningOperations == 0, isClosed {
+            await releaseBoards()
         }
     }
 
@@ -529,6 +595,9 @@ public actor KanbanGraph: GraphQLEndpoint {
     ///   `git init` in that folder, the board takes the git key with no restart
     ///   (``KanbanHost/engine(ofSessionBoardAt:)``).
     ///
+    /// When a different call of the view found the board during the waits, the view keeps that board and releases its
+    /// new hold.
+    ///
     /// - Returns: The engine of the board.
     /// - Throws: A ``BoardKeyError`` other than ``BoardKeyError/notARepo(path:)``, an ``EventLogError``, or a
     ///   ``FolderWatchError`` when the board cannot load. Then the view stays unresolved.
@@ -542,11 +611,16 @@ public actor KanbanGraph: GraphQLEndpoint {
             root = BareBoard.root(of: workingDirectory)
             subfolderBoard = nil
         }
-        let engine = try await host.engine(ofSessionBoardAt: root)
-        await feeds.replace(engine.feed, forBoardAt: engine.canonicalRoot)
+        let held = try await host.engine(ofSessionBoardAt: root)
+        if case .resolved(let found, _) = boardState {
+            await host.release(held.hold)
+            return found
+        }
+        boardState = .resolved(held.engine, subfolderBoard: subfolderBoard)
+        holds.current = held.hold
+        await feeds.replace(held.engine.feed, forBoardAt: held.engine.canonicalRoot)
         await host.register(self)
-        boardState = .resolved(engine, subfolderBoard: subfolderBoard)
-        return engine
+        return held.engine
     }
 
     // MARK: - Moved boards
@@ -585,13 +659,19 @@ public actor KanbanGraph: GraphQLEndpoint {
     /// Puts the engine of the folder that is now at each path in the place of each engine of the view whose folder
     /// moved away from its path, for example when a user moved the repo away and made a new repo at the same path
     /// (divergence.md §16, Gap 6). Thus no read and no write of the view goes to an engine whose folder is not at its
-    /// path. The board of the working directory resolves again. A related board takes the engine of the folder that
-    /// is now at its path, and the subscribers of the view move to that engine (``record(_:)``). A related board that
-    /// cannot load at its path any more goes away from the view, and the streams of its subscribers end.
+    /// path. The board of the working directory resolves again, and the view releases the hold of the old engine. A
+    /// related board takes the engine of the folder that is now at its path, and the subscribers of the view move to
+    /// that engine (``record(_:)``). A related board that cannot load at its path any more goes away from the view, and
+    /// the streams of its subscribers end.
     private func followMovedBoards() async {
         if case .resolved(let current, _) = boardState, !current.isAtRoot {
+            let oldHold = holds.current
             boardState = .unresolved
+            holds.current = nil
             _ = try? await resolveBoard()
+            if let oldHold {
+                await host.release(oldHold)
+            }
         }
         for (path, engine) in relatedBoards where !engine.isAtRoot {
             await followMovedRelatedBoard(at: path)
@@ -604,27 +684,43 @@ public actor KanbanGraph: GraphQLEndpoint {
     /// - Parameter path: The canonical path of the repo directory of the related board.
     private func followMovedRelatedBoard(at path: String) async {
         let folder = URL(filePath: path, directoryHint: .isDirectory)
-        guard
-            let engine = try? await host.relatedEngine(ofBoardAt: folder, knownKey: nil),
-            engine.canonicalRoot == path,
-            !isCurrentBoard(engine)
-        else {
-            forgetRelatedBoard(at: path)
+        guard let held = try? await host.relatedEngine(ofBoardAt: folder, knownKey: nil) else {
+            await forgetRelatedBoard(at: path)
             return
         }
-        await record(engine)
+        guard held.engine.canonicalRoot == path, !isCurrentBoard(held.engine) else {
+            await host.release(held.hold)
+            await forgetRelatedBoard(at: path)
+            return
+        }
+        await record(held)
     }
 
-    /// Takes a related board away from the view, and ends the streams of the subscribers of the view on it. The feed
-    /// of the path stays when it is the feed of the board of the working directory.
+    /// Takes a related board away from the view, ends the streams of the subscribers of the view on it, and releases
+    /// the hold of the view on it. The feed of the path stays when it is the feed of the board of the working
+    /// directory.
     ///
     /// - Parameter path: The canonical path of the repo directory of the related board.
-    private func forgetRelatedBoard(at path: String) {
+    private func forgetRelatedBoard(at path: String) async {
         relatedBoards[path] = nil
-        if case .resolved(let current, _) = boardState, current.canonicalRoot == path {
-            return
+        let hold = holds.related.removeValue(forKey: path)
+        if !isCurrentPath(path) {
+            feeds.remove(forBoardAt: path)
         }
-        feeds.remove(forBoardAt: path)
+        if let hold {
+            await host.release(hold)
+        }
+    }
+
+    /// Tells whether a path is the path of the board of the working directory.
+    ///
+    /// - Parameter path: The canonical path of a repo directory.
+    /// - Returns: `true` when the view found its board, and the board is at the path.
+    private func isCurrentPath(_ path: String) -> Bool {
+        guard case .resolved(let current, _) = boardState else {
+            return false
+        }
+        return current.canonicalRoot == path
     }
 
     /// Tells whether an engine is the engine of the board of the working directory.
@@ -644,7 +740,8 @@ public actor KanbanGraph: GraphQLEndpoint {
     /// (``followingMovedBoards(_:)``), holds the serial gate of each board that the operation can write
     /// (``holdingGates(startingWith:_:)``), and sends the changes of those boards after the operation
     /// (``publishingChanges(of:postingPlansTo:_:)``). Each call of the view and each start of a subscription goes
-    /// through this order of steps.
+    /// through this order of steps. The view holds its boards while the operation runs, also after a ``close()``
+    /// during the operation.
     ///
     /// - Parameters:
     ///   - context: The context of the tool call that gets the plans, or `nil` for no post.
@@ -656,12 +753,20 @@ public actor KanbanGraph: GraphQLEndpoint {
         postingPlansTo context: ToolContext?,
         _ operation: @Sendable (Result<BoardEngine, any Error>, HeldGates) async throws -> CallResult<Value>
     ) async throws -> Value {
-        try await followingMovedBoards { board in
-            try await holdingGates(startingWith: board) { held in
-                try await self.publishingChanges(of: held, postingPlansTo: context) {
-                    try await operation(board, held)
+        operationDidStart(reopening: true)
+        do {
+            let value = try await followingMovedBoards { board in
+                try await holdingGates(startingWith: board) { held in
+                    try await self.publishingChanges(of: held, postingPlansTo: context) {
+                        try await operation(board, held)
+                    }
                 }
             }
+            await operationDidFinish()
+            return value
+        } catch {
+            await operationDidFinish()
+            throw error
         }
     }
 
@@ -1061,6 +1166,22 @@ public actor KanbanGraph: GraphQLEndpoint {
     /// - Returns: The identities of the engines whose changes this view logged: each engine that it loaded and that
     ///   `logged` does not hold. No identity when the view did not find its board or could not make the changes.
     func publish(_ changed: [String: BoardChanges], skipping logged: Set<FolderIdentity>) async -> Set<FolderIdentity> {
+        operationDidStart(reopening: false)
+        let loggedNow = await logRound(of: changed, skipping: logged)
+        await operationDidFinish()
+        return loggedNow
+    }
+
+    /// Makes the changes of one round of ``publish(_:skipping:)`` and puts them into the change logs.
+    ///
+    /// - Parameters:
+    ///   - changed: The changes of each board that changed, by the canonical path of its repo directory.
+    ///   - logged: The identities of the engines whose changes a view before this one logged in this round.
+    /// - Returns: The identities of the engines whose changes this view logged.
+    private func logRound(
+        of changed: [String: BoardChanges],
+        skipping logged: Set<FolderIdentity>
+    ) async -> Set<FolderIdentity> {
         guard !changed.isEmpty, case .resolved(let unrouted, _) = boardState else {
             return []
         }
@@ -1464,9 +1585,9 @@ public actor KanbanGraph: GraphQLEndpoint {
     ///   ``BoardResolution/unreadable(_:)`` when the board cannot load.
     /// - Throws: The error of the load when the task is cancelled.
     private func loadRelatedBoard(_ copy: BoardCopy) async throws -> BoardResolution {
-        let engine: BoardEngine
+        let held: HeldEngine
         do {
-            engine = try await host.relatedEngine(ofBoardAt: copy.directory, knownKey: copy.key)
+            held = try await host.relatedEngine(ofBoardAt: copy.directory, knownKey: copy.key)
         } catch {
             guard !Task.isCancelled else {
                 throw error
@@ -1478,31 +1599,57 @@ public actor KanbanGraph: GraphQLEndpoint {
             )
             return .unreadable(board)
         }
+        let engine = held.engine
         if case .resolved(let current, _) = boardState, current.identity == engine.identity {
+            await host.release(held.hold)
             return .current
         }
-        await record(engine)
+        await record(held)
         return .copy(BoardCopy(directory: engine.root, key: copy.key, isEnabled: copy.isEnabled, names: copy.names))
     }
 
-    /// Records the engine of a related board as the board of its path. A path has one engine in the view. When a new
-    /// repo replaced the repo at the path, the engine has a new identity: it replaces the old engine, and the
-    /// subscribers of the view on the old board move to the feed of the new board (divergence.md §16). The same engine
-    /// again changes nothing.
+    /// Records the engine of a related board as the board of its path, with the hold of the view on it. A path has one
+    /// engine and one hold in the view. When a new repo replaced the repo at the path, the engine has a new identity:
+    /// it replaces the old engine, the subscribers of the view on the old board move to the feed of the new board
+    /// (divergence.md §16), and the view releases the hold of the old engine. The same engine again changes nothing,
+    /// and the view releases the new hold, because it holds the engine already.
     ///
-    /// - Parameter engine: The engine of the related board.
-    private func record(_ engine: BoardEngine) async {
+    /// - Parameter held: The engine of the related board and the new hold of the view on it.
+    private func record(_ held: HeldEngine) async {
+        let engine = held.engine
         let path = engine.canonicalRoot
         guard let old = relatedBoards[path] else {
             relatedBoards[path] = engine
+            holds.related[path] = held.hold
             feeds.add(engine.feed, forBoardAt: path)
             return
         }
         guard old.identity != engine.identity else {
+            await host.release(held.hold)
             return
         }
         relatedBoards[path] = engine
+        let oldHold = holds.related.updateValue(held.hold, forKey: path)
         await feeds.replace(engine.feed, forBoardAt: path)
+        if let oldHold {
+            await host.release(oldHold)
+        }
+    }
+}
+
+// MARK: - Holds
+
+/// The holds of a ``KanbanGraph`` on the engines of the host (card ^r5v2k7m).
+private struct ViewHolds {
+    /// The hold of the board of the working directory, or `nil` while the view has no board.
+    var current: EngineHold?
+
+    /// The hold of each related board, by the canonical path of its repo directory.
+    var related: [String: EngineHold] = [:]
+
+    /// Each hold.
+    var all: [EngineHold] {
+        Array(related.values) + (current.map { hold in [hold] } ?? [])
     }
 }
 

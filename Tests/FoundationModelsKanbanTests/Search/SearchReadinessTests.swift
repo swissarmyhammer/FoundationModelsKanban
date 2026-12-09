@@ -61,7 +61,7 @@ struct SearchReadinessTests {
         let session = try await host.session(workingDirectory: directory.url, actor: KanbanHostTests.firstActor)
         let keywordHits = try await TaskSearchTests.hits(searchingWith: Self.titleQuery(), on: session)
         embedder.release()
-        let engine = try await host.engine(ofBoardAt: directory.url)
+        let engine = try await host.engine(ofBoardAt: directory.url).engine
         await engine.session.source.search.waitForEmbeddings()
         let embedsBeforeSearch = embedder.startCount
         let hits = try await TaskSearchTests.hits(searchingWith: Self.titleQuery(), on: session)
