@@ -70,12 +70,14 @@ struct NameWithNoMatchTests {
 
     /// The other former names of the schema: the mutations of the trash of a task and of the lists of tasks, of an
     /// undo, of a redo, of the remove of a checklist item, and of the rename of a tag; a field of the update of a task;
-    /// a field of a task; a field of a task list; a root query; and an `input` type. ``oldNamesThatReachField`` has the
-    /// former names that the name matcher of FoundationModelsExtras still reads.
+    /// a field of a task; a field of a task list; a root query; and `id` in place of `ids` in the lists of tasks.
+    /// ``oldInputTypeGivesValidationError()`` has the former `input` type.
     private static let oldMutations = ["removeTasks", "deleteTasks", "undeleteTasks"].map { name in
         OldNameCase(document: "mutation { \(name)\(taskListInput) }", name: name)
     } + ["removeTask", "deleteTask"].map { name in
         OldNameCase(document: "mutation { \(name)\(nodeInput) }", name: name)
+    } + ["trashTasks", "restoreTasks"].map { name in
+        OldNameCase(document: #"mutation { \#(name)(input: { ids: ["x"], id: ["x"] }) { id } }"#, name: "id")
     } + [
         OldNameCase(document: "mutation { undeleteTask\(nodeInput) }", name: "undeleteTask"),
         OldNameCase(document: "mutation { undo(input: {}) { txn } }", name: "undo"),
@@ -92,7 +94,6 @@ struct NameWithNoMatchTests {
         OldNameCase(document: "{ board { tasks { items { deleted } } } }", name: "deleted"),
         OldNameCase(document: "{ board { tasks { totalCount } } }", name: "totalCount"),
         OldNameCase(document: #"{ translateFilter(text: "x") { filter } }"#, name: "translateFilter"),
-        OldNameCase(document: "mutation ($i: UndoInput!) { undoChange(input: $i) { txn } }", name: "UndoInput"),
     ]
 
     /// The parameters of the Rust kanban MCP tool that the schema does not have: each `input` field of a task, and
@@ -150,20 +151,6 @@ struct NameWithNoMatchTests {
         ),
     ]
 
-    /// The former names of the schema that still reach a field, with the field: the name matcher of
-    /// FoundationModelsExtras reads `id` as the singular of `ids` (step 4, the number of the last word). The rules of
-    /// the endpoint have no alias and no verb (divergence.md §49), and no rule comes before this step.
-    static let oldNamesThatReachField = [
-        (
-            document: #"mutation { trashTasks(input: { id: ["x"] }) { id } }"#,
-            from: "id", path: #"["trashTasks","input","id"]"#, to: "ids"
-        ),
-        (
-            document: #"mutation { restoreTasks(input: { id: ["x"] }) { id } }"#,
-            from: "id", path: #"["restoreTasks","input","id"]"#, to: "ids"
-        ),
-    ]
-
     // MARK: - Helpers
 
     /// Runs a test body on the fixture board in a new temporary repo. The repo stays until the body ends.
@@ -191,23 +178,23 @@ struct NameWithNoMatchTests {
     }
 
     /// Runs a document with a name that the schema does not have on the fixture board, and expects one validation error
-    /// that names the name, and a response with no `extensions`: no rewrite and no warning.
+    /// with a correction that names the name and has at most one "Did you mean" sentence, and a response with no
+    /// `extensions`: no warning.
     ///
     /// - Parameters:
     ///   - document: The document.
     ///   - name: The name that the schema does not have, as the document writes it.
-    /// - Returns: The message of the error.
+    /// - Returns: The `extensions.correction` of the error.
     /// - Throws: An error when the fixture cannot be made, or the response does not have exactly one error with a
-    ///   message.
-    private static func validationMessage(of document: String, naming name: String) async throws -> String {
+    ///   correction.
+    private static func validationCorrection(of document: String, naming name: String) async throws -> String {
         try await withFixture { graph in
             let response = try await KanbanGraphTests.execute(document, on: graph)
-            let error = try onlyError(of: response)
-            let message = try #require(error["message"] as? String, "\(response)")
-            #expect(ErrorCoverageTests.code(of: error) == validationCode, "\(response)")
-            #expect(message.contains("\"\(name)\""), "\(response)")
+            let correction = try NameRewriteTests.onlyCorrection(of: response)
+            #expect(correction.contains("\"\(name)\""), "\(response)")
+            #expect(NameRewriteTests.questionCount(in: correction) <= 1, "\(response)")
             #expect(try KanbanGraphTests.object(of: response)["extensions"] == nil, "\(response)")
-            return message
+            return correction
         }
     }
 
@@ -252,11 +239,9 @@ struct NameWithNoMatchTests {
         listing lead: String,
         of names: [String]
     ) throws {
-        let error = try onlyError(of: response)
-        let message = try #require(error["message"] as? String)
-        #expect(message.contains("\"\(written)\""), "\(response)")
-        #expect(ErrorCoverageTests.code(of: error) == "GRAPHQL_VALIDATION_FAILED")
-        let listed = try listedNames(in: message, after: lead)
+        let correction = try NameRewriteTests.onlyCorrection(of: response)
+        #expect(correction.contains("\"\(written)\""), "\(response)")
+        let listed = try listedNames(in: correction, after: lead)
         #expect(listed.count == names.count, "\(response)")
         #expect(Set(listed) == Set(names), "\(response)")
     }
@@ -280,18 +265,18 @@ struct NameWithNoMatchTests {
 
     @Test("An old name gives a GraphQL validation error, with no rewrite and no warning", arguments: oldNameCases)
     func oldNameGivesValidationError(old: OldNameCase) async throws {
-        _ = try await Self.validationMessage(of: old.document, naming: old.name)
+        _ = try await Self.validationCorrection(of: old.document, naming: old.name)
     }
 
-    @Test(
-        "A former name that a general rule of Extras reads reaches its field, and the response gives the rewrite",
-        arguments: oldNamesThatReachField
-    )
-    func oldNameOfExtrasGivesRewrite(document: String, from: String, path: String, to: String) async throws {
+    /// A type name is not a field, an argument, or an `input` field, so the error of the GraphQL engine has no
+    /// correction: its message names the type and the near types.
+    @Test("The former input type UndoInput gives a GraphQL validation error that names it")
+    func oldInputTypeGivesValidationError() async throws {
         try await Self.withFixture { graph in
-            let response = try await KanbanGraphTests.execute(document, on: graph)
-            let rewrite = #"{"from":"\#(from)","path":\#(path),"to":"\#(to)"}"#
-            #expect(response.hasSuffix(#","extensions":{"rewrites":[\#(rewrite)]}}"#), "\(response)")
+            let document = "mutation ($i: UndoInput!) { undoChange(input: $i) { txn } }"
+            let error = try Self.onlyError(of: try await KanbanGraphTests.execute(document, on: graph))
+            #expect(ErrorCoverageTests.code(of: error) == Self.validationCode)
+            #expect((error["message"] as? String)?.contains(#""UndoInput""#) == true, "\(error)")
         }
     }
 
@@ -302,8 +287,8 @@ struct NameWithNoMatchTests {
         arguments: wrongNameCases
     )
     func wrongNameGivesValidationErrorWithRealName(wrong: WrongNameCase) async throws {
-        let message = try await Self.validationMessage(of: wrong.document, naming: wrong.name)
-        #expect(try Self.listedNames(in: message, after: wrong.lead).contains(wrong.real), "\(message)")
+        let correction = try await Self.validationCorrection(of: wrong.document, naming: wrong.name)
+        #expect(try Self.listedNames(in: correction, after: wrong.lead).contains(wrong.real), "\(correction)")
     }
 
     // MARK: - No match

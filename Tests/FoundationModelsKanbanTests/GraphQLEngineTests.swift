@@ -169,6 +169,6 @@ struct GraphQLEngineTests {
             to: #"mutation { patch(input: { node: "tag/bug", type: Tag }) }"#,
             context: Self.makeContext()
         )
-        #expect(response.contains(#"Cannot query field \"patch\" on type \"Mutation\"."#))
+        #expect(response.contains(#"Mutation has no field \"patch\"."#), "\(response)")
     }
 }

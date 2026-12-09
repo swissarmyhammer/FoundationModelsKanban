@@ -429,7 +429,9 @@ struct KanbanHostTests {
         #expect(host.watchedFolders.count == boards.count + places.count + 1)
         #expect(events.runningCount == 1)
         await host.close()
-        #expect(events.runningCount == 0)
+        // FolderWatch ends an old stream on its teardown queue, after the close returns (FolderWatch 1a44470), so the
+        // test waits for the count of the running streams to reach 0.
+        try await EventLogTests.waitUntil { events.runningCount == 0 }
     }
 
     @Test("The first scan starts the file watchers of all its scan places with one start of the FSEvents stream")

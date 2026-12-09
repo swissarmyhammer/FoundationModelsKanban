@@ -1663,7 +1663,7 @@ The fields of moveTasks. Give at most one of ordinal, before, and after.
 """
 input MoveTasksInput {
   """
-  The tasks: a list of full URIs or short forms, or one of them. A JSON array in one string is also a list. The result gives each task one time, in the order of the list. When a ref names no task, the call writes nothing, and the error names each such ref.
+  The tasks: a list of full URIs or short forms, or one of them. The result gives each task one time, in the order of the list. When a ref names no task, the call writes nothing, and the error names each such ref.
   """
   id: [ID!]!
 
@@ -1691,7 +1691,7 @@ input MoveTasksInput {
 """The tasks of trashTasks."""
 input TrashTasksInput {
   """
-  The tasks: a list of full URIs or short forms, or one of them. A JSON array in one string is also a list. The result gives each task one time, in the order of the list. When a ref names no task, the call writes nothing, and the error names each such ref.
+  The tasks: a list of full URIs or short forms, or one of them. The result gives each task one time, in the order of the list. When a ref names no task, the call writes nothing, and the error names each such ref.
   """
   ids: [ID!]!
 }
@@ -1699,7 +1699,7 @@ input TrashTasksInput {
 """The tasks of restoreTasks."""
 input RestoreTasksInput {
   """
-  The tasks: a list of full URIs or short forms, or one of them. A JSON array in one string is also a list. The result gives each task one time, in the order of the list. When a ref names no task, the call writes nothing, and the error names each such ref.
+  The tasks: a list of full URIs or short forms, or one of them. The result gives each task one time, in the order of the list. When a ref names no task, the call writes nothing, and the error names each such ref.
   """
   ids: [ID!]!
 }

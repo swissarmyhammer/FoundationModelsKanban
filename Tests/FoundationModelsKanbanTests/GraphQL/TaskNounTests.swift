@@ -122,7 +122,6 @@ struct TaskNounTests {
         let table = KanbanNoun.task
         #expect(table.singular == "task")
         #expect(table.plural == "tasks")
-        #expect(table.rootFields["Query"]?["diagnostics"] == nil)
         #expect(table.verbs["complete"] == nil)
         #expect(table.parameters["title"] == nil)
     }

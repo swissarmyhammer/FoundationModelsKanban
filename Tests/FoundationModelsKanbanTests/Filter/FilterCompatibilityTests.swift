@@ -200,7 +200,7 @@ struct FilterCompatibilityTests {
     @Test("A task list has no scoping argument", arguments: removedArguments)
     func removedArgumentIsUnknown(argument: String) async throws {
         let response = try await fixture.respond(to: "{ board { tasks(\(argument)) { nextCursor } } }")
-        #expect(response.contains("does not have argument"))
+        #expect(response.contains("Board.tasks has no argument"), "\(response)")
         #expect(!response.contains(#""nextCursor""#))
     }
 

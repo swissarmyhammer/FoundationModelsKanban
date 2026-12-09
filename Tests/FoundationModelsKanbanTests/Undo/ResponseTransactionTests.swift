@@ -55,8 +55,10 @@ struct ResponseTransactionTests {
                     of: task,
                     with: TaskOperationTests.moveInput(to: TaskOperationTests.newColumnSlug)
                 )
-            case .trashTask, .trashTasks:
+            case .trashTask:
                 TaskOperationTests.taskField(rawValue, of: task)
+            case .trashTasks:
+                #"\#(rawValue)(input: { ids: ["\#(AddUpdateTaskTests.sigilRef(of: task))"] }) { id }"#
             }
         }
     }

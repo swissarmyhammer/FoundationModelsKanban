@@ -354,11 +354,11 @@ struct CheckLinksTests {
         #expect(result.checks == [expected], "\(result.response)")
     }
 
-    @Test("checkLinks(board:) with the name of a related repo lists the assignee URI of its task as ASSIGNEE")
+    @Test("checkLinks(boards:) with the name of a related repo lists the assignee URI of its task as ASSIGNEE")
     func remoteAssigneeIsAssigneeLink() async throws {
         let transfer = try await CrossRepoTransferTests.makeAssignedTransfer(MutationName.moveTask)
         let app = try GitGraphFixture.makeGraph(at: transfer.repos.app)
-        let result = try await Self.checks(with: #"(board: "\#(BoardLocatorTests.libName)")"#, on: app)
+        let result = try await Self.checks(with: #"(boards: ["\#(BoardLocatorTests.libName)"])"#, on: app)
         await app.close()
         let expected = Check(
             board: try CrossRepoWriteTests.libKey(),

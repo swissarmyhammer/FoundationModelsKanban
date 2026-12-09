@@ -333,13 +333,14 @@ struct EmptyTrashTests {
         #expect(error == .notInTrash(references: [live]))
     }
 
-    @Test("id is an alias of ids in the input of emptyTrash")
-    func idReachesIds() async throws {
+    @Test("id in place of ids in the input of emptyTrash fails, and the correction asks for ids")
+    func idFailsWithCorrection() async throws {
         let directory = try TemporaryDirectory()
         let fixture = try await Self.trashedFixture(in: directory)
         let field = Self.emptyTrashField(naming: [AddUpdateTaskTests.sigilRef(of: fixture.task)], key: "id")
-        let response = try await CommentTests.run(field, on: fixture.graph)
-        #expect(response.contains(#"{"from":"id","path":["emptyTrash","input","id"],"to":"ids"}"#), "\(response)")
+        let response = try await KanbanGraphTests.execute(AddUpdateTaskTests.mutation(of: field), on: fixture.graph)
+        let correction = try NameRewriteTests.onlyCorrection(of: response)
+        #expect(correction.contains(#"Did you mean "ids"?"#), "\(correction)")
     }
 
     @Test("emptyTrash with the key of the board in board empties the Trash of that board")

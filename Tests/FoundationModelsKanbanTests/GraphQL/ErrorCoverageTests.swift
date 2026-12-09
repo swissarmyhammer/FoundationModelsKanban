@@ -18,11 +18,8 @@ struct ErrorCoverageTests {
     /// A document with a syntax error: the selection set of the operation does not close.
     static let syntaxErrorDocument = "{ board { name }"
 
-    /// A document with a field that `Board` does not have. The rewrite matches no name, so validation fails.
+    /// A document with a field that `Board` does not have, so validation fails.
     static let unknownFieldDocument = "{ board { nmae } }"
-
-    /// A document with a name that the rewrite matches to two names of `Board`: `task` and `tasks`.
-    static let tieDocument = "{ board { taskz } }"
 
     /// The key of the code in the extensions object of a GraphQL error.
     static let codeKey = "code"
@@ -303,11 +300,6 @@ struct ErrorCoverageTests {
     @Test("A document with an unknown field gives one error with GRAPHQL_VALIDATION_FAILED")
     func validationFailed() async throws {
         try await Self.expectRequestFailure(of: Self.unknownFieldDocument, coded: "GRAPHQL_VALIDATION_FAILED")
-    }
-
-    @Test("A name that ties in the rewrite gives one error with AMBIGUOUS_NAME")
-    func ambiguousName() async throws {
-        try await Self.expectRequestFailure(of: Self.tieDocument, coded: "AMBIGUOUS_NAME")
     }
 
     @Test("A resolver error that is not a CodedError gives INTERNAL, with the message of the engine")

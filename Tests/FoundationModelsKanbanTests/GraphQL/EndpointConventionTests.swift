@@ -6,48 +6,14 @@ import Testing
 @testable import FoundationModelsKanban
 
 /// Tests the `kanban` endpoint against the test kit of the GraphQL toolkit (EXTRAS-9 rule 11): the SDL is the SDL of
-/// the golden file, each part of the schema has a description, and the endpoint passes the conformance check with a
-/// mutation alias probe and a subscription alias probe. The endpoint is strict (divergence.md §49), so each probe is a
-/// name that a step of the name matcher of FoundationModelsExtras changes with no rule: a different word order, and a
-/// different case. The test that the tool gives the endpoint is ``KanbanEndpointTests/toolGivesEndpoint()``.
+/// the golden file, each part of the schema has a description, and the endpoint passes the conformance check. GraphQL
+/// is strict (divergence.md §49), so the check has no alias probe. The test that the tool gives the endpoint is
+/// ``KanbanEndpointTests/toolGivesEndpoint()``.
 @Suite("Kanban endpoint: the conventions of the GraphQL toolkit", .watcherBudget)
 struct EndpointConventionTests {
     /// The golden file of the SDL of the endpoint, relative to the repository root. It is outside the test target, so
     /// the package needs no resource rule for it.
     static let goldenPath = "Tests/Fixtures/kanban.graphql"
-
-    /// The alias of the probe: the canonical mutation `addTask` in a different word order.
-    static let probeAlias = "taskAdd"
-
-    /// The canonical name that the rewrite of the probe gives.
-    static let probeCanonicalName = "addTask"
-
-    /// The alias probe of the conformance check: a mutation that names `addTask` as `taskAdd`.
-    static let mutationProbe = GraphQLAliasProbe(
-        query: #"mutation { \#(probeAlias)(input: { title: "\#(KanbanGraphTests.laterTitle)" }) { id } }"#,
-        from: probeAlias,
-        to: probeCanonicalName
-    )
-
-    /// The alias of the subscription probe: the canonical subscription `changes` in a different case.
-    static let changesAlias = "Changes"
-
-    /// The canonical name that the rewrite of the subscription probe gives.
-    static let changesCanonicalName = "changes"
-
-    /// The alias probe of the subscription: `changes` as `Changes`, after the cursor of a read.
-    ///
-    /// - Parameter cursor: The cursor of the root `cursor` query.
-    /// - Returns: The probe.
-    static func changesProbe(after cursor: String) -> GraphQLAliasProbe {
-        GraphQLAliasProbe(
-            query: "subscription($after: String) { \(changesAlias)(after: $after) { cursor } }",
-            variables: ["after": .string(cursor)],
-            from: changesAlias,
-            to: changesCanonicalName,
-            kind: .subscription
-        )
-    }
 
     /// The board ref of the errors that name a board.
     static let boardReference = BoardLocatorTests.libName
@@ -83,20 +49,10 @@ struct EndpointConventionTests {
         ChecklistItemAddition.sameTextWarningCode,
     ]
 
-    /// The code of the warning of the toolkit when it reads a raw line break in a quoted string as `\n`. The toolkit
-    /// does not make its own constant public, so this test names the code.
-    static let rawNewlineWarningCode = "RAW_NEWLINE_IN_STRING"
-
     /// Each code of the toolkit that the endpoint can give: `RESYNC_REQUIRED` ends a `changes` subscription that
-    /// cannot resume after its cursor. The rewrite of a document gives a warning when it takes out the definition of
-    /// a variable that the operation never reads, when it changes the type of a variable between `String` and `ID`,
-    /// and when it reads a raw line break in a quoted string as `\n` (divergence.md §14).
-    static let toolkitCodes = [
-        GraphQLToolkitError.resyncRequired(reason: "").code,
-        DocumentRewriter.unreadVariableWarningCode,
-        DocumentRewriter.coercedVariableTypeWarningCode,
-        rawNewlineWarningCode,
-    ]
+    /// cannot resume after its cursor. The toolkit does not change a document, so it gives no warning of its own
+    /// (divergence.md §49).
+    static let toolkitCodes = [GraphQLToolkitError.resyncRequired(reason: "").code]
 
     /// Each error code and each warning code that the endpoint can give, for rule 8, with no repeat.
     static var codes: [String] {
@@ -113,15 +69,8 @@ struct EndpointConventionTests {
         let directory = try TemporaryDirectory()
         _ = try KanbanGraphTests.writeFixture(inRepoAt: directory.url)
         let graph = try KanbanGraphTests.makeGraph(at: directory.url)
-        let read = try await KanbanGraphTests.execute("{ cursor }", on: graph)
-        let cursor = try #require(KanbanGraphTests.data(of: read)["cursor"] as? String, "\(read)")
         let problems = await GraphQLEndpointConformance.problems(
-            of: graph,
-            scope: .sessionFolder,
-            probes: [mutationProbe, changesProbe(after: cursor)],
-            codes: codes,
-            exceptions: []
-        )
+            of: graph, scope: .sessionFolder, codes: codes, exceptions: [])
         await graph.close()
         return problems
     }
@@ -140,7 +89,7 @@ struct EndpointConventionTests {
         #expect(undescribed == [])
     }
 
-    @Test("The endpoint passes the conformance check with the alias probes taskAdd and Changes, no exception")
+    @Test("The endpoint passes the conformance check with no exception")
     func endpointConforms() async throws {
         let problems = try await Self.conformanceProblems()
         #expect(problems == [])

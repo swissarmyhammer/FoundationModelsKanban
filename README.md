@@ -151,17 +151,18 @@ The response of a call that writes gives the ULID of its transaction in
 nothing, for example a query or a refused mutation, gives no `txn`.
 
 Each field, argument, and `input` field has one name. Use the names of the
-schema. A name that the schema does not have, for example `description` for
-`body`, `labels` for `tags`, `status` for `column`, or `createBoard` for
-`initBoard`, fails the validation with `GRAPHQL_VALIDATION_FAILED`, and the
-document does not run. The `message` names the wrong name. When a real name is
-near in spelling, the message asks "Did you mean …?" with it. The message then
-lists all the names of that position, for example
-`The fields of Task are: id, body, …`. The error has no `extensions.correction`
-yet. Some steps of the name matcher of FoundationModelsExtras still change a
-name before the validation, for example a name in a different case or style
-(`Title` for `title`), and `id` for `ids` in `trashTasks`. Then the response
-gives the change in `extensions.rewrites`. See divergence.md §49.
+schema. A name that the schema does not have fails the validation with
+`GRAPHQL_VALIDATION_FAILED`, and the document does not run. This is true for a
+name in a different case or style (`Title`), number (`addTasks`), or word
+order (`taskAdd`), for a close spelling (`titl`), and for a different word,
+for example `description` for `body`, `labels` for `tags`, `status` for
+`column`, or `createBoard` for `initBoard`. The `message` of the error is for a
+person. Its `extensions.correction` is for a model: it names the wrong name,
+asks one "Did you mean …?" when a real name is near in spelling, and then lists
+all the names of that position, for example
+`Task has no field "titl". Did you mean "title"? The fields of Task are: id, body, …`.
+A JSON array in one string for a list field is one item, not a list. See
+divergence.md §49.
 
 The mutation also made the board with its default columns. This query reads
 them:

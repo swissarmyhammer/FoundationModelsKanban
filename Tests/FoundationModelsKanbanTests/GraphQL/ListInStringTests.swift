@@ -74,9 +74,9 @@ enum ListInStringForm: String, CaseIterable, Sendable {
     case listVariable
 }
 
-/// Tests that a JSON array of strings that the caller sends as one string for a list field gives the items of the
-/// array, as Rust does (divergence.md Q13, N6). Each test runs on the fixture board of ``KanbanGraphTests`` in a
-/// temporary repo.
+/// Tests that a JSON array of strings that the caller sends as one string for a list field is one item, not the items
+/// of the array: GraphQL is strict, and FoundationModelsExtras does not split the string (divergence.md §49, where Q13
+/// and N6 are no longer correct). Each test runs on the fixture board of ``KanbanGraphTests`` in a temporary repo.
 @Suite("A JSON array sent as a string for a list field", .watcherBudget)
 struct ListInStringTests {
     /// The tag names of the JSON array of the tag tests.
@@ -200,19 +200,28 @@ struct ListInStringTests {
 
     // MARK: - addTask
 
+    @Test("addTask with a JSON array in a string for tags gives one tag with the whole text",
+          arguments: ListInStringForm.allCases)
+    func addTaskKeepsJSONArrayAsOneTag(form: ListInStringForm) async throws {
+        try await Self.withFixture { graph, _ in
+            let text = try Self.jsonArray(of: Self.tagNames)
+            let response = try await Self.addTask(withString: text, in: .tags, as: form, on: graph)
+            #expect(try Self.values(in: response, of: "addTask", field: "tags", key: "name") == [text], "\(response)")
+        }
+    }
+
     @Test(
-        "addTask with a JSON array in a string for a list field gives the items of the array",
-        arguments: ListInStringField.allCases,
+        "addTask with a JSON array in a string for assignees or dependsOn names the whole text in its error",
+        arguments: [ListInStringField.assignees, .dependsOn],
         ListInStringForm.allCases
     )
-    func addTaskSplitsJSONArray(field: ListInStringField, form: ListInStringForm) async throws {
+    func addTaskNamesJSONArrayAsOneRef(field: ListInStringField, form: ListInStringForm) async throws {
         try await Self.withFixture { graph, task in
-            let (items, expected) = try await field.prepare(on: graph, task: task)
+            let (items, _) = try await field.prepare(on: graph, task: task)
             let text = try Self.jsonArray(of: items)
             let response = try await Self.addTask(withString: text, in: field, as: form, on: graph)
-            #expect(try KanbanGraphTests.object(of: response)["errors"] == nil, "\(response)")
-            let values = try Self.values(in: response, of: "addTask", field: field.rawValue, key: field.resultKey)
-            #expect(values == expected, "\(response)")
+            let message = try #require(NameRewriteTests.errors(of: response).first?["message"] as? String)
+            #expect(message.contains(text), "\(response)")
         }
     }
 
@@ -237,18 +246,19 @@ struct ListInStringTests {
 
     // MARK: - tagTask and untagTask
 
-    @Test("tagTask with a JSON array in a string for tags adds each tag", arguments: ListInStringForm.allCases)
-    func tagTaskSplitsJSONArray(form: ListInStringForm) async throws {
+    @Test("tagTask with a JSON array in a string for tags adds one tag with the whole text",
+          arguments: ListInStringForm.allCases)
+    func tagTaskKeepsJSONArrayAsOneTag(form: ListInStringForm) async throws {
         try await Self.withFixture { graph, task in
             let tags = try Self.jsonArray(of: Self.tagNames)
             let response = try await Self.run("tagTask", withTags: tags, as: form, onTask: task, on: graph)
             let values = try Self.values(in: response, of: "tagTask", field: "tags", key: "name")
-            #expect(values == Self.tagNames, "\(response)")
+            #expect(values == [tags], "\(response)")
         }
     }
 
-    @Test("untagTask with a JSON array in a string for tags removes each tag", arguments: ListInStringForm.allCases)
-    func untagTaskSplitsJSONArray(form: ListInStringForm) async throws {
+    @Test("untagTask with a JSON array in a string for tags removes no tag", arguments: ListInStringForm.allCases)
+    func untagTaskKeepsJSONArrayAsOneTag(form: ListInStringForm) async throws {
         try await Self.withFixture { graph, task in
             let all = try Self.jsonArray(of: Self.tagNames + [Self.keptTag])
             let setup = #"tagTask(input: { id: "\#(AddUpdateTaskTests.sigilRef(of: task))", tags: \#(all) }) { id }"#
@@ -256,7 +266,7 @@ struct ListInStringTests {
             let tags = try Self.jsonArray(of: Self.tagNames)
             let response = try await Self.run("untagTask", withTags: tags, as: form, onTask: task, on: graph)
             let values = try Self.values(in: response, of: "untagTask", field: "tags", key: "name")
-            #expect(values == [Self.keptTag], "\(response)")
+            #expect(values == (Self.tagNames + [Self.keptTag]).sorted(), "\(response)")
         }
     }
 }

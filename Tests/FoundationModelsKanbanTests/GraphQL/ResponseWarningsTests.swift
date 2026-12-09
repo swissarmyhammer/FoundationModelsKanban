@@ -116,17 +116,6 @@ struct ResponseWarningsTests {
         #expect(try KanbanGraphTests.object(of: response)["extensions"] == nil)
     }
 
-    @Test("A call with a rewrite and no warning has extensions.rewrites and no extensions.warnings")
-    func rewriteWithoutWarningGivesNoWarningsKey() async throws {
-        let response = try await QueryFixture().respond(
-            to: "{ board { Name } }",
-            extendedWith: Self.addWarnField
-        )
-        let extensions = try #require(KanbanGraphTests.object(of: response)["extensions"] as? [String: Any])
-        #expect(extensions["rewrites"] != nil)
-        #expect(extensions["warnings"] == nil)
-    }
-
     @Test("Two calls of one engine at the same time each get only their own warning")
     func concurrentCallsOfEngineKeepTheirWarnings() async throws {
         let directory = try TemporaryDirectory()

@@ -188,16 +188,16 @@ struct TaskListMutationTests {
         #expect(try await TaskOperationTests.listedTasks(on: tasks.graph) == [tasks.first, tasks.second, tasks.third])
     }
 
-    @Test("trashTasks takes a JSON array of refs in one string")
-    func removeTasksSplitsJSONArrayInString() async throws {
+    @Test("trashTasks reads a JSON array of refs in one string as one ref, gives NOT_FOUND, and writes nothing")
+    func removeTasksKeepsJSONArrayInStringAsOneRef() async throws {
         let tasks = try await TaskOperationTests.threeTasks(in: try TemporaryDirectory())
         let refs = [tasks.first, tasks.second].map(AddUpdateTaskTests.sigilRef(of:))
         let array = String(decoding: try JSONEncoder().encode(refs), as: UTF8.self)
         let text = try KanbanGraphTests.jsonLiteral(of: array)
         let delete = #"trashTasks(input: { ids: \#(text) }) \#(AddUpdateTaskTests.idSelection)"#
         let response = try await KanbanGraphTests.runWithoutTransaction(delete, on: tasks.graph)
-        #expect(response == Self.response(of: "trashTasks", giving: [tasks.first, tasks.second]))
-        #expect(try await TaskOperationTests.listedTasks(on: tasks.graph) == [tasks.third])
+        #expect(try NameRewriteTests.errorCodes(of: response) == ["NOT_FOUND"], "\(response)")
+        #expect(try await TaskOperationTests.listedTasks(on: tasks.graph) == [tasks.first, tasks.second, tasks.third])
     }
 
     @Test("trashTasks with an empty list writes nothing and gives an empty list")

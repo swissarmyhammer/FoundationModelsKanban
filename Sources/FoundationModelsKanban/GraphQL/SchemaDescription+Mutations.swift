@@ -631,9 +631,8 @@ extension SchemaDescription {
 
     /// The `id` field of the `input` type of a list mutation of tasks (divergence.md §20).
     static let taskListReference = """
-        The tasks: a list of full URIs or short forms, or one of them. A JSON array in one string is also a list. The \
-        result gives each task one time, in the order of the list. When a ref names no task, the call writes nothing, \
-        and the error names each such ref.
+        The tasks: a list of full URIs or short forms, or one of them. The result gives each task one time, in the \
+        order of the list. When a ref names no task, the call writes nothing, and the error names each such ref.
         """
 
     /// Gives the description of the `input` type of a list mutation of tasks that names only the tasks.
