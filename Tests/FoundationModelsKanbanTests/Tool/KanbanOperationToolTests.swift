@@ -97,22 +97,14 @@ struct KanbanOperationToolTests {
     /// The problems of the column `.trash` of the catalog contract that later steps of the Trash correct, each with
     /// its reason (card ^36r4bnk). The test fails when one of them goes away, so that the list then gets shorter.
     ///
-    /// - `trashID` of `restore task`: no `trashID` parameter will come, for the reason of the stated omission of the
-    ///   input field of `restoreTask` (``noTrashIDReason``). A stated omission covers an input field only, so the
-    ///   parameter of the tool stays here until the tool goes (card ^66wzwkh).
     /// - `uncovered`: the board has no layers, so no lower copy of a task can show after a trash. The field waits for
     ///   a decision of the coordinator.
     /// - `empty trash`: the tool gets no new operation until the coordinator decides (hold of 2026-12-08). The
     ///   operation is kept on the branch `lane/T2-tool`. A model empties the Trash with `emptyTrash` in `run kanban`.
     static let pendingTrashProblems = [
         "The item type Task has no field uncovered.",
-        "The operation restore task has no parameter trashID.",
         "The tool has no operation empty trash.",
     ]
-
-    /// The reason why `restoreTask` has no input field `trashID` (decision of the coordinator, 2026-12-08). `trashID`
-    /// of `Task` is an output field only.
-    static let noTrashIDReason = "A node has one copy in the Trash, so a trash id selects nothing."
 
     /// The `op` choices that a model sees (`ModelOperationName` of Extras): the noun of the tool is `kanban`, so only
     /// `run kanban` drops its noun, and each operation of the noun `task` keeps it.
@@ -127,22 +119,18 @@ struct KanbanOperationToolTests {
         let tool = try await Self.makeTool(in: directory)
         let problems = await GraphQLCatalogConformance.problems(
             tool: tool.operationTool, endpoint: tool.graph, rules: .kanban, noun: KanbanNoun.task,
-            columns: [.search, .trash], hostMakesKey: true,
-            omittedInputs: [
-                GraphQLCatalogOmittedInput(field: "restoreTask", input: "trashID", reason: Self.noTrashIDReason)
-            ])
+            columns: [.search, .trash], hostMakesKey: true)
         await tool.graph.close()
         #expect(problems == Self.pendingTrashProblems)
     }
 
-    @Test("The group kanban and the tool pass the group check of the noun task, with the stated omission of trashID")
+    @Test("The group kanban and the tool pass the group check of the noun task, whose task keeps its id in the Trash")
     func groupConforms() async throws {
         let directory = try TemporaryDirectory()
         let tool = try await Self.makeTool(in: directory)
         let problems = await GraphQLCatalogGroupConformance.problems(
             group: tool.graph.catalogGroup, tool: tool, noun: KanbanNoun.task, columns: KanbanGraph.catalogColumns,
-            hostMakesKey: true,
-            omittedInputs: [GraphQLCatalogOmittedInput(field: "restore", input: "trashID", reason: Self.noTrashIDReason)])
+            hostMakesKey: true)
         await tool.graph.close()
         #expect(problems == [])
     }
@@ -192,7 +180,7 @@ struct KanbanOperationToolTests {
         #expect(descriptor.isReadOnly == (facts == [.read]))
     }
 
-    @Test("The function runKanban takes the shared GraphQL arguments, so its variables can be an object")
+    @Test("The function run (the operation run kanban) takes the shared GraphQL arguments, so its variables can be an object")
     func runKanbanTakesSharedArguments() throws {
         let descriptor = try #require(try KanbanOperationTool.descriptorsForCheck().first { $0.opString == "run kanban" })
         #expect(descriptor.parameters == GraphQLArguments.parameterDescriptors)
@@ -342,12 +330,33 @@ struct KanbanOperationToolTests {
         #expect(warnings.compactMap { $0["code"] as? String }.contains(RefResolver.sharedTitleSlugWarningCode))
     }
 
-    @Test("The text of an error of the tool names the warnings of the same call")
+    @Test("The text of an error of the tool is its tool answer, then the warnings of the same call")
     func errorNamesWarnings() {
         let error = KanbanToolError(
             code: "BOARD_UNREADABLE", message: "The board cannot be read now.",
             warnings: [["code": "BOARD_UNREADABLE", "message": "The log of the board is broken."]])
-        #expect(error.description == "BOARD_UNREADABLE: The board cannot be read now.\nWarning BOARD_UNREADABLE: The log of the board is broken.")
+        #expect(
+            error.description
+                == #"{"code":"BOARD_UNREADABLE","message":"The board cannot be read now."}"#
+                + "\nWarning BOARD_UNREADABLE: The log of the board is broken.")
+    }
+
+    @Test("The text of an error with a correction is the tool answer of the toolkit, with the correction")
+    func errorTextIsToolAnswer() {
+        let page = PageError.pageSizeBelowOne
+        let error = KanbanToolError(code: page.code, message: page.message, correction: page.correction)
+        #expect(error.description == page.toolAnswer)
+    }
+
+    @Test("A page error of an operation gives the correction of the endpoint, for the model")
+    func pageErrorKeepsCorrection() async throws {
+        let directory = try TemporaryDirectory()
+        let tool = try await Self.makeTool(in: directory)
+        let error = await #expect(throws: KanbanToolError.self) {
+            _ = try await Self.answer(#"{"op": "list tasks", "limit": 0}"#, of: tool)
+        }
+        await tool.graph.close()
+        #expect(error?.correction == PageError.pageSizeBelowOne.correction)
     }
 
     @Test("The warnings of a call reach the answer of the tool")

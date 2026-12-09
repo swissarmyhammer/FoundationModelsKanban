@@ -261,7 +261,7 @@ struct TaskPageTests {
         #expect(tasks[GraphQLPage.totalField] as? Int == Self.addedTitles.count)
     }
 
-    @Test("searchTasks gives one row of the unified search for each item, in the same order, with the noun tasks")
+    @Test("searchTasks gives one row of the unified search for each item, in the same order, with the noun task")
     func searchRows() async throws {
         let directory = try TemporaryDirectory()
         let graph = try await Self.makeGraph(in: directory)
@@ -273,7 +273,7 @@ struct TaskPageTests {
         let rows = try #require(page["rows"] as? [[String: Any]], "\(response)")
         let itemIDs = items.compactMap { item in (item["task"] as? [String: Any])?["id"] as? String }
         try #require(!itemIDs.isEmpty, "\(response)")
-        #expect(rows.map { row in [row["id"] as? String, row["noun"] as? String] } == itemIDs.map { id in [id, "tasks"] })
+        #expect(rows.map { row in [row["id"] as? String, row["noun"] as? String] } == itemIDs.map { id in [id, "task"] })
     }
 
     @Test("searchTasks gives in total the count of the tasks that match, on a page of fewer tasks")
@@ -340,6 +340,14 @@ struct TaskPageTests {
             #expect(KanbanError.page(error).code == error.code)
             #expect(KanbanError.page(error).message == error.message)
         }
+    }
+
+    @Test(
+        "A page error gives the correction of the toolkit, for the model",
+        arguments: [PageError.pageSizeBelowOne, .invalidCursor]
+    )
+    func pageErrorCorrection(error: PageError) {
+        #expect(KanbanError.page(error).correction == error.correction)
     }
 
     // MARK: - Small pages

@@ -363,7 +363,7 @@ struct KanbanErrorTests {
 
     @Test("INVALID_QUERY gives the message of the registry, with the place of the problem")
     func invalidQueryMessage() {
-        #expect(Self.queryError.message == "A term is missing at '&&'. The place in the query is 5..7.")
+        #expect(Self.queryError.message == #"A term is missing at "&&". The place in the query is 5..7."#)
     }
 
     @Test("INVALID_TAG_NAME tells what a tag name must hold")
@@ -592,10 +592,10 @@ struct KanbanErrorTests {
         )
     }
 
-    @Test("SUBSCRIPTION_NOT_IN_TOOL with the kanban hint tells the agent to use the history")
-    func subscriptionNotInToolMessage() {
+    @Test("SUBSCRIPTION_NOT_IN_TOOL with the kanban hint tells the agent in its correction to use the history")
+    func subscriptionNotInToolCorrection() {
         #expect(
-            GraphQLToolkitError.subscriptionNotInTool(hint: KanbanTool.subscriptionHint).message
+            GraphQLToolkitError.subscriptionNotInTool(hint: KanbanTool.subscriptionHint).correction
                 == "The tool does not run a subscription. Use board { history(since: <txn>) } "
                 + "to get the changes after a known transaction."
         )

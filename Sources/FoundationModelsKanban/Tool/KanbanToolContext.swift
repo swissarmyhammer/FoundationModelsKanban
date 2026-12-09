@@ -27,8 +27,8 @@ public struct KanbanToolContext: Sendable {
     ///   - document: The GraphQL document.
     ///   - variables: The values of its variables.
     /// - Returns: The `data` object of the response, and the `extensions.warnings` of the response.
-    /// - Throws: ``KanbanToolError`` with the code and the message of the first error of the response, or for a
-    ///   response that is not a JSON object.
+    /// - Throws: ``KanbanToolError`` with the code, the message, and the correction of the first error of the
+    ///   response, or for a response that is not a JSON object.
     func response(of document: String, variables: [String: KanbanToolValue] = [:]) async throws
         -> (data: [String: Any], warnings: [Any])
     {
@@ -40,9 +40,12 @@ public struct KanbanToolContext: Sendable {
         }
         let warnings = (object["extensions"] as? [String: Any])?[Self.warningsKey] as? [Any] ?? []
         if let error = (object["errors"] as? [[String: Any]])?.first {
-            let code = (error["extensions"] as? [String: Any])?["code"] as? String ?? KanbanToolError.unknownCode
+            let extensions = error["extensions"] as? [String: Any]
+            let code = extensions?["code"] as? String ?? KanbanToolError.unknownCode
             // A warning of the same call often tells the cause of the error, for example BOARD_UNREADABLE.
-            throw KanbanToolError(code: code, message: error["message"] as? String ?? "", warnings: warnings)
+            throw KanbanToolError(
+                code: code, message: error["message"] as? String ?? "",
+                correction: extensions?[KanbanToolError.correctionKey] as? String, warnings: warnings)
         }
         return (object["data"] as? [String: Any] ?? [:], warnings)
     }
@@ -175,16 +178,23 @@ public struct KanbanToolContext: Sendable {
     }
 }
 
-/// An error of an operation of ``KanbanOperationTool``: the code and the message of the endpoint.
+/// An error of an operation of ``KanbanOperationTool``: the code, the message, and the correction of the endpoint.
 public struct KanbanToolError: CodedError, CustomStringConvertible, Equatable {
     /// The code of an error of the response that has no code.
     static let unknownCode = "INTERNAL"
 
+    /// The key of the correction in the `extensions` of an error of the endpoint.
+    static let correctionKey = "correction"
+
     /// The code of the error, for example `NOT_FOUND`.
     public let code: String
 
-    /// What is wrong, and how to correct the call.
+    /// The message of the endpoint: the text for a person when ``correction`` is not `nil`, else what is wrong and
+    /// how to correct the call.
     public let message: String
+
+    /// The text for a model (`extensions.correction` of the endpoint), or `nil` when the error has one text.
+    public let correction: String?
 
     /// The texts of the warnings of the same call, each as `CODE: message`. A warning often tells the cause of the
     /// error, for example `BOARD_UNREADABLE`.
@@ -195,10 +205,12 @@ public struct KanbanToolError: CodedError, CustomStringConvertible, Equatable {
     /// - Parameters:
     ///   - code: The code.
     ///   - message: The message.
+    ///   - correction: The correction, or `nil` for an error with one text.
     ///   - warnings: The `extensions.warnings` of the response, as JSON objects with `code` and `message`.
-    init(code: String, message: String, warnings: [Any] = []) {
+    init(code: String, message: String, correction: String? = nil, warnings: [Any] = []) {
         self.code = code
         self.message = message
+        self.correction = correction
         self.warnings = warnings.compactMap { warning in
             guard let warning = warning as? [String: Any], let code = warning["code"] as? String else {
                 return nil
@@ -207,10 +219,10 @@ public struct KanbanToolError: CodedError, CustomStringConvertible, Equatable {
         }
     }
 
-    /// The text of the error for the model: the code, then the message, as each tool of the family gives it, then the
-    /// warnings of the call.
+    /// The text of the error for the model: the one tool render of Extras (`CodedError.toolAnswer`, a JSON object with
+    /// `code`, `message` and, when there is one, `correction`), then each warning of the call on its own line.
     public var description: String {
-        (["\(code): \(message)"] + warnings.map { warning in "Warning \(warning)" }).joined(separator: "\n")
+        ([toolAnswer] + warnings.map { warning in "Warning \(warning)" }).joined(separator: "\n")
     }
 
     /// The error of a read of one item whose field is null: no item has the id.

@@ -14,11 +14,14 @@ enum KanbanNoun {
     ///   to the Trash, in place of `remove` (decision of the user, 2026-12-07). The shared table gives `trash` the
     ///   aliases `remove`, `delete`, `rm` and `del`, `trashTask` the aliases `removeTask` and `deleteTask`, `restore` the
     ///   aliases `untrash` and `putBack`, and `tag` and `untag` the aliases `label` and `unlabel`.
+    /// - A task keeps its id in the Trash (`trashIdentity: .itemID` of Extras): `restore` takes the id of the task and no
+    ///   `trashID`, so the catalog contract asks for no `trashID` input.
     /// - The verbs of the board that the shared table does not give are here: `complete` has the aliases `done`,
     ///   `finish` and `close`, and `restore` also has `undelete`, `unarchive` and `recover` (plan.md §12, item 21).
     ///   ``GraphQLNameRules/kanban`` reads these verbs, so this table is the one place of each verb alias.
     static let task: NounAliasTable = {
-        var table = NounAliasTable.makeCatalog(singular: taskNoun, plural: taskNouns, trash: true)
+        var table = NounAliasTable.makeCatalog(
+            singular: taskNoun, plural: taskNouns, trash: true, trashIdentity: .itemID)
         table.verbs[completeVerb] = completeAliases
         table.verbs[restoreVerb, default: []] += restoreAliases
         // The aliases of the fields of a task come from the one table of the endpoint (``KanbanFieldAliases``), so
@@ -52,8 +55,8 @@ enum KanbanNoun {
     /// The query that searches the tasks.
     static let searchField = "searchTasks"
 
-    /// The noun of ``task`` in the singular.
-    private static let taskNoun = "task"
+    /// The noun of ``task`` in the singular: also the noun of each row of the unified search (`SearchRow.noun`).
+    static let taskNoun = "task"
 
     /// The noun of ``task`` in the plural.
     static let taskNouns = "tasks"

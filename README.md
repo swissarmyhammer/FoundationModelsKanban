@@ -269,16 +269,16 @@ let session = LanguageModelSession(
 
 The tool has one function for each operation: `tools.kanban.listTasks`,
 `showTask`, `searchTasks`, `addTask`, `editTask`, `trashTask`, `restoreTask`,
-`tagTask`, and `untagTask`. `tools.kanban.runKanban` runs one GraphQL document for all other
+`tagTask`, and `untagTask`. `tools.kanban.run` runs one GraphQL document for all other
 work, for example `emptyTrash`; its `variables` can be a JavaScript object or a JSON string. This script adds a task, reads the
 next task with the tag `docs`, and moves it to the `doing` column:
 
 ```js
 await tools.kanban.addTask({ title: "Write the docs", tags: ["docs"] });
-const r = await tools.kanban.runKanban({ query: `{ board { nextTask(filter: "#docs") { id title } } }` });
+const r = await tools.kanban.run({ query: `{ board { nextTask(filter: "#docs") { id title } } }` });
 const t = r.data.board.nextTask;
 if (!t) return "no task is ready";
-const moved = await tools.kanban.runKanban({
+const moved = await tools.kanban.run({
   query: `mutation($id: ID!) { moveTask(input: { id: $id, column: "doing" }) { title column { name } } }`,
   variables: JSON.stringify({ id: t.id })
 });
@@ -497,9 +497,9 @@ A search takes the same syntax in `query`:
 
 A search page also gives `rows`, one row of the unified search for each item in
 the same order: the shared `SearchRow { id noun title snippet matchedKeys }`
-of FoundationModelsExtras, with the noun `tasks`. The search of the board asks
-for no snippet, so `snippet` is always null. A host shows these rows in the
-section `tasks` of its one search.
+of FoundationModelsExtras, with the noun `task`: the singular noun of the noun
+table of the tool. The search of the board asks for no snippet, so `snippet` is
+always null. A host shows these rows in the section `task` of its one search.
 
 The `tasks` fields (of the board, a column, an actor, and a tag),
 `searchTasks`, `history`, `Task.timeline`, the `columns`, `actors`, `tags`, and

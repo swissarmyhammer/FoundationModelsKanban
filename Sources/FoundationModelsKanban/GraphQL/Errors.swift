@@ -235,7 +235,26 @@ extension KanbanError {
         }
     }
 
-    /// The message of the error: what is wrong, and how to correct the call.
+    /// The text for a model of a toolkit error that the case holds (`INVALID_QUERY`, `INVALID_PAGE_SIZE`,
+    /// `INVALID_CURSOR`), or `nil`. Each other case has one text, its ``message``, and no correction.
+    var correction: String? {
+        switch self {
+        case .query(let error): error.correction
+        case .page(let error): error.correction
+        case .notFound, .nodesNotFound, .boardNotFound, .transactionBoardNotLoaded, .incompatibleBoard, .ambiguousID,
+            .actorNotFound, .duplicateID, .columnNotEmpty, .notInTrash, .notPurgeable, .dependencyCycle,
+            .tagRenameCycle, .nothingToUndo, .undoConflict, .invalidTagName, .reservedTagName, .virtualTagName,
+            .invalidSlug, .tagIDNotNameKey, .reservedSlug, .invalidOrdinal, .conflictingTagChange,
+            .conflictingPlacement, .conflictingColumnPlacement, .missingColumnPlacement, .staleWrite, .emptyComment,
+            .noPreviousColumn, .boardBusy, .unreadableBoard, .checklistItemNotFound, .ambiguousChecklistItem,
+            .emptyChecklistItemText, .multilineChecklistItemText, .conflictingChecklistItemState,
+            .conflictingChecklistPlacement:
+            nil
+        }
+    }
+
+    /// The message of the error: what is wrong, and how to correct the call. For a toolkit error that the case holds,
+    /// the text for a person of that error; its ``correction`` is the text for a model.
     var message: String {
         switch self {
         case .notFound(let type, let reference):

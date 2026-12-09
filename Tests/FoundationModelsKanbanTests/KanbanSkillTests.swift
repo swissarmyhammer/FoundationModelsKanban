@@ -262,9 +262,9 @@ struct KanbanSkillTests {
         let directory = try TemporaryDirectory()
         _ = try KanbanGraphTests.writeFixture(inRepoAt: directory.url)
         let tool = try KanbanOperationTool(graph: KanbanGraphTests.makeGraph(at: directory.url))
-        let functions = Set(tool.operationDescriptors.map { descriptor in
-            descriptor.verb + descriptor.noun.prefix(1).uppercased() + descriptor.noun.dropFirst()
-        })
+        // The function names of a `runCode` snippet are the model names of Extras, for example `run` for `run kanban`.
+        let functions = Set(
+            ModelOperationName.of(descriptors: tool.operationDescriptors, inTool: tool.name).map(\.snippet))
         let calls = try Self.skillText().matches(of: #/tools\.kanban(\.([a-zA-Z]+))?\(/#).map { call in
             call.output.2.map(String.init) ?? ""
         }

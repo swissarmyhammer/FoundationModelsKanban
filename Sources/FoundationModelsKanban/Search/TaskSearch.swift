@@ -91,7 +91,7 @@ struct TaskSearch: Sendable {
             let tasks = Dictionary(uniqueKeysWithValues: view.liveTasks.map { task in (task.id.text, task) })
             // A hit and its row are kept or dropped together, so the rows are in the order of the items.
             let found = page.items.compactMap { hit in
-                tasks[hit.item.id].map { task in (TaskHit(task: task), hit.row(noun: KanbanNoun.taskNouns)) }
+                tasks[hit.item.id].map { task in (TaskHit(task: task), hit.row(noun: KanbanNoun.taskNoun)) }
             }
             return TaskSearchPage(
                 items: found.map(\.0),
@@ -123,7 +123,7 @@ struct TaskSearchPage: Sendable {
     let items: [TaskHit]
 
     /// The row of the unified search of each item (`SearchHit.row(noun:)` of the registry, the shared `SearchRow` of
-    /// FoundationModelsExtras), in the order of ``items``, with the noun `tasks`.
+    /// FoundationModelsExtras), in the order of ``items``, with the singular noun `task` of the noun table.
     let rows: [SearchRow]
 
     /// The cursor of the next page, or `nil` on the last page.

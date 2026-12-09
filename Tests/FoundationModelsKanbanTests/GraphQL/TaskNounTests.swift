@@ -158,6 +158,11 @@ struct TaskNounTests {
         #expect(table.verbs["show"] == ["get"])
     }
 
+    @Test("A task keeps its id in the Trash, so restore takes the id of the task and no trashID")
+    func taskKeepsItsIDInTrash() {
+        #expect(KanbanNoun.task.trashIdentity == .itemID)
+    }
+
     /// Each verb alias of the endpoint, and the verb that it gives.
     static let verbAliases = [
         ("done", "complete"), ("finish", "complete"), ("close", "complete"), ("label", "tag"), ("unlabel", "untag"),

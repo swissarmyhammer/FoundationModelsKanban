@@ -22,9 +22,9 @@ struct CodeModeTests {
     /// The name of the default column ``doingSlug``.
     private static let doingName = "Doing"
 
-    /// The function of the operation tool that the script of ``script(calling:)`` calls: the operation `runKanban` of
-    /// the noun `kanban`.
-    private static let operationFunction = "tools.kanban.runKanban"
+    /// The function of the operation tool that the script of ``script(calling:)`` calls: `run`, the function of the
+    /// operation `run kanban` (the short model name of Multitool).
+    private static let operationFunction = "tools.kanban.run"
 
     /// The function of ``KanbanTool`` that the script of ``script(calling:)`` calls: the tool itself.
     private static let documentFunction = "tools.kanban"
@@ -67,7 +67,7 @@ struct CodeModeTests {
     }
 
     /// Runs a script in a `runCode` tool that mounts an operation tool under the noun `kanban`, as a host mounts the
-    /// `kanban` tool: one function for each operation, for example `tools.kanban.runKanban`.
+    /// `kanban` tool: one function for each operation, for example `tools.kanban.run`.
     ///
     /// - Parameters:
     ///   - code: The JavaScript snippet.

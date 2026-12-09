@@ -126,14 +126,15 @@ struct KanbanToolTests {
     /// Reads the one error of a response that holds only errors.
     ///
     /// - Parameter response: The response JSON text.
-    /// - Returns: The code and the message of the error.
-    static func onlyError(of response: String) throws -> (code: String?, message: String?) {
+    /// - Returns: The code, the message, and the correction (`extensions.correction`) of the error.
+    static func onlyError(of response: String) throws -> (code: String?, message: String?, correction: String?) {
         let object = try KanbanGraphTests.object(of: response)
         #expect(object["data"] == nil)
         let errors = try #require(object["errors"] as? [[String: Any]])
         let error = try #require(errors.first)
         #expect(errors.count == 1)
-        return ((error["extensions"] as? [String: Any])?["code"] as? String, error["message"] as? String)
+        let extensions = error["extensions"] as? [String: Any]
+        return (extensions?["code"] as? String, error["message"] as? String, extensions?["correction"] as? String)
     }
 
     // MARK: - Tests
@@ -201,7 +202,7 @@ struct KanbanToolTests {
     }
 
     @Test(
-        "A selected subscription gives SUBSCRIPTION_NOT_IN_TOOL with a hint that names the history query",
+        "A selected subscription gives SUBSCRIPTION_NOT_IN_TOOL with a correction that names the history query",
         arguments: subscriptionCalls
     )
     func subscriptionNotInTool(document: String, operationName: String?) async throws {
@@ -209,7 +210,7 @@ struct KanbanToolTests {
         let error = try Self.onlyError(of: response)
         #expect(error.code == "SUBSCRIPTION_NOT_IN_TOOL")
         #expect(error.message == GraphQLToolkitError.subscriptionNotInTool(hint: KanbanTool.subscriptionHint).message)
-        #expect(error.message?.contains(Self.historyQuery) == true)
+        #expect(error.correction?.contains(Self.historyQuery) == true)
     }
 
     @Test(
