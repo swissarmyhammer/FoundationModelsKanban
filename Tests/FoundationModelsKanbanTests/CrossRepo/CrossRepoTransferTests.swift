@@ -478,19 +478,6 @@ struct CrossRepoTransferTests {
         #expect(oldTask["trashedAt"] is NSNull)
     }
 
-    @Test("copyTask accepts the forgiving names: task for id, toBoard for board, and toColumn for column")
-    func copyAcceptsAliases() async throws {
-        let repos = try await CrossRepoFixture.SideBySide.make()
-        let app = try GitGraphFixture.makeGraph(at: repos.app)
-        let old = try await CrossRepoFixture.addTask(with: "", on: app)
-        let board = #"toBoard: "\#(try CrossRepoWriteTests.libKey())""#
-        let input = #"task: "\#(old)", \#(board), toColumn: "\#(Self.doingSlug)""#
-        let field = "\(MutationName.copyTask)(input: { \(input) }) { id }"
-        let copy = try await Self.id(givenBy: field, named: MutationName.copyTask, on: app)
-        await app.close()
-        #expect(try Self.boardKey(of: copy) == CrossRepoWriteTests.libKey())
-    }
-
     // MARK: - Tags and assignees
 
     @Test("A move or a copy makes each edge tag that the target board does not have", arguments: transferOperations)

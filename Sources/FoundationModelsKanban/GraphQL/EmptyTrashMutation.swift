@@ -26,7 +26,7 @@ private enum EmptyTrashTypeName {
 /// The `input` object of `emptyTrash`: the shared field `ids`, and the field `board` of the kanban endpoint
 /// (divergence.md §39). The `input` is required, as rule 7 asks of each mutation, and each field is optional, so
 /// `input: {}` removes each task and comment in the Trash of the current board. The board has no layers, so the input
-/// has no `layer`. The shared table of Extras gives `id` as an alias of `ids`.
+/// has no `layer`.
 private struct EmptyTrashTasksInput: TargetBoardInput {
     /// The tasks to remove for good: full URIs or short forms, in any order, or `nil` for each task and comment in the
     /// Trash of the board. Each task must be in the Trash.

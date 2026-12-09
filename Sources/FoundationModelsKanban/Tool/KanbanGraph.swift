@@ -243,6 +243,17 @@ public actor KanbanGraph: GraphQLEndpoint {
     /// The scope of the endpoint: ``endpointScope``.
     public nonisolated let scope = endpointScope
 
+    /// The rules of the name rewrite of the endpoint: no alias, no verb, no query verb, and no root container
+    /// (divergence.md §49). Each field, argument, and `input` field has one name, and a name that the schema does not
+    /// have fails the validation. The steps of the name matcher of FoundationModelsExtras that read no rule still run.
+    static let strictNameRules = GraphQLNameRules(verbSynonyms: [:], queryVerbs: [:])
+
+    /// The rules of the name rewrite: ``strictNameRules``. The gate and the test kit of FoundationModelsExtras read
+    /// them, so that they see the same names as a call.
+    public nonisolated var nameRules: GraphQLNameRules {
+        Self.strictNameRules
+    }
+
     /// The public schema of the view in the GraphQL schema definition language (SDL).
     public nonisolated var schema: String {
         publicSchema.sdl
@@ -657,7 +668,7 @@ public actor KanbanGraph: GraphQLEndpoint {
                 to: query,
                 variables: variables,
                 operationName: operationName,
-                rules: .kanban,
+                rules: Self.strictNameRules,
                 formattedWith: .sortedKeys,
                 context: context
             )
@@ -699,7 +710,7 @@ public actor KanbanGraph: GraphQLEndpoint {
                 to: query,
                 variables: variables,
                 operationName: operationName,
-                rules: .kanban,
+                rules: Self.strictNameRules,
                 formattedWith: .sortedKeys,
                 context: context
             )

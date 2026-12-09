@@ -35,7 +35,7 @@ struct ResponseTransactionTests {
         case addTask
         case updateTask
         case moveTask
-        case deleteTask
+        case trashTask
         case moveTasks
         case trashTasks
 
@@ -55,7 +55,7 @@ struct ResponseTransactionTests {
                     of: task,
                     with: TaskOperationTests.moveInput(to: TaskOperationTests.newColumnSlug)
                 )
-            case .deleteTask, .trashTasks:
+            case .trashTask, .trashTasks:
                 TaskOperationTests.taskField(rawValue, of: task)
             }
         }

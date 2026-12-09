@@ -27,16 +27,14 @@ struct AddChecklistItemMutationTests {
     /// - Parameters:
     ///   - task: The ULID of the task. The field names it by `^` and the short id.
     ///   - input: The other fields of the `input` object.
-    ///   - name: The name of the field. The default is the canonical name.
     ///   - selection: The selection of the field.
     /// - Returns: The field.
     private static func addField(
         of task: ULID,
         with input: String,
-        named name: String = mutationName,
         selecting selection: String = bodySelection
     ) -> String {
-        TaskOperationTests.taskField(name, of: task, with: input, selecting: selection)
+        TaskOperationTests.taskField(mutationName, of: task, with: input, selecting: selection)
     }
 
     /// Runs one `addChecklistItem` field on a task with a body, and gives the body after the call.
@@ -116,18 +114,6 @@ struct AddChecklistItemMutationTests {
     }
 
     // MARK: - Names and errors
-
-    @Test("addSubtask with item names addChecklistItem with text")
-    func addSubtaskNamesMutation() async throws {
-        let directory = try TemporaryDirectory()
-        let fixture = try await ChecklistItemMutationTests.taskWithBody(Self.twoOpenItems, in: directory)
-        let field = Self.addField(of: fixture.task, with: #"item: "three""#, named: "addSubtask")
-        let response = try await KanbanGraphTests.runWithoutTransaction(field, on: fixture.graph)
-        await fixture.graph.close()
-        withExtendedLifetime(directory) {}
-        let body = try KanbanGraphTests.object(named: "addSubtask", in: response)["body"] as? String
-        #expect(body == "- [ ] one\n- [ ] two\n- [ ] three")
-    }
 
     @Test("A text with a line break gives INVALID_ITEM_TEXT and writes nothing")
     func multilineTextWritesNothing() async throws {

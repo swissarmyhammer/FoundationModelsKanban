@@ -24,10 +24,9 @@ struct RemoveChecklistItemMutationTests {
     /// - Parameters:
     ///   - task: The ULID of the task. The field names it by `^` and the short id.
     ///   - input: The other fields of the `input` object.
-    ///   - name: The name of the field. The default is the canonical name.
     /// - Returns: The field.
-    private static func deleteField(of task: ULID, with input: String, named name: String = mutationName) -> String {
-        TaskOperationTests.taskField(name, of: task, with: input, selecting: "{ body }")
+    private static func deleteField(of task: ULID, with input: String) -> String {
+        TaskOperationTests.taskField(mutationName, of: task, with: input, selecting: "{ body }")
     }
 
     /// Runs one `removeChecklistItem` field on a task with a body, and gives the body after the call.
@@ -35,15 +34,10 @@ struct RemoveChecklistItemMutationTests {
     /// - Parameters:
     ///   - input: The fields of the `input` object, without `id`.
     ///   - body: The body of the task before the call.
-    ///   - name: The name of the field. The default is the canonical name.
     /// - Returns: The body that the field gives.
-    private static func bodyAfter(
-        _ input: String,
-        on body: String,
-        named name: String = mutationName
-    ) async throws -> String? {
-        try await ChecklistItemMutationTests.bodyAfter(name, on: body) { task in
-            deleteField(of: task, with: input, named: name)
+    private static func bodyAfter(_ input: String, on body: String) async throws -> String? {
+        try await ChecklistItemMutationTests.bodyAfter(mutationName, on: body) { task in
+            deleteField(of: task, with: input)
         }
     }
 
@@ -67,12 +61,6 @@ struct RemoveChecklistItemMutationTests {
     @Test("An int literal index removes the item at that index")
     func intLiteralIndexRemovesItem() async throws {
         #expect(try await Self.bodyAfter("item: 1", on: Self.twoOpenItems) == "- [ ] one")
-    }
-
-    @Test("removeSubtask with subtask names removeChecklistItem with item")
-    func removeSubtaskNamesMutation() async throws {
-        let body = try await Self.bodyAfter(#"subtask: "two""#, on: Self.twoOpenItems, named: "removeSubtask")
-        #expect(body == "- [ ] one")
     }
 
     // MARK: - Undo

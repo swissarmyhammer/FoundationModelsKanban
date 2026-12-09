@@ -20,7 +20,27 @@ struct OldNameCase: Sendable, CustomTestStringConvertible {
     }
 }
 
-/// Tests the error for a name with no match, and the error for an old name (divergence.md §48).
+/// One wrong name in one document: a name that the schema does not have, and the real name of the same field.
+struct WrongNameCase: Sendable, CustomTestStringConvertible {
+    /// The document that writes the wrong name.
+    let document: String
+
+    /// The wrong name, as the document writes it.
+    let name: String
+
+    /// The real name of the field that the wrong name tries to reach.
+    let real: String
+
+    /// The text before the names in the error, for example "The fields of Task are: ".
+    let lead: String
+
+    /// The name of the case in the test report.
+    var testDescription: String {
+        "\(name) for \(real)"
+    }
+}
+
+/// Tests the error for a name with no match, and the error for an old name (divergence.md §48, §49).
 ///
 /// A name that matches nothing fails, and the error lists the canonical names of the position. An old name is a
 /// former name of the schema or a parameter of the Rust kanban MCP tool: the name rewrite reads no such name, so the
@@ -40,21 +60,22 @@ struct NameWithNoMatchTests {
     /// The input of a mutation that names a list of tasks.
     private static let taskListInput = #"(input: { ids: ["x"] }) { id }"#
 
-    /// The former mutation names of the Trash (``KanbanFieldAliases``, the verbs of ``GraphQLNameRules/kanban``):
-    /// `remove<Noun>`, `delete<Noun>`, and `undelete<Noun>` of each node of a board but a task, whose names the
-    /// shared noun table of FoundationModelsExtras gives.
+    /// The former mutation names of the Trash: `remove<Noun>`, `delete<Noun>`, and `undelete<Noun>` of each node of a
+    /// board but a task, whose names the shared noun table of FoundationModelsExtras gives.
     private static let oldTrashMutations = ["Column", "Actor", "Comment", "Tag"].flatMap { noun in
         ["remove", "delete", "undelete"].map { verb in
             OldNameCase(document: "mutation { \(verb)\(noun)\(nodeInput) }", name: verb + noun)
         }
     }
 
-    /// The other former names of the schema: the mutations of the lists of tasks, of an undo, of a redo, of the remove
-    /// of a checklist item, and of the rename of a tag; a field of the update of a task; a field of a task; a field of
-    /// a task list; a root query; and an `input` type. ``oldNamesThatReachField`` has the former names that the
-    /// general rules of FoundationModelsExtras still read.
+    /// The other former names of the schema: the mutations of the trash of a task and of the lists of tasks, of an
+    /// undo, of a redo, of the remove of a checklist item, and of the rename of a tag; a field of the update of a task;
+    /// a field of a task; a field of a task list; a root query; and an `input` type. ``oldNamesThatReachField`` has the
+    /// former names that the name matcher of FoundationModelsExtras still reads.
     private static let oldMutations = ["removeTasks", "deleteTasks", "undeleteTasks"].map { name in
         OldNameCase(document: "mutation { \(name)\(taskListInput) }", name: name)
+    } + ["removeTask", "deleteTask"].map { name in
+        OldNameCase(document: "mutation { \(name)\(nodeInput) }", name: name)
     } + [
         OldNameCase(document: "mutation { undeleteTask\(nodeInput) }", name: "undeleteTask"),
         OldNameCase(document: "mutation { undo(input: {}) { txn } }", name: "undo"),
@@ -89,13 +110,50 @@ struct NameWithNoMatchTests {
     /// Each old name of the schema and of the Rust kanban, in a document.
     static let oldNameCases = oldTrashMutations + oldMutations + oldRustParameters
 
-    /// The former names of the schema that still reach a field, with the field: the shared Trash table of
-    /// FoundationModelsExtras gives `removeTask` and `deleteTask` to `trashTask` (step 3 of its name matcher, the alias
-    /// table), and its name matcher reads `id` as the singular of `ids` (step 4, the number of the last word). Kanban
-    /// has no rule that comes before these steps (divergence.md §48).
+    /// The text before the names in the error of a field of `Task` with no match.
+    private static let taskLead = "The fields of Task are: "
+
+    /// The text before the names in the error of a top-level mutation with no match.
+    private static let mutationLead = "The fields of Mutation are: "
+
+    /// The wrong verbs of a mutation of a task: each one and the real verb (the user's ruling of 2026-12-09).
+    private static let wrongTaskVerbs = [("create", "add"), ("edit", "update"), ("done", "complete"), ("label", "tag")]
+
+    /// Names that a model can write and that the schema does not have (the user's ruling of 2026-12-09): fields of a
+    /// task, an `input` field of `addTask`, an argument of a list, top-level mutations, and a root query.
+    static let wrongNameCases = wrongTaskVerbs.map { wrong, real in
+        WrongNameCase(
+            document: "mutation { \(wrong)Task\(nodeInput) }", name: wrong + "Task", real: real + "Task",
+            lead: mutationLead
+        )
+    } + [
+        WrongNameCase(
+            document: "{ board { tasks(limit: 1) { nextCursor } } }", name: "limit", real: "first",
+            lead: "The arguments of Board.tasks are: "
+        ),
+        WrongNameCase(
+            document: #"{ getTask(id: "x") { id } }"#, name: "getTask", real: "task", lead: "The fields of Query are: "
+        ),
+        WrongNameCase(
+            document: "{ board { tasks { items { description } } } }", name: "description", real: "body", lead: taskLead
+        ),
+        WrongNameCase(
+            document: "{ board { tasks { items { status } } } }", name: "status", real: "column", lead: taskLead
+        ),
+        WrongNameCase(
+            document: #"mutation { addTask(input: { title: "x", labels: ["y"] }) { id } }"#,
+            name: "labels", real: "tags", lead: addTaskInputLead
+        ),
+        WrongNameCase(
+            document: "mutation { createBoard(input: {}) { name } }", name: "createBoard", real: "initBoard",
+            lead: mutationLead
+        ),
+    ]
+
+    /// The former names of the schema that still reach a field, with the field: the name matcher of
+    /// FoundationModelsExtras reads `id` as the singular of `ids` (step 4, the number of the last word). The rules of
+    /// the endpoint have no alias and no verb (divergence.md §49), and no rule comes before this step.
     static let oldNamesThatReachField = [
-        (document: "mutation { removeTask\(nodeInput) }", from: "removeTask", path: #"["removeTask"]"#, to: "trashTask"),
-        (document: "mutation { deleteTask\(nodeInput) }", from: "deleteTask", path: #"["deleteTask"]"#, to: "trashTask"),
         (
             document: #"mutation { trashTasks(input: { id: ["x"] }) { id } }"#,
             from: "id", path: #"["trashTasks","input","id"]"#, to: "ids"
@@ -175,12 +233,24 @@ struct NameWithNoMatchTests {
         let message = try #require(error["message"] as? String)
         #expect(message.contains("\"\(written)\""), "\(response)")
         #expect(ErrorCoverageTests.code(of: error) == "GRAPHQL_VALIDATION_FAILED")
-        let listStart = try #require(message.range(of: " " + lead), "\(response)").upperBound
-        let list = message[listStart...]
-        #expect(list.hasSuffix("."), "\(response)")
-        let listed = list.dropLast().components(separatedBy: ", ")
+        let listed = try listedNames(in: message, after: lead)
         #expect(listed.count == names.count, "\(response)")
         #expect(Set(listed) == Set(names), "\(response)")
+    }
+
+    /// Gives the names that the error of a name with no match lists at its end, after a lead such as
+    /// "The fields of Task are: ". The list ends with a period.
+    ///
+    /// - Parameters:
+    ///   - message: The message of the error.
+    ///   - lead: The text before the names.
+    /// - Returns: The names, in the order of the message.
+    /// - Throws: An error when the message has no lead or the list has no period at its end.
+    private static func listedNames(in message: String, after lead: String) throws -> [String] {
+        let listStart = try #require(message.range(of: " " + lead), "\(message)").upperBound
+        let list = message[listStart...]
+        try #require(list.hasSuffix("."), "\(message)")
+        return list.dropLast().components(separatedBy: ", ")
     }
 
     // MARK: - Old names
@@ -205,6 +275,24 @@ struct NameWithNoMatchTests {
             let response = try await KanbanGraphTests.execute(document, on: graph)
             let rewrite = #"{"from":"\#(from)","path":\#(path),"to":"\#(to)"}"#
             #expect(response.hasSuffix(#","extensions":{"rewrites":[\#(rewrite)]}}"#), "\(response)")
+        }
+    }
+
+    // MARK: - Wrong names
+
+    @Test(
+        "A wrong name fails the validation, with no rewrite, and the error names the real name",
+        arguments: wrongNameCases
+    )
+    func wrongNameGivesValidationErrorWithRealName(wrong: WrongNameCase) async throws {
+        try await Self.withFixture { graph in
+            let response = try await KanbanGraphTests.execute(wrong.document, on: graph)
+            let error = try Self.onlyError(of: response)
+            let message = try #require(error["message"] as? String)
+            #expect(ErrorCoverageTests.code(of: error) == Self.validationCode, "\(response)")
+            #expect(message.contains("\"\(wrong.name)\""), "\(response)")
+            #expect(try Self.listedNames(in: message, after: wrong.lead).contains(wrong.real), "\(response)")
+            #expect(try KanbanGraphTests.object(of: response)["extensions"] == nil, "\(response)")
         }
     }
 

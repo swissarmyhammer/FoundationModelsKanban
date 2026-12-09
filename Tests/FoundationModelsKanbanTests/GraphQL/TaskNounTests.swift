@@ -6,13 +6,17 @@ import Testing
 
 /// Tests the names of the noun `task` of the catalog contract in the endpoint (TestudoApp
 /// `features/catalog-contract.md`): the root fields `tasks`, `task` and `searchTasks` with their `board` argument, the
-/// mutation `trashTask`, and the aliases of the noun table (``KanbanNoun/task``).
+/// mutation `trashTask`, and the noun table (``KanbanNoun/task``). The endpoint is strict (divergence.md §49): an
+/// alias of the noun table is not a name of the endpoint.
 ///
 /// Each test uses the fixture repo of ``KanbanGraphTests``: one board, one column, and one task.
-@Suite("Task noun: the root fields and the aliases of the catalog contract", .watcherBudget)
+@Suite("Task noun: the root fields and the strict names of the catalog contract", .watcherBudget)
 struct TaskNounTests {
     /// The selection of the id of each task of a page.
     static let pageSelection = "{ items { id } }"
+
+    /// The code of the error of a document that does not obey the schema.
+    private static let validationCode = "GRAPHQL_VALIDATION_FAILED"
 
     /// Runs one document on a new engine over the fixture repo.
     ///
@@ -77,35 +81,26 @@ struct TaskNounTests {
         #expect(try Self.value("other", in: response) == expected)
     }
 
-    // MARK: - Aliases of the contract
-
-    /// The selection of the board field that each alias of ``queryAliasReachesField(document:key:field:)`` names.
-    static let taskSelection = #"task(id: "TASK") { id }"#
+    // MARK: - Strict names
 
     @Test(
-        "Each query alias of the contract reaches its field",
+        "Each query alias of the shared table of the noun fails the validation",
         arguments: [
-            ("listTasks \(pageSelection)", "listTasks", "tasks"),
-            ("allTasks \(pageSelection)", "allTasks", "tasks"),
-            (#"getTask(id: "TASK") { id }"#, "getTask", "task"),
-            (#"showTask(id: "TASK") { id }"#, "showTask", "task"),
-            (#"task(taskId: "TASK") { id }"#, "task", "task"),
+            "listTasks \(pageSelection)", "allTasks \(pageSelection)", #"getTask(id: "TASK") { id }"#,
+            #"showTask(id: "TASK") { id }"#, #"task(taskId: "TASK") { id }"#,
         ]
     )
-    func queryAliasReachesField(document: String, key: String, field: String) async throws {
-        let boardField = field == "task" ? Self.taskSelection : "tasks \(Self.pageSelection)"
-        let response = try await Self.respond(to: "{ board { \(boardField) } \(document) }")
-        #expect(try KanbanGraphTests.object(of: response)["errors"] == nil, "\(response)")
-        #expect(try Self.value(key, in: response) == Self.boardValue(field, in: response))
+    func queryAliasFailsValidation(document: String) async throws {
+        let response = try await Self.respond(to: "{ \(document) }")
+        let codes = try NameRewriteTests.errorCodes(of: response)
+        #expect(!codes.isEmpty && codes.allSatisfy { code in code == Self.validationCode }, "\(response)")
     }
 
-    @Test("trashTask moves the task to the Trash, and removeTask and deleteTask are its aliases")
-    func trashTaskAndItsAliases() async throws {
-        for name in ["trashTask", "removeTask", "deleteTask"] {
-            let response = try await Self.respond(to: #"mutation { \#(name)(input: { id: "TASK" }) { trashedAt } }"#)
-            let payload = try KanbanGraphTests.object(named: name, in: response)
-            #expect(payload["trashedAt"] is String, "\(response)")
-        }
+    @Test("trashTask moves the task to the Trash")
+    func trashTaskMovesTaskToTrash() async throws {
+        let response = try await Self.respond(to: #"mutation { trashTask(input: { id: "TASK" }) { trashedAt } }"#)
+        let payload = try KanbanGraphTests.object(named: "trashTask", in: response)
+        #expect(payload["trashedAt"] is String, "\(response)")
     }
 
     @Test("trashTasks moves each task of a list to the Trash")
@@ -116,75 +111,24 @@ struct TaskNounTests {
         #expect(payload.first?["trashedAt"] is String, "\(response)")
     }
 
-    @Test("createTask and editTask are aliases of addTask and updateTask")
-    func addAndEditAliases() async throws {
-        let response = try await Self.respond(to: #"""
-            mutation {
-              createTask(input: { title: "Made by alias" }) { title }
-              editTask(input: { id: "TASK", name: "Edited by alias" }) { title }
-            }
-            """#)
-        #expect(try KanbanGraphTests.object(named: "createTask", in: response)["title"] as? String == "Made by alias")
-        #expect(try KanbanGraphTests.object(named: "editTask", in: response)["title"] as? String == "Edited by alias")
-    }
-
-    @Test("The removed aliases of first are not names of the endpoint", arguments: ["topK", "pageSize", "count", "size"])
+    @Test("An alias of first is not a name of the endpoint", arguments: ["limit", "topK", "pageSize", "count", "size"])
     func removedPageSizeAlias(alias: String) async throws {
         let response = try await Self.respond(to: "{ board { tasks(\(alias): 1) \(Self.pageSelection) } }")
         #expect(try KanbanGraphTests.object(of: response)["errors"] != nil, "\(response)")
     }
 
-    @Test("limit stays an alias of first")
-    func limitIsAliasOfFirst() async throws {
-        let response = try await Self.respond(to: "{ board { tasks(limit: 1) \(Self.pageSelection) } }")
-        #expect(try KanbanGraphTests.object(of: response)["errors"] == nil, "\(response)")
-    }
-
-    @Test("The noun table has the contract names of the task")
-    func nounTableHasContractNames() {
+    @Test("The noun table has the names of the task and no alias of the board")
+    func nounTableHasNoAliasOfBoard() {
         let table = KanbanNoun.task
         #expect(table.singular == "task")
         #expect(table.plural == "tasks")
-        #expect(table.parameters["title"] == KanbanFieldAliases.title)
-        #expect(table.parameters["title"]?.first == "name")
-        #expect(table.parameters["column"] == KanbanFieldAliases.column)
-        #expect(!(table.parameters["id"] ?? []).contains("name"))
         #expect(table.rootFields["Query"]?["diagnostics"] == nil)
-        #expect(table.rootFields["Mutation"]?["trashTask"] == ["removeTask", "deleteTask"])
-        #expect(table.rootFields["Mutation"]?["removeTask"] == nil)
-        #expect(table.verbs["trash"] == ["remove", "delete", "rm", "del"])
-        #expect(table.verbs["remove"] == nil)
-        #expect(table.verbs["show"] == ["get"])
+        #expect(table.verbs["complete"] == nil)
+        #expect(table.parameters["title"] == nil)
     }
 
     @Test("A task keeps its id in the Trash, so restore takes the id of the task and no trashID")
     func taskKeepsItsIDInTrash() {
         #expect(KanbanNoun.task.trashIdentity == .itemID)
-    }
-
-    /// Each verb alias of the endpoint, and the verb that it gives.
-    static let verbAliases = [
-        ("done", "complete"), ("finish", "complete"), ("close", "complete"), ("label", "tag"), ("unlabel", "untag"),
-        ("untrash", "restore"), ("unarchive", "restore"), ("recover", "restore"),
-    ]
-
-    @Test("The noun table has each verb alias of the endpoint", arguments: verbAliases)
-    func nounTableHasVerbAlias(alias: String, verb: String) {
-        #expect(KanbanNoun.task.verbs[verb]?.contains(alias) == true)
-    }
-
-    @Test("The noun table gives the restore verb the aliases of the shared Trash, before the aliases of the board")
-    func restoreAliasesStartWithSharedTrash() {
-        #expect(KanbanNoun.task.verbs["restore"] == ["untrash", "putBack", "unarchive", "recover"])
-    }
-
-    @Test("An alias of more than one word, putBack, is not a verb synonym, because the name matcher reads one word")
-    func putBackIsNoVerbSynonym() {
-        #expect(GraphQLNameRules.kanban.verbSynonyms["putBack"] == nil)
-    }
-
-    @Test("The name rules give the verb of each verb alias of the noun table", arguments: verbAliases)
-    func nameRulesGiveVerbOfAlias(alias: String, verb: String) {
-        #expect(GraphQLNameRules.kanban.verbSynonyms[alias] == verb)
     }
 }

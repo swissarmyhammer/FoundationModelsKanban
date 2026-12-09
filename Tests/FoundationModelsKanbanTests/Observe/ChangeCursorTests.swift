@@ -51,18 +51,16 @@ struct ChangeCursorTests {
     ///   - cursor: The cursor to resume after, or `nil` for the live changes only.
     ///   - arguments: The other arguments of the field, for example `filter: "type:task"`, or `""` for none.
     ///   - selection: The selection of each event. The default is ``cursorSelection``.
-    ///   - field: The name of the subscription field. The default is `changes`.
     /// - Returns: The document.
     static func subscription(
         after cursor: String?,
         _ arguments: String = "",
-        selecting selection: String = cursorSelection,
-        field: String = "changes"
+        selecting selection: String = cursorSelection
     ) -> String {
         let after = cursor.map { cursor in #"after: "\#(cursor)""# }
         let list = [after, arguments.isEmpty ? nil : arguments].compactMap(\.self)
         let argumentText = list.isEmpty ? "" : "(\(list.joined(separator: ", ")))"
-        return "subscription { \(field)\(argumentText) \(selection) }"
+        return "subscription { changes\(argumentText) \(selection) }"
     }
 
     /// Subscribes to the changes of an engine.
@@ -84,13 +82,11 @@ struct ChangeCursorTests {
 
     /// Gives the `changes` object of the `data` of one event.
     ///
-    /// - Parameters:
-    ///   - event: The response JSON text of the event.
-    ///   - field: The name of the subscription field in `data`. The default is `changes`.
+    /// - Parameter event: The response JSON text of the event.
     /// - Returns: The object.
     /// - Throws: An error that shows the event when `data` has no such object.
-    static func change(of event: String, field: String = "changes") throws -> [String: Any] {
-        try KanbanGraphTests.object(named: field, in: event)
+    static func change(of event: String) throws -> [String: Any] {
+        try KanbanGraphTests.object(named: "changes", in: event)
     }
 
     /// Gives one text field of the change of an event.
@@ -428,26 +424,6 @@ struct ChangeCursorTests {
         #expect(try Self.ids("changed", of: events[3]).contains(task))
         #expect(try Self.ids("removed", of: events[4]) == [task])
         #expect(try Self.ids("added", of: events[5]).contains(task))
-        await graph.close()
-    }
-
-    // MARK: - Alias
-
-    @Test("kanbanChanges is an alias of changes, and the event shows the rewrite in extensions.rewrites")
-    func kanbanChangesIsAliasOfChanges() async throws {
-        let directory = try TemporaryDirectory()
-        let task = try KanbanGraphTests.writeFixture(inRepoAt: directory.url).task
-        let graph = try KanbanGraphTests.makeGraph(at: directory.url)
-        let cursor = try await Self.cursor(on: graph)
-        let txn = try await Self.retitle(task, to: KanbanGraphTests.laterTitle, on: graph)
-        let document = Self.subscription(after: cursor, field: "kanbanChanges")
-        let stream = try await SubscriptionTests.subscribe(document, on: graph)
-        let events = try await SubscriptionTests.events(1, of: stream, afterChangeAt: directory.url)
-        #expect(try Self.change(of: events[0], field: "kanbanChanges")["txn"] as? String == txn)
-        let extensions = try #require(KanbanGraphTests.object(of: events[0])["extensions"] as? [String: Any])
-        let rewrites = try #require(extensions["rewrites"] as? [[String: Any]], "\(events[0])")
-        #expect(rewrites.contains { rewrite in rewrite["from"] as? String == "kanbanChanges" })
-        #expect(rewrites.contains { rewrite in rewrite["to"] as? String == "changes" })
         await graph.close()
     }
 

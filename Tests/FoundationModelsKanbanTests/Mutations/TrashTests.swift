@@ -5,8 +5,8 @@ import ULID
 @testable import FoundationModelsKanban
 
 /// Tests the names of the Trash (decision of the user, 2026-12-07): `trash<Noun>` moves a node to the Trash,
-/// `restore<Noun>` puts it back, and each other name of the two reaches the same write. The filter key `trashed` shows
-/// the Trash, and the virtual tag `TRASHED` marks a task in the Trash.
+/// `restore<Noun>` puts it back. The endpoint is strict (divergence.md §49), so no other name reaches these writes.
+/// The filter key `trashed` shows the Trash, and the virtual tag `TRASHED` marks a task in the Trash.
 ///
 /// Each test uses the fixture logs of ``KanbanGraphTests``: the board, the column `todo`, and one task in `todo`.
 @Suite("Trash: the names of trash and restore, and the filter key trashed", .watcherBudget)
@@ -23,19 +23,6 @@ struct TrashTests {
     /// The filter that keeps each task: the tasks in the Trash and the live tasks.
     private static let allTasksFilter = "is:trashed || not:trashed"
 
-    /// Each name that moves one task to the Trash: the canonical name, its aliases, and the verbs that reach it.
-    static let trashTaskNames = ["trashTask", "removeTask", "deleteTask", "rmTask", "delTask"]
-
-    /// Each name that puts one task back from the Trash: the canonical name and the verbs that reach it.
-    static let restoreTaskNames = [
-        "restoreTask", "untrashTask", "putBackTask", "unarchiveTask", "recoverTask",
-    ]
-
-    /// Each name that moves a list of tasks to the Trash.
-    static let trashTasksNames = ["trashTasks", "rmTasks", "delTasks"]
-
-    /// Each name that puts a list of tasks back from the Trash.
-    static let restoreTasksNames = ["restoreTasks", "untrashTasks", "unarchiveTasks", "recoverTasks"]
 
     /// The virtual tag of a task in the Trash.
     private static let trashedTag = "TRASHED"
@@ -162,11 +149,11 @@ struct TrashTests {
 
     // MARK: - One task
 
-    @Test("Each name of the trash of one task writes delete true", arguments: trashTaskNames)
-    func trashTaskNameWritesDelete(name: String) async throws {
+    @Test("trashTask writes delete true")
+    func trashTaskWritesDelete() async throws {
         let directory = try TemporaryDirectory()
         let fixture = try ColumnActorTests.makeFixtureGraph(in: directory)
-        _ = try await CommentTests.run(TaskOperationTests.taskField(name, of: fixture.task), on: fixture.graph)
+        _ = try await CommentTests.run(TaskOperationTests.taskField("trashTask", of: fixture.task), on: fixture.graph)
         #expect(try ColumnActorTests.lastPatch(of: .task(fixture.task), isDelete: true, in: directory))
     }
 
@@ -179,31 +166,31 @@ struct TrashTests {
         #expect(KanbanGraphTests.withoutTransaction(response) == Self.trashedResponse(of: "trashTask"))
     }
 
-    @Test("Each name of the restore of one task writes delete false", arguments: restoreTaskNames)
-    func restoreTaskNameWritesUndelete(name: String) async throws {
+    @Test("restoreTask writes delete false")
+    func restoreTaskWritesUndelete() async throws {
         let directory = try TemporaryDirectory()
         let fixture = try ColumnActorTests.makeFixtureGraph(in: directory)
         _ = try await CommentTests.run(TaskOperationTests.taskField("trashTask", of: fixture.task), on: fixture.graph)
-        _ = try await CommentTests.run(TaskOperationTests.taskField(name, of: fixture.task), on: fixture.graph)
+        _ = try await CommentTests.run(TaskOperationTests.taskField("restoreTask", of: fixture.task), on: fixture.graph)
         #expect(try ColumnActorTests.lastPatch(of: .task(fixture.task), isDelete: false, in: directory))
     }
 
     // MARK: - A list of tasks
 
-    @Test("Each name of the trash of a list of tasks writes delete true", arguments: trashTasksNames)
-    func trashTasksNameWritesDelete(name: String) async throws {
-        let directory = try TemporaryDirectory()
-        let fixture = try ColumnActorTests.makeFixtureGraph(in: directory)
-        _ = try await CommentTests.run(Self.listField(name, of: fixture.task), on: fixture.graph)
-        #expect(try ColumnActorTests.lastPatch(of: .task(fixture.task), isDelete: true, in: directory))
-    }
-
-    @Test("Each name of the restore of a list of tasks writes delete false", arguments: restoreTasksNames)
-    func restoreTasksNameWritesUndelete(name: String) async throws {
+    @Test("trashTasks writes delete true")
+    func trashTasksWritesDelete() async throws {
         let directory = try TemporaryDirectory()
         let fixture = try ColumnActorTests.makeFixtureGraph(in: directory)
         _ = try await CommentTests.run(Self.listField("trashTasks", of: fixture.task), on: fixture.graph)
-        _ = try await CommentTests.run(Self.listField(name, of: fixture.task), on: fixture.graph)
+        #expect(try ColumnActorTests.lastPatch(of: .task(fixture.task), isDelete: true, in: directory))
+    }
+
+    @Test("restoreTasks writes delete false")
+    func restoreTasksWritesUndelete() async throws {
+        let directory = try TemporaryDirectory()
+        let fixture = try ColumnActorTests.makeFixtureGraph(in: directory)
+        _ = try await CommentTests.run(Self.listField("trashTasks", of: fixture.task), on: fixture.graph)
+        _ = try await CommentTests.run(Self.listField("restoreTasks", of: fixture.task), on: fixture.graph)
         #expect(try ColumnActorTests.lastPatch(of: .task(fixture.task), isDelete: false, in: directory))
     }
 
@@ -226,12 +213,12 @@ struct TrashTests {
     // MARK: - The other nouns
 
     @Test(
-        "rmTag, delComment, delColumn, and rmActor reach the trash of their noun",
+        "trashTag, trashComment, trashColumn, and trashActor move their node to the Trash",
         arguments: [
-            ("rmTag", tagSlug), ("delComment", ""), ("delColumn", emptyColumn), ("rmActor", actorSlug),
+            ("trashTag", tagSlug), ("trashComment", ""), ("trashColumn", emptyColumn), ("trashActor", actorSlug),
         ]
     )
-    func otherNounAliasReachesTrash(name: String, node: String) async throws {
+    func otherNounTrashMovesNodeToTrash(name: String, node: String) async throws {
         let directory = try TemporaryDirectory()
         let fixture = try ColumnActorTests.makeFixtureGraph(in: directory)
         let comment = try await Self.addOtherNodes(to: fixture)
@@ -241,13 +228,13 @@ struct TrashTests {
     }
 
     @Test(
-        "untrashColumn, untrashComment, untrashTag, and untrashActor reach the restore of their noun",
+        "restoreColumn, restoreComment, restoreTag, and restoreActor put their node back from the Trash",
         arguments: [
-            ("untrashColumn", "trashColumn", emptyColumn), ("untrashComment", "trashComment", ""),
-            ("untrashTag", "trashTag", tagSlug), ("untrashActor", "trashActor", actorSlug),
+            ("restoreColumn", "trashColumn", emptyColumn), ("restoreComment", "trashComment", ""),
+            ("restoreTag", "trashTag", tagSlug), ("restoreActor", "trashActor", actorSlug),
         ]
     )
-    func otherNounUntrashReachesRestore(name: String, trash: String, node: String) async throws {
+    func otherNounRestorePutsNodeBack(name: String, trash: String, node: String) async throws {
         let directory = try TemporaryDirectory()
         let fixture = try ColumnActorTests.makeFixtureGraph(in: directory)
         let comment = try await Self.addOtherNodes(to: fixture)

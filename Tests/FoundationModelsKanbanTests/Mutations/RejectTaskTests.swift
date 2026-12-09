@@ -166,21 +166,6 @@ struct RejectTaskTests {
         #expect(try await TaskOperationTests.listedTasks(on: tasks.graph) == [tasks.second, tasks.first, tasks.third])
     }
 
-    @Test("rejectReview names rejectTask")
-    func rejectReviewNamesRejectTask() async throws {
-        let fixture = try await Self.taskInDone(in: try TemporaryDirectory())
-        let field = CommentTests.nodeField(
-            "rejectReview",
-            naming: AddUpdateTaskTests.sigilRef(of: fixture.task),
-            with: #"comment: "\#(Self.comment)""#,
-            selecting: Self.resultSelection
-        )
-        let response = try await KanbanGraphTests.runWithoutTransaction(field, on: fixture.graph)
-        let data = #""rejectReview":\#(Self.rejectedJSON(of: fixture.task, inColumn: Self.reviewSlug))"#
-        let rewrite = #"{"from":"rejectReview","path":["rejectReview"],"to":"rejectTask"}"#
-        #expect(response == #"{"data":{\#(data)},"extensions":{"rewrites":[\#(rewrite)]}}"#)
-    }
-
     // MARK: - One transaction
 
     @Test("rejectTask writes one transaction, and one undoChange of it removes the comment and moves the task back")

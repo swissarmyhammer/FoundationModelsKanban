@@ -109,15 +109,61 @@ struct KanbanOperationToolTests {
         "The tool has no operation empty trash.",
     ]
 
+    /// The problems of the alias check of the catalog contract that the strict names of the endpoint give (the user's
+    /// ruling of 2026-12-09, divergence.md §49). The contract asks the endpoint to read each alias of the noun table,
+    /// and the endpoint reads none. The check is in FoundationModelsExtras, so only a change of Extras removes these
+    /// problems. The test fails when one of them goes away, so that the list then gets shorter.
+    static let strictNameProblems = toolParameterProblems + endpointAliasProblems
+
+    /// The parameter aliases of the operations of the tool that the endpoint does not read.
+    private static let toolParameterProblems = [
+        ("limit", "limit", "list tasks", "argument first of Query.tasks"),
+        ("cursor", "cursor", "list tasks", "argument after of Query.tasks"),
+        ("tag", "tags", "add task", "input field tags of Mutation.addTask"),
+        ("text", "query", "search tasks", "argument query of Query.searchTasks"),
+        ("q", "query", "search tasks", "argument query of Query.searchTasks"),
+        ("limit", "limit", "search tasks", "argument first of Query.searchTasks"),
+        ("cursor", "cursor", "search tasks", "argument after of Query.searchTasks"),
+    ].map { alias, parameter, operation, target in
+        "The alias \(alias) of the parameter \(parameter) of \(operation) is not an alias of the \(target)."
+    } + [
+        ("show task", "argument id of Query.task"), ("edit task", "input field id of Mutation.updateTask"),
+        ("trash task", "input field id of Mutation.trashTask"),
+        ("restore task", "input field id of Mutation.restoreTask"),
+    ].flatMap { operation, target in
+        ["name", "taskName", "taskId", "taskID"].map { alias in
+            "The alias \(alias) of the parameter id of \(operation) is not an alias of the \(target)."
+        }
+    }
+
+    /// The aliases of the root fields and of their arguments that the endpoint does not read.
+    private static let endpointAliasProblems = [
+        ("Mutation.addTask", "createTask"), ("Mutation.restoreTask", "untrashTask"),
+        ("Mutation.restoreTask", "putBackTask"), ("Mutation.trashTask", "removeTask"),
+        ("Mutation.trashTask", "deleteTask"), ("Mutation.updateTask", "editTask"), ("Query.searchTasks", "findTasks"),
+        ("Query.task", "getTask"), ("Query.task", "showTask"), ("Query.tasks", "listTasks"),
+        ("Query.tasks", "allTasks"),
+        ("Subscription.changes", "taskChanges"), ("Subscription.changes", "tasksChanges"),
+    ].map { field, alias in
+        "The field \(field) has no alias \(alias)."
+    } + [
+        ("ids", "Mutation.emptyTrash", "id"), ("after", "Query.searchTasks", "cursor"),
+        ("first", "Query.searchTasks", "limit"), ("query", "Query.searchTasks", "text"),
+        ("query", "Query.searchTasks", "q"), ("after", "Query.tasks", "cursor"), ("first", "Query.tasks", "limit"),
+        ("after", "Subscription.changes", "since"),
+    ].map { argument, field, alias in
+        "The argument \(argument) of \(field) has no alias \(alias)."
+    }
+
     @Test("The tool and the endpoint conform to the catalog contract of the noun task")
     func conforms() async throws {
         let directory = try TemporaryDirectory()
         let tool = try await Self.makeTool(in: directory)
         let problems = await GraphQLCatalogConformance.problems(
-            tool: tool.operationTool, endpoint: tool.graph, rules: .kanban, noun: KanbanNoun.task,
+            tool: tool.operationTool, endpoint: tool.graph, rules: tool.graph.nameRules, noun: KanbanNoun.task,
             columns: [.search, .trash], hostMakesKey: true)
         await tool.graph.close()
-        #expect(problems == Self.pendingTrashProblems)
+        #expect(problems.sorted() == (Self.pendingTrashProblems + Self.strictNameProblems).sorted())
     }
 
     @Test("The group kanban and the tool pass the group check of the noun task, whose task keeps its id in the Trash")
@@ -461,14 +507,11 @@ struct KanbanOperationToolTests {
         #expect(try Self.value("trashedAt", in: trashed) is String, "\(trashed)")
     }
 
-    /// The noun table gives the verb `restore` the aliases `untrash` and `putBack` of the shared Trash, and
-    /// `unarchive` and `recover` of the board, so each one is a name of `restore task`. The aliases of the restore mutations are in the tests of ``NameMatcherTests`` for each noun,
-    /// and in ``TrashTests/restoreTaskNames`` for a task.
+    /// The shared Trash table of FoundationModelsExtras gives the verb `restore` the aliases `untrash` and `putBack`,
+    /// so each one is a name of `restore task`. The board adds no alias (divergence.md §49).
     @Test(
         "Each name of restore task puts a task back from the Trash",
-        arguments: [
-            "restore task", "untrash task", "putBack task", "unarchive task", "recover task",
-        ]
+        arguments: ["restore task", "untrash task", "putBack task"]
     )
     func restoreTaskNames(op: String) async throws {
         let directory = try TemporaryDirectory()

@@ -5,9 +5,11 @@ import Testing
 
 @testable import FoundationModelsKanban
 
-/// Tests the name rewrite of a parsed document (plan.md §4.5, §12 items 14 and 16): each position of a name, the
-/// response key, ties, the root move, the root query verbs, the verbs for the noun `board`, and the archive and restore
-/// verbs.
+/// Tests the name rewrite of a parsed document with the strict rules of the endpoint (``KanbanGraph/strictNameRules``,
+/// divergence.md §49): the rules have no alias, no verb, and no root container, so only the steps of the name matcher
+/// of FoundationModelsExtras that read no rule still change a name. These are a name in a different case or style, in
+/// the other number, in a different word order, or with a close spelling. The position tests pin these steps, so that a
+/// test fails when Extras removes one of them. The other tests pin ties, the validation errors, and the warnings.
 ///
 /// The position tests run the rewriter on the public schema and read the text that it gives. The other tests run the
 /// document through the public schema or an engine.
@@ -19,20 +21,8 @@ struct NameRewriteTests {
     /// The selection of the root query tests: the fields of a task list.
     private static let taskListSelection = " { items { id title } nextCursor }"
 
-    /// The key of the `board` field that the rewrite adds around the first moved root field.
-    private static let firstMoveKey = "_kanbanRoot0"
-
-    /// A query with the root field `tasks` in an inline fragment on the query type.
-    private static let inlineFragmentQuery = "{ ... on Query { columns { items { name } } } }"
-
-    /// A query with the root field `columns` in a fragment definition on the query type.
-    private static let fragmentDefinitionQuery = "{ ...Q } fragment Q on Query { columns { items { name } } }"
-
     /// A filter that does not parse.
     static let invalidFilter = "&&"
-
-    /// The selection of a task field that gives the names of its tags.
-    private static let tagNamesSelection = "{ tags { name } }"
 
     // MARK: - Helpers
 
@@ -44,13 +34,14 @@ struct NameRewriteTests {
         #","extensions":{"rewrites":[\#(rewrite)]}}"#
     }
 
-    /// Runs the rewriter of the public schema with the kanban name rules on a document.
+    /// Runs the rewriter of the public schema with the strict name rules of the endpoint on a document.
     ///
     /// - Parameter document: The GraphQL document.
     /// - Returns: The rewritten document.
     /// - Throws: A `GraphQLError` when the document does not parse.
     static func rewritten(from document: String) throws -> RewrittenDocument {
-        try DocumentRewriter(for: PublicSchema().schema.schema, rules: .kanban).rewrittenDocument(from: document)
+        try DocumentRewriter(for: PublicSchema().schema.schema, rules: KanbanGraph.strictNameRules)
+            .rewrittenDocument(from: document)
     }
 
     /// Gives the text that the rewrite makes for one changed name of a selection field: the name of the caller as
@@ -117,42 +108,14 @@ struct NameRewriteTests {
     /// - Parameters:
     ///   - document: The document under test.
     ///   - reference: The document that gives the expected result.
-    ///   - key: The key of the expected result in the `data` of the reference, or `nil` for all of `data`.
-    ///   - search: The task search of the two calls. The default search has no task.
-    /// - Returns: The `data` of the document under test.
+    ///   - key: The key of the expected result in the `data` of the reference.
     /// - Throws: An error when a response has no `data` object, or the reference has no object at `key`.
-    @discardableResult
-    private static func expectSameData(
-        of document: String,
-        as reference: String,
-        under key: String? = nil,
-        searchingWith search: TaskSearch = TaskSearch(embeddingWith: nil)
-    ) async throws -> [String: Any] {
+    private static func expectSameData(of document: String, as reference: String, under key: String) async throws {
         let fixture = try QueryFixture()
-        let actual = try await KanbanGraphTests.data(of: fixture.respond(to: document, searchingWith: search))
-        var expected = try await KanbanGraphTests.data(of: fixture.respond(to: reference, searchingWith: search))
-        if let key {
-            expected = try #require(expected[key] as? [String: Any])
-        }
+        let actual = try await KanbanGraphTests.data(of: fixture.respond(to: document))
+        let referenceData = try await KanbanGraphTests.data(of: fixture.respond(to: reference))
+        let expected = try #require(referenceData[key] as? [String: Any])
         #expect(NSDictionary(dictionary: actual).isEqual(to: expected))
-        return actual
-    }
-
-    /// Runs task mutations in sequence on the task of a fixture repo, through `execute`, and examines the delete
-    /// flag of the last patch of the task.
-    ///
-    /// - Parameters:
-    ///   - names: The mutation names, in the sequence that they run.
-    ///   - isDelete: The delete flag that the last patch must have.
-    /// - Returns: `true` when the last patch of the task has the delete flag `isDelete`.
-    /// - Throws: An error when the fixture repo cannot be made, or a mutation cannot run.
-    private static func lastPatch(afterRunning names: [String], isDelete: Bool) async throws -> Bool {
-        let directory = try TemporaryDirectory()
-        let fixture = try ColumnActorTests.makeFixtureGraph(in: directory)
-        for name in names {
-            _ = try await CommentTests.run(TaskOperationTests.taskField(name, of: fixture.task), on: fixture.graph)
-        }
-        return try ColumnActorTests.lastPatch(of: .task(fixture.task), isDelete: isDelete, in: directory)
     }
 
     // MARK: - Top-level mutation
@@ -160,7 +123,7 @@ struct NameRewriteTests {
     @Test(
         "A top-level mutation name in a different case, style, number, word order, or spelling gets the canonical name",
         arguments: [("AddTask", "addTask"), ("add_task", "addTask"), ("addTasks", "addTask"), ("taskAdd", "addTask"),
-                    ("addTsk", "addTask"), ("createTask", "addTask")]
+                    ("addTsk", "addTask")]
     )
     func topLevelMutationGetsCanonicalName(written: String, canonical: String) throws {
         let rewritten = try Self.rewritten(from: #"mutation { \#(written)(input: { title: "t" }) { id } }"#)
@@ -179,9 +142,8 @@ struct NameRewriteTests {
     // MARK: - Field in a selection
 
     @Test(
-        "A selection field in a different case, style, number, alias, or spelling gets the canonical name",
-        arguments: [("Title", "title"), ("short_id", "shortId"), ("tag", "tags"), ("desc", "body"), ("titl", "title"),
-                    ("label", "tags"), ("labels", "tags")]
+        "A selection field in a different case, style, number, or spelling gets the canonical name",
+        arguments: [("Title", "title"), ("short_id", "shortId"), ("tag", "tags"), ("titl", "title")]
     )
     func selectionFieldGetsCanonicalName(written: String, canonical: String) throws {
         let rewritten = try Self.rewritten(from: #"{ board { task(id: "\#(Self.taskRef)") { \#(written) } } }"#)
@@ -206,9 +168,8 @@ struct NameRewriteTests {
     // MARK: - Argument and input field
 
     @Test(
-        "An argument in a different case, style, number, alias, or spelling gets the canonical name",
-        arguments: [("tasks", "Filter", "filter"), ("task", "task_id", "id"), ("tasks", "filters", "filter"),
-                    ("tasks", "filtr", "filter")]
+        "An argument in a different case, style, number, or spelling gets the canonical name",
+        arguments: [("tasks", "Filter", "filter"), ("tasks", "filters", "filter"), ("tasks", "filtr", "filter")]
     )
     func argumentGetsCanonicalName(field: String, written: String, canonical: String) throws {
         let rewritten = try Self.rewritten(from: #"{ board { \#(field)(\#(written): "x") { __typename } } }"#)
@@ -217,23 +178,14 @@ struct NameRewriteTests {
     }
 
     @Test(
-        "An input field in a different case, style, number, alias, or spelling gets the canonical name",
-        arguments: [("Title", "title"), ("depends_on", "dependsOn"), ("tag", "tags"), ("desc", "body"),
-                    ("titl", "title"), ("label", "tags"), ("labels", "tags")]
+        "An input field in a different case, style, number, or spelling gets the canonical name",
+        arguments: [("Title", "title"), ("depends_on", "dependsOn"), ("tag", "tags"), ("titl", "title")]
     )
     func inputFieldGetsCanonicalName(written: String, canonical: String) throws {
         let rewritten = try Self.rewritten(from: #"mutation { addTask(input: { \#(written): "x" }) { id } }"#)
         #expect(rewritten.text == #"mutation { addTask(input: { \#(canonical): "x" }) { id } }"#)
         let path = ["addTask", "input", written]
         #expect(rewritten.rewrites == [NameRewrite(from: written, to: canonical, path: path)])
-    }
-
-    @Test("The task_id and status input fields of moveTask get id and column")
-    func moveTaskInputAliases() throws {
-        let rewritten = try Self.rewritten(
-            from: #"mutation { moveTask(input: { task_id: "a", status: "b" }) { id } }"#
-        )
-        #expect(rewritten.text == #"mutation { moveTask(input: { id: "a", column: "b" }) { id } }"#)
     }
 
     // MARK: - Enum value
@@ -243,7 +195,7 @@ struct NameRewriteTests {
         arguments: [("task", "TASK"), ("Comment", "COMMENT"), ("Comments", "COMMENT"), ("COMENT", "COMMENT")]
     )
     func enumValueGetsCanonicalValue(written: String, canonical: String) throws {
-        let rewriter = DocumentRewriter(for: try Self.enumArgumentSchema(), rules: .kanban)
+        let rewriter = DocumentRewriter(for: try Self.enumArgumentSchema(), rules: KanbanGraph.strictNameRules)
         let rewritten = try rewriter.rewrittenDocument(from: "fragment F on Query { nodes(type: [\(written)]) }")
         #expect(rewritten.text == "fragment F on Query { nodes(type: [\(canonical)]) }")
         let path = ["F", "nodes", "type", written]
@@ -274,21 +226,6 @@ struct NameRewriteTests {
     // MARK: - Root query field
 
     @Test(
-        "A root query field that only Board has moves into board",
-        arguments: [("columns", "columns", " { name }"), ("Columns", "columns", " { name }"),
-                    ("next_task", "nextTask", " { id }"), ("summaries", "summary", " { total }"),
-                    ("description", "body", ""), ("colunns", "columns", " { name }"),
-                    ("history", "history", " { txn }"), ("getColumn", "column", #"(id: "todo") { name }"#),
-                    ("listColumns", "columns", " { name }"), ("next", "nextTask", " { id }")]
-    )
-    func rootFieldMovesIntoBoard(written: String, canonical: String, selection: String) throws {
-        let rewritten = try Self.rewritten(from: "{ \(written)\(selection) }")
-        let field = written == canonical ? written : Self.aliased(written, as: canonical)
-        #expect(rewritten.text == "{ \(Self.firstMoveKey): board { \(field)\(selection) } }")
-        #expect(rewritten.rewrites == [NameRewrite(from: written, to: "board.\(canonical)", path: [written])])
-    }
-
-    @Test(
         "The root fields of the noun task stay at the root (divergence.md §36)",
         arguments: ["{ tasks { nextCursor } }", #"{ task(id: "x") { title } }"#,
                     #"{ searchTasks(query: "x", first: 1) { nextCursor } }"#]
@@ -299,132 +236,6 @@ struct NameRewriteTests {
         #expect(rewritten.rewrites.isEmpty)
     }
 
-    @Test(
-        "A root query field in an inline fragment or a fragment definition on the query type moves into board",
-        arguments: [
-            (Self.inlineFragmentQuery,
-             "{ ... on Query { \(Self.firstMoveKey): board { columns { items { name } } } } }", ["columns"]),
-            ("{ ... { columns { items { name } } } }",
-             "{ ... { \(Self.firstMoveKey): board { columns { items { name } } } } }", ["columns"]),
-            (Self.fragmentDefinitionQuery,
-             "{ ...Q } fragment Q on Query { \(Self.firstMoveKey): board { columns { items { name } } } }",
-             ["Q", "columns"]),
-        ]
-    )
-    func fragmentRootFieldMovesIntoBoard(document: String, text: String, path: [String]) throws {
-        let rewritten = try Self.rewritten(from: document)
-        #expect(rewritten.text == text)
-        #expect(rewritten.rewrites == [NameRewrite(from: "columns", to: "board.columns", path: path)])
-    }
-
-    @Test(
-        "A root query field in a fragment on the query type gives the same result as at the root, under data.columns",
-        arguments: [Self.inlineFragmentQuery, Self.fragmentDefinitionQuery]
-    )
-    func fragmentRootFieldGivesRootResult(document: String) async throws {
-        let fragmentData = try await Self.expectSameData(of: document, as: "{ columns { items { name } } }")
-        #expect(fragmentData.keys.sorted() == ["columns"])
-    }
-
-    @Test(
-        "Two moved root fields with one response key give the merged result of board { tasks }, under data.tasks",
-        arguments: ["{ tasks { nextCursor } ... on Query { tasks { items { id } } } }",
-                    "{ tasks { nextCursor } tasks { items { id } } }"]
-    )
-    func sameKeyRootFieldsGiveMergedResult(document: String) async throws {
-        try await Self.expectSameData(
-            of: document,
-            as: "{ board { tasks { nextCursor items { id } } } }",
-            under: "board"
-        )
-    }
-
-    @Test("A root field of the query type stays at the root", arguments: ["Board", "getBoard", "showBoard"])
-    func queryFieldStaysAtRoot(written: String) throws {
-        let rewritten = try Self.rewritten(from: "{ \(written) { name } }")
-        #expect(rewritten.text == "{ \(written): board { name } }")
-        #expect(rewritten.rewrites == [NameRewrite(from: written, to: "board", path: [written])])
-    }
-
-    @Test(
-        "A root query verb in an inline fragment or a fragment definition on the query type moves into board",
-        arguments: [
-            ("{ ... on Query { listColumns { items { name } } } }",
-             "{ ... on Query { \(Self.firstMoveKey): board { listColumns: columns { items { name } } } } }",
-             ["listColumns"]),
-            ("{ ...Q } fragment Q on Query { listColumns { items { name } } }",
-             "{ ...Q } fragment Q on Query { \(Self.firstMoveKey): board { listColumns: columns { items { name } } } }",
-             ["Q", "listColumns"]),
-        ]
-    )
-    func fragmentQueryVerbMovesIntoBoard(document: String, text: String, path: [String]) throws {
-        let rewritten = try Self.rewritten(from: document)
-        #expect(rewritten.text == text)
-        #expect(rewritten.rewrites == [NameRewrite(from: "listColumns", to: "board.columns", path: path)])
-    }
-
-    @Test("{ getTask(id:) { title } } gives the title of the task under getTask")
-    func getTaskGivesTask() async throws {
-        let ref = QueryFixture.sigilRef(of: ReadinessFixture.first)
-        let data = try await Self.expectSameData(
-            of: #"{ getTask(id: "\#(ref)") { title } }"#,
-            as: #"{ board { getTask: task(id: "\#(ref)") { title } } }"#,
-            under: "board"
-        )
-        #expect(data as? [String: [String: String]] == ["getTask": ["title": QueryFixture.firstTitle]])
-    }
-
-    @Test("{ listTasks { … } } gives the result of board { tasks }, under data.listTasks")
-    func listTasksGivesTasks() async throws {
-        let data = try await Self.expectSameData(
-            of: "{ listTasks\(Self.taskListSelection) }",
-            as: "{ board { listTasks: tasks\(Self.taskListSelection) } }",
-            under: "board"
-        )
-        #expect(data.keys.sorted() == ["listTasks"])
-    }
-
-    @Test("{ listTasks { items { id } } } gives the id of each task of board { tasks }, under data.listTasks.items")
-    func listTasksItemsGivesEachTask() async throws {
-        let data = try await Self.expectSameData(
-            of: "{ listTasks { items { id } } }",
-            as: "{ board { listTasks: tasks { items { id } } } }",
-            under: "board"
-        )
-        let listTasks = try #require(data["listTasks"] as? [String: Any])
-        let nodes = try #require(listTasks["items"] as? [[String: String]])
-        #expect(nodes.count == QueryResolverTests.taskCount)
-    }
-
-    @Test("{ getBoard { name } } gives the name of the board under getBoard")
-    func getBoardGivesBoard() async throws {
-        let data = try await KanbanGraphTests.data(of: QueryFixture().respond(to: "{ getBoard { name } }"))
-        #expect(data as? [String: [String: String]] == ["getBoard": ["name": QueryFixture.boardName]])
-    }
-
-    @Test("{ search(query:) { … } } gives the hits of board { searchTasks }, under data.search")
-    func searchGivesSearchTasks() async throws {
-        let arguments = #"(query: "\#(TaskSearchTests.titleWord)", first: 1) { items { task { title } } }"#
-        let data = try await Self.expectSameData(
-            of: "{ search\(arguments) }",
-            as: "{ board { search: searchTasks\(arguments) } }",
-            under: "board",
-            searchingWith: QueryFixture().makeSearch()
-        )
-        let page = try #require(data["search"] as? [String: Any])
-        #expect(try !#require(page["items"] as? [Any]).isEmpty)
-    }
-
-    @Test("{ next { id } } gives the result of board { nextTask }, under data.next")
-    func nextGivesNextTask() async throws {
-        let data = try await Self.expectSameData(
-            of: "{ next { id } }",
-            as: "{ board { next: nextTask { id } } }",
-            under: "board"
-        )
-        #expect(data.keys.sorted() == ["next"])
-    }
-
     @Test("{ tasks } gives the same result as { board { tasks } }, under data.tasks")
     func rootTasksGivesBoardTasksResult() async throws {
         try await Self.expectSameData(
@@ -432,25 +243,6 @@ struct NameRewriteTests {
             as: "{ board { tasks\(Self.taskListSelection) } }",
             under: "board"
         )
-    }
-
-    @Test("The response of a root move has the move in extensions.rewrites")
-    func rootMoveIsInExtensions() async throws {
-        let response = try await QueryFixture().respond(to: "{ summary { total } }")
-        let rewrites = #""extensions":{"rewrites":[{"from":"summary","to":"board.summary","path":["summary"]}]}"#
-        #expect(response.hasPrefix(#"{"data":{"summary":{"total":"#), "\(response)")
-        #expect(response.hasSuffix(",\(rewrites)}"), "\(response)")
-    }
-
-    @Test("An error in a moved root field has the path that the caller wrote")
-    func movedFieldErrorHasCallerPath() async throws {
-        let response = try await QueryFixture().respond(
-            to: #"{ tasks(filter: "\#(Self.invalidFilter)") { nextCursor } }"#
-        )
-        #expect(try Self.errors(of: response).first?["path"] as? [String] == ["tasks"])
-        // The root field `tasks` is not null (catalog contract: `TaskPage!`), so its error makes `data` null. The
-        // response then has no `data` key, as each response with no data has.
-        #expect(try KanbanGraphTests.object(of: response)["data"] == nil, "\(response)")
     }
 
     // MARK: - Ties and no match
@@ -491,15 +283,13 @@ struct NameRewriteTests {
 
     // MARK: - Through execute
 
-    @Test("taskAdd, addTask, and createTask write the same patches, under the response key that the caller wrote")
+    @Test("taskAdd and addTask write the same patches, under the response key that the caller wrote")
     func mutationSpellingsWriteSamePatches() async throws {
         let taskAdd = try await Self.addedTask(byMutationNamed: "taskAdd")
         let addTask = try await Self.addedTask(byMutationNamed: "addTask")
-        let createTask = try await Self.addedTask(byMutationNamed: "createTask")
-        #expect([taskAdd.keys, addTask.keys, createTask.keys] == [["taskAdd"], ["addTask"], ["createTask"]])
+        #expect([taskAdd.keys, addTask.keys] == [["taskAdd"], ["addTask"]])
         #expect(addTask.patch != nil)
         #expect(taskAdd.patch == addTask.patch)
-        #expect(createTask.patch == addTask.patch)
     }
 
     @Test("The response of a rewritten mutation has the rewrite in extensions.rewrites")
@@ -513,41 +303,6 @@ struct NameRewriteTests {
         let added = #"{"data":{"taskAdd":{"id":"\#(ColumnActorTests.id(of: .task(task)))"}}"#
         let rewrite = #"{"from":"taskAdd","path":["taskAdd"],"to":"addTask"}"#
         #expect(KanbanGraphTests.withoutTransaction(response) == added + Self.extensionsSuffix(rewrite: rewrite))
-    }
-
-    @Test("tagTask with the input field label tags the task, and the response has label to tags in extensions.rewrites")
-    func labelInputFieldIsInExtensions() async throws {
-        let label = "label: \(AddUpdateTaskTests.list(of: [TagMutationTests.bug]))"
-        let field = TaskOperationTests.taskField(
-            MutationName.tagTask,
-            of: try AddUpdateTaskTests.fixtureTask(),
-            with: label,
-            selecting: Self.tagNamesSelection
-        )
-        let response = try await ColumnActorTests.respond(
-            to: AddUpdateTaskTests.mutation(of: field),
-            onFixtureIn: try TemporaryDirectory()
-        )
-        let tagged = #"{"data":{"tagTask":{"tags":[{"name":"\#(TagMutationTests.bug)"}]}}"#
-        let rewrite = #"{"from":"label","path":["tagTask","input","label"],"to":"tags"}"#
-        #expect(KanbanGraphTests.withoutTransaction(response) == tagged + Self.extensionsSuffix(rewrite: rewrite))
-    }
-
-    @Test("createBoard and newBoard run initBoard through execute, under the response key that the caller wrote",
-          arguments: ["createBoard", "newBoard"])
-    func createAndNewBoardRunInitBoard(name: String) async throws {
-        let directory = try TemporaryDirectory()
-        let mutation = "mutation { \(name)(\(BoardMutationTests.boardInput)) { name body } }"
-        let (root, response) = try await BoardMutationTests.execute(mutation, onEmptyRepoIn: directory)
-        let rewrite = #"{"from":"\#(name)","path":["\#(name)"],"to":"initBoard"}"#
-        let data = #"{"data":{"\#(name)":\#(BoardMutationTests.boardJSON)}"#
-        #expect(KanbanGraphTests.withoutTransaction(response) == data + Self.extensionsSuffix(rewrite: rewrite))
-        #expect(try BoardMutationTests.storedRefs(inRepoAt: root) == BoardMutationTests.initializedRefs)
-    }
-
-    @Test("rmTask runs trashTask through execute")
-    func rmTaskRunsTrashTask() async throws {
-        #expect(try await Self.lastPatch(afterRunning: ["rmTask"], isDelete: true))
     }
 
     /// The GraphQL toolkit of FoundationModelsExtras takes out the definition of a variable that the operation never

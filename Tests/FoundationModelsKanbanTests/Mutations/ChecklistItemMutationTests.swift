@@ -39,10 +39,9 @@ struct ChecklistItemMutationTests {
     /// - Parameters:
     ///   - task: The ULID of the task. The field names it by `^` and the short id.
     ///   - input: The other fields of the `input` object.
-    ///   - name: The name of the field. The default is the canonical name.
     /// - Returns: The field.
-    private static func itemField(of task: ULID, with input: String, named name: String = mutationName) -> String {
-        TaskOperationTests.taskField(name, of: task, with: input, selecting: bodySelection)
+    private static func itemField(of task: ULID, with input: String) -> String {
+        TaskOperationTests.taskField(mutationName, of: task, with: input, selecting: bodySelection)
     }
 
     /// Makes a new engine of the fixture repo, and gives the fixture task a body.
@@ -213,18 +212,6 @@ struct ChecklistItemMutationTests {
             Self.itemField(of: task, with: #"item: "0", checked: true"#)
         }
         #expect(task == #"{"data":{"board":{"task":{"body":"- [ ] one\n- [ ] two"}}}}"#)
-    }
-
-    @Test("checkSubtask names updateChecklistItem")
-    func checkSubtaskNamesMutation() async throws {
-        let directory = try TemporaryDirectory()
-        let fixture = try await Self.taskWithBody(Self.twoOpenItems, in: directory)
-        let field = Self.itemField(of: fixture.task, with: #"subtask: "one", done: true"#, named: "checkSubtask")
-        let response = try await KanbanGraphTests.runWithoutTransaction(field, on: fixture.graph)
-        await fixture.graph.close()
-        withExtendedLifetime(directory) {}
-        let body = try KanbanGraphTests.object(named: "checkSubtask", in: response)["body"] as? String
-        #expect(body == "- [x] one\n- [ ] two")
     }
 
     // MARK: - Errors

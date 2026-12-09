@@ -149,19 +149,6 @@ struct RustFieldTests {
         #expect(error == .invalidSlug(name: ""))
     }
 
-    @Test("addActor takes image as a name of the avatar, so an agent that writes image gets the avatar")
-    func addActorTakesImageAlias() async throws {
-        let directory = try TemporaryDirectory()
-        let mutation = #"mutation { addActor(input: { id: "\#(Self.actorSlug)", image: "\#(Self.robotAvatar)" }) "#
-            + "{ avatar } }"
-        let response = try await ColumnActorTests.respond(to: mutation, onFixtureIn: directory)
-        let rewrite = #"{"from":"image","path":["addActor","input","image"],"to":"avatar"}"#
-        #expect(
-            KanbanGraphTests.withoutTransaction(response)
-                == #"{"data":{"addActor":{"avatar":"\#(Self.robotAvatar)"}},"extensions":{"rewrites":[\#(rewrite)]}}"#
-        )
-    }
-
     // MARK: - Board model
 
     @Test("initBoard with a model stores the model, and Board.model reads it")

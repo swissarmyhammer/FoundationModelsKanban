@@ -170,30 +170,6 @@ struct ColumnTriggerMutationTests {
         #expect(response == TaskOperationTests.dataResponse(of: #""addColumn":\#(column)"#))
     }
 
-    @Test("skill names trigger and autoAdvance names next in the input of updateColumn")
-    func aliasesNameTriggerAndNext() async throws {
-        let directory = try TemporaryDirectory()
-        let graph = try ColumnActorTests.makeFixtureGraph(in: directory).graph
-        let response = try await KanbanGraphTests.runWithoutTransaction(
-            Self.updateTodo(with: #"skill: "\#(Self.skill)", autoAdvance: false"#),
-            on: graph
-        )
-        let path = #""\#(MutationName.updateColumn)","input""#
-        let rewrites = [
-            #"{"from":"skill","path":[\#(path),"skill"],"to":"trigger"}"#,
-            #"{"from":"autoAdvance","path":[\#(path),"autoAdvance"],"to":"next"}"#,
-        ]
-        let extensions = #"{"rewrites":[\#(rewrites.joined(separator: ","))]}"#
-        #expect(
-            response == Self.updatedResponse(
-                body: Self.noNextBody,
-                trigger: Self.skill,
-                next: false,
-                extensions: extensions
-            )
-        )
-    }
-
     // MARK: - Change feed and undo
 
     @Test("The changes event of a trigger write gives the new body and the new trigger")

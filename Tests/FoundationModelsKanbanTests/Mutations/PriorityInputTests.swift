@@ -17,12 +17,9 @@ enum ExpectedPriorityMove: Sendable {
     case stay
 }
 
-/// One row of the priority value table (divergence.md P2 and K15): an `input` field, its value as the document
-/// writes it, and the move that the value must give.
+/// One row of the priority value table (divergence.md P2 and K15): a value of the `input` field `priority` as the
+/// document writes it, and the move that the value must give.
 struct PriorityRow: Sendable, CustomTestStringConvertible {
-    /// The name of the `input` field: `priority`, `prio`, or `urgent`.
-    let field: String
-
     /// The GraphQL literal of the value, for example `"high"` with the quotes, `true`, or `5`.
     let literal: String
 
@@ -39,7 +36,7 @@ struct PriorityRow: Sendable, CustomTestStringConvertible {
 
     /// The `input` field of the row, for example `priority: "high"`.
     var inputField: String {
-        "\(field): \(literal)"
+        "priority: \(literal)"
     }
 
     /// Makes a row whose value is a string literal.
@@ -47,10 +44,9 @@ struct PriorityRow: Sendable, CustomTestStringConvertible {
     /// - Parameters:
     ///   - text: The text of the string.
     ///   - move: The move that the value must give.
-    ///   - field: The name of the `input` field. The default is `priority`.
     /// - Returns: The row.
-    static func string(_ text: String, _ move: ExpectedPriorityMove, field: String = "priority") -> PriorityRow {
-        PriorityRow(field: field, literal: #""\#(text)""#, text: text, move: move)
+    static func string(_ text: String, _ move: ExpectedPriorityMove) -> PriorityRow {
+        PriorityRow(literal: #""\#(text)""#, text: text, move: move)
     }
 
     /// Makes a row whose value is a literal that is not a string, for example `true` or a number.
@@ -58,17 +54,16 @@ struct PriorityRow: Sendable, CustomTestStringConvertible {
     /// - Parameters:
     ///   - literal: The GraphQL literal.
     ///   - move: The move that the value must give.
-    ///   - field: The name of the `input` field. The default is `priority`.
     /// - Returns: The row.
-    static func bare(_ literal: String, _ move: ExpectedPriorityMove, field: String = "priority") -> PriorityRow {
-        PriorityRow(field: field, literal: literal, text: literal, move: move)
+    static func bare(_ literal: String, _ move: ExpectedPriorityMove) -> PriorityRow {
+        PriorityRow(literal: literal, text: literal, move: move)
     }
 }
 
 /// Tests a priority value in a task input (divergence.md P2 and K15).
 ///
 /// A task has no priority field: its place in the column is its priority. `addTask` and `updateTask` accept
-/// `priority`, `prio`, and `urgent`, and move the task in its column by a fixed table, in the same change. Each value
+/// `priority`, and move the task in its column by a fixed table, in the same change. Each value
 /// gives one warning in `extensions.warnings`. Each test uses the fixture logs of ``KanbanGraphTests`` in a new
 /// temporary repo, never the `.kanban` folder of this repo.
 @Suite("A priority value in a task input", .watcherBudget)
@@ -93,9 +88,9 @@ struct PriorityInputTests {
         .string("HIGH", .toTop),
         .string("P0", .toTop),
         .string("p1", .toTop),
-        .bare("true", .toTop, field: "urgent"),
+        .bare("true", .toTop),
         .bare("high", .toTop),
-        .string("low", .toEnd, field: "prio"),
+        .string("low", .toEnd),
         .string("P3", .toEnd),
         .string("p4", .toEnd),
         .string("medium", .stay),
@@ -210,11 +205,11 @@ struct PriorityInputTests {
         #expect(try ColumnActorTests.patches(of: .task(task), in: directory) == [expected])
     }
 
-    @Test("updateTask with a title and prio low writes one patch with the title and the new ordinal")
+    @Test("updateTask with a title and priority low writes one patch with the title and the new ordinal")
     func updateTaskLowWritesOnePatch() async throws {
         let directory = try TemporaryDirectory()
         let tasks = try await Self.threeTasks(in: directory)
-        let input = #"title: "Renamed", prio: "low""#
+        let input = #"title: "Renamed", priority: "low""#
         _ = try await CommentTests.run(AddUpdateTaskTests.updateTask(tasks.first, with: input), on: tasks.graph)
         let thirdOrdinal = Ordinal(after: Ordinal(after: .first))
         let values: [String: PatchValue] = [
@@ -287,12 +282,12 @@ struct PriorityInputTests {
 
     // MARK: - Variables
 
-    @Test("urgent true in the value of a variable moves the task to the top")
-    func urgentTrueVariableGoesToTop() async throws {
+    @Test("priority true in the value of a variable moves the task to the top")
+    func priorityTrueVariableGoesToTop() async throws {
         let directory = try TemporaryDirectory()
         let fixture = try ColumnActorTests.makeFixtureGraph(in: directory)
         let document = "mutation ($input: AddTaskInput!) { addTask(input: $input) { id } }"
-        let input: Map = ["title": "x", "urgent": true]
+        let input: Map = ["title": "x", "priority": true]
         let response = try await KanbanGraphTests.execute(document, variables: ["input": input], on: fixture.graph)
         try Self.expectPriorityWarning(in: response, forValue: "true", giving: .toTop)
         let added = try AddUpdateTaskTests.firstTask(in: response)

@@ -530,19 +530,6 @@ struct TaskPageTests {
         #expect(list == ["INVALID_PAGE_SIZE"])
     }
 
-    @Test("findTasks is an alias of searchTasks, on the board and at the root", arguments: [
-        #"{ board { findTasks(query: "parser") { items { task { id } } nextCursor } } }"#,
-        #"{ findTasks(query: "parser") { items { task { id } } nextCursor } }"#,
-    ])
-    func findTasksIsSearch(document: String) async throws {
-        let directory = try TemporaryDirectory()
-        let graph = try await Self.makeGraph(in: directory)
-        let response = try await KanbanGraphTests.execute(document, on: graph)
-        await graph.close()
-        #expect(try KanbanGraphTests.object(of: response)["errors"] == nil, "\(response)")
-        #expect(response.contains(#""nextCursor":""#), "\(response)")
-    }
-
     // MARK: - Order value
 
     @Test("The order value of a place sorts as the number")

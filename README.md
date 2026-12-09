@@ -133,6 +133,19 @@ The response of a call that writes gives the ULID of its transaction in
 `undoChange(input: { txn: "<ULID>" })` to reverse the call. A call that writes
 nothing, for example a query or a refused mutation, gives no `txn`.
 
+Each field, argument, and `input` field has one name. Use the names of the
+schema. A name that the schema does not have, for example `description` for
+`body`, `labels` for `tags`, `status` for `column`, or `createBoard` for
+`initBoard`, fails the validation with `GRAPHQL_VALIDATION_FAILED`, and the
+document does not run. The `message` names the wrong name. When a real name is
+near in spelling, the message asks "Did you mean …?" with it. The message then
+lists all the names of that position, for example
+`The fields of Task are: id, body, …`. The error has no `extensions.correction`
+yet. Some steps of the name matcher of FoundationModelsExtras still change a
+name before the validation, for example a name in a different case or style
+(`Title` for `title`), and `id` for `ids` in `trashTasks`. Then the response
+gives the change in `extensions.rewrites`. See divergence.md §49.
+
 The mutation also made the board with its default columns. This query reads
 them:
 
@@ -557,17 +570,7 @@ of that board. No `board` reads the current board:
 
 `trashTask(input: { id })` moves a task to the Trash, and
 `trashTasks(input: { ids })` does the same for a list. `restoreTask` and
-`restoreTasks` put the tasks back. `rm` and `del` are other verbs of the trash,
-and `untrash`, `unarchive`, and `recover` are other verbs of the restore.
-`putBackTask` is another name of `restoreTask`. A former name of the schema is
-not an alias: `removeTasks`, `deleteTasks`, `undelete<Noun>`, `remove<Noun>`
-and `delete<Noun>` of a column, a comment, a tag, or an actor, `undo`, `redo`,
-and `deleteChecklistItem` give `GRAPHQL_VALIDATION_FAILED`. Three former names
-still work by the rules of FoundationModelsExtras, and the response gives the
-rewrite in `extensions.rewrites`: `removeTask` and `deleteTask` reach
-`trashTask` by the shared Trash table, and `id` reaches `ids` in `trashTasks`
-and `restoreTasks` as its singular. Use the current names. A parameter of the old Rust kanban, for example
-`due` or `excludeDone`, gives the same error. A column,
+`restoreTasks` put the tasks back. A column,
 a comment, a tag, and an actor have `trash<Noun>` and `restore<Noun>` too. Only
 an empty column can go to the Trash. The `trashedAt` field of each node gives the
 time when the node went to the Trash.
@@ -580,7 +583,7 @@ namespace, so a document with a variable writes
 `mutation($input: EmptyTrashTasksInput!) { emptyTrash(input: $input) { count } }`. It cannot be undone:
 `undoChange` never reverses it. With no `ids`, for example
 `emptyTrash(input: {})`, it removes each task in the Trash with its comments,
-and each comment in the Trash. With `ids` (`id` is an alias), it removes only
+and each comment in the Trash. With `ids`, it removes only
 those tasks with their comments, and each one must be in the Trash, else it
 gives `NOT_IN_TRASH` and writes nothing. `emptyTrash(input: { board })` empties
 the Trash of that board. It never removes a column, a tag, or an actor: they

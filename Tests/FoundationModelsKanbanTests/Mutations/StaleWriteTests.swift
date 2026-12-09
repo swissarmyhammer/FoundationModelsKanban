@@ -24,9 +24,6 @@ struct StaleWriteTests {
     /// The text that a test puts around a version to show that the comparison ignores the spaces at the two ends.
     private static let padding = "  "
 
-    /// The code of the error of a stale write.
-    private static let staleWriteCode = "STALE_WRITE"
-
     /// The name of the actor that a test makes as the author of a comment.
     private static let authorName = "Bob Smith"
 
@@ -126,23 +123,6 @@ struct StaleWriteTests {
         let current = try Self.lastEventID(of: .task(task), in: directory).ulidString
         let reference = AddUpdateTaskTests.sigilRef(of: task)
         #expect(error == .staleWrite(task: reference, givenVersion: old, currentVersion: current))
-    }
-
-    @Test(
-        "updateTask with an old version in an alias of ifVersion gives STALE_WRITE through execute and writes nothing",
-        arguments: ["expectedVersion", "version", "etag"]
-    )
-    func aliasOfOldVersionIsRefused(field: String) async throws {
-        let directory = try TemporaryDirectory()
-        let task = try AddUpdateTaskTests.fixtureTask()
-        let old = try Self.fixtureVersion().ulidString
-        let response = try await ColumnActorTests.respondWritingNothing(
-            to: Self.titleUpdate(of: task, to: Self.secondTitle, input: #"\#(field): "\#(old)""#),
-            after: Self.titleUpdate(of: task, to: Self.firstTitle),
-            in: directory
-        )
-        let errors = try NameRewriteTests.errors(of: response)
-        #expect(errors.map(ErrorCoverageTests.code(of:)) == [Self.staleWriteCode])
     }
 
     @Test("updateTask with no ifVersion writes after a different write changed the task")

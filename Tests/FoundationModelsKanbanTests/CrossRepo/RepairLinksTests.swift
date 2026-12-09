@@ -361,19 +361,6 @@ struct RepairLinksTests {
         #expect(afterReach.checks.map(\.target) == [newTarget], "\(afterReach.response)")
     }
 
-    @Test("repairLinks accepts the forgiving names board, reachable, and preview")
-    func forgivingArgumentNames() async throws {
-        let renamed = try await CheckLinksTests.makeRenamedLib(completingTarget: false)
-        let lib = try CrossRepoTransferTests.makeLibGraph(in: renamed.repos)
-        let input = #"board: "\#(BoardLocatorTests.appName)", reachable: false, preview: true"#
-        let result = try await Self.repairs(with: input, on: lib)
-        let after = try await CheckLinksTests.checks(with: #"(board: "\#(BoardLocatorTests.appName)")"#, on: lib)
-        await lib.close()
-        let newTarget = try Self.uri(renamed.target, withKey: renamed.newKey)
-        #expect(result.repairs.map(\.newTarget) == [newTarget], "\(result.response)")
-        #expect(after.checks.map(\.status) == [LinkStatus.oldName.rawValue], "\(after.response)")
-    }
-
     // MARK: - Dangling links
 
     @Test("repairLinks reports a dangling link with no new target, and does not change it")

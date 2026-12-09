@@ -7,34 +7,35 @@ import Testing
 
 /// Tests the `kanban` endpoint against the test kit of the GraphQL toolkit (EXTRAS-9 rule 11): the SDL is the SDL of
 /// the golden file, each part of the schema has a description, and the endpoint passes the conformance check with a
-/// mutation alias probe and a subscription alias probe. The test that the tool gives the endpoint is
-/// ``KanbanEndpointTests/toolGivesEndpoint()``.
+/// mutation alias probe and a subscription alias probe. The endpoint is strict (divergence.md §49), so each probe is a
+/// name that a step of the name matcher of FoundationModelsExtras changes with no rule: a different word order, and a
+/// different case. The test that the tool gives the endpoint is ``KanbanEndpointTests/toolGivesEndpoint()``.
 @Suite("Kanban endpoint: the conventions of the GraphQL toolkit", .watcherBudget)
 struct EndpointConventionTests {
     /// The golden file of the SDL of the endpoint, relative to the repository root. It is outside the test target, so
     /// the package needs no resource rule for it.
     static let goldenPath = "Tests/Fixtures/kanban.graphql"
 
-    /// The alias of the probe: the verb synonym `create` of the canonical mutation `addTask`.
-    static let probeAlias = "createTask"
+    /// The alias of the probe: the canonical mutation `addTask` in a different word order.
+    static let probeAlias = "taskAdd"
 
     /// The canonical name that the rewrite of the probe gives.
     static let probeCanonicalName = "addTask"
 
-    /// The alias probe of the conformance check: a mutation that names `addTask` by its synonym `createTask`.
+    /// The alias probe of the conformance check: a mutation that names `addTask` as `taskAdd`.
     static let mutationProbe = GraphQLAliasProbe(
         query: #"mutation { \#(probeAlias)(input: { title: "\#(KanbanGraphTests.laterTitle)" }) { id } }"#,
         from: probeAlias,
         to: probeCanonicalName
     )
 
-    /// The alias of the subscription probe: the `<noun>Changes` alias of the canonical subscription `changes`.
-    static let changesAlias = "kanbanChanges"
+    /// The alias of the subscription probe: the canonical subscription `changes` in a different case.
+    static let changesAlias = "Changes"
 
     /// The canonical name that the rewrite of the subscription probe gives.
     static let changesCanonicalName = "changes"
 
-    /// The alias probe of the subscription: `changes` by its alias `kanbanChanges`, after the cursor of a read.
+    /// The alias probe of the subscription: `changes` as `Changes`, after the cursor of a read.
     ///
     /// - Parameter cursor: The cursor of the root `cursor` query.
     /// - Returns: The probe.
@@ -139,7 +140,7 @@ struct EndpointConventionTests {
         #expect(undescribed == [])
     }
 
-    @Test("The endpoint passes the conformance check with the alias probes createTask and kanbanChanges, no exception")
+    @Test("The endpoint passes the conformance check with the alias probes taskAdd and Changes, no exception")
     func endpointConforms() async throws {
         let problems = try await Self.conformanceProblems()
         #expect(problems == [])
