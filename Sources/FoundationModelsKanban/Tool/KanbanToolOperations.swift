@@ -241,8 +241,9 @@ extension EditTask {
     }
 }
 
-/// The operation `trash task`: the mutation `trashTask` (decision of the user, 2026-12-07). The noun table gives it
-/// the other verbs `remove`, `delete`, `rm`, and `del`. The task can come back, so the operation changes and does not
+/// The operation `trash task`: the mutation `trashTask` (decision of the user, 2026-12-07). The shared noun table of
+/// FoundationModelsExtras gives the op string the other verbs `remove`, `delete`, `rm`, and `del`; the endpoint has no
+/// other name for the mutation (divergence.md §49). The task can come back, so the operation changes and does not
 /// delete.
 @Generable
 @Operation(

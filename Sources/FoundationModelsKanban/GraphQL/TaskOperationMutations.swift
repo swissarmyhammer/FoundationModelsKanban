@@ -107,8 +107,8 @@ private enum UntagTaskMutation: SharedInputMutation {
     static let name = MutationName.untagTask
 }
 
-/// The `trashTask` mutation, for its `input` type `TrashTaskInput`. `removeTask` and `deleteTask` are its aliases
-/// (catalog contract).
+/// The `trashTask` mutation, for its `input` type `TrashTaskInput`. The endpoint has no other name for it
+/// (divergence.md §49).
 private enum TrashTaskMutation: SharedInputMutation {
     /// The name of the mutation.
     static let name = MutationName.trashTask
@@ -826,7 +826,7 @@ private struct MoveTasksInput: TaskListReferenceInput, TaskPlaceInput {
 }
 
 /// The `input` object of `trashTasks` or `restoreTasks` (divergence.md §20): the tasks, in the field `ids` (the shared
-/// name of `docs/SHARED-SURFACES.md` of FoundationModelsExtras; `id` is its alias). Each mutation has its own `input`
+/// name of `docs/SHARED-SURFACES.md` of FoundationModelsExtras). Each mutation has its own `input`
 /// type, `TrashTasksInput` or `RestoreTasksInput` (``SharedInputMutation``), that
 /// ``SchemaBuilder/makeTaskListInput(of:)`` gives.
 private struct TaskListInput<Mutation: SharedInputMutation>: Decodable, Sendable {

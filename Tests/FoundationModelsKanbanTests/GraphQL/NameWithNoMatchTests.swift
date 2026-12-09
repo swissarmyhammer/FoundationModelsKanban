@@ -169,12 +169,14 @@ struct NameWithNoMatchTests {
     /// Runs a test body on the fixture board in a new temporary repo. The repo stays until the body ends.
     ///
     /// - Parameter body: The test body. It gets the engine.
+    /// - Returns: The value of the body.
     /// - Throws: An error when the fixture cannot be made, or the error of the body.
-    private static func withFixture(_ body: (KanbanGraph) async throws -> Void) async throws {
+    private static func withFixture<Value>(_ body: (KanbanGraph) async throws -> Value) async throws -> Value {
         let directory = try TemporaryDirectory()
         let made = try ColumnActorTests.makeFixtureGraph(in: directory)
-        try await body(made.graph)
+        let value = try await body(made.graph)
         withExtendedLifetime(directory) {}
+        return value
     }
 
     /// Gives the only error of a response.
@@ -186,6 +188,27 @@ struct NameWithNoMatchTests {
         let errors = try NameRewriteTests.errors(of: response)
         try #require(errors.count == 1, "\(response)")
         return errors[0]
+    }
+
+    /// Runs a document with a name that the schema does not have on the fixture board, and expects one validation error
+    /// that names the name, and a response with no `extensions`: no rewrite and no warning.
+    ///
+    /// - Parameters:
+    ///   - document: The document.
+    ///   - name: The name that the schema does not have, as the document writes it.
+    /// - Returns: The message of the error.
+    /// - Throws: An error when the fixture cannot be made, or the response does not have exactly one error with a
+    ///   message.
+    private static func validationMessage(of document: String, naming name: String) async throws -> String {
+        try await withFixture { graph in
+            let response = try await KanbanGraphTests.execute(document, on: graph)
+            let error = try onlyError(of: response)
+            let message = try #require(error["message"] as? String, "\(response)")
+            #expect(ErrorCoverageTests.code(of: error) == validationCode, "\(response)")
+            #expect(message.contains("\"\(name)\""), "\(response)")
+            #expect(try KanbanGraphTests.object(of: response)["extensions"] == nil, "\(response)")
+            return message
+        }
     }
 
     /// Gives the canonical names of a position from introspection: the input fields of an `input` type, the fields
@@ -257,13 +280,7 @@ struct NameWithNoMatchTests {
 
     @Test("An old name gives a GraphQL validation error, with no rewrite and no warning", arguments: oldNameCases)
     func oldNameGivesValidationError(old: OldNameCase) async throws {
-        try await Self.withFixture { graph in
-            let response = try await KanbanGraphTests.execute(old.document, on: graph)
-            let error = try Self.onlyError(of: response)
-            #expect(ErrorCoverageTests.code(of: error) == Self.validationCode, "\(response)")
-            #expect((error["message"] as? String)?.contains("\"\(old.name)\"") == true, "\(response)")
-            #expect(try KanbanGraphTests.object(of: response)["extensions"] == nil, "\(response)")
-        }
+        _ = try await Self.validationMessage(of: old.document, naming: old.name)
     }
 
     @Test(
@@ -285,15 +302,8 @@ struct NameWithNoMatchTests {
         arguments: wrongNameCases
     )
     func wrongNameGivesValidationErrorWithRealName(wrong: WrongNameCase) async throws {
-        try await Self.withFixture { graph in
-            let response = try await KanbanGraphTests.execute(wrong.document, on: graph)
-            let error = try Self.onlyError(of: response)
-            let message = try #require(error["message"] as? String)
-            #expect(ErrorCoverageTests.code(of: error) == Self.validationCode, "\(response)")
-            #expect(message.contains("\"\(wrong.name)\""), "\(response)")
-            #expect(try Self.listedNames(in: message, after: wrong.lead).contains(wrong.real), "\(response)")
-            #expect(try KanbanGraphTests.object(of: response)["extensions"] == nil, "\(response)")
-        }
+        let message = try await Self.validationMessage(of: wrong.document, naming: wrong.name)
+        #expect(try Self.listedNames(in: message, after: wrong.lead).contains(wrong.real), "\(message)")
     }
 
     // MARK: - No match
