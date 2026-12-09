@@ -50,6 +50,18 @@ comments:
     - Registry pinned at e71698c ("Match as you type") in both Package.resolved files; it builds with Extras 96d8a91. No Kanban test expected a whole-word miss (full run green with no change), so none needed changes. Added TaskSearchTests.filterMatchesAsYouType (`tes` lists "Write the tests"; `tes -#bug` lists none) and the rule in README Filters and SKILL.md.
     - evidence: /tmp/sah-build-remote swift test → "✔ Test run with 2081 tests in 182 suites passed after 48.403 seconds."
   timestamp: 2026-12-09T19:04:11.197390+00:00
+- actor: claude-code
+  id: 01m9e34ed5ke9tzg15yd52xtjj
+  text: |-
+    ### merge — main bc2cf0d2 (63d0645a + bc2cf0d2)
+    - Pins: Extras 96d8a91, Multitool 0d7d35bd, CodeContext 1d00151, registry e71698c. Full run: 2081 tests in 182 suites passed.
+    - The 5 code-hygiene rules that skipped SessionReleaseTests.swift ran on main: 7 attempted, 0 findings.
+    - Still open on this card: FolderWatch 056040f (after r5v2k7m merges), Extras cf85f4b (waits for Multitool and CodeContext ids that build on it).
+  timestamp: 2026-12-09T19:05:25.157744+00:00
+- actor: claude-code
+  id: 01m9e67a7fx6wx327fwbqrvcc3
+  text: 'lane/strictpins: Extras f5e364f (contains 3ab2b23; strict, UNKNOWN_CALLER, dotfolder watch) resolves and builds with Multitool b7a0ba4a (Multitool origin/main is still b7a0ba4a), CodeContext 9ab0a4c, Router cb502f9, FolderWatch 056040f: remote `swift build --build-tests` → "Build complete! (35.85 sec)", resolved at main (f5e364f). Pinned f5e364f in both Package.resolved files in place of 3ab2b23. Tests of step 1 are running.'
+  timestamp: 2026-12-09T19:59:24.911665+00:00
 position_column: review
 position_ordinal: '8180'
 title: Pin Multitool 838ee7b9 and guard the release of a session view
