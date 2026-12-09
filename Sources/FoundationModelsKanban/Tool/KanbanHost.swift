@@ -72,9 +72,9 @@ public actor KanbanHost {
     /// the indexes of the place out of date.
     private var placeWatches: [String: BoardWatch] = [:]
 
-    /// The start of the file watcher of each scan place whose start runs now, by the canonical path of the place. A
-    /// second call that needs the watcher of the place waits for this start, so that one place never gets two
-    /// watchers.
+    /// The start of the file watcher of each scan place whose start runs now, by the canonical path of the place. One
+    /// start holds the watchers of all the places of one call, so several places can have the same start. A second
+    /// call that needs the watcher of the place waits for this start, so that one place never gets two watchers.
     private var placeWatchStarts: [String: Task<Void, Never>] = [:]
 
     /// What git told about each folder that a path ref named, and the file watcher that keeps it current, by the
@@ -739,43 +739,74 @@ public actor KanbanHost {
         }
     }
 
-    /// Starts the file watcher of each place that has none yet. A closed host starts no watcher. A place whose
-    /// watcher cannot start has no watcher: its indexes are never current, so each call that needs more than the
-    /// index scans again, and the host records the failure with swift-log. The host can run other calls while a
-    /// watcher starts, so it checks the state again after each start (``keepPlaceWatch(_:at:)``). When the start of
-    /// the watcher of a place runs now, a second call waits for that start. It does not start a second watcher.
+    /// Starts the file watcher of each place that has none yet, and waits until each watcher of the places runs. A
+    /// closed host starts no watcher.
+    ///
+    /// The watchers of all the new places start with one start of the FSEvents stream
+    /// (``StartedWatcher/started(watching:in:)``), not with one start for each place in turn. When the start of the
+    /// watcher of a place runs now for another call, this call waits for that start, and does not start a second
+    /// watcher. The host can run other calls while a watcher starts, so it checks the state again after the start
+    /// (``keepPlaceWatch(_:at:)``).
+    ///
+    /// The call waits for the start, because the scan after it must read the places only when each watcher runs. A
+    /// change before the start of a watcher gives no event, and FolderWatch gives no compare batch to a second watch
+    /// of a folder that is live already. Thus a scan that ran while its watchers armed could lose a change and still
+    /// record its index as current.
     ///
     /// - Parameter places: The places.
     private func watch(_ places: [URL]) async {
-        for place in places where placeWatches[place.canonicalPath] == nil {
-            guard !isClosed else {
-                return
-            }
-            let path = place.canonicalPath
-            if let start = placeWatchStarts[path] {
-                await start.value
-                continue
-            }
-            let start = Task { await self.startPlaceWatch(of: place) }
-            placeWatchStarts[path] = start
+        guard !isClosed else {
+            return
+        }
+        let unwatched = places.filter { place in placeWatches[place.canonicalPath] == nil }
+        let runningStarts = unwatched.compactMap { place in placeWatchStarts[place.canonicalPath] }
+        await startPlaceWatches(of: unwatched.filter { place in placeWatchStarts[place.canonicalPath] == nil })
+        for start in runningStarts {
             await start.value
+        }
+    }
+
+    /// Starts the file watchers of the places with one start of the FSEvents stream (``keepWatches(ofPlaces:)``), and
+    /// waits until the start ends. While the start runs, ``placeWatchStarts`` holds it for each of the places.
+    ///
+    /// - Parameter places: The places. Each place has no watcher and no start that runs now.
+    private func startPlaceWatches(of places: [URL]) async {
+        guard !places.isEmpty else {
+            return
+        }
+        let paths = places.map(\.canonicalPath)
+        let start = Task { await self.keepWatches(ofPlaces: places) }
+        for path in paths {
+            placeWatchStarts[path] = start
+        }
+        await start.value
+        for path in paths {
             placeWatchStarts[path] = nil
         }
     }
 
-    /// Starts the file watcher of one scan place and keeps it (``keepPlaceWatch(_:at:)``). When the watcher cannot
-    /// start, the host records the failure with swift-log.
+    /// Starts the file watchers of the places with one start of the FSEvents stream, and keeps each watcher
+    /// (``keepPlaceWatch(_:at:)``).
     ///
-    /// - Parameter place: The place.
-    private func startPlaceWatch(of place: URL) async {
+    /// The start is "all or nothing" (``FolderWatcher/watch(folders:)``). When it fails, no place of the list has a
+    /// watcher, also a place that a start of its own could watch. The indexes of these places are then never
+    /// current, so each call that needs more than the index scans again, and tries the start again. The host records
+    /// the failure with swift-log one time for each place of the list, with the error of the list.
+    ///
+    /// - Parameter places: The places.
+    private func keepWatches(ofPlaces places: [URL]) async {
         do {
-            await keepPlaceWatch(try await makePlaceWatch(of: place), at: place.canonicalPath)
+            for (watch, place) in zip(try await makePlaceWatches(of: places), places) {
+                await keepPlaceWatch(watch, at: place.canonicalPath)
+            }
         } catch {
-            Self.logWatchFailure(
-                "The host cannot watch a scan place, so a board ref that names no board scans again",
-                path: place.path,
-                error: error
-            )
+            for place in places {
+                Self.logWatchFailure(
+                    "The host cannot watch a scan place, so a board ref that names no board scans again",
+                    path: place.path,
+                    error: error
+                )
+            }
         }
     }
 
@@ -793,16 +824,21 @@ public actor KanbanHost {
         placeWatches[path] = watch
     }
 
-    /// Makes the watch of a scan place: a file watcher on the place, and a task that gives each of its batches to
-    /// ``placeDidChange(_:in:)``. The task holds the host weakly, so the watcher does not keep the host alive.
+    /// Makes the watch of each scan place of a list: a file watcher on the place, and a task that gives each of its
+    /// batches to ``placeDidChange(_:in:)``. All the watchers start with one start of the FSEvents stream, "all or
+    /// nothing". Each task holds the host weakly, so a watcher does not keep the host alive.
     ///
-    /// - Parameter place: The place.
-    /// - Returns: The watch.
-    /// - Throws: ``FolderWatchError/streamNotStarted(path:)`` when the watcher cannot start.
-    private func makePlaceWatch(of place: URL) async throws(FolderWatchError) -> BoardWatch {
-        let watched = WatchedPlace(watching: place)
-        return try await makeFolderWatch(of: place) { host, paths in
-            await host.placeDidChange(watched, in: paths)
+    /// - Parameter places: The places.
+    /// - Returns: One watch for each place, in the order of `places`.
+    /// - Throws: ``FolderWatchError/streamNotStarted(path:)`` when the watchers cannot start. Then no place has a
+    ///   watcher.
+    private func makePlaceWatches(of places: [URL]) async throws(FolderWatchError) -> [BoardWatch] {
+        let started = try await StartedWatcher.started(watching: places, in: folderWatcher)
+        return zip(started, places).map { watcher, place in
+            let watched = WatchedPlace(watching: place)
+            return BoardWatch(of: watcher, heldWeaklyBy: self) { host, paths in
+                await host.placeDidChange(watched, in: paths)
+            }
         }
     }
 

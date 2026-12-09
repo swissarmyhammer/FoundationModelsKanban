@@ -773,7 +773,9 @@ struct StartedWatcher: Sendable {
 
     /// The watched directory: the `.kanban/` directory of the board, or the repo directory until `.kanban/` appears.
     let directory: URL
+}
 
+extension StartedWatcher {
     /// Starts a file watcher on one directory.
     ///
     /// - Parameters:
@@ -781,8 +783,26 @@ struct StartedWatcher: Sendable {
     ///   - folderWatcher: The folder watcher of the host.
     /// - Throws: ``FolderWatchError/streamNotStarted(path:)`` when the watcher cannot start.
     init(watching directory: URL, in folderWatcher: FolderWatcher) async throws(FolderWatchError) {
-        watcher = try await BoardWatcher(watching: directory, in: folderWatcher)
-        self.directory = directory
+        self.init(watcher: try await BoardWatcher(watching: directory, in: folderWatcher), directory: directory)
+    }
+
+    /// Starts a file watcher on each directory of a list with one start of the FSEvents stream
+    /// (``BoardWatcher/watchers(watching:in:)``). The start is "all or nothing": when it fails, no directory of the
+    /// list has a watcher.
+    ///
+    /// - Parameters:
+    ///   - directories: The directories to watch.
+    ///   - folderWatcher: The folder watcher of the host.
+    /// - Returns: One started watcher for each directory, in the order of `directories`.
+    /// - Throws: ``FolderWatchError/streamNotStarted(path:)`` when the watchers cannot start.
+    static func started(
+        watching directories: [URL],
+        in folderWatcher: FolderWatcher
+    ) async throws(FolderWatchError) -> [StartedWatcher] {
+        let watchers = try await BoardWatcher.watchers(watching: directories, in: folderWatcher)
+        return zip(watchers, directories).map { watcher, directory in
+            StartedWatcher(watcher: watcher, directory: directory)
+        }
     }
 }
 

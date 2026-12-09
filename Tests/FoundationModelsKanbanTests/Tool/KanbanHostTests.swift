@@ -439,6 +439,18 @@ struct KanbanHostTests {
         #expect(events.runningCount == 0)
     }
 
+    @Test("The first scan starts the file watchers of all its scan places with one start of the FSEvents stream")
+    func scanPlacesStartOneStream() async throws {
+        let place = try ScanPlace.make()
+        let searchRoots = try (0..<Self.streamTestBoardCount).map { _ in try TemporaryDirectory() }
+        let events = QuietFolderEvents()
+        let host = HostFixture.makeHost(watchingWith: FolderWatcher(events: events))
+        await host.configure(locator: BoardLocator(searchRoots: searchRoots.map(\.url)), embedder: nil)
+        _ = try await host.currentScanIndex(around: place.app)
+        #expect(events.startCount == 1)
+        await host.close()
+    }
+
     @Test("Two hosts that share one folder watcher hold one FSEvents stream")
     func hostsShareOneStream() async throws {
         let shared = try await SharedWatcherHosts()

@@ -48,7 +48,35 @@ actor BoardWatcher {
     ///   - folderWatcher: The folder watcher of the host.
     /// - Throws: ``FolderWatchError/streamNotStarted(path:)`` when FSEvents cannot make or start the stream.
     init(watching directory: URL, in folderWatcher: FolderWatcher) async throws(FolderWatchError) {
-        let watched = try await folderWatcher.watch(directory)
+        self.init(of: try await folderWatcher.watch(directory), in: folderWatcher)
+    }
+
+    /// Starts to watch several directories with one start of the FSEvents stream (``FolderWatcher/watch(folders:)``).
+    /// Each watcher is the same as a watcher of ``init(watching:in:)``.
+    ///
+    /// The start is "all or nothing": when FSEvents cannot make or start the stream, the call throws, and no
+    /// directory of the list has a watcher.
+    ///
+    /// - Parameters:
+    ///   - directories: The directories.
+    ///   - folderWatcher: The folder watcher of the host.
+    /// - Returns: One watcher for each directory, in the order of `directories`.
+    /// - Throws: ``FolderWatchError/streamNotStarted(path:)`` when FSEvents cannot make or start the stream.
+    static func watchers(
+        watching directories: [URL],
+        in folderWatcher: FolderWatcher
+    ) async throws(FolderWatchError) -> [BoardWatcher] {
+        try await folderWatcher.watch(folders: directories).map { watched in
+            BoardWatcher(of: watched, in: folderWatcher)
+        }
+    }
+
+    /// Makes the watcher of a watch that started.
+    ///
+    /// - Parameters:
+    ///   - watched: The watch of the directory in `folderWatcher`.
+    ///   - folderWatcher: The folder watcher of the host.
+    private init(of watched: WatchedFolder, in folderWatcher: FolderWatcher) {
         let (batches, continuation) = AsyncStream<FolderChanges>.makeStream()
         // The task holds the changes of the watch, not the watch, so that the release of this watcher stops the watch.
         let changes = watched.changes
