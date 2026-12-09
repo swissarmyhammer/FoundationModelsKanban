@@ -231,7 +231,7 @@ All the ULIDs of the board start with `01`, so the prefix `01` names more than o
 
 A dependency blocks a task when it is not done, or when it leads back to the task through dependencies. A dependency on a task in the Trash never blocks: `dependsOn` lists it, with `trashedAt` set, and `blockedBy` does not. A task is done when it is in the last column (the column with the highest `order`).
 
-- Put the dependencies in `dependsOn`. The input name `blockedBy` also works, but `dependsOn` is the correct name.
+- Put the dependencies in `dependsOn`. `blockedBy` is an output field only.
 - A dependency on a task of the same board can be each ref of the table above. A dependency on a task of a different repo must be the full `kanban://<board-key>/task/<ULID>` URI.
 - `blockedBy` in a response lists the dependencies that block the task. A dependency that does not resolve is not in it.
 - A dependency that no loaded board has blocks the task, and `unresolvedDependsOn` shows its URI. The write gives a warning: `DEPENDENCY_BOARD_NOT_FOUND` for a board that the tool cannot find, or `DEPENDENCY_TASK_NOT_FOUND` for a task that a found board does not have.
@@ -484,7 +484,7 @@ mutation { kanban { redoChange(input: {}) { ops } } }
 
 ## The Trash
 
-`trash(input: { id })` moves a task to the Trash, and `trashTasks(input: { ids })` moves a list of tasks in one transaction. `restore` and `restoreTasks` put them back. A column, a comment, a tag, and an actor have `trash<Noun>` and `restore<Noun>` too; only an empty column can go to the Trash. `emptyTrash` removes the tasks and the comments in the Trash of one board for good, and it cannot be undone: with `input: {}`, each task in the Trash with its comments, and each comment in the Trash; with `input: { board }`, the same in the Trash of that board; with `ids` (`id` is an alias), only those tasks with their comments, and each one must be in the Trash, else it gives `NOT_IN_TRASH` and writes nothing. It never removes a column, a tag, or an actor: they stay in the Trash, and `restoreColumn`, `restoreTag`, and `restoreActor` put them back. Such an id in `ids` gives `NOT_PURGEABLE`, and the call writes nothing. Its input type is `EmptyTrashTasksInput`. It gives `{ count ids }` with only the removed tasks and comments, and the `removed` of its change lists the removed ids.
+`trash(input: { id })` moves a task to the Trash, and `trashTasks(input: { ids })` moves a list of tasks in one transaction. `restore` and `restoreTasks` put them back. A column, a comment, a tag, and an actor have `trash<Noun>` and `restore<Noun>` too; only an empty column can go to the Trash. `emptyTrash` removes the tasks and the comments in the Trash of one board for good, and it cannot be undone: with `input: {}`, each task in the Trash with its comments, and each comment in the Trash; with `input: { board }`, the same in the Trash of that board; with `ids`, only those tasks with their comments, and each one must be in the Trash, else it gives `NOT_IN_TRASH` and writes nothing. It never removes a column, a tag, or an actor: they stay in the Trash, and `restoreColumn`, `restoreTag`, and `restoreActor` put them back. Such an id in `ids` gives `NOT_PURGEABLE`, and the call writes nothing. Its input type is `EmptyTrashTasksInput`. It gives `{ count ids }` with only the removed tasks and comments, and the `removed` of its change lists the removed ids.
 
 Use the names of the fields of this skill. A wrong name gives `GRAPHQL_VALIDATION_FAILED` with the near names and the names of the fields, and the call does no work:
 

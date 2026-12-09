@@ -72,11 +72,13 @@ struct CodeModeTests {
     /// Makes the context of one tool call of a session, as the session of a host binds it. The endpoint of the group
     /// `kanban` reads the folder of a session, so a document of the group runs only with the session of a context.
     ///
-    /// - Parameter tool: The name of the tool of the call.
-    /// - Returns: The context, with a new session and a sink that keeps each event.
-    static func toolContext(of tool: String) -> ToolContext {
+    /// - Parameters:
+    ///   - tool: The name of the tool of the call.
+    ///   - sink: The sink that gets each event of the call, for example the agent plan of a change.
+    /// - Returns: The context, with a new session.
+    static func toolContext(of tool: String, postingTo sink: RecordingSink) -> ToolContext {
         ToolContext(
-            sessionID: ULID(), runPlane: RunPlane(), sink: RecordingSink(), tool: tool, op: tool,
+            sessionID: ULID(), runPlane: RunPlane(), sink: sink, tool: tool, op: tool,
             completionToken: ToolContext.makeCompletionToken(), isCancelled: { false })
     }
 
@@ -85,12 +87,15 @@ struct CodeModeTests {
     /// - Parameters:
     ///   - document: The GraphQL document.
     ///   - tool: The tool `graphql`.
+    ///   - sink: The sink of the events of the call. The default keeps them for no reader.
     /// - Returns: The GraphQL response as JSON text.
     /// - Throws: An error when the arguments do not decode, or the fault of the tool.
-    static func graphQL(_ document: String, with tool: UnifiedGraphQLTool) async throws -> String {
+    static func graphQL(
+        _ document: String, with tool: UnifiedGraphQLTool, postingTo sink: RecordingSink = RecordingSink()
+    ) async throws -> String {
         let data = try JSONSerialization.data(withJSONObject: ["query": document])
         let arguments = try GraphQLArguments(GeneratedContent(json: String(decoding: data, as: UTF8.self)))
-        return try await ToolContext.$current.withValue(toolContext(of: graphQLToolName)) {
+        return try await ToolContext.$current.withValue(toolContext(of: graphQLToolName, postingTo: sink)) {
             try await tool.call(arguments: arguments)
         }
     }
@@ -101,11 +106,14 @@ struct CodeModeTests {
     /// - Parameters:
     ///   - code: The JavaScript snippet.
     ///   - graph: The engine of the tool `kanban`.
+    ///   - sink: The sink of the events of the call. The default keeps them for no reader.
     /// - Returns: The rendered result of `runCode`.
     /// - Throws: The error of the registry or of `runCode`.
-    static func run(_ code: String, on graph: KanbanGraph) async throws -> String {
+    static func run(
+        _ code: String, on graph: KanbanGraph, postingTo sink: RecordingSink = RecordingSink()
+    ) async throws -> String {
         let runCode = MultiTool(registry: try registry(on: graph))
-        return try await ToolContext.$current.withValue(toolContext(of: runCode.name)) {
+        return try await ToolContext.$current.withValue(toolContext(of: runCode.name, postingTo: sink)) {
             try await runCode.call(arguments: RunCodeArguments(code: code))
         }
     }
@@ -178,5 +186,30 @@ struct CodeModeTests {
         let board = Self.groupField("board", of: try KanbanGraphTests.object(of: response)["data"])
         let name = try KanbanGraphTests.object(named: "board", in: direct)["name"] as? String
         #expect(name != nil && board?["name"] as? String == name, "\(response)")
+    }
+
+    // MARK: - The agent plan
+
+    /// The mutation of the plan tests: it adds one task, so the call posts the plan of the board.
+    private static let planMutation = #"mutation { kanban { add(input: { title: "Plan me" }) { title } } }"#
+
+    @Test("A mutation sent through the model tool graphql posts one agent plan of the board")
+    func graphQLToolPostsPlan() async throws {
+        let directory = try TemporaryDirectory()
+        let graph = try KanbanGraphTests.makeGraph(at: KanbanGraphTests.makeEmptyRepo(in: directory))
+        let sink = RecordingSink()
+        _ = try await Self.graphQL(Self.planMutation, with: try Self.graphQLTool(on: graph), postingTo: sink)
+        await graph.close()
+        #expect(await sink.events.compactMap(\.plan).count == 1)
+    }
+
+    @Test("A mutation sent through tools.graphql in a runCode script posts one agent plan of the board")
+    func scriptPostsPlan() async throws {
+        let directory = try TemporaryDirectory()
+        let graph = try KanbanGraphTests.makeGraph(at: KanbanGraphTests.makeEmptyRepo(in: directory))
+        let sink = RecordingSink()
+        _ = try await Self.run("return await tools.graphql(`\(Self.planMutation)`);", on: graph, postingTo: sink)
+        await graph.close()
+        #expect(await sink.events.compactMap(\.plan).count == 1)
     }
 }

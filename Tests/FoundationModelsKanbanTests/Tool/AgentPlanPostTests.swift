@@ -128,17 +128,19 @@ struct AgentPlanPostTests {
             )
         }
 
-        /// Runs a document on the endpoint with no viewer while the context of the harness is bound, as the model tool
-        /// `graphql` runs it.
+        /// Runs a document on the endpoint while the context of the harness is bound. With no viewer, the call is the
+        /// call of a model, as the model tool `graphql` runs it.
         ///
-        /// - Parameter document: The GraphQL document.
+        /// - Parameters:
+        ///   - document: The GraphQL document.
+        ///   - viewer: The client of the call, or `nil` for a model call.
         /// - Returns: The GraphQL response.
         /// - Throws: An I/O fault of the engine.
         @discardableResult
-        func call(_ document: String) async throws -> String {
+        func call(_ document: String, viewer: GraphQLViewer? = nil) async throws -> String {
             let endpoint: any GraphQLEndpoint = graph
             return try await ToolContext.$current.withValue(context) {
-                try await endpoint.execute(query: document, variables: [:], operationName: nil, viewer: nil)
+                try await endpoint.execute(query: document, variables: [:], operationName: nil, viewer: viewer)
             }
         }
 
@@ -224,6 +226,13 @@ struct AgentPlanPostTests {
         try await harness.call(AddUpdateTaskTests.mutation(of: TagMutationTests.addTag(named: TagMutationTests.bug)))
         try await harness.call(KanbanGraphTests.nameQuery)
         #expect(await harness.sink.events.count == Self.firstCallPosts)
+    }
+
+    @Test("An endpoint call with a viewer posts nothing under a bound ToolContext: only a model call posts")
+    func callWithViewerPostsNothing() async throws {
+        let harness = try Harness()
+        try await harness.call(Self.addTask(titled: Self.firstTitle), viewer: KanbanEndpointTests.client)
+        #expect(await harness.sink.events.isEmpty)
     }
 
     @Test("A direct execute of the engine posts nothing under a bound ToolContext, and the next endpoint call posts")

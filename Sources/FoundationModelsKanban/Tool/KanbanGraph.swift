@@ -274,9 +274,10 @@ public actor KanbanGraph: GraphQLEndpoint {
     ///
     /// The call reaches each board, as the call with no viewer does. The viewer gives the write actor of the call.
     ///
-    /// A host runs a document of a model through this call: the `graphql` tool of the host runs it in the task of the
-    /// tool call. So the call reads the bound ``ToolContext``, and posts the agent plan of each board whose tasks the
-    /// call changed to that context (plan.md §7.3). With no bound context, the call does no plan work.
+    /// A host runs a document of a model through this call with no viewer: the `graphql` tool of the host runs it in
+    /// the task of the tool call. So a call with no viewer reads the bound ``ToolContext``, and posts the agent plan of
+    /// each board whose tasks the call changed to that context (plan.md §7.3). A call with a viewer is the call of a
+    /// client, not of a model, and posts nothing. With no bound context, the call does no plan work.
     ///
     /// - Parameters:
     ///   - query: The GraphQL document.
@@ -296,7 +297,7 @@ public actor KanbanGraph: GraphQLEndpoint {
             variables: variables,
             operationName: operationName,
             viewer: viewer,
-            postingPlansTo: ToolContext.current
+            postingPlansTo: viewer == nil ? ToolContext.current : nil
         )
     }
 
