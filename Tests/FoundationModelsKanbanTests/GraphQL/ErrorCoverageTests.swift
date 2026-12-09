@@ -119,7 +119,7 @@ struct ErrorCoverageTests {
     ) throws -> String {
         let start = try #require(document.range(of: field)).lowerBound
         let column = document.distance(from: document.startIndex, to: start) + 1
-        let message = try KanbanArgumentsTests.jsonLiteral(of: error.message)
+        let message = try KanbanGraphTests.jsonLiteral(of: error.message)
         return #"{"extensions":\#(extensions),"locations":[{"column":\#(column),"line":1}],"#
             + #""message":\#(message),"path":\#(path)}"#
     }

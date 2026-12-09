@@ -55,11 +55,11 @@ struct ReadmeExamplesTests {
         mutation { addTask(input: { title: "Fix the logout bug", tags: ["bug"] }) { title } }
         """
 
-    /// The call of example 3: each operation of the tool is GraphQL only, so a host runs it with `perform(_:)`.
-    private static let performCall = ##"try await tool.perform(GeneratedContent(json: #"{"op": "list tasks"}"#))"##
+    /// The instructions of the session of example 3.
+    private static let sessionInstructions = "Use the graphql tool, group kanban, to read and change the task board."
 
-    /// The payload of ``performCall``.
-    private static let performPayload = #"{"op": "list tasks"}"#
+    /// The name of the model tool of example 3 that runs a document of the group `kanban`.
+    private static let graphQLToolName = CodeModeTests.graphQLToolName
 
     /// The response to ``DocumentationTests/nodeHistoryQuery`` on a board with no node whose short id is `01jabcd`.
     private static let noChangesResponse = #"{"data":{"board":{"history":{"items":[]}}}}"#
@@ -127,9 +127,10 @@ struct ReadmeExamplesTests {
         /// When two boards have one key, the engine of each test sees the other board as a copy of its own board, and an
         /// `undoChange` or a `redoChange` of one test can reverse the transaction of the other test.
         ///
+        /// - Parameter actor: The name of the session actor of the engine, or `nil` for the user name of the process.
         /// - Throws: An error when the folder cannot be made, when `git init`, `git config`, or `git commit` fails, or
         ///   when the engine cannot be made.
-        init() async throws {
+        init(actor: String? = nil) async throws {
             directory = try TemporaryDirectory()
             root = try GitSandbox.makeFolder(named: ReadmeExamplesTests.folderName, in: directory.url)
             try await GitSandbox.initializeRepo(at: root)
@@ -137,7 +138,7 @@ struct ReadmeExamplesTests {
                 withArguments: ["commit", "--quiet", "--allow-empty", "-m", "Example board \(UUID().uuidString)"],
                 in: root
             )
-            graph = try await KanbanHost.shared.session(workingDirectory: root, actor: nil)
+            graph = try await KanbanHost.shared.session(workingDirectory: root, actor: actor)
         }
 
         /// The `.kanban/` directory of the board.
@@ -264,6 +265,17 @@ struct ReadmeExamplesTests {
         return updates.map { update in [update["id"] as? String ?? "", update["kind"] as? String ?? ""] }
     }
 
+    /// Reads the names of the tools of one entry of a session transcript.
+    ///
+    /// - Parameter entry: The entry.
+    /// - Returns: The name of each tool of an instructions entry, or `nil` for each other entry.
+    private static func toolNames(of entry: Transcript.Entry) -> [String]? {
+        guard case .instructions(let instructions) = entry else {
+            return nil
+        }
+        return instructions.toolDefinitions.map(\.name)
+    }
+
     /// Writes a JSON value as JSON text with sorted keys, the form of each ```` ```json ```` block of the README and
     /// of the kanban skill.
     ///
@@ -343,17 +355,20 @@ struct ReadmeExamplesTests {
         #expect(response == Self.noChangesResponse)
     }
 
-    // MARK: - Example 3: give the tool to a model
+    // MARK: - Example 3: give the board to a model
 
-    @Test("The README runs list tasks with perform, and the call gives a page of tasks")
-    func performGivesPage() async throws {
+    @Test("A LanguageModelSession of the README has the tool graphql and no tool kanban")
+    func sessionHasGraphQLToolAndNoKanbanTool() async throws {
         let board = try await ExampleBoard()
-        let tool = try KanbanOperationTool(graph: board.graph)
-        let page = try await tool.perform(GeneratedContent(json: Self.performPayload))
+        let registry = try MultiTool.Builder(mode: .open)
+            .withOperationTool(noun: KanbanOperationTool.toolName, tool: try KanbanOperationTool(graph: board.graph))
+            .buildRegistry()
+        let session = LanguageModelSession(
+            tools: try registry.makeSessionTools(selection: nil), instructions: Self.sessionInstructions)
         await board.graph.close()
-        let object = try #require(JSONSerialization.jsonObject(with: Data(page.utf8)) as? [String: Any], "\(page)")
-        let readme = try RepositoryFile.text(at: Self.readmePath)
-        #expect(object[GraphQLPage.itemsField] is [Any] && readme.contains(Self.performCall))
+        let names = session.transcript.compactMap(Self.toolNames(of:)).flatMap { names in names }
+        #expect(names.contains(Self.graphQLToolName) && !names.contains(KanbanOperationTool.toolName), "\(names)")
+        try Self.expectReadmeContains(Self.sessionInstructions)
     }
 
     // MARK: - Example 4: code mode

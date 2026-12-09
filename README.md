@@ -3,8 +3,8 @@
 FoundationModelsKanban is a kanban task graph for Swift. You read and change
 the graph with GraphQL: one document goes in, and one `{data, errors}`
 response comes out. The package moves the kanban function of the Rust
-`swissarmyhammer` tool to Swift. It gives a `KanbanGraph` engine and a
-FoundationModels `kanban` tool for in-process agents. Each board is an event
+`swissarmyhammer` tool to Swift. It gives a `KanbanGraph` engine and the group
+`kanban` of the one GraphQL endpoint of a host, for in-process agents. Each board is an event
 log in the `.kanban/` directory of the top folder of a git worktree, or of a
 folder outside git. The port is not complete. See [plan.md](plan.md) for the
 design and the port order, and [divergence.md](divergence.md) for the decided
@@ -173,39 +173,49 @@ let nodeChanges = try await graph.execute(query: """
 - `01jabcd` is a short id. Put the short id of a node of your board there. When
   no node has the short id, the history is empty.
 
-### 3. Give the tool to a model
+### 3. Give the board to a model
 
-`KanbanOperationTool` is the FoundationModels `Tool` with the name `kanban`. It
-has the operations of a task (`list tasks`, `show task`, `search tasks`,
-`add task`, `edit task`, `trash task`, `restore task`, `tag task`, `untag task`)
-and `run kanban`, which runs one GraphQL document. Each operation states the
-exposure `.graphQL`: the board is GraphQL only. So the model view of the tool is
-empty, `operationTool.hasModelOperations` is `false`, and a host gives a model
-no `kanban` tool. A model reaches the board through the group `kanban` of the
-one GraphQL endpoint of the host. A model call of the tool gives the corrective
-that names the `graphql` tool. `perform(_:)` runs each operation of the full
-list, as the resolver of a group field does. `trash task` moves a task to the
-Trash, and `remove task`, `delete task`, `rm task`, and `del task` are its other
-names. `untrash task`, `putBack task`, `undelete task`, `unarchive task`, and
-`recover task` are other names of `restore task`, and `label task` and
-`unlabel task` are other names of `tag task` and `untag task`. The tool has no
-operation that empties the Trash: `emptyTrash` is a GraphQL mutation.
-Each operation runs one GraphQL document on the engine that you give it, so the
-tool and the endpoint give the same answers:
+A model reads and changes the board with the `graphql` tool of
+[FoundationModelsMultitool](https://github.com/swissarmyhammer/FoundationModelsMultitool),
+in the group `kanban`. Mount `KanbanOperationTool` with the one mount of
+Multitool, and give the tools of the registry to the session:
 
 ```swift
-import FoundationModels
+import FoundationModelsMultitool
 
-let tool = try KanbanOperationTool(graph: graph)
-let page = try await tool.perform(GeneratedContent(json: #"{"op": "list tasks"}"#))
+let registry = try MultiTool.Builder(mode: .open)
+    .withOperationTool(noun: "kanban", tool: try KanbanOperationTool(graph: graph))
+    .buildRegistry()
+let session = LanguageModelSession(
+    tools: try registry.makeSessionTools(selection: nil),
+    instructions: "Use the graphql tool, group kanban, to read and change the task board."
+)
 ```
 
-`KanbanTool` is the same tool with only one GraphQL document as its arguments,
-for a host that wants that form. The tools do not close the engine. The tools
-do not run a subscription.
+The board is GraphQL only. Each operation of `KanbanOperationTool` states the
+exposure `.graphQL`, so the model view of the tool is empty and
+`operationTool.hasModelOperations` is `false`. Thus the mount gives a model no
+`kanban` tool and no `tools.kanban` function. It takes only the group `kanban`
+and the engine of the tool. The model sends one document of the group to the
+`graphql` tool, for example
+`{ kanban { list(filter: "#bug") { items { title } } } }`. The skill
+[Documentation/kanban/SKILL.md](Documentation/kanban/SKILL.md) shows the
+documents of the group.
 
-`KanbanOperationTool` and `KanbanTool` are `GraphQLEndpointTool`s of
-FoundationModelsExtras. Their
+The operations of `KanbanOperationTool` are the operations of a task: `list
+tasks`, `show task`, `search tasks`, `add task`, `edit task`, `trash task`,
+`restore task`, `tag task`, and `untag task`. A model does not see them.
+`perform(_:)` runs each one, as the resolver of a group field does, and the
+operation marks of the root fields name them. Each operation runs one GraphQL
+document on the engine that you give the tool, so the operation and the
+endpoint give the same answers. The tool does not close the engine.
+
+The `graphql` tool runs each document in the task of the tool call. The
+endpoint call (`execute(query:variables:operationName:viewer:)` of
+`KanbanGraph`) reads the context of that tool call. So a call that changes a
+task posts the agent plan of its board to the tool call (plan.md §7.3).
+
+`KanbanOperationTool` is a `GraphQLEndpointTool` of FoundationModelsExtras. Its
 `graphQLEndpoints` is a list of one: the engine of the tool, also for a copy of
 the tool. `KanbanGraph` is that `GraphQLEndpoint`, with the name `kanban`, the
 version `2`, and the scope `sessionFolder`. A host gives it to a client, with the
@@ -266,38 +276,31 @@ change:
 ### 4. Code mode
 
 In code mode, the model writes one JavaScript script that calls more than one
-tool. Put `KanbanOperationTool` in a `MultiTool` of
-[FoundationModelsMultitool](https://github.com/swissarmyhammer/FoundationModelsMultitool),
-and give the `MultiTool` to the session:
+tool. Give the `MultiTool` of the registry of example 3 to the session:
 
 ```swift
-import FoundationModelsMultitool
-
-let registry = try MultiTool.Builder()
-    .withOperationTool(noun: "kanban", tool: try KanbanOperationTool(graph: graph))
-    .buildRegistry()
 let session = LanguageModelSession(
     tools: [MultiTool(registry: registry)],
     instructions: "Use runCode to read and change the task board."
 )
 ```
 
-The tool has one function for each operation: `tools.kanban.listTasks`,
-`showTask`, `searchTasks`, `addTask`, `editTask`, `trashTask`, `restoreTask`,
-`tagTask`, and `untagTask`. `tools.kanban.run` runs one GraphQL document for all other
-work, for example `emptyTrash`; its `variables` can be a JavaScript object or a JSON string. This script adds a task, reads the
-next task with the tag `docs`, and moves it to the `doing` column:
+In a script, `tools.graphql(query, variables)` runs one document of the group
+and gives the `data` of the response. A response with an error throws. The
+`variables` can be a JavaScript object or a JSON string. This script adds a
+task, reads the next task with the tag `docs`, and moves it to the `doing`
+column:
 
 ```js
-await tools.kanban.addTask({ title: "Write the docs", tags: ["docs"] });
-const r = await tools.kanban.run({ query: `{ board { nextTask(filter: "#docs") { id title } } }` });
-const t = r.data.board.nextTask;
+await tools.graphql(`mutation { kanban { add(input: { title: "Write the docs", tags: ["docs"] }) { title } } }`);
+const r = await tools.graphql(`{ kanban { board { nextTask(filter: "#docs") { id title } } } }`);
+const t = r.kanban.board.nextTask;
 if (!t) return "no task is ready";
-const moved = await tools.kanban.run({
-  query: `mutation($id: ID!) { moveTask(input: { id: $id, column: "doing" }) { title column { name } } }`,
-  variables: JSON.stringify({ id: t.id })
-});
-return moved.data.moveTask;
+const moved = await tools.graphql(
+  `mutation($id: ID!) { kanban { move(input: { id: $id, column: "doing" }) { title column { name } } } }`,
+  JSON.stringify({ id: t.id })
+);
+return moved.kanban.move;
 ```
 
 The result of the script:
@@ -498,7 +501,7 @@ The changes that have an update of one node:
 
 A subscription to the updates of the tasks that have the tag `bug`, and to the
 updates of each comment. `KanbanGraph.subscribe` runs a subscription. The
-`kanban` tool does not run a subscription.
+`graphql` tool does not run a subscription.
 
 ```graphql
 subscription { changes(filter: "#bug || type:comment") { txn ops updates { id type kind } } }
@@ -655,10 +658,9 @@ A package boundary separates the two test suites:
   network.
 - `swift test --package-path IntegrationTests` runs the integration suite in
   the nested [`IntegrationTests`](IntegrationTests) package. These tests use
-  real external systems, for example a real git repo. The model tests use
-  Qwen 3.8 (`mlx-community/Qwen3.8-27B-mxfp4`), which MLX runs: the `kanban`
-  tool test. It needs a Mac with a Metal device, and it downloads the model
-  (about 14 GB) into the Hugging Face cache when the cache does not have it.
+  real external systems, for example a real git repo. The suite has no model
+  test: a model reaches the board through the `graphql` tool of a host, and
+  the host tests that tool.
 
 The package structure selects the suite. No environment variable changes it.
 The root `Package.swift` declares one test target, the unit suite, so a root

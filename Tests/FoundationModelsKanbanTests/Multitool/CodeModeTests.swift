@@ -3,15 +3,18 @@ import FoundationModels
 import FoundationModelsExtras
 import FoundationModelsMultitool
 import Testing
+import ULID
 
 @testable import FoundationModelsKanban
 
-/// Tests the `kanban` tool in code mode: a `runCode` script of Multitool calls the tool as `tools.kanban(...)`
-/// (plan.md §9, §10 step 18).
+/// Tests the group `kanban` in a host of Multitool (plan.md §9, §10 step 18). The host mounts the tool `kanban`
+/// (``KanbanOperationTool``) with the one mount of Multitool. The tool has no model operation, so the mount takes only
+/// its group: a model reaches the board through the model tool `graphql`, and a `runCode` script through
+/// `tools.graphql`.
 ///
 /// Each test uses the empty repo of ``KanbanGraphTests``. The first mutation of the script makes the board with its
 /// default columns.
-@Suite("Code mode: the kanban tool in a Multitool runCode script", .watcherBudget)
+@Suite("Code mode: the group kanban in the graphql tool and in a Multitool runCode script", .watcherBudget)
 struct CodeModeTests {
     /// The title of the task that the script adds.
     private static let taskTitle = KanbanGraphTests.taskTitle
@@ -22,106 +25,112 @@ struct CodeModeTests {
     /// The name of the default column ``doingSlug``.
     private static let doingName = "Doing"
 
-    /// The function of the operation tool that the script of ``script(calling:)`` calls: `run`, the function of the
-    /// operation `run kanban` (the short model name of Multitool).
-    private static let operationFunction = "tools.kanban.run"
+    /// The name of the model tool that runs a GraphQL document on the one endpoint of the host.
+    static let graphQLToolName = "graphql"
 
-    /// The function of ``KanbanTool`` that the script of ``script(calling:)`` calls: the tool itself.
-    private static let documentFunction = "tools.kanban"
-
-    /// Makes the script of plan.md §9. It adds a task with `variables` as a JS object, and reads `nextTask`. It reads
-    /// the `id` of `r.data.board.nextTask` directly in JS, as an object. It moves the task with `variables` as a JSON
-    /// string. It returns the task that it read, and the two mutation responses whole. Thus a GraphQL error in a
-    /// response shows in the result.
-    ///
-    /// - Parameter function: The JS function that runs one GraphQL document, for example ``operationFunction``.
-    /// - Returns: The script.
-    private static func script(calling function: String) -> String {
-        """
-        const added = await \(function)({
-          query: `mutation($title: String!) { addTask(input: { title: $title }) { id } }`,
-          variables: { title: "\(taskTitle)" }
-        });
-        const r = await \(function)({ query: `{ board { nextTask { id shortId title } } }` });
-        const t = r.data.board.nextTask;
+    /// The script of plan.md §9 in the group form. It adds a task with `variables` as a JS object, and reads
+    /// `nextTask`. It reads the `id` of the next task directly in JS, as an object. It moves the task with `variables`
+    /// as a JSON string. It returns the `data` of the two mutations and the task that it read.
+    private static let script = """
+        const added = await tools.graphql(
+          `mutation($title: String!) { kanban { add(input: { title: $title }) { id } } }`,
+          { title: "\(taskTitle)" }
+        );
+        const r = await tools.graphql(`{ kanban { board { nextTask { id shortId title } } } }`);
+        const t = r.kanban.board.nextTask;
         if (!t) return "no task is ready";
-        const moved = await \(function)({
-          query: `mutation($id: ID!) { moveTask(input: { id: $id, column: "\(doingSlug)" }) { id column { name } } }`,
-          variables: JSON.stringify({ id: t.id })
-        });
+        const moved = await tools.graphql(
+          `mutation($id: ID!) { kanban { move(input: { id: $id, column: "\(doingSlug)" }) { id column { name } } } }`,
+          JSON.stringify({ id: t.id })
+        );
         return { added, next: t, moved };
         """
-    }
 
     // MARK: - Helpers
 
-    /// Runs a script in a `runCode` tool whose one tool is the `kanban` tool that a host mounts
-    /// (``KanbanOperationTool``) over an engine.
+    /// Makes the registry of a host whose one mount is the tool `kanban` over an engine, with the noun `kanban`.
+    ///
+    /// - Parameter graph: The engine of the tool.
+    /// - Returns: The registry.
+    /// - Throws: The error of the tool or of the build of the registry.
+    static func registry(on graph: KanbanGraph) throws -> MultiTool.Registry {
+        try MultiTool.Builder(mode: .open)
+            .withOperationTool(noun: KanbanOperationTool.toolName, tool: KanbanOperationTool(graph: graph))
+            .buildRegistry()
+    }
+
+    /// Makes the model tool `graphql` of a host whose one mount is the tool `kanban` over an engine.
+    ///
+    /// - Parameter graph: The engine of the tool `kanban`.
+    /// - Returns: The tool `graphql`.
+    /// - Throws: The error of the registry, or of `#require` when the host gives no tool `graphql`.
+    static func graphQLTool(on graph: KanbanGraph) throws -> UnifiedGraphQLTool {
+        let tools = try registry(on: graph).makeSessionTools(selection: nil)
+        return try #require(tools.compactMap { tool in tool as? UnifiedGraphQLTool }.first)
+    }
+
+    /// Makes the context of one tool call of a session, as the session of a host binds it. The endpoint of the group
+    /// `kanban` reads the folder of a session, so a document of the group runs only with the session of a context.
+    ///
+    /// - Parameter tool: The name of the tool of the call.
+    /// - Returns: The context, with a new session and a sink that keeps each event.
+    static func toolContext(of tool: String) -> ToolContext {
+        ToolContext(
+            sessionID: ULID(), runPlane: RunPlane(), sink: RecordingSink(), tool: tool, op: tool,
+            completionToken: ToolContext.makeCompletionToken(), isCancelled: { false })
+    }
+
+    /// Runs one GraphQL document with the model tool `graphql`, as a model calls it in a session.
+    ///
+    /// - Parameters:
+    ///   - document: The GraphQL document.
+    ///   - tool: The tool `graphql`.
+    /// - Returns: The GraphQL response as JSON text.
+    /// - Throws: An error when the arguments do not decode, or the fault of the tool.
+    static func graphQL(_ document: String, with tool: UnifiedGraphQLTool) async throws -> String {
+        let data = try JSONSerialization.data(withJSONObject: ["query": document])
+        let arguments = try GraphQLArguments(GeneratedContent(json: String(decoding: data, as: UTF8.self)))
+        return try await ToolContext.$current.withValue(toolContext(of: graphQLToolName)) {
+            try await tool.call(arguments: arguments)
+        }
+    }
+
+    /// Runs a script in the `runCode` tool of a host whose one mount is the tool `kanban` over an engine, as a model
+    /// calls it in a session.
     ///
     /// - Parameters:
     ///   - code: The JavaScript snippet.
-    ///   - graph: The engine of the `kanban` tool.
+    ///   - graph: The engine of the tool `kanban`.
     /// - Returns: The rendered result of `runCode`.
+    /// - Throws: The error of the registry or of `runCode`.
     static func run(_ code: String, on graph: KanbanGraph) async throws -> String {
-        try await run(code, mounting: KanbanOperationTool(graph: graph))
+        let runCode = MultiTool(registry: try registry(on: graph))
+        return try await ToolContext.$current.withValue(toolContext(of: runCode.name)) {
+            try await runCode.call(arguments: RunCodeArguments(code: code))
+        }
     }
 
-    /// Runs a script in a `runCode` tool that mounts an operation tool under the noun `kanban`, as a host mounts the
-    /// `kanban` tool: one function for each operation, for example `tools.kanban.run`.
+    /// Reads the object of one group field of the `data` of a GraphQL response that the script returned.
     ///
     /// - Parameters:
-    ///   - code: The JavaScript snippet.
-    ///   - tool: The operation tool.
-    /// - Returns: The rendered result of `runCode`.
-    static func run(_ code: String, mounting tool: some OperationDescribing) async throws -> String {
-        try await run(code) { builder in builder.withOperationTool(noun: KanbanOperationTool.toolName, tool: tool) }
+    ///   - field: The name of the field of the group, for example `add`.
+    ///   - data: The `data` value, or `nil` when the result has no such key.
+    /// - Returns: The object of the field, or `nil` when the data has no object for it.
+    private static func groupField(_ field: String, of data: Any?) -> [String: Any]? {
+        ((data as? [String: Any])?[KanbanOperationTool.toolName] as? [String: Any])?[field] as? [String: Any]
     }
 
-    /// Runs a script in a `runCode` tool whose one tool is a given tool.
-    ///
-    /// - Parameters:
-    ///   - code: The JavaScript snippet.
-    ///   - tool: The one tool of the `runCode` tool, for example a tool that wraps the `kanban` tool.
-    /// - Returns: The rendered result of `runCode`.
-    static func run(_ code: String, with tool: some Tool) async throws -> String {
-        try await run(code) { builder in builder.addTool(tool) }
-    }
-
-    /// Runs a script in a `runCode` tool of an open registry.
-    ///
-    /// - Parameters:
-    ///   - code: The JavaScript snippet.
-    ///   - addTools: Adds the tools of the registry to a new builder, and gives the builder.
-    /// - Returns: The rendered result of `runCode`.
-    private static func run(
-        _ code: String,
-        adding addTools: (MultiTool.Builder) -> MultiTool.Builder
-    ) async throws -> String {
-        let registry = try addTools(MultiTool.Builder(mode: .open)).buildRegistry()
-        return try await MultiTool(registry: registry).call(arguments: RunCodeArguments(code: code))
-    }
-
-    /// Reads one root field of the `data` of a GraphQL response that the script returned.
-    ///
-    /// - Parameters:
-    ///   - field: The name of the root field, for example `addTask`.
-    ///   - response: The response value, or `nil` when the result has no such key.
-    /// - Returns: The object of the field, or `nil` when the response has no object for it.
-    private static func dataField(_ field: String, of response: Any?) -> [String: Any]? {
-        ((response as? [String: Any])?["data"] as? [String: Any])?[field] as? [String: Any]
-    }
-
-    /// Expects the result of the script of ``script(calling:)``: the script added a task, read it as the next task,
-    /// and moved it to ``doingSlug``. The log of the task has the move.
+    /// Expects the result of ``script``: the script added a task, read it as the next task, and moved it to
+    /// ``doingSlug``. The log of the task has the move.
     ///
     /// - Parameters:
     ///   - output: The rendered result of `runCode`.
     ///   - root: The repo of the engine of the script.
     private static func expectAddedReadAndMoved(_ output: String, inRepoAt root: URL) throws {
         let result = try KanbanGraphTests.object(of: output)
-        let added = try #require(dataField("addTask", of: result["added"])?["id"] as? String, "\(output)")
+        let added = try #require(groupField("add", of: result["added"])?["id"] as? String, "\(output)")
         let next = try #require(result["next"] as? [String: Any], "\(output)")
-        let moved = try #require(dataField("moveTask", of: result["moved"]), "\(output)")
+        let moved = try #require(groupField("move", of: result["moved"]), "\(output)")
         #expect(next["title"] as? String == taskTitle)
         #expect(next["id"] as? String == added)
         #expect(moved["id"] as? String == added)
@@ -132,21 +141,42 @@ struct CodeModeTests {
 
     // MARK: - Tests
 
-    @Test("The script adds a task, reads nextTask as an object, and moves the task to doing")
+    @Test("The script adds a task, reads nextTask as an object, and moves the task to doing, with tools.graphql")
     func scriptAddsReadsAndMoves() async throws {
         let directory = try TemporaryDirectory()
         let root = try KanbanGraphTests.makeEmptyRepo(in: directory)
-        let script = Self.script(calling: Self.operationFunction)
-        let output = try await Self.run(script, on: KanbanGraphTests.makeGraph(at: root))
+        let output = try await Self.run(Self.script, on: KanbanGraphTests.makeGraph(at: root))
         try Self.expectAddedReadAndMoved(output, inRepoAt: root)
     }
 
-    @Test("KanbanTool alone takes one GraphQL document with no op, and runs the same script")
-    func documentToolRunsScript() async throws {
+    @Test("The host gives a model no function of the tool kanban: the registry has no entry of the noun kanban")
+    func registryHasNoKanbanEntry() async throws {
         let directory = try TemporaryDirectory()
-        let root = try KanbanGraphTests.makeEmptyRepo(in: directory)
-        let script = Self.script(calling: Self.documentFunction)
-        let output = try await Self.run(script, with: KanbanTool(graph: KanbanGraphTests.makeGraph(at: root)))
-        try Self.expectAddedReadAndMoved(output, inRepoAt: root)
+        let graph = try KanbanGraphTests.makeGraph(at: KanbanGraphTests.makeEmptyRepo(in: directory))
+        let paths = try Self.registry(on: graph).surface.entries.map(\.path)
+        await graph.close()
+        #expect(paths.filter { path in path.hasPrefix(KanbanOperationTool.toolName) } == [])
+    }
+
+    @Test("The host takes the group kanban of the tool for the tool graphql")
+    func registryHasKanbanGroup() async throws {
+        let directory = try TemporaryDirectory()
+        let graph = try KanbanGraphTests.makeGraph(at: KanbanGraphTests.makeEmptyRepo(in: directory))
+        let groups = try Self.registry(on: graph).graphQLGroups.map(\.name)
+        await graph.close()
+        #expect(groups == [KanbanOperationTool.toolName])
+    }
+
+    @Test("The model tool graphql runs a document of the group kanban on the engine of the tool")
+    func graphQLToolRunsGroupDocument() async throws {
+        let directory = try TemporaryDirectory()
+        let graph = try KanbanGraphTests.makeGraph(at: KanbanGraphTests.makeEmptyRepo(in: directory))
+        let tool = try Self.graphQLTool(on: graph)
+        let response = try await Self.graphQL("{ kanban { board { name } } }", with: tool)
+        let direct = try await KanbanGraphTests.execute("{ board { name } }", on: graph)
+        await graph.close()
+        let board = Self.groupField("board", of: try KanbanGraphTests.object(of: response)["data"])
+        let name = try KanbanGraphTests.object(named: "board", in: direct)["name"] as? String
+        #expect(name != nil && board?["name"] as? String == name, "\(response)")
     }
 }

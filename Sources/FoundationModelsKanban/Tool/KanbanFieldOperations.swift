@@ -4,9 +4,9 @@ import FoundationModelsExtras
 /// The operations of the tool `kanban` that the field marks of the endpoint name (divergence.md §45): each operation
 /// of ``KanbanOperationTool``, and the declared GraphQL-only operation of each root field that has no tool operation.
 ///
-/// A model does not see a GraphQL-only operation: its exposure is `.graphQL`, and ``KanbanOperationTool`` does not
-/// have it. It is only a declaration, so that the mark of its field has an op string and the facts of the work of the
-/// field. A call of the tool runs the operations of ``KanbanOperationTool`` only.
+/// A model does not see an operation of this list: each one has the exposure `.graphQL`. A declared operation is not
+/// an operation of ``KanbanOperationTool``. It is only a declaration, so that the mark of its field has an op string
+/// and the facts of the work of the field. A call runs the operations of ``KanbanOperationTool`` only.
 struct KanbanFieldOperations: OperationDescribing {
     /// The arguments: one operation and its parameters.
     typealias Arguments = GeneratedContent
@@ -134,7 +134,7 @@ struct KanbanFieldOperations: OperationDescribing {
         fieldOperations.merging(feeds.map { feed in (feed, [feedOperation]) }) { field, _ in field }
     }
 
-    /// The model tool, which runs each call.
+    /// The tool `kanban`, which runs each call.
     let tool: KanbanOperationTool
 
     /// The name of the tool: `kanban`.
@@ -157,21 +157,21 @@ struct KanbanFieldOperations: OperationDescribing {
         KanbanOperationTool.descriptors + declarations.map(\.descriptor)
     }
 
-    /// Runs one operation of the model tool.
+    /// Answers a model call, as ``KanbanOperationTool/call(arguments:)`` does: the tool has no model operation.
     ///
     /// - Parameter arguments: The operation and its parameters.
-    /// - Returns: The JSON answer.
-    /// - Throws: The error of ``KanbanOperationTool/call(arguments:)``, also for a GraphQL-only operation, which the
-    ///   model tool does not have.
+    /// - Returns: The answer of the tool.
+    /// - Throws: The error of ``KanbanOperationTool/call(arguments:)``.
     func call(arguments: GeneratedContent) async throws -> String {
         try await tool.call(arguments: arguments)
     }
 
-    /// Runs one operation of the model tool, as ``call(arguments:)`` does.
+    /// Runs one operation of ``KanbanOperationTool``, as ``KanbanOperationTool/perform(_:)`` does.
     ///
     /// - Parameter arguments: The payload.
     /// - Returns: The JSON answer.
-    /// - Throws: The error of ``call(arguments:)``.
+    /// - Throws: The error of ``KanbanOperationTool/perform(_:)``, also for a declared operation, which the tool does
+    ///   not have.
     func perform(_ arguments: GeneratedContent) async throws -> String {
         try await tool.perform(arguments)
     }

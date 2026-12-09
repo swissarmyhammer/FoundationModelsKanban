@@ -147,12 +147,4 @@ struct ResponseWarningsTests {
         #expect(try Self.warnings(of: responses.0).map(\.message) == [Self.firstMessage])
         #expect(try Self.warnings(of: responses.1).map(\.message) == [Self.secondMessage])
     }
-
-    @Test("The result of the kanban tool shows the warning text")
-    func toolResultShowsWarning() async throws {
-        let directory = try TemporaryDirectory()
-        let tool = KanbanTool(graph: try Self.makeWarningGraph(in: directory))
-        let output = try await KanbanToolTests.call(tool, query: Self.warnQuery(Self.firstMessage), variables: nil)
-        #expect(try Self.warnings(of: output).map(\.message) == [Self.firstMessage])
-    }
 }

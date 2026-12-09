@@ -1,7 +1,6 @@
 import Foundation
-import FoundationModelsExtras
-import FoundationModels
 import FoundationModelsMetadataRegistry
+import GraphQL
 import Testing
 
 @testable import FoundationModelsKanban
@@ -11,10 +10,11 @@ import Testing
 /// The skill is in the `../skills` repo, at `skills/kanban/SKILL.md`. That repo is not always next to this repo (for
 /// example on CI). Thus this repo keeps a copy of the skill at ``skillPath``, and the tests read the copy.
 ///
-/// Each ```` ```js ```` block of the skill is a code-mode script that calls `tools.kanban(...)`. The next block is a
-/// ```` ```json ```` block with the result of the script. The tests run each script in skill order, on one board in a
-/// temporary git repo with no remote, and compare each result with its block.
-@Suite("Kanban skill: the examples run against the Swift tool", .watcherBudget)
+/// A model reads and changes the board with the model tool `graphql` of its host, in the group `kanban`. Each
+/// ```` ```graphql ```` block of the skill is one document of the group. The next block is a ```` ```json ```` block
+/// with a part of the response. The tests run each document in skill order with the tool `graphql`, on one board in a
+/// temporary git repo with no remote, and check that the response holds each part of its block.
+@Suite("Kanban skill: the documents run with the graphql tool, group kanban", .watcherBudget)
 struct KanbanSkillTests {
     /// The copy of the skill in this repo, relative to the repository root.
     static let skillPath = "Documentation/kanban/SKILL.md"
@@ -52,103 +52,25 @@ struct KanbanSkillTests {
     /// block must not have one of them.
     private static let stencilTagStarts = ["{{", "{%", "{#"]
 
-    /// The language of a code-mode script block of the skill.
-    private static let scriptLanguage = CodeLanguage.js.rawValue
+    /// The language of a document block of the skill.
+    private static let documentLanguage = CodeLanguage.graphql.rawValue
 
-    /// The language of a result block of the skill.
-    private static let resultLanguage = CodeLanguage.json.rawValue
+    /// The language of a response block of the skill.
+    private static let responseLanguage = CodeLanguage.json.rawValue
+
+    /// The name of the session actor of the board of the examples. The skill names it in its documents.
+    static let actorName = "agent"
 
     // MARK: - Helpers
 
-    /// One code-mode script of the skill and the result that the skill shows for it.
+    /// One document of the skill and the part of its response that the skill shows.
     struct Example {
-        /// The JavaScript of the ```` ```js ```` block.
-        let script: String
+        /// The GraphQL document of the ```` ```graphql ```` block.
+        let document: String
 
-        /// The JSON text of the ```` ```json ```` block after the script, or `nil` when the next block is not a
+        /// The JSON text of the ```` ```json ```` block after the document, or `nil` when the next block is not a
         /// ```` ```json ```` block.
-        let result: String?
-    }
-
-    /// The `kanban` tool of the examples. It runs each call on a ``KanbanOperationTool``, the tool that a host mounts,
-    /// and keeps each response.
-    private struct RecordingKanbanTool: Tool, OperationDescribing {
-        /// The name of the tool: the name of ``KanbanOperationTool``, so that a script calls `tools.kanban(...)`.
-        let name: String
-
-        /// The description of ``KanbanOperationTool``.
-        let description: String
-
-        /// The tool that runs each call.
-        let tool: KanbanOperationTool
-
-        /// The responses of the calls, in call order.
-        let responses: ResponseRecord
-
-        /// The arguments of ``KanbanOperationTool``.
-        var parameters: GenerationSchema {
-            tool.parameters
-        }
-
-        /// Makes the tool over an engine.
-        ///
-        /// - Parameters:
-        ///   - graph: The engine.
-        ///   - responses: The record that gets each response.
-        init(graph: KanbanGraph, responses: ResponseRecord) throws {
-            tool = try KanbanOperationTool(graph: graph)
-            name = tool.name
-            description = tool.description
-            self.responses = responses
-        }
-
-        /// Runs one call on ``tool`` through its full list of operations (``KanbanOperationTool/perform(_:)``), because
-        /// each operation has the exposure `.graphQL`, and adds the response to ``responses``.
-        ///
-        /// - Parameter arguments: The arguments of the call.
-        /// - Returns: The answer of ``KanbanOperationTool``.
-        /// - Throws: The error of ``KanbanOperationTool``.
-        func call(arguments: GeneratedContent) async throws -> String {
-            let response = try await tool.perform(arguments)
-            await responses.add(response)
-            return response
-        }
-
-        /// The operations of ``KanbanOperationTool``, so that the host mounts one function for each.
-        var operationDescriptors: [OperationDescriptor] {
-            tool.operationDescriptors
-        }
-
-        /// Runs one call of a function of the tool, as ``call(arguments:)`` does.
-        ///
-        /// - Parameter arguments: The payload, with its `op`.
-        /// - Returns: The answer of ``KanbanOperationTool``.
-        /// - Throws: The error of ``KanbanOperationTool``.
-        func perform(_ arguments: GeneratedContent) async throws -> String {
-            try await call(arguments: arguments)
-        }
-    }
-
-    /// The responses of the `kanban` calls of the examples.
-    private actor ResponseRecord {
-        /// The responses, in call order.
-        private(set) var list: [String] = []
-
-        /// Adds one response.
-        ///
-        /// - Parameter response: The response JSON text.
-        func add(_ response: String) {
-            list.append(response)
-        }
-    }
-
-    /// The outcome of a run of all examples on one board.
-    private struct Run {
-        /// The result of each script, as JSON text with sorted keys, in skill order.
-        let results: [String]
-
-        /// The response of each `kanban` call of the scripts, in call order.
-        let responses: [String]
+        let response: String?
     }
 
     /// Reads the text of the copy of the skill.
@@ -159,16 +81,48 @@ struct KanbanSkillTests {
         try RepositoryFile.text(at: skillPath)
     }
 
-    /// Reads each code-mode example of the skill, with the result block after it.
+    /// Reads each document of the skill, with the response block after it.
     ///
     /// - Returns: The examples, in skill order.
     /// - Throws: An error when the file cannot be read.
     static func examples() throws -> [Example] {
         let blocks = try RepositoryFile.fencedBlocks(at: skillPath)
-        return blocks.indices.filter { index in blocks[index].language == scriptLanguage }.map { index in
+        return blocks.indices.filter { index in blocks[index].language == documentLanguage }.map { index in
             let next = blocks.indices.contains(index + 1) ? blocks[index + 1] : nil
-            return Example(script: blocks[index].body, result: next?.language == resultLanguage ? next?.body : nil)
+            return Example(
+                document: blocks[index].body, response: next?.language == responseLanguage ? next?.body : nil)
         }
+    }
+
+    /// Tells if a JSON value holds each part of a shown JSON value: each key of a shown object, with a value that
+    /// holds the shown value, and, for a shown list, a list of the same length whose items hold the shown items. A
+    /// shown scalar must be equal.
+    ///
+    /// - Parameters:
+    ///   - shown: The JSON value that the skill shows.
+    ///   - value: The JSON value of the response.
+    /// - Returns: `true` when `value` holds `shown`.
+    static func holds(_ shown: Any, in value: Any) -> Bool {
+        switch (shown, value) {
+        case let (shown as [String: Any], value as [String: Any]):
+            return shown.allSatisfy { key, part in value[key].map { item in holds(part, in: item) } ?? false }
+        case let (shown as [Any], value as [Any]):
+            return shown.count == value.count && zip(shown, value).allSatisfy { part, item in holds(part, in: item) }
+        default:
+            return (shown as AnyObject).isEqual(value)
+        }
+    }
+
+    /// Gives the names of the root selections of each operation of a document.
+    ///
+    /// - Parameter document: The GraphQL document.
+    /// - Returns: The names, in document order.
+    /// - Throws: An error when the document does not parse.
+    static func rootSelectionNames(of document: String) throws -> [String] {
+        try parse(source: document).definitions
+            .compactMap { definition in definition as? OperationDefinition }
+            .flatMap { operation in operation.selectionSet.selections }
+            .map { selection in (selection as? Field)?.name.value ?? "" }
     }
 
     /// Reads the lines of the frontmatter of the skill: the lines between the first two ``frontmatterFence`` lines.
@@ -214,30 +168,26 @@ struct KanbanSkillTests {
     /// - Throws: An error of `#require` when the text has no ``virtualTagHeading`` section.
     static func expectVirtualTagTable(
         in text: String,
-        sourceLocation: SourceLocation = #_sourceLocation
+        sourceLocation: Testing.SourceLocation = #_sourceLocation
     ) throws {
         let names = try virtualTagNames(inTableOf: text)
         #expect(names == VirtualTag.allCases.map(\.rawValue), sourceLocation: sourceLocation)
     }
 
-    /// Runs each example of the skill, in skill order, on one new board.
+    /// Runs each document of the skill, in skill order, with the tool `graphql` of a host whose one mount is the tool
+    /// `kanban` over one new board. The session actor of the board is ``actorName``.
     ///
-    /// A result that is not JSON, for example the error text of a script that throws, stays as it is, so that the
-    /// failure shows it.
-    ///
-    /// - Returns: The result of each script and the response of each call.
-    /// - Throws: An error when the skill cannot be read, when the board cannot be made, or when `runCode` throws.
-    private static func runExamples() async throws -> Run {
-        let board = try await ReadmeExamplesTests.ExampleBoard()
-        let responses = ResponseRecord()
-        let tool = try RecordingKanbanTool(graph: board.graph, responses: responses)
-        var results: [String] = []
+    /// - Returns: The response of each document, in skill order.
+    /// - Throws: An error when the skill cannot be read, when the board cannot be made, or the fault of the tool.
+    private static func runExamples() async throws -> [String] {
+        let board = try await ReadmeExamplesTests.ExampleBoard(actor: actorName)
+        let tool = try CodeModeTests.graphQLTool(on: board.graph)
+        var responses: [String] = []
         for example in try examples() {
-            let output = try await CodeModeTests.run(example.script, mounting: tool)
-            results.append((try? ReadmeExamplesTests.sortedJSON(output)) ?? output)
+            responses.append(try await CodeModeTests.graphQL(example.document, with: tool))
         }
         await board.graph.close()
-        return Run(results: results, responses: await responses.list)
+        return responses
     }
 
     // MARK: - The file
@@ -258,20 +208,17 @@ struct KanbanSkillTests {
         #expect(calls == [])
     }
 
-    @Test("Each call of the skill is a function of the mounted kanban tool")
-    func eachCallIsAFunctionOfTheTool() async throws {
-        let directory = try TemporaryDirectory()
-        _ = try KanbanGraphTests.writeFixture(inRepoAt: directory.url)
-        let tool = try KanbanOperationTool(graph: KanbanGraphTests.makeGraph(at: directory.url))
-        // The function names of a `runCode` snippet are the model names of Extras, for example `run` for `run kanban`.
-        let functions = Set(
-            ModelOperationName.of(descriptors: tool.operationDescriptors, inTool: tool.name).map(\.snippet))
-        let calls = try Self.skillText().matches(of: #/tools\.kanban(\.([a-zA-Z]+))?\(/#).map { call in
-            call.output.2.map(String.init) ?? ""
-        }
-        await tool.graph.close()
-        #expect(!calls.isEmpty)
-        #expect(calls.filter { call in !functions.contains(call) } == [], "\(functions)")
+    @Test("Each document of the skill selects only the group kanban")
+    func eachDocumentSelectsTheGroup() throws {
+        let examples = try Self.examples()
+        let names = try examples.flatMap { example in try Self.rootSelectionNames(of: example.document) }
+        #expect(!examples.isEmpty)
+        #expect(names.filter { name in name != KanbanOperationTool.toolName } == [])
+    }
+
+    @Test("The skill has no code-mode script: a model sends each document to the graphql tool")
+    func hasNoScript() throws {
+        #expect(try RepositoryFile.codeBlocks(of: .js, at: Self.skillPath) == [])
     }
 
     @Test("The virtual tag table of the skill names each virtual tag of the Swift kanban")
@@ -298,32 +245,34 @@ struct KanbanSkillTests {
         #expect(tagged == [])
     }
 
-    @Test("Each js block of the skill has a json block with its result after it")
-    func eachScriptHasResultBlock() throws {
+    @Test("Each graphql block of the skill has a json block with a part of its response after it")
+    func eachDocumentHasResponseBlock() throws {
         let examples = try Self.examples()
         #expect(!examples.isEmpty)
-        #expect(examples.filter { example in example.result == nil }.map(\.script) == [])
+        #expect(examples.filter { example in example.response == nil }.map(\.document) == [])
     }
 
     // MARK: - The examples
 
-    @Test("Each example script gives the result that the skill shows, on a board in a git repo with no remote")
-    func eachExampleGivesItsResult() async throws {
+    @Test("Each document gives a response that holds the part that the skill shows, on a board in a git repo")
+    func eachExampleGivesItsResponse() async throws {
         let examples = try Self.examples()
-        let run = try await Self.runExamples()
-        for (example, result) in zip(examples, run.results) {
-            #expect(result == example.result, "the script\n\(example.script)\ngives\n\(result)")
+        let responses = try await Self.runExamples()
+        for (example, response) in zip(examples, responses) {
+            let shown = try JSONSerialization.jsonObject(with: Data((example.response ?? "").utf8))
+            let value = try JSONSerialization.jsonObject(with: Data(response.utf8))
+            #expect(Self.holds(shown, in: value), "the document\n\(example.document)\ngives\n\(response)")
         }
-        #expect(run.results.count == examples.count)
+        #expect(responses.count == examples.count)
     }
 
-    @Test("Each call of the examples uses the canonical names: no response has extensions.rewrites")
+    @Test("Each document of the examples uses the canonical names: no response has extensions.rewrites")
     func examplesUseCanonicalNames() async throws {
-        let run = try await Self.runExamples()
-        let rewritten = try run.responses.filter { response in
+        let responses = try await Self.runExamples()
+        let rewritten = try responses.filter { response in
             (try KanbanGraphTests.object(of: response)["extensions"] as? [String: Any])?["rewrites"] != nil
         }
-        #expect(!run.responses.isEmpty)
+        #expect(!responses.isEmpty)
         #expect(rewritten == [])
     }
 }

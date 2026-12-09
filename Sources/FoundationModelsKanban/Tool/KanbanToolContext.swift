@@ -19,9 +19,9 @@ public struct KanbanToolContext: Sendable {
     /// The size of the second smallest page, the first size that the binary search tries after one task.
     private static let secondPage = 2
 
-    /// Runs one document on the engine, as ``KanbanTool`` runs it: with no viewer, so each board is in reach, and with
-    /// the ``ToolContext`` of the call, so that the engine posts the agent plan of each board that the call changed
-    /// (plan.md §7.3).
+    /// Runs one document on the engine, as the `graphql` tool of a host runs it: with no viewer, so each board is in
+    /// reach, and with the ``ToolContext`` of the call, so that the engine posts the agent plan of each board that the
+    /// call changed (plan.md §7.3).
     ///
     /// - Parameters:
     ///   - document: The GraphQL document.

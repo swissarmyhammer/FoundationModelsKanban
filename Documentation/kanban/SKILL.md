@@ -2,7 +2,7 @@
 name: kanban
 description: Do the next task of the kanban board. Use when the user says "kanban", "/kanban", "next task", "what's the next task", or "pick up work". Gets the next ready task from the board, moves it to doing, does the work, and moves it to review.
 license: MIT OR Apache-2.0
-compatibility: Requires the `tools.kanban` function of a code-mode host such as FoundationModelsMultitool, with the `KanbanOperationTool` of FoundationModelsKanban. The model calls it in the `runCode` tool.
+compatibility: Requires the `graphql` tool of a host such as FoundationModelsMultitool, with the group `kanban` of FoundationModelsKanban.
 metadata:
   author: swissarmyhammer
   version: "1.0.0"
@@ -16,46 +16,53 @@ Do the tasks of the kanban board.
 
 ## Use the board for all task tracking
 
-- The board is your todo list. Do not use TodoWrite, TaskCreate, or a different task tool. Use only `kanban`. The board is the one record for all agent sessions.
+- The board is your todo list. Do not use TodoWrite, TaskCreate, or a different task tool. Use only the group `kanban` of the `graphql` tool. The board is the one record for all agent sessions.
 - A subtask is one line of a GFM checklist (`- [ ]` or `- [x]`) in the `body` of the task. Put the checklist in the body when you add the task. To check off one subtask or to change its text, use `updateChecklistItem`. To add one subtask, use `addChecklistItem`. To remove one subtask, use `removeChecklistItem`.
 
 ## Call the tool
 
-In the `runCode` tool, the `kanban` tool has one function for each operation, for example `tools.kanban.listTasks({ filter })`:
+The board is the group `kanban` of the `graphql` tool. Send one GraphQL document in `query`. The document selects the group, and then its fields:
 
-| Function | What it does | Parameters |
-|---|---|---|
-| `listTasks` | Reads a page of tasks, in board order. | `filter`, `board`, `limit`, `cursor` |
-| `showTask` | Reads one task: its fields, body, dependencies, and comments. | `id`, `board` |
-| `searchTasks` | Ranks the tasks for a query. | `query`, `filter`, `board`, `limit`, `cursor` |
-| `addTask` | Makes a task. | `title`, `body`, `column`, `ordinal`, `assignees`, `tags`, `dependsOn`, `board`, `priority` |
-| `editTask` | Changes the given fields of one task. A `column` moves the task to the end of that column. | `id`, `title`, `body`, `assignees`, `addTags`, `removeTags`, `dependsOn`, `column`, `priority`, `ifVersion` |
-| `trashTask` | Moves the task to the Trash. `removeTask` and `deleteTask` are its other names. | `id` |
-| `restoreTask` | Puts the task back from the Trash. | `id` |
-| `tagTask`, `untagTask` | Adds or removes the given tags. | `id`, `tags` |
-| `run` | Runs one GraphQL document, for all other work, for example `emptyTrash` to empty the Trash. | `query`, `variables`, `operationName` |
+- A query: `{ kanban { <field>(<arguments>) { <fields> } } }`.
+- A mutation: `mutation { kanban { <field>(input: { ... }) { <fields> } } }`.
 
-A list and a search give `items` and `nextCursor`: give the `nextCursor` as `cursor` for the next page.
+The fields of the group:
 
-The last section of this skill shows the operations in one script.
+| Field | What it does |
+|---|---|
+| `list` | Reads a page of tasks, in board order. Arguments: `filter`, `first`, `after`, `board`. |
+| `show` | Reads one task: its fields, body, dependencies, and comments. Arguments: `id`, `board`. |
+| `search` | Ranks the tasks for a query. Arguments: `query`, `filter`, `first`, `after`, `board`. |
+| `board`, `boards` | Reads a board, or a page of the boards: for example its columns, `nextTask`, and `history`. |
+| `node`, `nodes`, `checkLinks`, `viewer`, `cursor` | Reads a node by its URI, the broken links, the caller, or the cursor of the newest change. |
+| `add` | Makes a task. Input: `title`, `body`, `column`, `ordinal`, `assignees`, `tags`, `dependsOn`, `board`, `priority`. |
+| `update` | Changes the given fields of one task. A `column` moves the task to the end of that column. Input: `id`, `title`, `body`, `assignees`, `addTags`, `removeTags`, `dependsOn`, `column`, `priority`, `ifVersion`. |
+| `move`, `complete` | Moves a task to a column, or to the last column. |
+| `assign`, `unassign`, `tag`, `untag` | Adds or removes assignees or tags. |
+| `copy`, `reject` | Copies a task, or sends it back with a comment. |
+| `trash`, `restore`, `trashTasks`, `restoreTasks`, `moveTasks` | Moves one task or a list of tasks to the Trash, back, or to a column. |
+| `emptyTrash` | Removes the tasks and the comments in the Trash for good. |
+| `addComment`, `addChecklistItem`, `updateChecklistItem`, `removeChecklistItem` | Changes the comments and the checklist of a task. |
+| `undoChange`, `redoChange` | Reverses a transaction, or an undo. |
 
-For each other work, `run` runs one GraphQL document: `query` is the document, and `variables` is an object, or a string that holds a JSON object. The result is the GraphQL response: `data`, `errors`, and `extensions`.
+The columns, the actors, the tags, the comments, and the board have fields with their full names, for example `addColumn`, `updateTag`, and `trashComment`.
 
-```js
-const r = await tools.kanban.run({ query: `{ board { name summary { total ready done } } }` });
-return { board: r.data.board, errors: r.errors ?? [], warnings: r.extensions?.warnings ?? [] };
+```graphql
+{ kanban { board { name summary { total ready done } } } }
 ```
 
 ```json
-{"board":{"name":"my-project","summary":{"done":0,"ready":0,"total":0}},"errors":[],"warnings":[]}
+{"data":{"kanban":{"board":{"name":"my-project","summary":{"done":0,"ready":0,"total":0}}}}}
 ```
 
-- Each error of `run` has `message` and `extensions.code`, for example `NOT_FOUND`. The error of each other function is one JSON object, `{"code": ..., "message": ..., "correction": ...}`, and then one line for each warning of the call. When an error has a correction, the `message` is for a person, and the correction (`extensions.correction` of a `run` error, `correction` of the error of each other function) tells you how to correct the call. `INVALID_PAGE_SIZE`, `INVALID_CURSOR`, `INVALID_QUERY` and `SUBSCRIPTION_NOT_IN_TOOL` can have a correction. When an error has no correction, the `message` tells you how to correct the call.
-- Read the warnings after each call: `extensions.warnings` of a `run` answer, and `warnings` of the answer of each other function. A warning tells you that the call did the work in a different way than you asked. Each warning has a `message` and a `code`. The call is done, and its changes are written. When a function gives an error, its text also names the warnings of the call.
-- Each mutation takes one `input` argument, and `input` is required. A mutation with no field to give takes `input: {}`, for example `mutation { undoChange(input: {}) { ops } }`.
+The block after each document shows the part of the response that the example is about. The response can have more, for example the transaction of a call that writes.
+
+- An error has `message` and `extensions.code`, for example `NOT_FOUND`. When an error has `extensions.correction`, the `message` is for a person, and the correction tells you how to correct the call. `INVALID_PAGE_SIZE`, `INVALID_CURSOR`, and `INVALID_QUERY` can have a correction. When an error has no correction, the `message` tells you how to correct the call.
+- Read the warnings in `extensions.warnings` after each call. A warning tells you that the call did the work in a different way than you asked. Each warning has a `message` and a `code`. The call is done, and its changes are written.
+- Each mutation takes one `input` argument, and `input` is required. A mutation with no field to give takes `input: {}`, for example `mutation { kanban { undoChange(input: {}) { ops } } }`.
 - All mutation fields of one document are one transaction. `undoChange` reverses all of the transaction.
-- To learn the schema, query `__schema` or `__type`.
-- Each root field has an operation mark with its facts, which the rule checks of the host read. A query reads. A mutation changes the board, and only `emptyTrash` and `collectBoards` delete data for good. No field uses the network or sends a message.
+- To learn the fields of the group, send the introspection query that the description of the `graphql` tool gives.
+- Each field has an operation mark with its facts, which the rule checks of the host read. A query reads. A mutation changes the board, and only `emptyTrash` and `collectBoards` delete data for good. No field uses the network or sends a message.
 
 ## The board
 
@@ -70,84 +77,77 @@ return { board: r.data.board, errors: r.errors ?? [], warnings: r.extensions?.wa
 
 ## Add tasks
 
-`addTask` puts a task at the end of the first column. Put the subtasks in the body as a checklist. The examples of this skill run in order on one board, so the later examples use these tasks.
+`add` puts a task at the end of the first column. Put the subtasks in the body as a checklist. The examples of this skill run in order on one board, so the later examples use these tasks.
 
-```js
-const r = await tools.kanban.run({
-  query: `mutation($checklist: String!) {
-    login: addTask(input: { title: "Fix the login bug", tags: ["bug"], body: $checklist }) {
+```graphql
+mutation {
+  kanban {
+    login: add(input: { title: "Fix the login bug", tags: ["bug"], body: "- [ ] Find the cause\n- [ ] Add a test" }) {
       title column { name } tags { name } progress { completed total }
     }
-    docs: addTask(input: { title: "Write the docs", tags: ["docs"] }) { title column { name } }
-  }`,
-  variables: { checklist: "- [ ] Find the cause\n- [ ] Add a test" }
-});
-return r.data;
+    docs: add(input: { title: "Write the docs", tags: ["docs"] }) { title column { name } }
+  }
+}
 ```
 
 ```json
-{"docs":{"column":{"name":"To Do"},"title":"Write the docs"},"login":{"column":{"name":"To Do"},"progress":{"completed":0,"total":2},"tags":[{"name":"bug"}],"title":"Fix the login bug"}}
+{"data":{"kanban":{"docs":{"column":{"name":"To Do"},"title":"Write the docs"},"login":{"column":{"name":"To Do"},"progress":{"completed":0,"total":2},"tags":[{"name":"bug"}],"title":"Fix the login bug"}}}}
 ```
 
-- An `addTask` with no `assignees` assigns your actor, when your actor was on the board before the call.
+- An `add` with no `assignees` assigns your actor, when your actor was on the board before the call.
 - Each `id` in a response is a full URI, for example `kanban://github.com/owner/repo/task/<ULID>`. Each task also has a `shortId`. When you name a task in text, write `^` and the `shortId`, for example `^rc9rb4g`. Copy the `shortId` from the response. Do not make a short form of the ULID yourself.
 
 ## Process
 
 ### 1. Get the next task
 
-`nextTask` gives the first ready task in board order: the column order, then the place in the column. A ready task is live and not done, and no dependency blocks it. Add a filter to choose the work.
+`nextTask` of the board gives the first ready task in board order: the column order, then the place in the column. A ready task is live and not done, and no dependency blocks it. Add a filter to choose the work.
 
-```js
-const r = await tools.kanban.run({ query: `{ board { nextTask(filter: "#bug") { id title ready } } }` });
-const t = r.data.board.nextTask;
-if (!t) return { next: null };
-return { title: t.title, ready: t.ready };
+```graphql
+{ kanban { board { nextTask(filter: "#bug") { id title ready } } } }
 ```
 
 ```json
-{"ready":true,"title":"Fix the login bug"}
+{"data":{"kanban":{"board":{"nextTask":{"ready":true,"title":"Fix the login bug"}}}}}
 ```
 
 ### 2. Take the task
 
-There is no claim operation. The agents themselves decide which agent does which task. Two agents can get the same task from `nextTask`, so take the task immediately: assign yourself, and move the task to `doing`. A comment with no `actor` has your actor as its `author`. Thus the first comment also gives you your actor id.
+There is no claim operation. The agents themselves decide which agent does which task. Two agents can get the same task from `nextTask`, so take the task immediately: assign yourself, and move the task to `doing`. A comment with no `actor` has your actor as its `author`. Thus the first comment also gives you your actor.
 
-```js
-const t = (await tools.kanban.run({ query: `{ board { nextTask(filter: "#bug") { id } } }` })).data.board.nextTask;
-const c = await tools.kanban.run({
-  query: `mutation($id: ID!) { addComment(input: { task: $id, body: "Picked up." }) { author { id } } }`,
-  variables: { id: t.id }
-});
-const me = c.data.addComment.author.id;
-const r = await tools.kanban.run({
-  query: `mutation($id: ID!, $me: ID!) {
-    assignTask(input: { id: $id, actor: $me }) { title }
-    moveTask(input: { id: $id, column: "doing" }) { column { name } assignees { id } }
-  }`,
-  variables: { id: t.id, me }
-});
-const moved = r.data.moveTask;
-return { column: moved.column.name, mine: moved.assignees.some(a => a.id === me) };
+```graphql
+mutation { kanban { addComment(input: { task: "fix-the-login-bug", body: "Picked up." }) { author { name } } } }
 ```
 
 ```json
-{"column":"Doing","mine":true}
+{"data":{"kanban":{"addComment":{"author":{"name":"agent"}}}}}
+```
+
+Your actor in these examples is `agent`. Use the name or the id of your own actor.
+
+```graphql
+mutation {
+  kanban {
+    assign(input: { id: "fix-the-login-bug", actor: "agent" }) { title }
+    move(input: { id: "fix-the-login-bug", column: "doing" }) { column { name } assignees { name } }
+  }
+}
+```
+
+```json
+{"data":{"kanban":{"assign":{"title":"Fix the login bug"},"move":{"assignees":[{"name":"agent"}],"column":{"name":"Doing"}}}}}
 ```
 
 ### 3. Read the task
 
 Read the body, the checklist, and the comments. The comments record the work of the agents before you. Do not repeat an approach that a comment says did not work.
 
-```js
-const r = await tools.kanban.run({
-  query: `{ board { task(id: "fix-the-login-bug") { title body column { name } comments { body } } } }`
-});
-return r.data.board.task;
+```graphql
+{ kanban { show(id: "fix-the-login-bug") { title body column { name } comments { body } } } }
 ```
 
 ```json
-{"body":"- [ ] Find the cause\n- [ ] Add a test","column":{"name":"Doing"},"comments":[{"body":"Picked up."}],"title":"Fix the login bug"}
+{"data":{"kanban":{"show":{"body":"- [ ] Find the cause\n- [ ] Add a test","column":{"name":"Doing"},"comments":[{"body":"Picked up."}],"title":"Fix the login bug"}}}}
 ```
 
 ### 4. Do each subtask, and check it off immediately
@@ -158,15 +158,18 @@ When you find more work during the task, add a subtask with `addChecklistItem`, 
 
 When a subtask is not necessary, remove it with `removeChecklistItem`, for example `removeChecklistItem(input: { id: "fix-the-login-bug", item: "Add a test" })`. `item` is the index or the text of the subtask, the same as in `updateChecklistItem`. The call removes the line of the subtask and does not change the other lines of the body. An `item` that names no subtask gives `NOT_FOUND` with the list of the subtasks, and the call writes nothing. Do not remove a subtask to hide work that is not done.
 
-```js
-const r = await tools.kanban.run({
-  query: `mutation { updateChecklistItem(input: { id: "fix-the-login-bug", item: "Find the cause", checked: true }) { progress { completed total } } }`
-});
-return r.data.updateChecklistItem.progress;
+```graphql
+mutation {
+  kanban {
+    updateChecklistItem(input: { id: "fix-the-login-bug", item: "Find the cause", checked: true }) {
+      progress { completed total }
+    }
+  }
+}
 ```
 
 ```json
-{"completed":1,"total":2}
+{"data":{"kanban":{"updateChecklistItem":{"progress":{"completed":1,"total":2}}}}}
 ```
 
 ### 5. Record the progress
@@ -175,15 +178,14 @@ Add a comment with `addComment`, as in step 2. Record the milestones, the approa
 
 ### 6. Move the task to review
 
-Move the task to `review` when each subtask is `- [x]`. Do not use `completeTask`: it moves the task to `done` and skips the review. Then stop, and tell the user that the task is ready for `/review`.
+Move the task to `review` when each subtask is `- [x]`. Do not use `complete`: it moves the task to `done` and skips the review. Then stop, and tell the user that the task is ready for `/review`.
 
-```js
-const r = await tools.kanban.run({ query: `mutation { moveTask(input: { id: "fix-the-login-bug", column: "review" }) { column { name } } }` });
-return r.data.moveTask;
+```graphql
+mutation { kanban { move(input: { id: "fix-the-login-bug", column: "review" }) { column { name } } } }
 ```
 
 ```json
-{"column":{"name":"Review"}}
+{"data":{"kanban":{"move":{"column":{"name":"Review"}}}}}
 ```
 
 ## Task refs
@@ -200,24 +202,22 @@ An input or an argument that takes a task accepts each of these refs:
 | The slug of the title | `fix-the-login-bug` |
 | A ULID prefix that only one task has | `01KT6SA49` |
 
-```js
-const t = (await tools.kanban.run({ query: `{ board { task(id: "fix-the-login-bug") { id shortId } } }` })).data.board.task;
-const ulid = t.id.split("/").pop();
-const refs = [t.id, ulid, t.shortId, "^" + t.shortId, "task/" + t.shortId, "fix-the-login-bug"];
-const titles = [];
-for (const ref of refs) {
-  const r = await tools.kanban.run({ query: `query($ref: ID!) { board { task(id: $ref) { title } } }`, variables: { ref } });
-  titles.push(r.data.board.task.title);
-}
-const prefix = await tools.kanban.run({
-  query: `query($ref: ID!) { board { task(id: $ref) { title } } }`,
-  variables: { ref: ulid.slice(0, 2) }
-});
-return { titles, prefix: prefix.errors[0].extensions.code };
+```graphql
+{ kanban { show(id: "fix-the-login-bug") { title } } }
 ```
 
 ```json
-{"prefix":"AMBIGUOUS_ID","titles":["Fix the login bug","Fix the login bug","Fix the login bug","Fix the login bug","Fix the login bug","Fix the login bug"]}
+{"data":{"kanban":{"show":{"title":"Fix the login bug"}}}}
+```
+
+All the ULIDs of the board start with `01`, so the prefix `01` names more than one task:
+
+```graphql
+{ kanban { show(id: "01") { title } } }
+```
+
+```json
+{"errors":[{"extensions":{"code":"AMBIGUOUS_ID"}}]}
 ```
 
 - Only the full URI can name a task on a different board. Each other ref names a task of the current board, or of the board that the `board` field names. A short ref never names a task on a different board.
@@ -237,67 +237,59 @@ A dependency blocks a task when it is not done, or when it leads back to the tas
 - A dependency that no loaded board has blocks the task, and `unresolvedDependsOn` shows its URI. The write gives a warning: `DEPENDENCY_BOARD_NOT_FOUND` for a board that the tool cannot find, or `DEPENDENCY_TASK_NOT_FOUND` for a task that a found board does not have.
 - A dependency on a task that `emptyTrash` removed for good is in `unresolvedDependsOn`, and it does not block the task.
 - A dependency that makes a cycle gives `DEPENDENCY_CYCLE`.
+- A full task URL in the body is also a dependency. A task URL in a code block, in inline code, or in a heading is not a dependency.
 
-```js
-const r = await tools.kanban.run({
-  query: `mutation {
-    addTask(input: {
+```graphql
+mutation {
+  kanban {
+    ship: add(input: {
       title: "Ship the release",
       dependsOn: ["write-the-docs", "kanban://github.com/example/other/task/01J00000000000000000000000"]
     }) { ready virtualTags blockedBy { title } unresolvedDependsOn }
-  }`
-});
-return { task: r.data.addTask, warnings: r.extensions.warnings.map(w => w.code) };
+    announce: add(input: { title: "Announce the release", dependsOn: ["write-the-docs"] }) { dependsOn { title } }
+  }
+}
 ```
 
 ```json
-{"task":{"blockedBy":[{"title":"Write the docs"}],"ready":false,"unresolvedDependsOn":["kanban://github.com/example/other/task/01J00000000000000000000000"],"virtualTags":["BLOCKED","MEDIUM"]},"warnings":["DEPENDENCY_BOARD_NOT_FOUND"]}
-```
-
-A full task URL in the body is also a dependency. A task URL in a code block, in inline code, or in a heading is not a dependency.
-
-```js
-const docs = (await tools.kanban.run({ query: `{ board { task(id: "write-the-docs") { id } } }` })).data.board.task;
-const body = "Do this after " + docs.id + " is done.\n\nThe example `" + docs.id + "` is not a dependency.";
-const r = await tools.kanban.run({
-  query: `mutation($body: String!) { addTask(input: { title: "Announce the release", body: $body }) { dependsOn { title } } }`,
-  variables: { body }
-});
-return r.data.addTask;
-```
-
-```json
-{"dependsOn":[{"title":"Write the docs"}]}
+{"data":{"kanban":{"announce":{"dependsOn":[{"title":"Write the docs"}]},"ship":{"blockedBy":[{"title":"Write the docs"}],"ready":false,"unresolvedDependsOn":["kanban://github.com/example/other/task/01J00000000000000000000000"],"virtualTags":["BLOCKED","MEDIUM"]}}},"extensions":{"warnings":[{"code":"DEPENDENCY_BOARD_NOT_FOUND"}]}}
 ```
 
 When the docs task is done, the announce task is ready. The ship task stays blocked, because its other dependency does not resolve. `blockedBy` is empty, so read `unresolvedDependsOn`.
 
-```js
-await tools.kanban.run({ query: `mutation { moveTask(input: { id: "write-the-docs", column: "done" }) { title } }` });
-const r = await tools.kanban.run({
-  query: `{ board {
-    announce: task(id: "announce-the-release") { ready }
-    ship: task(id: "ship-the-release") { ready blockedBy { title } unresolvedDependsOn }
-  } }`
-});
-return r.data.board;
+```graphql
+mutation { kanban { move(input: { id: "write-the-docs", column: "done" }) { title } } }
 ```
 
 ```json
-{"announce":{"ready":true},"ship":{"blockedBy":[],"ready":false,"unresolvedDependsOn":["kanban://github.com/example/other/task/01J00000000000000000000000"]}}
+{"data":{"kanban":{"move":{"title":"Write the docs"}}}}
 ```
 
-`updateTask` with `dependsOn` replaces the list. A dependency that the new list does not have is removed, also its URL in the body.
-
-```js
-const r = await tools.kanban.run({
-  query: `mutation { updateTask(input: { id: "ship-the-release", dependsOn: ["write-the-docs"] }) { ready dependsOn { title } unresolvedDependsOn } }`
-});
-return r.data.updateTask;
+```graphql
+{
+  kanban {
+    announce: show(id: "announce-the-release") { ready }
+    ship: show(id: "ship-the-release") { ready blockedBy { title } unresolvedDependsOn }
+  }
+}
 ```
 
 ```json
-{"dependsOn":[{"title":"Write the docs"}],"ready":true,"unresolvedDependsOn":[]}
+{"data":{"kanban":{"announce":{"ready":true},"ship":{"blockedBy":[],"ready":false,"unresolvedDependsOn":["kanban://github.com/example/other/task/01J00000000000000000000000"]}}}}
+```
+
+`update` with `dependsOn` replaces the list. A dependency that the new list does not have is removed, also its URL in the body.
+
+```graphql
+mutation {
+  kanban {
+    update(input: { id: "ship-the-release", dependsOn: ["write-the-docs"] }) { ready dependsOn { title } unresolvedDependsOn }
+  }
+}
+```
+
+```json
+{"data":{"kanban":{"update":{"dependsOn":[{"title":"Write the docs"}],"ready":true,"unresolvedDependsOn":[]}}}}
 ```
 
 ## Virtual tags
@@ -319,11 +311,11 @@ BLOCKING is not a virtual tag: `#BLOCKING` is an ordinary tag filter. To find th
 
 ## Pages
 
-`tasks` (also the `tasks` of a column, an actor, or a tag), `searchTasks`, `history`, `Task.timeline`, the `columns`, `actors`, `tags`, and `virtualTags` of a board, `boards`, and `checkLinks` give a page of 10 items: `items`, `nextCursor` while more items follow, and `total`, the count of the items of the whole list that match the filter (for `searchTasks`, the query and the filter). The lists of a task are plain lists, for example `comments`, `tags`, `dependsOn`, and `blockedBy`. Give `first` for another page size; there is no maximum. A `first` larger than the list gives the whole list in one call, for example `{ board { columns(first: 100) { items { name } nextCursor } } }`; a `nextCursor` that is not null tells that more items follow. Give the `nextCursor` of a page as `after` to get the next page. A cursor that is not a cursor of the list, also a cursor of another list, of another filter, or of another board, gives `INVALID_CURSOR`, and a `first` below 1 gives `INVALID_PAGE_SIZE`.
+`list`, `search`, `boards`, `checkLinks`, and the `tasks`, `history`, `columns`, `actors`, `tags`, and `virtualTags` of a board, the `tasks` of a column, an actor, or a tag, and `Task.timeline` give a page of 10 items: `items`, `nextCursor` while more items follow, and `total`, the count of the items of the whole list that match the filter (for `search`, the query and the filter). The lists of a task are plain lists, for example `comments`, `tags`, `dependsOn`, and `blockedBy`. Give `first` for another page size; there is no maximum. A `first` larger than the list gives the whole list in one call, for example `{ kanban { board { columns(first: 100) { items { name } nextCursor } } } }`; a `nextCursor` that is not null tells that more items follow. Give the `nextCursor` of a page as `after` to get the next page. A cursor that is not a cursor of the list, also a cursor of another list, of another filter, or of another board, gives `INVALID_CURSOR`, and a `first` below 1 gives `INVALID_PAGE_SIZE`.
 
 ## Filters
 
-`tasks`, `nextTask`, `history`, and the `tasks` field of a column, an actor, or a tag take one `filter`. `searchTasks` takes the same syntax in `query`. There is no `column`, `tag`, or `assignee` argument: write the term.
+`list`, the `tasks`, `nextTask`, and `history` of a board, and the `tasks` field of a column, an actor, or a tag take one `filter`. `search` takes the same syntax in `query`. There is no `column`, `tag`, or `assignee` argument: write the term.
 
 The terms of a query:
 - `word`: A plain word. It goes into the ranking. Inside an "or" or a "not", it is also a test of the text.
@@ -359,42 +351,34 @@ On a board:
 - A virtual tag is a tag: `#READY`.
 - A tag matches by its key: letter case does not count, and a space, `-` and `_` are the same, so `#needs_review` and `#Needs-Review` find one tag. Each other character stays: `#c++`, `#c#` and `#c` are three tags.
 - `type` is the node type: `type:task`, `type:column`, `type:tag`, `type:actor`, `type:comment`, or `type:board`. Use it with `history`.
-- `searchTasks` ranks, and a plain word of its `query` only ranks there. A `filter` tests each item, so the text must have each plain word; this is also true for the `filter` of `searchTasks`. Thus `tasks` and `searchTasks` can give different tasks for the same words.
+- `search` ranks, and a plain word of its `query` only ranks there. A `filter` tests each item, so the text must have each plain word; this is also true for the `filter` of `search`. Thus `list` and `search` can give different tasks for the same words.
 - A list with no filter gives each task that is not in the Trash, also the done tasks, in board order. Use `!#DONE` for the open tasks. `is:trashed` lists the Trash. Each list has one order: the tasks in the Trash that the filter keeps come first, the newest trash id first; then the live tasks in board order. The cursor keeps this order across the pages. A task in the Trash has `trashedAt` and `trashID`.
 - A filter that is empty or only white space is no filter.
-- A page of `searchTasks` also gives `rows`: one row for each item, in the same order, with `id`, `noun` (`task`), `title`, `snippet`, and `matchedKeys`. The `snippet` of a task is always null.
-- `searchTasks` never gives a task in the Trash. A query or a filter of `searchTasks` that names `trashed` gives `INVALID_QUERY`: "The Trash is a list: use list tasks with is:trashed."
+- A page of `search` also gives `rows`: one row for each item, in the same order, with `id`, `noun` (`task`), `title`, `snippet`, and `matchedKeys`. The `snippet` of a task is always null.
+- `search` never gives a task in the Trash. A query or a filter of `search` that names `trashed` gives `INVALID_QUERY`: "The Trash is a list: use list tasks with is:trashed."
 - The column, the assignees, and the tags of a task also give `<noun>.id` (the full id) and `<noun>.name` (the name), for example `column.name:"In Progress"` and `tag.name:bug`.
 - A query or a filter that does not parse gives `INVALID_QUERY`, with the place of the problem in `start` and `end`.
 
-```js
-const login = (await tools.kanban.run({ query: `{ board { task(id: "fix-the-login-bug") { assignees { id } } } }` })).data.board.task;
-const filters = {
-  ready: "#READY",
-  done: "#DONE",
-  bugsInReview: "#bug && column:review",
-  afterDocs: "@write-the-docs && !#DONE",
-  high: "#HIGH",
-  mine: "@" + login.assignees[0].id
-};
-const lists = {};
-for (const [name, filter] of Object.entries(filters)) {
-  const r = await tools.kanban.run({
-    query: `query($filter: String!) { board { tasks(filter: $filter) { items { title } } } }`,
-    variables: { filter }
-  });
-  lists[name] = r.data.board.tasks.items.map(t => t.title);
+```graphql
+{
+  kanban {
+    ready: list(filter: "#READY") { items { title } }
+    done: list(filter: "#DONE") { items { title } }
+    bugsInReview: list(filter: "#bug && column:review") { items { title } }
+    afterDocs: list(filter: "@write-the-docs && !#DONE") { items { title } }
+    high: list(filter: "#HIGH") { items { title } }
+    mine: list(filter: "@agent") { items { title } }
+  }
 }
-return lists;
 ```
 
 ```json
-{"afterDocs":["Ship the release","Announce the release"],"bugsInReview":["Fix the login bug"],"done":["Write the docs"],"high":["Ship the release"],"mine":["Ship the release","Announce the release","Fix the login bug"],"ready":["Ship the release","Announce the release","Fix the login bug"]}
+{"data":{"kanban":{"afterDocs":{"items":[{"title":"Ship the release"},{"title":"Announce the release"}]},"bugsInReview":{"items":[{"title":"Fix the login bug"}]},"done":{"items":[{"title":"Write the docs"}]},"high":{"items":[{"title":"Ship the release"}]},"mine":{"items":[{"title":"Ship the release"},{"title":"Announce the release"},{"title":"Fix the login bug"}]},"ready":{"items":[{"title":"Ship the release"},{"title":"Announce the release"},{"title":"Fix the login bug"}]}}}}
 ```
 
 ## Priority
 
-A task has no priority field. The place of the task in its column is its priority. `HIGH`, `MEDIUM`, and `LOW` come from that place. To change the priority, move the task with `moveTask` and `before` or `after` a different task. Give only one of `before`, `after`, and `ordinal`: two of them give `CONFLICTING_PLACEMENT`.
+A task has no priority field. The place of the task in its column is its priority. `HIGH`, `MEDIUM`, and `LOW` come from that place. To change the priority, move the task with `move` and `before` or `after` a different task. Give only one of `before`, `after`, and `ordinal`: two of them give `CONFLICTING_PLACEMENT`.
 
 A `priority` input also moves the task in its column, and gives the warning `PRIORITY_IS_POSITION`:
 
@@ -404,75 +388,123 @@ A `priority` input also moves the task in its column, and gives the warning `PRI
 | `low`, `P3`, `P4` | to the end of the column |
 | `medium`, `normal`, `P2`, and each other value | no move |
 
-```js
-const r = await tools.kanban.run({
-  query: `mutation {
-    moveTask(input: { id: "announce-the-release", column: "todo", before: "ship-the-release" }) { title }
-    addTask(input: { title: "Fix the crash", tags: ["bug"], priority: "urgent" }) { title }
-  }`
-});
-const todo = await tools.kanban.run({ query: `{ board { tasks(filter: "column:todo") { items { title virtualTags } } } }` });
-return { warnings: r.extensions.warnings.map(w => w.code), todo: todo.data.board.tasks.items };
+```graphql
+mutation {
+  kanban {
+    move(input: { id: "announce-the-release", column: "todo", before: "ship-the-release" }) { title }
+    add(input: { title: "Fix the crash", tags: ["bug"], priority: "urgent" }) { title }
+  }
+}
 ```
 
 ```json
-{"todo":[{"title":"Fix the crash","virtualTags":["READY","HIGH"]},{"title":"Announce the release","virtualTags":["READY","HIGH"]},{"title":"Ship the release","virtualTags":["READY","MEDIUM"]}],"warnings":["PRIORITY_IS_POSITION"]}
+{"data":{"kanban":{"add":{"title":"Fix the crash"},"move":{"title":"Announce the release"}}},"extensions":{"warnings":[{"code":"PRIORITY_IS_POSITION"}]}}
+```
+
+```graphql
+{ kanban { list(filter: "column:todo") { items { title virtualTags } } } }
+```
+
+```json
+{"data":{"kanban":{"list":{"items":[{"title":"Fix the crash","virtualTags":["READY","HIGH"]},{"title":"Announce the release","virtualTags":["READY","HIGH"]},{"title":"Ship the release","virtualTags":["READY","MEDIUM"]}]}}}}
 ```
 
 ## Tags
 
-- `tagTask` and `untagTask` add and remove tags. `addTask` takes the first `tags` of a new task. `updateTask` takes `addTags` and `removeTags`, and changes only the tags that it names. A tag that the board does not have is made.
-- A `#tag` in the body is also a tag. `untagTask` also removes it from the body.
-- A `#tag` marker starts at the start of a line, or after a space, an opening bracket or a quote. It ends at the next space, and the characters `. , ; : ! ? ) ] } " '` at its end are not part of the tag. So `#bug,` and `(#bug)` are the tag `bug`, `#done.` is the tag `done`, and `#c++` is `c++`. The key of a tag name keeps a mark at its end, so the tag `done.` is not the tag `done`, and no marker names it: use `tagTask`.
+- `tag` and `untag` add and remove tags. `add` takes the first `tags` of a new task. `update` takes `addTags` and `removeTags`, and changes only the tags that it names. A tag that the board does not have is made.
+- A `#tag` in the body is also a tag. `untag` also removes it from the body.
+- A `#tag` marker starts at the start of a line, or after a space, an opening bracket or a quote. It ends at the next space, and the characters `. , ; : ! ? ) ] } " '` at its end are not part of the tag. So `#bug,` and `(#bug)` are the tag `bug`, `#done.` is the tag `done`, and `#c++` is `c++`. The key of a tag name keeps a mark at its end, so the tag `done.` is not the tag `done`, and no marker names it: use `tag`.
 - `updateTag` with a `name` of a new key renames a tag. The old name then points to the new tag. A name with the same key changes only the display name.
 
-```js
-const r = await tools.kanban.run({
-  query: `mutation {
-    tagTask(input: { id: "fix-the-crash", tags: ["release"] }) { tags { name } }
-    untagTask(input: { id: "fix-the-crash", tags: ["bug"] }) { tags { name } }
-  }`
-});
-return r.data;
+```graphql
+mutation {
+  kanban {
+    tag(input: { id: "fix-the-crash", tags: ["release"] }) { tags { name } }
+    untag(input: { id: "fix-the-crash", tags: ["bug"] }) { tags { name } }
+  }
+}
 ```
 
 ```json
-{"tagTask":{"tags":[{"name":"bug"},{"name":"release"}]},"untagTask":{"tags":[{"name":"release"}]}}
+{"data":{"kanban":{"tag":{"tags":[{"name":"bug"},{"name":"release"}]},"untag":{"tags":[{"name":"release"}]}}}}
 ```
 
 ## Undo and redo
 
 - `undoChange(input: {})` with no `txn` reverses your newest transaction that is not undone. Your actor is the actor of your session, so `undoChange` does not reverse the work of a different session.
 - `redoChange(input: {})` reverses your newest `undoChange`.
-- `history` lists the transactions, newest first. To reverse a given transaction, give its `txn`: `undoChange(input: { txn: "<txn>" })`.
+- `history` of the board lists the transactions, newest first. To reverse a given transaction, give its `txn`: `undoChange(input: { txn: "<txn>" })`.
 - A later change to the same data gives `UNDO_CONFLICT`. Read the later transactions in the message before you use `force: true`.
 - `emptyTrash` cannot be undone. `undoChange` with its `txn` gives `NOTHING_TO_UNDO`, and `undoChange(input: {})` never reverses a transaction before it.
 
-```js
-await tools.kanban.run({ query: `mutation { addTask(input: { title: "A wrong task" }) { title } }` });
-const undo = await tools.kanban.run({ query: `mutation { undoChange(input: {}) { ops } }` });
-const history = await tools.kanban.run({ query: `{ board { history(first: 2) { items { ops undone } } } }` });
-const trashed = await tools.kanban.run({ query: `{ board { tasks(filter: "is:trashed") { items { title } } } }` });
-const redo = await tools.kanban.run({ query: `mutation { redoChange(input: {}) { ops } }` });
-const back = await tools.kanban.run({ query: `{ board { task(id: "a-wrong-task") { title } } }` });
-return {
-  undo: undo.data.undoChange.ops,
-  history: history.data.board.history.items,
-  trashed: trashed.data.board.tasks.items.map(t => t.title),
-  redo: redo.data.redoChange.ops,
-  back: back.data.board.task.title
-};
+```graphql
+mutation { kanban { add(input: { title: "A wrong task" }) { title } } }
 ```
 
 ```json
-{"back":"A wrong task","history":[{"ops":["undoChange"],"undone":false},{"ops":["addTask"],"undone":true}],"redo":["redoChange"],"trashed":["A wrong task"],"undo":["undoChange"]}
+{"data":{"kanban":{"add":{"title":"A wrong task"}}}}
 ```
 
-## Forgiving names
+```graphql
+mutation { kanban { undoChange(input: {}) { ops } } }
+```
 
-`tasks`, `task`, and `searchTasks` are also root fields. Each one takes `board`, and no `board` reads the current board. `trashTask(input: { id })` moves a task to the Trash, and `trashTasks(input: { ids })` moves a list of tasks in one transaction. `restoreTask` and `restoreTasks` put them back. A column, a comment, a tag, and an actor have `trash<Noun>` and `restore<Noun>` too; only an empty column can go to the Trash. `emptyTrash` removes the tasks and the comments in the Trash of one board for good, and it cannot be undone: with `input: {}`, each task in the Trash with its comments, and each comment in the Trash; with `input: { board }`, the same in the Trash of that board; with `ids` (`id` is an alias), only those tasks with their comments, and each one must be in the Trash, else it gives `NOT_IN_TRASH` and writes nothing. It never removes a column, a tag, or an actor: they stay in the Trash, and `restoreColumn`, `restoreTag`, and `restoreActor` put them back. Such an id in `ids` gives `NOT_PURGEABLE`, and the call writes nothing. Its input type is `EmptyTrashTasksInput`. It gives `{ count ids }` with only the removed tasks and comments, and the `removed` of its change lists the removed ids. A feed with a filter keeps a removed id when its id and its type match, for example `type:task`.
+```json
+{"data":{"kanban":{"undoChange":{"ops":["undoChange"]}}}}
+```
 
-The tool accepts a name that is close enough, for example `createTask`, `task_id`, `labels`, or `status`. It rewrites the name to the canonical name, and `extensions.rewrites` tells you the change. Use the canonical names of this skill: a name that is close to two names gives `AMBIGUOUS_NAME`. A removed parameter of the old Rust kanban (for example `project` or `due`) gives the warning `REMOVED_PARAMETER`, and the call ignores it.
+```graphql
+{
+  kanban {
+    board { history(first: 2) { items { ops undone } } }
+    list(filter: "is:trashed") { items { title } }
+  }
+}
+```
+
+```json
+{"data":{"kanban":{"board":{"history":{"items":[{"ops":["undoChange"],"undone":false},{"ops":["addTask"],"undone":true}]}},"list":{"items":[{"title":"A wrong task"}]}}}}
+```
+
+```graphql
+mutation { kanban { redoChange(input: {}) { ops } } }
+```
+
+```json
+{"data":{"kanban":{"redoChange":{"ops":["redoChange"]}}}}
+```
+
+```graphql
+{ kanban { show(id: "a-wrong-task") { title } } }
+```
+
+```json
+{"data":{"kanban":{"show":{"title":"A wrong task"}}}}
+```
+
+## The Trash
+
+`trash(input: { id })` moves a task to the Trash, and `trashTasks(input: { ids })` moves a list of tasks in one transaction. `restore` and `restoreTasks` put them back. A column, a comment, a tag, and an actor have `trash<Noun>` and `restore<Noun>` too; only an empty column can go to the Trash. `emptyTrash` removes the tasks and the comments in the Trash of one board for good, and it cannot be undone: with `input: {}`, each task in the Trash with its comments, and each comment in the Trash; with `input: { board }`, the same in the Trash of that board; with `ids` (`id` is an alias), only those tasks with their comments, and each one must be in the Trash, else it gives `NOT_IN_TRASH` and writes nothing. It never removes a column, a tag, or an actor: they stay in the Trash, and `restoreColumn`, `restoreTag`, and `restoreActor` put them back. Such an id in `ids` gives `NOT_PURGEABLE`, and the call writes nothing. Its input type is `EmptyTrashTasksInput`. It gives `{ count ids }` with only the removed tasks and comments, and the `removed` of its change lists the removed ids.
+
+Use the names of the fields of this skill. A wrong name gives `GRAPHQL_VALIDATION_FAILED` with the near names and the names of the fields, and the call does no work:
+
+```graphql
+mutation { kanban { createTask(input: { title: "Fix the typo" }) { title } } }
+```
+
+```json
+{"errors":[{"extensions":{"code":"GRAPHQL_VALIDATION_FAILED"}}]}
+```
+
+A removed parameter of the old Rust kanban, for example `project` or `due`, gives the same error with the fields of the input:
+
+```graphql
+mutation { kanban { add(input: { title: "Fix the typo", project: "docs" }) { title } } }
+```
+
+```json
+{"errors":[{"extensions":{"code":"GRAPHQL_VALIDATION_FAILED"}}]}
+```
 
 ## Guidelines
 
@@ -481,18 +513,3 @@ The tool accepts a name that is close enough, for example `createTask`, `task_id
 - Run the tests after each subtask.
 - Move the task to review only when each subtask is done and the tests pass.
 - When you find new work, add a new task. Do not keep it only in your memory.
-
-## The operations in one script
-
-This script adds a task with `addTask`, reads it with `listTasks` and a filter, and changes its tags with `editTask`.
-
-```js
-const added = await tools.kanban.addTask({ title: "Try the tool", tags: ["demo"] });
-const page = await tools.kanban.listTasks({ filter: "#demo" });
-const edited = await tools.kanban.editTask({ id: added.id, addTags: ["tried"], removeTags: ["demo"] });
-return { listed: page.items.map(t => t.title), tags: edited.tags.map(t => t.name) };
-```
-
-```json
-{"listed":["Try the tool"],"tags":["tried"]}
-```

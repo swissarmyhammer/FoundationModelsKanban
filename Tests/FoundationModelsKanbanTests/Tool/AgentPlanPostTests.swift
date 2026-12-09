@@ -20,11 +20,12 @@ actor RecordingSink: OperationEventSink {
     }
 }
 
-/// Tests the post of the ACP agent plan after a `kanban` tool call that changes a task (plan.md §7.3): the call posts
-/// one `.progress` event with the plan of each changed board, in the sort order of the repo path. A query, a mutation
-/// that changes no task, a call whose commit fails, a call with no bound ``ToolContext``, and a batch of the file
-/// watcher post nothing. A successful call also posts the plan of a board that the commit check changed from a
-/// different process.
+/// Tests the post of the ACP agent plan after a tool call that changes a task (plan.md §7.3). The model tool `graphql`
+/// runs its document on the endpoint in the task of the tool call, so the endpoint call reads the bound
+/// ``ToolContext``. The call posts one `.progress` event with the plan of each changed board, in the sort order of the
+/// repo path. A query, a mutation that changes no task, a call whose commit fails, a call with no bound
+/// ``ToolContext``, a direct execute of the engine, and a batch of the file watcher post nothing. A successful call
+/// also posts the plan of a board that the commit check changed from a different process.
 ///
 /// Each test runs in an empty repo, so the first mutation makes the board with the default columns.
 @Suite("Agent plan: the post of a tool call", .watcherBudget)
@@ -61,25 +62,25 @@ struct AgentPlanPostTests {
         AddUpdateTaskTests.mutation(of: #"addTask(input: { title: "\#(title)" }) { id }"#)
     }
 
-    /// The tool, its engine, and the sink of the bound context of one test.
+    /// The name of the model tool of the bound context: the tool `graphql` of the host.
+    static let toolName = "graphql"
+
+    /// The engine, its endpoint, and the sink of the bound context of one test.
     struct Harness {
         /// The owner of the repo directories on disk. The value holds it, so that the repos stay on disk while the
         /// test runs.
         let storage: AnyObject
 
-        /// The engine of the tool.
+        /// The engine.
         let graph: KanbanGraph
 
         /// The root directory of the repo of the engine.
         let root: URL
 
-        /// The tool.
-        let tool: KanbanTool
-
         /// The sink of the bound context.
         let sink = RecordingSink()
 
-        /// Makes the tool over an engine.
+        /// Makes the harness over an engine.
         ///
         /// - Parameters:
         ///   - graph: The engine.
@@ -89,10 +90,9 @@ struct AgentPlanPostTests {
             self.storage = storage
             self.graph = graph
             self.root = root
-            tool = KanbanTool(graph: graph)
         }
 
-        /// Makes the tool over a test engine in an empty repo. This is the one place that makes the directory and the
+        /// Makes the harness over a test engine in an empty repo. This is the one place that makes the directory and the
         /// engine of a test in an empty repo.
         ///
         /// - Parameters:
@@ -121,28 +121,28 @@ struct AgentPlanPostTests {
                 sessionID: ULID(),
                 runPlane: RunPlane(),
                 sink: sink,
-                tool: tool.name,
-                op: tool.name,
+                tool: AgentPlanPostTests.toolName,
+                op: AgentPlanPostTests.toolName,
                 completionToken: ToolContext.makeCompletionToken(),
                 isCancelled: { false }
             )
         }
 
-        /// Calls the tool with a document while the context of the harness is bound.
+        /// Runs a document on the endpoint with no viewer while the context of the harness is bound, as the model tool
+        /// `graphql` runs it.
         ///
         /// - Parameter document: The GraphQL document.
-        /// - Returns: The output of the tool.
-        /// - Throws: An error when the arguments do not decode, or an I/O fault of the engine.
+        /// - Returns: The GraphQL response.
+        /// - Throws: An I/O fault of the engine.
         @discardableResult
         func call(_ document: String) async throws -> String {
-            let json = try KanbanArgumentsTests.argumentsJSON(query: document, variables: nil)
-            let arguments = try KanbanArguments(GeneratedContent(json: json))
+            let endpoint: any GraphQLEndpoint = graph
             return try await ToolContext.$current.withValue(context) {
-                try await tool.call(arguments: arguments)
+                try await endpoint.execute(query: document, variables: [:], operationName: nil, viewer: nil)
             }
         }
 
-        /// Calls the tool to add a task, and gives the id of the new task.
+        /// Runs a document that adds a task, and gives the id of the new task.
         ///
         /// - Parameter title: The title of the task.
         /// - Returns: The full URI of the task.
@@ -226,7 +226,7 @@ struct AgentPlanPostTests {
         #expect(await harness.sink.events.count == Self.firstCallPosts)
     }
 
-    @Test("A direct execute of the engine posts nothing under a bound ToolContext, and the next tool call posts")
+    @Test("A direct execute of the engine posts nothing under a bound ToolContext, and the next endpoint call posts")
     func directExecutePostsNothing() async throws {
         let harness = try Harness()
         try await ToolContext.$current.withValue(harness.context) {

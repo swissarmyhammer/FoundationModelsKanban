@@ -145,7 +145,7 @@ struct ListInStringTests {
         let name = field.rawValue
         switch form {
         case .documentText:
-            let input = #"title: "x", \#(name): \#(try KanbanArgumentsTests.jsonLiteral(of: text))"#
+            let input = #"title: "x", \#(name): \#(try KanbanGraphTests.jsonLiteral(of: text))"#
             return try await KanbanGraphTests.execute(
                 "mutation { addTask(input: { \(input) }) \(field.selection) }",
                 on: graph
@@ -182,7 +182,7 @@ struct ListInStringTests {
         let selection = "{ tags { name } }"
         switch form {
         case .documentText:
-            let input = #"id: "\#(id)", tags: \#(try KanbanArgumentsTests.jsonLiteral(of: text))"#
+            let input = #"id: "\#(id)", tags: \#(try KanbanGraphTests.jsonLiteral(of: text))"#
             let document = "mutation { \(mutation)(input: { \(input) }) \(selection) }"
             return try await KanbanGraphTests.execute(document, on: graph)
         case .inputVariable:

@@ -25,9 +25,9 @@ import GraphQL
 /// §6.6). A call loads a related board when it names the board (`Query.board(id:)`, `Query.boards`, `node(id:)` with
 /// a URI of the board) or when a cross-board dependency reads it. The host keeps the board in memory after that.
 ///
-/// The view is the `kanban` ``GraphQLEndpoint`` of its folder (KANBAN-5, EXTRAS-9): ``KanbanTool`` gives it in
-/// ``KanbanTool/graphQLEndpoints``, so a host and the model use the same engine and the same serial gate. Each call
-/// reaches each board, with a ``GraphQLViewer`` or with no viewer.
+/// The view is the `kanban` ``GraphQLEndpoint`` of its folder (KANBAN-5, EXTRAS-9): ``KanbanOperationTool`` gives it
+/// in ``KanbanOperationTool/graphQLEndpoints``, so a host and the model use the same engine and the same serial gate.
+/// Each call reaches each board, with a ``GraphQLViewer`` or with no viewer.
 public actor KanbanGraph: GraphQLEndpoint {
     /// The working directory of the session. The board is in the `.kanban/` directory of the top folder of its
     /// worktree, or outside git in the nearest folder up that has a `.kanban/` (divergence.md §16, M9).
@@ -265,13 +265,18 @@ public actor KanbanGraph: GraphQLEndpoint {
     ///   when a log file cannot be read, locked, or written, or a ``FolderWatchError`` when the file watcher of a
     ///   board cannot start.
     public func execute(query: String, variables: [String: Map], operationName: String?) async throws -> String {
-        try await execute(query: query, variables: variables, operationName: operationName, viewer: nil)
+        try await execute(
+            query: query, variables: variables, operationName: operationName, viewer: nil, postingPlansTo: nil)
     }
 
     /// Runs one GraphQL document against the board for a client, as ``execute(query:variables:operationName:)``
     /// does (``GraphQLEndpoint``).
     ///
     /// The call reaches each board, as the call with no viewer does. The viewer gives the write actor of the call.
+    ///
+    /// A host runs a document of a model through this call: the `graphql` tool of the host runs it in the task of the
+    /// tool call. So the call reads the bound ``ToolContext``, and posts the agent plan of each board whose tasks the
+    /// call changed to that context (plan.md §7.3). With no bound context, the call does no plan work.
     ///
     /// - Parameters:
     ///   - query: The GraphQL document.
@@ -291,7 +296,7 @@ public actor KanbanGraph: GraphQLEndpoint {
             variables: variables,
             operationName: operationName,
             viewer: viewer,
-            postingPlansTo: nil
+            postingPlansTo: ToolContext.current
         )
     }
 

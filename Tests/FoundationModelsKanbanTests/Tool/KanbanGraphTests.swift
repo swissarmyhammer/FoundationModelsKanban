@@ -309,6 +309,14 @@ struct KanbanGraphTests {
         return #"{"data":{"board":\#(board)}}"#
     }
 
+    /// Gives a string as JSON text: in quotes, with each special character escaped.
+    ///
+    /// - Parameter text: The string.
+    /// - Returns: The JSON string literal.
+    static func jsonLiteral(of text: String) throws -> String {
+        String(decoding: try JSONEncoder().encode(text), as: UTF8.self)
+    }
+
     /// Reads a response as a JSON object.
     ///
     /// - Parameter response: The response JSON text.

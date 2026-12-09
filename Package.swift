@@ -61,12 +61,15 @@ let metadataRegistryPackage = "FoundationModelsMetadataRegistry"
 let extrasPackage = "FoundationModelsExtras"
 
 // The product of FoundationModelsExtras with the operation form of a tool: `@Operation`, `OperationTool`, and
-// `OperationResolver`. The model tool `kanban` is an `OperationTool` (catalog contract, the noun `task`).
+// `OperationResolver`. The tool `kanban` is an `OperationTool` (catalog contract, the noun `task`) with no model
+// operation: each operation is GraphQL only.
 let operationsProduct = "Operations"
 
-// The code mode host of the tests (plan.md §9). The tests register
-// `KanbanTool` in a `MultiTool` and run a `runCode` script against it. Only the
-// test target links this package. The library does not depend on it.
+// The host of the `graphql` tool and of code mode in the tests (plan.md §9). The
+// tests mount `KanbanOperationTool` in a `MultiTool`, and run the documents of
+// the group `kanban` with the `graphql` tool and with `tools.graphql` in a
+// `runCode` script. Only the test target links this package. The library does
+// not depend on it.
 let multitoolPackage = "FoundationModelsMultitool"
 
 // The libgit2 package. The board key reads the git state of a folder with the
@@ -170,7 +173,7 @@ let package = Package(
                 // The search tests give a fake `PooledEmbedding` to the engine,
                 // and the GraphQL tests read the types of the GraphQL toolkit.
                 .product(name: extrasPackage, package: extrasPackage),
-                // The code mode tests run `KanbanTool` in a `MultiTool`.
+                // The tests run the documents of the group `kanban` with the `graphql` tool of a `MultiTool`.
                 .product(name: multitoolPackage, package: multitoolPackage),
                 // The watcher tests make their own `FolderWatcher` and read its batches and states.
                 .product(name: folderWatchPackage, package: folderWatchPackage),

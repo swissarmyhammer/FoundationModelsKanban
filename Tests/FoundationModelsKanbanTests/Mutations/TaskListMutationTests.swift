@@ -193,7 +193,7 @@ struct TaskListMutationTests {
         let tasks = try await TaskOperationTests.threeTasks(in: try TemporaryDirectory())
         let refs = [tasks.first, tasks.second].map(AddUpdateTaskTests.sigilRef(of:))
         let array = String(decoding: try JSONEncoder().encode(refs), as: UTF8.self)
-        let text = try KanbanArgumentsTests.jsonLiteral(of: array)
+        let text = try KanbanGraphTests.jsonLiteral(of: array)
         let delete = #"trashTasks(input: { ids: \#(text) }) \#(AddUpdateTaskTests.idSelection)"#
         let response = try await KanbanGraphTests.runWithoutTransaction(delete, on: tasks.graph)
         #expect(response == Self.response(of: "trashTasks", giving: [tasks.first, tasks.second]))

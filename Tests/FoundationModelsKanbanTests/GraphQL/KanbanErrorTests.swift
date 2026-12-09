@@ -592,15 +592,6 @@ struct KanbanErrorTests {
         )
     }
 
-    @Test("SUBSCRIPTION_NOT_IN_TOOL with the kanban hint tells the agent in its correction to use the history")
-    func subscriptionNotInToolCorrection() {
-        #expect(
-            GraphQLToolkitError.subscriptionNotInTool(hint: KanbanTool.subscriptionHint).correction
-                == "The tool does not run a subscription. Use board { history(since: <txn>) } "
-                + "to get the changes after a known transaction."
-        )
-    }
-
     // MARK: - GraphQL error JSON
 
     @Test("The JSON form has message, path, and extensions.code")
@@ -636,7 +627,7 @@ struct KanbanErrorTests {
         let error = Self.queryError
         let span = ErrorCoverageTests.spanJSON(of: Self.filterFailureStart..<Self.filterFailureEnd)
         let extensions = #"{"code":"INVALID_QUERY",\#(span)}"#
-        let message = try KanbanArgumentsTests.jsonLiteral(of: error.message)
+        let message = try KanbanGraphTests.jsonLiteral(of: error.message)
         let object = #"{"extensions":\#(extensions),"message":\#(message),"path":[]}"#
         #expect(try error.responseJSON() == #"{"errors":[\#(object)]}"#)
     }

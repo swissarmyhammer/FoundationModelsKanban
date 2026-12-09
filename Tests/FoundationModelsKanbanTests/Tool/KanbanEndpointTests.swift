@@ -6,7 +6,7 @@ import Testing
 @testable import FoundationModelsKanban
 
 /// Tests the `kanban` GraphQL endpoint (KANBAN-5, EXTRAS-9 rules 1, 3 and 11): ``KanbanGraph`` conforms to
-/// ``GraphQLEndpoint``, and ``KanbanTool`` gives that same engine in ``GraphQLEndpointTool/graphQLEndpoints``.
+/// ``GraphQLEndpoint``, and ``KanbanOperationTool`` gives that same engine in ``GraphQLEndpointTool/graphQLEndpoints``.
 ///
 /// Each test uses the fixture repo of ``KanbanGraphTests``: one board, one terminal column, and one task.
 @Suite("Kanban endpoint: the engine as a GraphQLEndpoint of the tool", .watcherBudget)
@@ -36,7 +36,7 @@ struct KanbanEndpointTests {
     @Test("The tool gives one endpoint with the name kanban, the version 2, and the session-folder scope")
     func toolGivesEndpoint() async throws {
         let directory = try TemporaryDirectory()
-        let tool = try KanbanToolTests.makeTool(inRepoAt: directory.url)
+        let tool = try Self.makeTool(inRepoAt: directory.url)
         let endpoint = try #require(tool.graphQLEndpoints.only)
         #expect(endpoint.name == Self.endpointName)
         #expect(endpoint.version == Self.endpointVersion)
@@ -48,17 +48,17 @@ struct KanbanEndpointTests {
     @Test("The tool is found as a GraphQLEndpointTool through an any Tool value")
     func toolIsFoundAsEndpointTool() async throws {
         let directory = try TemporaryDirectory()
-        let tool: any Tool = try KanbanToolTests.makeTool(inRepoAt: directory.url)
+        let tool: any Tool = try Self.makeTool(inRepoAt: directory.url)
         let endpointTool = try #require(tool as? any GraphQLEndpointTool)
         #expect(endpointTool.graphQLEndpoints.count == 1)
-        try await Self.close(try #require(tool as? KanbanTool))
+        try await Self.close(try #require(tool as? KanbanOperationTool))
     }
 
     @Test("The endpoint of the tool and of each copy of the tool is the engine of the tool, not a copy")
     func endpointIsEngineOfTool() async throws {
         let directory = try TemporaryDirectory()
         let graph = try KanbanGraphTests.makeGraph(at: directory.url)
-        let tool = KanbanTool(graph: graph)
+        let tool = try KanbanOperationTool(graph: graph)
         let copy = tool
         for endpoints in [tool.graphQLEndpoints, copy.graphQLEndpoints] {
             let endpoint = try #require(endpoints.only as? KanbanGraph)
@@ -137,11 +137,20 @@ struct KanbanEndpointTests {
 
     // MARK: - Helpers
 
+    /// Makes the tool over an engine in a repo.
+    ///
+    /// - Parameter root: The root directory of the repo.
+    /// - Returns: The tool.
+    /// - Throws: An error when the engine or the tool cannot be made.
+    static func makeTool(inRepoAt root: URL) throws -> KanbanOperationTool {
+        try KanbanOperationTool(graph: KanbanGraphTests.makeGraph(at: root))
+    }
+
     /// Closes the engine of a tool.
     ///
     /// - Parameter tool: The tool.
     /// - Throws: An error when the tool gives no engine.
-    static func close(_ tool: KanbanTool) async throws {
+    static func close(_ tool: KanbanOperationTool) async throws {
         await (try #require(tool.graphQLEndpoints.only as? KanbanGraph)).close()
     }
 }

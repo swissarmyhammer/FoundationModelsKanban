@@ -7,12 +7,13 @@ import Testing
 
 @testable import FoundationModelsKanban
 
-/// Tests the model tool `kanban` in its operation form (catalog contract, the noun `task`): each operation gives the
+/// Tests the tool `kanban` in its operation form (catalog contract, the noun `task`). The tool has no model operation:
+/// each operation is GraphQL only, and a model uses the `graphql` tool, group `kanban`. Each operation gives the
 /// answer of its endpoint field, the tool and the endpoint conform to the catalog contract, each operation that
 /// changes something says what it changes, and a page fits the room of one tool result.
 ///
 /// Each test uses the fixture board of ``TaskPageTests``: 11 tasks in the column `todo`.
-@Suite("The tool kanban: the operations of the noun task, and run kanban", .watcherBudget)
+@Suite("The tool kanban: the GraphQL-only operations of the noun task", .watcherBudget)
 struct KanbanOperationToolTests {
     /// A sink that drops each event.
     private struct NoSink: OperationEventSink {
@@ -100,8 +101,9 @@ struct KanbanOperationToolTests {
     ///
     /// - `uncovered`: the board has no layers, so no lower copy of a task can show after a trash. The field waits for
     ///   a decision of the coordinator.
-    /// - `empty trash`: the tool gets no new operation until the coordinator decides (hold of 2026-12-08). The
-    ///   operation is kept on the branch `lane/T2-tool`. A model empties the Trash with `emptyTrash` in `run kanban`.
+    /// - `empty trash`: the old check asks for a tool operation `empty trash`, but the board is GraphQL only. A model
+    ///   empties the Trash with the field `emptyTrash` of the group `kanban`. The old check goes at step 4 of the move
+    ///   to the unified namespace.
     static let pendingTrashProblems = [
         "The item type Task has no field uncovered.",
         "The tool has no operation empty trash.",
@@ -127,6 +129,17 @@ struct KanbanOperationToolTests {
             hostMakesKey: true)
         await tool.graph.close()
         #expect(problems == [])
+    }
+
+    /// The op strings of the operations of the tool: the operations of the noun `task` of the catalog contract.
+    static let taskOperations = [
+        "list tasks", "show task", "search tasks", "add task", "edit task", "trash task", "restore task", "tag task",
+        "untag task",
+    ]
+
+    @Test("The operations of the tool are the operations of the noun task, and no operation runs a GraphQL document")
+    func operationsAreTaskOperations() throws {
+        #expect(try KanbanOperationTool.descriptorsForCheck().map(\.opString) == Self.taskOperations)
     }
 
     @Test("Each operation of the tool states the exposure graphQL: the board is GraphQL only")
@@ -189,21 +202,12 @@ struct KanbanOperationToolTests {
             ("list tasks", [OperationFact.read]), ("show task", [.read]), ("search tasks", [.read]),
             ("add task", [.change]), ("edit task", [.change]), ("trash task", [.change]), ("restore task", [.change]),
             ("tag task", [.change]), ("untag task", [.change]),
-            ("run kanban", [.read, .change, .delete]),
         ]
     )
     func facts(op: String, facts: [OperationFact]) throws {
         let descriptor = try #require(try KanbanOperationTool.descriptorsForCheck().first { $0.opString == op })
         #expect(descriptor.facts == facts)
         #expect(descriptor.isReadOnly == (facts == [.read]))
-    }
-
-    @Test("The function run (the operation run kanban) takes the shared GraphQL arguments, so its variables can be an object")
-    func runKanbanTakesSharedArguments() throws {
-        let descriptor = try #require(try KanbanOperationTool.descriptorsForCheck().first { $0.opString == "run kanban" })
-        #expect(descriptor.parameters == GraphQLArguments.parameterDescriptors)
-        #expect(descriptor.parameters.first { $0.name == "variables" }?.type == .object)
-        #expect(descriptor.facts == [.read, .change, .delete])
     }
 
     // MARK: - Reads
@@ -387,7 +391,7 @@ struct KanbanOperationToolTests {
         #expect(warnings.compactMap { $0["code"] as? String } == ["PRIORITY_IS_POSITION"])
     }
 
-    @Test("A write of a catalog operation posts the agent plan of the board, as run kanban does")
+    @Test("A write of a catalog operation posts the agent plan of the board")
     func writePostsPlan() async throws {
         let directory = try TemporaryDirectory()
         let tool = try await Self.makeTool(in: directory)
@@ -500,32 +504,6 @@ struct KanbanOperationToolTests {
         await tool.graph.close()
         let tags = try #require(try Self.value("tags", in: unlabeled) as? [[String: Any]]).compactMap { $0["name"] as? String }
         #expect(tags == ["b"], "\(unlabeled)")
-    }
-
-    // MARK: - run kanban
-
-    @Test("run kanban gives the answer of KanbanTool, with the variables as an object or a text, in each form of the key")
-    func runKanban() async throws {
-        let directory = try TemporaryDirectory()
-        let tool = try await Self.makeTool(in: directory)
-        let document = #"query($filter: String) { board { tasks(filter: $filter, first: 2) { items { title } } } }"#
-        let object = try await Self.answer(
-            ##"{"op": "run kanban", "query": "\##(document)", "variables": {"filter": "#paged"}}"##, of: tool)
-        let text = try await Self.answer(
-            ##"{"op": "run kanban", "query": "\##(document)", "variables": "{\"filter\": \"#paged\"}"}"##, of: tool)
-        let plain = try await KanbanTool(graph: tool.graph).call(
-            arguments: KanbanArguments(
-                GeneratedContent(json: ##"{"query": "\##(document)", "variables": {"filter": "#paged"}}"##)))
-        let wrapped = try await Self.answer(
-            ##"{"arguments": {"op": "run kanban", "query": "\##(document)", "variables": {"filter": "#paged"}}}"##, of: tool)
-        let otherCase = try await Self.answer(
-            ##"{"op": "run kanban", "query": "\##(document)", "Variables": {"filter": "#paged"}}"##, of: tool)
-        await tool.graph.close()
-        #expect(try Self.sameJSON(object, plain), "\(object)")
-        #expect(try Self.sameJSON(text, plain), "\(text)")
-        #expect(try Self.sameJSON(wrapped, plain), "\(wrapped)")
-        #expect(try Self.sameJSON(otherCase, plain), "\(otherCase)")
-        #expect(plain.contains("Parser"), "\(plain)")
     }
 }
 
