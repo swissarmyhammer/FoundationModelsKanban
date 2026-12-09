@@ -23,11 +23,11 @@ import Logging
 /// (``init(watchingWith:)``). Get a session view with ``session(workingDirectory:actor:)``:
 ///
 /// ```swift
-/// // The host package, one time when the process starts:
+/// // The host package:
 /// let folderWatcher = FolderWatcher()
 /// let host = KanbanHost(watchingWith: folderWatcher)
 ///
-/// // Each user of the host that the host package gives:
+/// // Each user of the host:
 /// let graph = try await host.session(workingDirectory: folder, actor: "Claude Code")
 /// ```
 public actor KanbanHost {
@@ -124,7 +124,7 @@ public actor KanbanHost {
     }
 
     /// Makes a host with a configuration. A test makes its own host, so that it can give fake readers and close the
-    /// host at the end. Such a host is not in ``liveAppHostCount``.
+    /// host at the end. The host is in ``liveAppHostCount`` only when it gets a `warningTo:` logger.
     ///
     /// - Parameters:
     ///   - configuration: The readers, the clock, the ULID source, the writer, and the observers.

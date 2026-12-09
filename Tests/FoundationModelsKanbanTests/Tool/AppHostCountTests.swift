@@ -11,7 +11,7 @@ import Testing
 ///
 /// ``KanbanHost/liveAppHostCount`` is a count of the whole process. Thus each test that makes a host of an app is in
 /// this suite, and the suite runs its tests one at a time (`.serialized`): no other test of this suite changes the
-/// count during a test. Each other test makes its host with a configuration (`HostFixture.makeHost`, or
+/// count during a test. Each other test makes its host with no `warningTo:` logger (`HostFixture.makeHost`, or
 /// ``KanbanHost/testProcess``), and such a host is not in the count.
 ///
 /// **Rule: a test that makes a host of an app goes into this suite**, and it releases the host before it ends. A host
@@ -150,8 +150,8 @@ struct AppHostCountTests {
         }
     }
 
-    @Test("A host that an app makes watches with the folder watcher that the app gives")
-    func appHostWatchesWithGivenWatcher() async {
+    @Test("A host that the host package makes watches with the folder watcher that the host package gives")
+    func hostPackageHostWatchesWithGivenWatcher() async {
         await Self.waitForNoAppHost()
         let watcher = FolderWatcher(events: QuietFolderEvents())
         #expect(KanbanHost(watchingWith: watcher).folderWatcher === watcher)
@@ -168,7 +168,7 @@ struct AppHostCountTests {
         #expect(KanbanHost.liveAppHostCount == 0)
     }
 
-    @Test("A host that a test makes with a configuration is not in the count of the live hosts of apps")
+    @Test("A host that a test makes with no warningTo: logger is not in the count of the live hosts of apps")
     func testHostIsNotCounted() async {
         await Self.waitForNoAppHost()
         let host = HostFixture.makeHost(watchingWith: FolderWatcher(events: QuietFolderEvents()))

@@ -44,6 +44,18 @@ comments:
     - evidence: /tmp/sah-build-remote swift test: Test run with 2085 tests in 183 suites passed after 42.938 seconds; no warning from this package's files. IntegrationTests (from a copy named FoundationModelsKanban): Build complete.
     - next: /review of the follow-up commit.
   timestamp: 2026-12-09T19:51:12.615776+00:00
+- actor: claude-code
+  id: 01m9e6kz1sxxfhzfmpt3yvendn
+  text: |-
+    ### implement — changed (the review of 65e8f807: 5 wrong statements)
+    - 1) LiveAppHosts type doc, liveAppHostCount doc, init(configuration:watchingWith:warningTo:) summary: the warningTo: logger decides the count, not the configuration. Same cause fixed in the testProcess doc (SharedFolderEvents.swift), the AppHostCountTests suite doc and the name of testHostIsNotCounted.
+    - 2) divergence.md §50 'The warning of a second host' and 'Tests': a host with no warningTo: logger is not counted; the tests of the count give a logger.
+    - 3) §50: the count came in FolderWatch 8a4459c (liveSystemWatcherCount), LiveCounts in 056040f; the pin 3256d47 has neither, so the pattern is copied.
+    - 4) README example 1: the text says the host package makes the watcher and the host one time when the process starts and each user of the host gets a session; the code comments are '// The host package:' and '// Each user of the host:' (same in the KanbanHost doc sample).
+    - 5) AppHostCountTests: hostPackageHostWatchesWithGivenWatcher, 'A host that the host package makes ...'; IntegrationHost doc says the host package.
+    - evidence: /tmp/sah-build swift test --filter 'AppHostCountTests|ReadmeExamplesTests|KanbanHostTests' (builds the tests): Test run with 51 tests in 3 suites passed after 0.895 seconds; no warning from this package's files. 5 items ticked on the main board.
+    - next: /review of the new commit.
+  timestamp: 2026-12-09T20:06:19.449953+00:00
 depends_on:
 - 01M9DD5ZCJN2NVH6DNRR5V2K7M
 position_column: doing

@@ -2,7 +2,8 @@ import FolderWatch
 import Foundation
 import FoundationModelsKanban
 
-/// The one host of the integration test process, with the one ``FolderWatcher`` of the process, as an app makes them.
+/// The one host of the integration test process, with the one ``FolderWatcher`` of the process, as the host package
+/// of a process makes them.
 ///
 /// The host has its default configuration: the default locator, and a search with no embedder.
 enum IntegrationHost {

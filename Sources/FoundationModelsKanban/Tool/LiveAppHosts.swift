@@ -9,9 +9,11 @@ import Synchronization
 /// names the fix. The warning stops nothing. This is the pattern of FolderWatch for a second live `FolderWatcher` of
 /// the system service.
 ///
-/// Only two sites change the count: the `init` and the `deinit` of a host of an app. A host that a test makes with a
-/// ``HostConfiguration`` is not in the count. After each change, each action of ``onChange(_:)`` runs, so that a test
-/// waits for the count with no poll.
+/// Only two sites change the count: the `init` and the `deinit` of a host with a `warningTo:` logger. The logger
+/// decides the count, not the configuration: ``KanbanHost/init(watchingWith:)`` gives ``Log/kanban``, and only the
+/// tests of the count give a logger to the internal initializer. A host with no logger, for example each other host of
+/// a test, is not in the count. After each change, each action of ``onChange(_:)`` runs, so that a test waits for the
+/// count with no poll.
 enum LiveAppHosts {
     /// The actions that run after each change, by their token, and the next token.
     private struct Actions {
@@ -90,8 +92,9 @@ enum LiveAppHosts {
 }
 
 extension KanbanHost {
-    /// The number of the hosts of ``init(watchingWith:)`` that are alive in the process. In the steady state of a
-    /// process, the value is 1. A host with a ``HostConfiguration``, for example a host of a test, is not in the count.
+    /// The number of the hosts with a `warningTo:` logger that are alive in the process: the hosts of
+    /// ``init(watchingWith:)``, and the hosts of the internal initializer that a test of the count gives a logger. In
+    /// the steady state of a process, the value is 1. A host with no logger is not in the count.
     static var liveAppHostCount: Int {
         LiveAppHosts.count
     }

@@ -28,7 +28,7 @@ extension KanbanHost {
     /// clock, and the files. It watches with ``FolderWatcher/testHosts``, the one watcher of the tests. A test that
     /// reads a folder with no session, or that opens a session the same way as an app, uses it.
     ///
-    /// The host has a configuration, so it is not in ``KanbanHost/liveAppHostCount``: only the tests of
-    /// `AppHostCountTests` make a host of an app.
+    /// The host gets no `warningTo:` logger, so it is not in ``KanbanHost/liveAppHostCount``: only the tests of
+    /// `AppHostCountTests` make a host that is in the count.
     static let testProcess = KanbanHost(configuration: HostConfiguration(), watchingWith: .testHosts)
 }

@@ -33,22 +33,21 @@ product of [GraphQLSwift/GraphQL](https://github.com/GraphQLSwift/GraphQL) and
 ### 1. Open a board in a folder
 
 The host package of the process (FoundationModelsACPAgent) makes the one
-`KanbanHost`, one time, with the one `FolderWatcher` of the process. It gives
-that host to each package and to the app that need it. Other packages and the
-app do not make a `FolderWatcher` or a `KanbanHost`. The host package does
-this when the process starts, and then gets a session for the folder that you
-choose from the host:
+`FolderWatcher` and the one `KanbanHost` one time, when the process starts,
+and gives the host to each package and to the app that need it. Other packages
+and the app do not make a `FolderWatcher` or a `KanbanHost`. Each user of that
+host gets a session for a folder:
 
 ```swift
 import FolderWatch
 import Foundation
 import FoundationModelsKanban
 
-// The host package, one time when the process starts:
+// The host package:
 let folderWatcher = FolderWatcher()
 let host = KanbanHost(watchingWith: folderWatcher)
 
-// Each user of the host that the host package gives:
+// Each user of the host:
 let graph = try await host.session(
     workingDirectory: URL(filePath: "/path/to/my-project"),
     actor: nil
