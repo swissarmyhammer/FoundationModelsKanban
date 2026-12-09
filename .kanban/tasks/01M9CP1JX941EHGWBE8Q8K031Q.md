@@ -14,6 +14,10 @@ comments:
   id: 01m9dgt9a0ym6r7gmbyyjfm7b7
   text: 'Also in this pin lane: registry main e71698c (the user''s decision "Match as you type", 2026-12-09): in SearchQuery.matches, the LAST plain, non-negated word of a query also passes as the START of a word ("rev" finds "review"); every other term stays whole. It changes Kanban''s uses: ChangeFilter.swift:74,96 (the change feed), TaskSelection.swift:34 (nextTask and a column''s live count), TaskPage.swift:48. Pin the registry e71698c or later; run the tests; for each test that expected the old whole-word miss for the last word, decide: adapt it (the rule is right for lists, nextTask and the feed) or report to the registry if the rule is wrong for that use. Update docs that state the old rule.'
   timestamp: 2026-12-09T13:45:17.888039+00:00
+- actor: claude-code
+  id: 01m9ds72a9hybbb6dfe9p7e3n7
+  text: 'FolderWatch (agentviewkit-0b, 2026-12-09): the id to pin is main 0c0f2a0 (it contains a85c85a: a stop rebuilds the stream of the still-watched folders when stale paths ≥ live paths). Break in FolderWatchTestSupport.TestGate: `recordArrival()` and `blockUntilReleased()` are now only on `gate.entry`. A dropped gate that was never released makes the held call fail with an issue that names the gate. Kanban has its own TestGate (Tests/FoundationModelsKanbanTests/TestGate.swift), but ScanCacheTests, BoardFolderProofTests and KanbanHostTests also import FolderWatchTestSupport: check which TestGate each held call uses. `QuietFolderEvents(holdingFirstStartWith:)` is unchanged.'
+  timestamp: 2026-12-09T16:12:05.321596+00:00
 position_column: todo
 position_ordinal: '9580'
 title: Pin Multitool 838ee7b9 and guard the release of a session view
