@@ -116,7 +116,8 @@ public actor KanbanHost {
     /// still alive, so that its stream ends.
     private var folderFeedWatchers: [Weak<BoardWatcher>] = []
 
-    /// `true` after ``close()``: no file watcher starts.
+    /// `true` after ``close()``: no file watcher starts, no change round runs, and each new session and each call fails
+    /// with ``KanbanHostClosedError``.
     private var isClosed = false
 
     /// `true` for a host of ``init(watchingWith:)``: the host is in ``liveAppHostCount``.
@@ -196,8 +197,9 @@ public actor KanbanHost {
     /// - Throws: ``KanbanError/incompatibleBoard(directory:)`` when the `.kanban/` directory is a board of the old
     ///   Rust kanban (divergence.md Q6). ``KanbanError/invalidSlug(name:)`` when the actor name gives an empty slug.
     ///   An I/O fault when git cannot give the top folder or the key, when a log file cannot be read, or when the
-    ///   file watcher cannot start.
+    ///   file watcher cannot start. ``KanbanHostClosedError`` after ``close()``.
     public func session(workingDirectory: URL, actor: String?) async throws -> KanbanGraph {
+        try checkOpen()
         let view = try KanbanGraph(
             host: self,
             owningHost: false,
@@ -471,6 +473,7 @@ public actor KanbanHost {
         at root: URL,
         knownKey: BoardKey?
     ) async throws -> HeldEngine {
+        try checkOpen()
         var engine = try await lookUpEngine(identifiedBy: identity, at: root, knownKey: knownKey)
         if !engine.isAtRoot {
             await retire(engine)
@@ -501,6 +504,15 @@ public actor KanbanHost {
         case .loaded(let engine): engine
         case .loading(let load): try await load.value
         case nil: try await startLoad(ofBoardAt: root, identity: identity, knownKey: knownKey)
+        }
+    }
+
+    /// Checks that the host is open.
+    ///
+    /// - Throws: ``KanbanHostClosedError`` after ``close()``.
+    func checkOpen() throws(KanbanHostClosedError) {
+        guard !isClosed else {
+            throw KanbanHostClosedError()
         }
     }
 
@@ -1476,7 +1488,7 @@ public actor KanbanHost {
     ///
     /// - Parameter changed: The changes of each board that changed, by the canonical path of its repo directory.
     func publish(_ changed: [String: BoardChanges]) async {
-        guard !changed.isEmpty else {
+        guard !changed.isEmpty, !isClosed else {
             return
         }
         let changedEngines = Set(changed.values.map(\.identity))
@@ -1510,16 +1522,28 @@ public actor KanbanHost {
 
     // MARK: - Close
 
-    /// Stops the file watcher of each board, of each scan place, of each board that could not load, of each folder
-    /// that a path ref named, of the folder of each current board outside git, and of each change stream of a board
-    /// folder, and ends each subscription and each such stream. The
-    /// boards stay in memory, and a board that loads later has no watcher. A `git init` in the folder of a board
-    /// outside git then does not change its key. With no watcher on its places, a scan index is not current any more.
-    /// A board that could not load loads again at its next related load. The host forgets what git told about each
-    /// folder that a path ref named: a ref with the key of such a board does not find it, and each path ref reads git
-    /// again. The host of an app stays open for the life of the process; a test closes its own host. Each retired
-    /// engine that is still alive closes too, so that its subscriptions end.
-    func close() async {
+    /// Stops all board work of the host, for example at the exit of the process (card ^tz2k7k4). Call it before the
+    /// other libraries of the process stop, so that no folder change starts board work after them.
+    ///
+    /// The close stops the file watcher of each board, of each scan place, of each board that could not load, of each
+    /// folder that a path ref named, and of the folder of each current board outside git, and it waits until the task
+    /// of each of these watches has ended. It ends each subscription and each change stream of a board folder
+    /// (``boardChanges(inFolder:)``). After the close returns:
+    ///
+    /// - A folder event does no board work: no watcher of the host gets it.
+    /// - A new session (``session(workingDirectory:actor:)``), and each call and each subscription of a session view of
+    ///   the host, fail with ``KanbanHostClosedError``. A view reads and writes no board.
+    /// - No change round runs, and no watcher starts again.
+    /// - A read of a folder with no session (``readBoard(inFolder:)``, ``boardStamp(ofFolder:)``,
+    ///   ``purgedFiles(inFolder:)``) still works: it holds no watch and no engine, and it does its work in the call of
+    ///   its caller.
+    ///
+    /// The boards stay in memory until the host is gone. A second close does nothing. A closed host stays closed: make
+    /// a new host to load the boards again.
+    public func close() async {
+        guard !isClosed else {
+            return
+        }
         isClosed = true
         let watches =
             Array(placeWatches.values) + unloadableBoards.values.map(\.watch) + knownFolders.values.map(\.watch)

@@ -119,6 +119,13 @@ first session. A session is ready before the embeddings of its
 board are done: until then, `searchTasks` ranks with the keyword index
 only. When a session ends, call `await graph.close()`.
 
+At the exit of the process, call `await host.close()` before the other
+libraries of the process stop. Then each file watcher and each change stream
+of the host has ended, and no folder change starts board work. A new session,
+and each call and each subscription of a session of the host, then throw
+`KanbanHostClosedError`. A read of a folder with no session
+(`host.readBoard(inFolder:)`, `host.boardStamp(ofFolder:)`) still works.
+
 ### 2. Add and list tasks
 
 `execute(query:variables:operationName:viewer:)` runs one GraphQL document. It
