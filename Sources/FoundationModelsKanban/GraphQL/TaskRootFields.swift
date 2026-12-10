@@ -36,9 +36,9 @@ extension KanbanResolver {
     /// - Returns: The page.
     /// - Throws: An error of `Query.board` or of `Board.searchTasks`. ``KanbanError/unreadableBoard(reference:)`` when the
     ///   board gives no view.
-    func searchTasks(context: KanbanContext, arguments: SearchTasksArguments) async throws -> TaskSearchPage {
+    func searchTasks(context: KanbanContext, arguments: SearchTasksArguments) async throws -> SearchRowPage<TaskHit> {
         try await readableBoard(arguments.board, context: context).searchTasks(context: context, arguments: arguments)
-            ?? TaskSearchPage(items: [], rows: [], nextCursor: nil, unknownKeys: [], total: 0)
+            ?? SearchRowPage(page: Page(items: [], nextCursor: nil, cursors: [], total: 0), rows: [])
     }
 
     /// Gives the board of a root field that must not give `null` (catalog contract: `<Noun>Page!`). A board that gives

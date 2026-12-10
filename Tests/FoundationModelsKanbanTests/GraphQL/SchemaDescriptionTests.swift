@@ -36,7 +36,11 @@ struct SchemaDescriptionTests {
         (GraphQLPage.totalField, GraphQLPage.totalText),
     ]
 
-    /// The search page of the tasks. It is not a list page, so it is not a shared list page type.
+    /// The fields of the shared search page type of the toolkit (`GraphQLPage.searchObjectType(of:itemType:noun:)`):
+    /// the fields of a list page, then `rows`.
+    static let sharedSearchPageFields = sharedPageFields + [(GraphQLPage.rowsField, GraphQLPage.rowsText)]
+
+    /// The search page of the tasks. It is the one page type that is a shared search page type.
     static let taskSearchPageType = "TaskSearchPage"
 
     /// The field of the old connection type that held the edges. No type of the schema has it now.
@@ -173,6 +177,16 @@ struct SchemaDescriptionTests {
         }
     }
 
+    /// Gives one line for a field of a page type: its name and its text.
+    ///
+    /// - Parameters:
+    ///   - name: The name of the field.
+    ///   - text: The description of the field.
+    /// - Returns: The line.
+    static func fieldLine(name: String, text: String) -> String {
+        "\(name): \(text)"
+    }
+
     // MARK: - Tests
 
     @Test("Each page type has a described items list and a described nextCursor, and no type has edges")
@@ -190,14 +204,16 @@ struct SchemaDescriptionTests {
         #expect(try Self.objectTypes(withField: Self.connectionEdgesField).isEmpty)
     }
 
-    @Test("Each list page type is the shared page type of the toolkit, with its four fields and their texts")
+    @Test("Each page type, also TaskSearchPage, is a shared page type of the toolkit, with its fields and their texts")
     func listPageTypesAreTheSharedPageType() throws {
-        let pages = try Self.objectTypes(withField: Self.pageItemsField).filter { page in
-            page.name != Self.taskSearchPageType
-        }
-        let shared = Self.sharedPageFields.map { name, text in "\(name): \(text)" }
+        let pages = try Self.objectTypes(withField: Self.pageItemsField)
+        #expect(pages.map(\.name).contains(Self.taskSearchPageType))
         let misfits = try pages.filter { page in
-            try page.fields().map { name, field in "\(name): \(field.description ?? "")" } != shared
+            let shared = page.name == Self.taskSearchPageType ? Self.sharedSearchPageFields : Self.sharedPageFields
+            let fields = try page.fields().map { name, field in
+                Self.fieldLine(name: name, text: field.description ?? "")
+            }
+            return fields != shared.map(Self.fieldLine)
         }
         #expect(misfits.map(\.name) == [])
     }

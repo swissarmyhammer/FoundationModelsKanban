@@ -439,7 +439,7 @@ extension BoardObject {
     /// - Throws: ``KanbanError/query(_:)`` (`INVALID_QUERY`) when the query is empty, when the query or a filter that
     ///   is not blank does not parse, or when one of them asks for the Trash. A blank filter is no filter.
     ///   ``KanbanError/page(_:)`` when `first` is less than 1, or when the cursor is not of this query and this board.
-    func searchTasks(context: KanbanContext, arguments: SearchTasksArguments) async throws -> TaskSearchPage? {
+    func searchTasks(context: KanbanContext, arguments: SearchTasksArguments) async throws -> SearchRowPage<TaskHit>? {
         let text = try BoardQuery(parsing: arguments.query)
         let filter = try BoardQuery.filter(arguments.filter)
         // The cursor of a search is the cursor of the registry, so the request reads only the size.

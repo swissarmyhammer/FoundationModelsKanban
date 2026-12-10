@@ -77,8 +77,9 @@ struct TaskSearch: Sendable {
         in view: BoardView,
         first: Int,
         after: String?
-    ) async throws -> TaskSearchPage {
+    ) async throws -> SearchRowPage<TaskHit> {
         await update(from: view)
+        let tasks = Dictionary(uniqueKeysWithValues: view.liveTasks.map { task in (task.id.text, task) })
         do {
             let page = try await searcher.searchPage(
                 query: query.query,
@@ -86,20 +87,18 @@ struct TaskSearch: Sendable {
                 first: first,
                 after: after,
                 list: Self.list(of: view),
-                snippet: nil
+                snippet: nil,
+                // A concurrent call can give the catalog the tasks of another view, so the search sees only the tasks
+                // of this view.
+                visible: { id in tasks[id] != nil }
             )
-            let tasks = Dictionary(uniqueKeysWithValues: view.liveTasks.map { task in (task.id.text, task) })
-            // A hit and its row are kept or dropped together, so the rows are in the order of the items.
-            let found = page.items.compactMap { hit in
-                tasks[hit.item.id].map { task in (TaskHit(task: task), hit.row(noun: KanbanNoun.taskNoun)) }
+            let hits = page.map { hit in
+                guard let task = tasks[hit.item.id] else {
+                    preconditionFailure("The search gave the task \(hit.item.id), which is not visible in the view")
+                }
+                return TaskHit(task: task)
             }
-            return TaskSearchPage(
-                items: found.map(\.0),
-                rows: found.map(\.1),
-                nextCursor: page.nextCursor,
-                unknownKeys: page.unknownKeys,
-                total: page.total
-            )
+            return SearchRowPage(page: hits, rows: page.items.map { hit in hit.row(noun: KanbanNoun.taskNoun) })
         } catch let error as PageError {
             throw KanbanError.page(error)
         } catch let error as SearchQueryError {
@@ -115,26 +114,6 @@ struct TaskSearch: Sendable {
     private static func list(of view: BoardView) -> PageList {
         PageList(KanbanNoun.searchField, parts: [view.boardKey])
     }
-}
-
-/// One page of a search, as the GraphQL `TaskSearchPage` type.
-struct TaskSearchPage: Sendable {
-    /// The tasks that the search found, the best match first.
-    let items: [TaskHit]
-
-    /// The row of the unified search of each item (`SearchHit.row(noun:)` of the registry, the shared `SearchRow` of
-    /// FoundationModelsExtras), in the order of ``items``, with the singular noun `task` of the noun table.
-    let rows: [SearchRow]
-
-    /// The cursor of the next page, or `nil` on the last page.
-    let nextCursor: String?
-
-    /// The metadata keys of the query that no task has.
-    let unknownKeys: [String]
-
-    /// The count of the tasks that match the query and the filter: `Page.total` of the page of the registry. The
-    /// optional type makes the GraphQL field nullable, as the shared page type has it.
-    let total: Int?
 }
 
 /// One task that a search found, as the GraphQL `TaskHit` type (plan.md §6.4, result). It has no score.

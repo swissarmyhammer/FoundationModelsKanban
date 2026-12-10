@@ -1173,8 +1173,9 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
         }
     }
 
-    /// Adds the `Task`, `Comment`, `Progress`, `TaskPage`, `TaskHit`, and `TaskSearchPage` types. The shared `SearchRow`
-    /// of the `rows` of `TaskSearchPage` comes from `addUnifiedSearchTypes(rowID:)` of FoundationModelsExtras.
+    /// Adds the `Task`, `Comment`, `Progress`, `TaskPage`, `TaskHit`, and `TaskSearchPage` types. `TaskSearchPage` is
+    /// the shared search page type of FoundationModelsExtras, and the shared `SearchRow` of its `rows` comes from
+    /// `addUnifiedSearchTypes(rowID:)`.
     ///
     /// - Returns: This builder, for method chaining.
     private func addTaskTypes() -> Self {
@@ -1212,18 +1213,12 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
             .description(SchemaDescription.progress)
             GraphQLPage.objectType(of: TaskObject.self, itemType: GraphQLTypeName.task)
                 .description(SchemaDescription.taskPage)
-            Type(TaskHit.self) {
+            Type(TaskHit.self, as: GraphQLTypeName.taskHit) {
                 Field("task", at: \.task).description(SchemaDescription.theTask)
             }
             .description(SchemaDescription.taskHit)
-            Type(TaskSearchPage.self) {
-                Field("items", at: \.items).description(SchemaDescription.searchItems)
-                Field("nextCursor", at: \.nextCursor).description(SchemaDescription.searchNextCursor)
-                Field("unknownKeys", at: \.unknownKeys).description(SchemaDescription.searchUnknownKeys)
-                Field(GraphQLPage.totalField, at: \.total).description(SchemaDescription.searchTotal)
-                Field(GraphQLPage.rowsField, at: \.rows).description(GraphQLPage.rowsText)
-            }
-            .description(SchemaDescription.taskSearchPage)
+            GraphQLPage.searchObjectType(of: TaskHit.self, itemType: GraphQLTypeName.taskHit, noun: GraphQLTypeName.task)
+                .description(SchemaDescription.taskSearchPage)
         }
     }
 
@@ -1409,6 +1404,9 @@ enum GraphQLTypeName {
 
     /// The name of the task type.
     static let task = "Task"
+
+    /// The name of the type of one task that a search found: the items of `TaskSearchPage`.
+    static let taskHit = "TaskHit"
 
     /// The name of the comment type.
     static let comment = "Comment"

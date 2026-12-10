@@ -804,21 +804,23 @@ type TaskHit {
   task: Task!
 }
 
-"""One page of a search."""
+"""One page of a search of the tasks, the best match first."""
 type TaskSearchPage {
-  """The tasks of the page, the best match first."""
+  """The items of the page, in the order of the list."""
   items: [TaskHit!]!
 
-  """The cursor of the next page. Give it as after. Null on the last page."""
+  """
+  The cursor of the next page, for the argument after. Null on the last page.
+  """
   nextCursor: String
 
   """
-  The metadata keys of the query that no task has. They tell why a page is empty.
+  The filter keys that no item of the list has, sorted. Empty unless a filtered first page is empty.
   """
   unknownKeys: [String!]!
 
   """
-  The count of the tasks that match the query and the filter, on each page.
+  The count of the items that match the request, when the list can count them with no extra read. Null when it cannot.
   """
   total: Int
 
