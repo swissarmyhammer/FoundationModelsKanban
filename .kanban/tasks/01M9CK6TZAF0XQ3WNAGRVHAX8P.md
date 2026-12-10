@@ -69,6 +69,13 @@ comments:
     - RED before the code change: `--filter TaskSearchTests`, 29 tests, 4 issues (the 4 new behaviour assertions); the two order tests passed, which proves the order fact. The output was cut with `tail`, so the 4 failure lines were not read; the run was not repeated.
     - next: commit
   timestamp: 2026-12-10T23:20:31.939336+00:00
+- actor: claude-code
+  id: 01m9h44fcpzk3k26h9yhpetgw5
+  text: |-
+    ### commit — changed
+    - evidence: 6b257ed8 fix(search): make the TaskSearchPage texts of unknownKeys, total, and order true (^rvhax8p). Not pushed.
+    - next: review
+  timestamp: 2026-12-10T23:20:38.038915+00:00
 position_column: doing
 position_ordinal: '80'
 title: TaskSearchPage uses the shared Extras search page type
