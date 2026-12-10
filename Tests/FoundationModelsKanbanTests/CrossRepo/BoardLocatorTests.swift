@@ -497,9 +497,9 @@ struct BoardLocatorTests {
 
 /// A key reader that reads the key from git and counts its reads.
 ///
-/// The reader can block the first read of one repo. The blocked read waits until the task of the read is cancelled,
-/// with no time limit. The blocked read then throws ``BoardKeyError/cancelled``, the same as a read in a
-/// cancelled task.
+/// The reader can block the first read of one repo. The blocked read waits until the task of the read is cancelled, at
+/// most the time limit of its gate (``TestGate/limit``), which records an issue that names the gate. The blocked read
+/// then throws ``BoardKeyError/cancelled``, the same as a read in a cancelled task.
 final class CountingKeyReader: Sendable {
     /// The number of reads of each repo, by the canonical path of the repo, behind a lock, because a scan can read
     /// from a different thread.
@@ -508,8 +508,8 @@ final class CountingKeyReader: Sendable {
     /// The canonical path of the repo whose first read blocks, or `nil` for no blocked read.
     private let blockedPath: String?
 
-    /// The gate that the blocked read waits at. The reader never releases it, so only the cancel of the task ends the
-    /// wait of the blocked read.
+    /// The gate that the blocked read waits at. The reader never releases it, so the cancel of the task ends the wait
+    /// of the blocked read, or else the time limit of the gate.
     private let blockedRead = TestGate()
 
     /// Makes a reader.
@@ -562,8 +562,8 @@ final class CountingKeyReader: Sendable {
         return try await BoardKey.read(fromRepoAt: root)
     }
 
-    /// Waits until the task is cancelled. The wait has no time limit. The gate gets no release, so its wait ends only
-    /// with the `CancellationError` of the cancel.
+    /// Waits until the task is cancelled. The gate gets no release, so its wait ends with the `CancellationError` of
+    /// the cancel, or at the time limit of the gate (``TestGate/limit``) with an issue that names the gate.
     ///
     /// - Throws: ``BoardKeyError/cancelled`` when the task is cancelled.
     private func waitForCancel() async throws(BoardKeyError) {

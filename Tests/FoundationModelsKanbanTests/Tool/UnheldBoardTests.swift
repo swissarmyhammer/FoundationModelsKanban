@@ -378,8 +378,10 @@ struct UnheldBoardTests {
         let second = Task { try await host.session(workingDirectory: root, actor: Self.secondActor) }
         await gate.queuedHold.waitForArrival()
         gate.start.release()
-        let refusals = [await first.result, await second.result].map(Self.refusal(of:))
-        #expect(refusals == [true, true], "Each hold fails with FolderWatchError.streamNotStarted")
+        let refused = FolderWatchError.streamNotStarted(path: EventLog(repositoryAt: root).directory.path)
+        for hold in [first, second] {
+            #expect(Self.watchError(of: await hold.result) == refused)
+        }
         await host.close()
     }
 
@@ -473,15 +475,15 @@ struct UnheldBoardTests {
         return (host, first.engine, HeldStart(block: held.block, task: task))
     }
 
-    /// Tells whether a hold failed because the folder watcher could not start the stream of the board.
+    /// Gives the error of the folder watcher that made a hold fail.
     ///
     /// - Parameter result: The result of the hold.
-    /// - Returns: `true` when the hold failed with ``FolderWatchError/streamNotStarted(path:)``.
-    static func refusal(of result: Result<KanbanGraph, any Error>) -> Bool {
-        guard case .failure(let error) = result, case .streamNotStarted = error as? FolderWatchError else {
-            return false
+    /// - Returns: The ``FolderWatchError`` of the failure, or `nil` when the hold did not fail with one.
+    static func watchError(of result: Result<KanbanGraph, any Error>) -> FolderWatchError? {
+        guard case .failure(let error) = result else {
+            return nil
         }
-        return true
+        return error as? FolderWatchError
     }
 
     // MARK: - Holders

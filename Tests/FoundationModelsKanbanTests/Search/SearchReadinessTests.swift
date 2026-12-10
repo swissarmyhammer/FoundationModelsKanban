@@ -75,8 +75,8 @@ struct SearchReadinessTests {
 
 // MARK: - Gated embedder
 
-/// An embedder that holds each embed until the test releases it. The hold has no time limit. It counts the embeds
-/// that started and the embeds that finished.
+/// An embedder that holds each embed until the test releases it, at most the time limit of its gate
+/// (``TestGate/limit``). It counts the embeds that started and the embeds that finished.
 final class GatedEmbedder: PooledEmbedding {
     /// The gate that each embed waits at. Each embed that starts records its arrival at it.
     private let gate = TestGate()
@@ -114,7 +114,8 @@ final class GatedEmbedder: PooledEmbedding {
         return try await TaskSearchTests.FakeEmbedder().embed(texts: texts)
     }
 
-    /// Waits until the first embed starts. The wait has no time limit. A cancel of the task ends the wait.
+    /// Waits until the first embed starts, at most the time limit of the gate (``TestGate/limit``): at the limit the
+    /// wait records an issue that names the gate. A cancel of the task ends the wait.
     func waitForStart() async {
         await gate.waitForArrival()
     }
@@ -123,7 +124,7 @@ final class GatedEmbedder: PooledEmbedding {
 // MARK: - Merge probe
 
 /// Holds the merge of the event lists of each board load until an embed starts, and records whether an embed
-/// started first. The hold has no time limit.
+/// started first. The hold ends at the start of an embed, or at the time limit of the gate of the embedder.
 final class MergeProbe: BoardLoadObserver {
     /// The embedder of the search of the host.
     private let embedder: GatedEmbedder
