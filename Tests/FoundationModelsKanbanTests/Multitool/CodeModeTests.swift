@@ -77,11 +77,7 @@ struct CodeModeTests {
     ///   - sink: The sink that gets each event of the call, for example the agent plan of a change.
     /// - Returns: The context, with a new session.
     static func toolContext(of tool: String, postingTo sink: RecordingSink) -> ToolContext {
-        ToolContext(
-            sessionID: ULID(), runPlane: FormerDefaults.runPlane(), sink: sink, tool: tool, op: tool,
-            completionToken: ToolContext.makeCompletionToken(), isCancelled: { false },
-            inlineSettleGrace: FormerDefaults.inlineSettleGrace, correctiveRetryCap: FormerDefaults.correctiveRetryCap,
-            personNoticeSink: DroppingPersonNoticeSink())
+        FormerDefaults.toolContext(of: tool, postingTo: sink)
     }
 
     /// Runs one GraphQL document with the model tool `graphql`, as a model calls it in a session.

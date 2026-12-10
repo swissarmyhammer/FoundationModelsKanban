@@ -335,6 +335,8 @@ mutation {
 
 ### 4.4 Errors
 
+> **Replaced in part by divergence.md §49 (2026-12-09).** GraphQL is strict: there is no name rewrite, no `GraphQLNameRules`, no `extensions.rewrites`, and no `AMBIGUOUS_NAME`. A wrong name fails the validation, and its error has `extensions.correction`.
+
 The response follows the GraphQL specification: `{ "data": …, "errors": [ … ] }`.
 
 - Each error has `message`, `path`, and `extensions.code`.
@@ -506,6 +508,8 @@ Steps 1 to 3 are done by a worker, for one node. Steps 4 and 5 are done on the j
 - The public mutations can change freely, because they are not in the log.
 
 ### 5.4 Call path
+
+> **Replaced in part by divergence.md §49 (2026-12-09).** GraphQL is strict: there is no name rewrite, no `GraphQLNameRules`, no `extensions.rewrites`, and no `AMBIGUOUS_NAME`. A wrong name fails the validation, and its error has `extensions.correction`.
 
 1. Parse the GraphQL document. Run the name rewrite (§4.5). Validate the document against the public schema.
 2. Get the live `Graph` of the current board (§5.6). First apply all file changes that the watcher has reported and that are not applied yet. Load a related board only when the call reaches it: by an edge (for example `dependsOn`), a URI, or a `board` field. A board that is not loaded yet is loaded with the parallel loader (§5.3), and then it stays live.
@@ -956,6 +960,8 @@ The tool complies with the ACP agent plan (https://agentclientprotocol.com/proto
 
 ## 8. Package layout
 
+> **Replaced in part by divergence.md §49 (2026-12-09).** GraphQL is strict: there is no name rewrite, no `GraphQLNameRules`, no `extensions.rewrites`, and no `AMBIGUOUS_NAME`. A wrong name fails the validation, and its error has `extensions.correction`.
+
 ```
 FoundationModelsKanban/
   Package.swift                       # tools 6.2, .macOS("27.0")
@@ -1047,6 +1053,8 @@ Each step must compile and pass its tests before the next step starts.
 18. **Multitool proof.** A test that registers the tool in a `MultiTool.Builder` and runs a `runCode` script that adds a task, reads `nextTask`, and moves the task. The script passes `variables` once as an object and once as a JSON string.
 
 ## 11. Testing
+
+> **Replaced in part by divergence.md §49 (2026-12-09).** GraphQL is strict: there is no name rewrite, no `GraphQLNameRules`, no `extensions.rewrites`, and no `AMBIGUOUS_NAME`. A wrong name fails the validation, and its error has `extensions.correction`.
 
 - Use Swift Testing only (`@Suite`, `@Test`, `#expect`). Do not use XCTest.
 - Each test uses a temporary directory as the repo root. Use a fake `BoardKey`, and a fixed clock and ULID source, so the event output is deterministic.

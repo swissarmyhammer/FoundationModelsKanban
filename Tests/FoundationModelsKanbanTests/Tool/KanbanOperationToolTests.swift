@@ -46,11 +46,8 @@ struct KanbanOperationToolTests {
         sink: (any OperationEventSink)? = nil
     ) async throws -> String {
         let budget = room.map { room in ModelTextBudget(tokensLeft: { room }, countTokens: { text in count(text) }) }
-        let context = ToolContext(
-            sessionID: .init(), runPlane: FormerDefaults.runPlane(), sink: sink ?? NoSink(), tool: "kanban",
-            op: "kanban", completionToken: "token", isCancelled: { false },
-            inlineSettleGrace: FormerDefaults.inlineSettleGrace, correctiveRetryCap: FormerDefaults.correctiveRetryCap,
-            personNoticeSink: DroppingPersonNoticeSink(), modelTextBudget: budget)
+        let context = FormerDefaults.toolContext(
+            of: "kanban", postingTo: sink ?? NoSink(), completionToken: "token", modelTextBudget: budget)
         return try await ToolContext.$current.withValue(context) {
             try await tool.perform(GeneratedContent(json: json))
         }

@@ -181,8 +181,11 @@ person. Its `extensions.correction` is for a model: it names the wrong name,
 asks one "Did you mean …?" when a real name is near in spelling, and then lists
 all the names of that position, for example
 `Task has no field "titl". Did you mean "title"? The fields of Task are: id, body, …`.
-A JSON array in one string for a list field is one item, not a list. See
-divergence.md §49.
+Through the `graphql` tool, the group `kanban` also names the real name of some
+wrong names that are far in spelling, for example `description` → `body`,
+`status` → `column`, and `done` → `complete` (`KanbanGraph.groupNameHints`). A
+direct call of `execute` gives no such hint. A JSON array in one string for a
+list field is one item, not a list. See divergence.md §49.
 
 The gate of the door gives each error of a document that does not parse or
 validate, before any board loads (divergence.md §51). The error has no

@@ -507,7 +507,7 @@ All 26 questions have a decision. Section 11 lists the changes to the code and t
 
 **Q12. When no name matches, does the error list the canonical field names of the type, and does each removed Rust parameter get a "removed, use X" message?** **DECIDED:** Yes.
 
-**Q13. Do we split a JSON array that is sent as a string for the list fields?** **DECIDED:** Yes, as Rust does.
+**Q13. Do we split a JSON array that is sent as a string for the list fields?** **DECIDED:** Yes, as Rust does. **REVERSED (2026-12-09, the user's ruling "Merge; strict values too"; §49):** a JSON array in one string is one item, not a list.
 
 **Q14. Is `blockedBy` as an input name a synonym for `dependsOn`, or is it an error?** **DECIDED:** It is a synonym for `dependsOn`, because the agent means a dependency.
 
@@ -638,7 +638,7 @@ Changes from decisions:
     - Q10: add the root query verbs.
     - Q11: map `createBoard` and `newBoard` to `initBoard`.
     - Q12 (changed by P4): when no name matches, list the canonical fields of the type. Ignore each removed Rust parameter, and give a "removed, use X" warning.
-    - Q13: split a JSON array in a string for list fields.
+    - Q13: split a JSON array in a string for list fields. (Reversed by §49.)
     - Q14: add `blockedBy` as a synonym for `dependsOn` on input types.
     - Q15 (replaced by P2 and K15): `priority`, `prio`, and `urgent` move the task in its column by the fixed value table in K15 (section 15), with a warning. A bare number or an unknown value makes no move.
   - Add tests: each row of the tables in 4.2 and 4.3, in the document text and in `variables`.
@@ -1184,6 +1184,8 @@ A person can type English where a filter goes, for example "bugs that alice has 
 
 ## 20. Lists of task ids: `moveTasks`, `deleteTasks`, and `undeleteTasks`
 
+> **Replaced in part by §49 (2026-12-09).** The input aliases of `id` and the read of a JSON array in one string as a list are gone: GraphQL is strict, and a JSON array in one string is one item (the user's ruling "Merge; strict values too").
+
 **DECIDED (2026-10-23, a request from KanbanViewKit, card ^5yygn91; option A).** This adds to plan §4.2. In KanbanViewKit, a drag of many selected cards is one call, and the user can delete or archive many selected tasks (its plan §3.4). The TestudoApp design KANBAN-8 names the list mutations `moveTasks` and `deleteTasks`. The user said: "for KANBAN-8, moveTasks and deleteTasks are enough".
 
 - **Three new mutations, with the KANBAN-8 names.** `moveTasks(input: MoveTasksInput!): [Task!]`, `deleteTasks(input: DeleteTasksInput!): [Task!]`, and `undeleteTasks(input: UndeleteTasksInput!): [Task!]`. GraphQL gives one result type to each field, so a field cannot give one `Task` for one id and a list for a list of ids.
@@ -1419,6 +1421,8 @@ A person can type English where a filter goes, for example "bugs that alice has 
 
 ## 36. The noun `task` of the catalog contract in the endpoint
 
+> **Replaced in part by §49 (2026-12-09).** `GraphQLNameRules.kanban` and each alias and verb that it read are gone; only the root fields of the noun stay.
+
 **DECIDED (2026-12-07, card ^2mwyne6; design accepted by the coordinator).** The catalog contract of TestudoApp gives the noun `task` the names of each catalog noun.
 
 - **Root fields.** `Query.tasks`, `Query.task`, and `Query.searchTasks` give the same result as the fields of `Board` with the same names. Each one takes `board`; no value reads the current board. The fields of `Board` stay.
@@ -1442,6 +1446,8 @@ A person can type English where a filter goes, for example "bugs that alice has 
 - **Tests.** `Tests/FoundationModelsKanbanTests/Mutations/TrashTests.swift`, `NameMatcherTests`, `TaskNounTests`, and `KanbanOperationToolTests`.
 
 ## 38. One place for each verb alias: the noun table of the task
+
+> **Replaced in part by §49 (2026-12-09).** `GraphQLNameRules.kanban` is gone, the board adds no verb alias to the noun table, and the endpoint reads no alias of the table.
 
 **DECIDED (2026-12-07, card ^k2df97n; brief of the coordinator).** Extras is at 97e4e5f (step K1), which gives the table of a noun with a Trash.
 
@@ -1591,6 +1597,8 @@ A person can type English where a filter goes, for example "bugs that alice has 
 
 ## 48. No reader of an old name: the former names of the schema and the Rust parameters
 
+> **Replaced in part by §49 (2026-12-09).** `GraphQLNameRules.kanban` is gone, and no former name reaches a field any more: `removeTask`, `deleteTask`, and `id` for `ids` fail the validation too. `oldNameOfExtrasGivesRewrite` and `NameMatcherTests` are gone.
+
 **DECIDED (2026-12-09, card ^h2a9181; the user's rule, through the coordinator: no alias and no reader for an old form).** Where §20, §32, §37, §38, plan.md §4.5, plan.md §12 (items 19 and 21), Q12, P4, and N5 say that the board reads an old name, this section is correct.
 
 - **The rule.** A former name of a field, an argument, or an `input` field of this schema is not an alias. A parameter of the Rust kanban MCP tool that the schema does not have is not a removed parameter with a warning. The name rewrite does not read these names, so a document with one of them gives `GRAPHQL_VALIDATION_FAILED` with the near names. The response has no `extensions.rewrites` and no warning for the name. The direct call of the endpoint and the `graphql` tool (§47) now give the same error.
@@ -1609,16 +1617,16 @@ A person can type English where a filter goes, for example "bugs that alice has 
 
 ## 49. Strict names: one name for each field
 
-**DECIDED (2026-12-09, card ^44q6605; the user's ruling "Refuse with a correction", through the coordinator).** GraphQL on the one endpoint `kanban` is strict. Each field, argument, and `input` field has one name. A wrong name fails the validation, and the error names the real name. Where §36, §37, §38, §48, plan.md §4.5, and plan.md §12 (items 14, 16, 19, and 21) say that the endpoint reads an alias, a verb synonym, a query verb, or a root field in `board { … }`, this section is correct.
+**DECIDED (2026-12-09, card ^44q6605; the user's ruling "Refuse with a correction", through the coordinator).** GraphQL on the one endpoint `kanban` is strict. Each field, argument, and `input` field has one name. A wrong name fails the validation, and the error names the real name. Where §20, Q13, §36, §37, §38, §48, plan.md §4.4, §4.5, §5.4, §8, §11, and plan.md §12 (items 14, 16, 19, and 21) say that the endpoint reads an alias, a verb synonym, a query verb, a root field in `board { … }`, a name in a different case, style, number, or word order, a close spelling, or a JSON array in one string as a list, or that a response has `extensions.rewrites` or `AMBIGUOUS_NAME`, this section is correct.
 
 - **Removed.** `GraphQLNameRules.kanban` (`KanbanNameRules.swift`), the alias tables `KanbanFieldAliases` (`FieldAliases.swift`), and the aliases and verbs that the board added to `KanbanNoun.task`. The endpoint gives no alias of a field, an argument, or an `input` field; no verb synonym (for example `createBoard`, `doneTask`, `labelTask`, `rmTag`, `untrashColumn`); no query verb (for example `getTask`, `listTasks`, `search`, `next`); and no root container, so `{ columns { … } }` does not move into `board { … }`.
 - **The rules of the endpoint.** Extras from 9b9a029 (pinned: f5e364f) is strict too: no code rewrites a document. `GraphQLNameRules`, the `rules:` argument of `respond` and `subscribe`, `GraphQLEndpoint.nameRules`, `extensions.rewrites`, `AMBIGUOUS_NAME`, and the alias probes of the test kit are gone. Thus `KanbanGraph.strictNameRules` is gone too. A name in a different case, style, number, or word order, or with a close spelling (`Title`, `add_task`, `addTasks`, `taskAdd`, `titl`), and `id` in place of `ids`, fail the validation the same as each other wrong name. A variable that the operation does not read fails the validation, a raw line break in a quoted string is not read as `\n`, a variable declared `String` is not read as an `ID`, and a JSON array in one string for a list field is one item, not a list (where Q13 and N6 say otherwise, this section is correct).
 - **The noun table.** `KanbanNoun.task` stays, because the group `kanban`, the resolver of `KanbanOperationTool`, and the conformance checks of Extras read it. It is the shared table of Extras (`NounAliasTable.makeCatalog(…, trash: true, trashIdentity: .itemID)`), and the board adds no alias. The endpoint does not read it. The tool has no model operation (§47); its resolver still reads the shared aliases of Extras, for example `label task`, `rm task`, `untrash task`, and `putBack task`. `done task`, `finish task`, `close task`, `unarchive task`, and `recover task` are no op strings any more.
 - **The error of a wrong name.** The error has the code `GRAPHQL_VALIDATION_FAILED`, and the document does not run. The `message` is for a person: "This request uses a name that doesn’t exist." The `extensions.correction` is for a model (`GraphQLToolkitError.unknownName(correction:)`): it names the wrong name and its type, asks one "Did you mean …?" with the near real names when a real name is near in spelling (a shared word, or a small edit distance), and then lists all the names of the position, for example `Task has no field "titl". Did you mean "title"? The fields of Task are: id, body, …`. A wrong name of a type, for example `UndoInput`, keeps the message of the GraphQL engine and has no correction.
-- **Far in spelling.** These names share no word with the real name and are far in spelling, so the correction asks no "Did you mean …?" for them, and only the list names the real name: `description` → `body`, `labels` → `tags`, `label` → `tag`, `status` → `column`, `assignee` → `actor`, and `done` → `complete`.
+- **Far in spelling: the name hints of the group (card ^syjgmhy).** Some names share no word with their real name and are far in spelling, so the near search of Extras finds no real name for them. The group `kanban` declares a name hint for each (`KanbanGraph.groupNameHints`, `GraphQLCatalogGroup(nameHints:)`): `Task.description` → `body`, `Task.labels` and `Task.label` → `tags`, `Task.status` and `Task.state` → `column`, `AssignTaskInput.assignee` → `actor`, and, on the root fields of the group, `done` → `complete`, `createBoard` and `newBoard` → `initBoard`, and `removeTask` and `deleteTask` → `trash`. A key on `Mutation` names a field of the group, so its value is the name of the group (`complete`, `trash`), not the name of the endpoint (`completeTask`, `trashTask`). A hint only adds the real name to the "Did you mean …?" of the correction: the wrong name still fails. The host gives the hints of each group to the correction of a composed document (`composedNameHints`), so a model that uses the `graphql` tool gets them. A direct call of the endpoint (`KanbanGraph.execute`) gives no hint: its root fields have the names of the endpoint, and the endpoint has no map of its own.
 - **The catalog contract.** The old conformance check of Extras (`GraphQLCatalogConformance.problems(tool:endpoint:…)`) asked the endpoint to read each alias of the noun table, so the strict endpoint gave one problem for each alias. Extras 96d8a91 (step 4 of the check) removes that check, and the test of it goes. The group check (`GraphQLCatalogGroupConformance.problems`) gives no problem (`KanbanOperationToolTests.groupConforms`).
 - **The alias probes of EXTRAS-9.** The conformance check of the endpoint conventions (`GraphQLEndpointConformance.problems`) has no alias probe any more, so the test gives none.
-- **Tests.** `NameWithNoMatchTests` (`wrongNameGivesValidationErrorWithRealName`: `description`, `status`, `labels`, `limit`, `getTask`, `createTask`, `editTask`, `doneTask`, `labelTask`, and `createBoard` give one validation error whose correction names the wrong name and lists the real name, and the response has no `extensions`; `oldNameGivesValidationError` has `removeTask`, `deleteTask`, and `id` in place of `ids`; `oldInputTypeGivesValidationError`: `UndoInput`), `NameRewriteTests` (`nearNameFailsWithCorrection`: a near name fails, and the correction asks for the real name in one "Did you mean" sentence), `ListInStringTests` (a JSON array in one string is one item), `TaskNounTests`, `SingleItemFieldTests` (`column`, `actor`, and `tag` at the root fail the validation), `TrashTests`, `PriorityInputTests` (only `priority`), `EmptyTrashTests`, `EndpointConventionTests`, and `KanbanOperationToolTests` (the group check only). `NameMatcherTests`, `AliasTableTests`, `AliasExecutionTests`, and `VariableRewriteTests` tested the removed tables, and they are gone. The tests of one alias each are gone too: `addSubtask`, `checkSubtask`, `removeSubtask`, `rejectReview`, `rmTasks` and `unarchiveTasks`, `findTasks`, `kanbanChanges`, `skill` and `autoAdvance`, `image`, the aliases of `ifVersion`, the forgiving names of `copyTask` and `repairLinks`, and the aliases of `id` of a single-item field.
+- **Tests.** `NameWithNoMatchTests` (`wrongNameGivesValidationErrorWithRealName`: `description`, `status`, `labels`, `limit`, `getTask`, `createTask`, `editTask`, `doneTask`, `labelTask`, and `createBoard` give one validation error whose correction names the wrong name and lists the real name, and the response has no `extensions`; `oldNameGivesValidationError` has `removeTask`, `deleteTask`, and `id` in place of `ids`; `oldInputTypeGivesValidationError`: `UndoInput`), `NameRewriteTests` (`nearNameFailsWithCorrection`: a near name fails, and the correction asks for the real name in one "Did you mean" sentence), `KanbanNameHintTests` (each of the 11 hints of the group, through the `graphql` tool, gives one "Did you mean" with the real name), `ListInStringTests` (a JSON array in one string is one item), `TaskNounTests`, `SingleItemFieldTests` (`column`, `actor`, and `tag` at the root fail the validation), `TrashTests`, `PriorityInputTests` (only `priority`), `EmptyTrashTests`, `EndpointConventionTests`, and `KanbanOperationToolTests` (the group check only). `NameMatcherTests`, `AliasTableTests`, `AliasExecutionTests`, and `VariableRewriteTests` tested the removed tables, and they are gone. The tests of one alias each are gone too: `addSubtask`, `checkSubtask`, `removeSubtask`, `rejectReview`, `rmTasks` and `unarchiveTasks`, `findTasks`, `kanbanChanges`, `skill` and `autoAdvance`, `image`, the aliases of `ifVersion`, the forgiving names of `copyTask` and `repairLinks`, and the aliases of `id` of a single-item field.
 
 ## 50. One watcher for each process: the host package gives the host its FolderWatcher
 

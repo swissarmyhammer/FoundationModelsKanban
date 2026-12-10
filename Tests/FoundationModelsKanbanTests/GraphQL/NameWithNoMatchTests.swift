@@ -5,6 +5,18 @@ import Testing
 
 @testable import FoundationModelsKanban
 
+/// What the "Did you mean" sentence of the correction of a wrong name asks for.
+enum NearNames: Sendable {
+    /// No sentence: no real name is near the wrong name.
+    case none
+
+    /// One sentence, with the names that are near in spelling.
+    case some
+
+    /// One sentence that asks for this real name.
+    case name(String)
+}
+
 /// One old name in one document: a former name of a field, an argument, or an `input` field of this schema, or a
 /// parameter of the Rust kanban MCP tool.
 struct OldNameCase: Sendable, CustomTestStringConvertible {
@@ -13,6 +25,9 @@ struct OldNameCase: Sendable, CustomTestStringConvertible {
 
     /// The old name, as the document writes it.
     let name: String
+
+    /// What the "Did you mean" sentence of the correction asks for. The default is no sentence.
+    var near: NearNames = .none
 
     /// The name of the case in the test report.
     var testDescription: String {
@@ -33,6 +48,9 @@ struct WrongNameCase: Sendable, CustomTestStringConvertible {
 
     /// The text before the names in the error, for example "The fields of Task are: ".
     let lead: String
+
+    /// What the "Did you mean" sentence of the correction asks for. The default is no sentence.
+    var near: NearNames = .none
 
     /// The name of the case in the test report.
     var testDescription: String {
@@ -64,7 +82,7 @@ struct NameWithNoMatchTests {
     /// board but a task, whose names the shared noun table of FoundationModelsExtras gives.
     private static let oldTrashMutations = ["Column", "Actor", "Comment", "Tag"].flatMap { noun in
         ["remove", "delete", "undelete"].map { verb in
-            OldNameCase(document: "mutation { \(verb)\(noun)\(nodeInput) }", name: verb + noun)
+            OldNameCase(document: "mutation { \(verb)\(noun)\(nodeInput) }", name: verb + noun, near: .some)
         }
     }
 
@@ -73,26 +91,33 @@ struct NameWithNoMatchTests {
     /// a field of a task; a field of a task list; a root query; and `id` in place of `ids` in the lists of tasks.
     /// ``oldInputTypeGivesValidationError()`` has the former `input` type.
     private static let oldMutations = ["removeTasks", "deleteTasks", "undeleteTasks"].map { name in
-        OldNameCase(document: "mutation { \(name)\(taskListInput) }", name: name)
+        OldNameCase(document: "mutation { \(name)\(taskListInput) }", name: name, near: .some)
     } + ["removeTask", "deleteTask"].map { name in
-        OldNameCase(document: "mutation { \(name)\(nodeInput) }", name: name)
+        OldNameCase(document: "mutation { \(name)\(nodeInput) }", name: name, near: .some)
     } + ["trashTasks", "restoreTasks"].map { name in
-        OldNameCase(document: #"mutation { \#(name)(input: { ids: ["x"], id: ["x"] }) { id } }"#, name: "id")
+        OldNameCase(
+            document: #"mutation { \#(name)(input: { ids: ["x"], id: ["x"] }) { id } }"#, name: "id", near: .name("ids")
+        )
     } + [
-        OldNameCase(document: "mutation { undeleteTask\(nodeInput) }", name: "undeleteTask"),
-        OldNameCase(document: "mutation { undo(input: {}) { txn } }", name: "undo"),
-        OldNameCase(document: "mutation { redo(input: {}) { txn } }", name: "redo"),
+        OldNameCase(document: "mutation { undeleteTask\(nodeInput) }", name: "undeleteTask", near: .some),
+        OldNameCase(document: "mutation { undo(input: {}) { txn } }", name: "undo", near: .name("undoChange")),
+        OldNameCase(document: "mutation { redo(input: {}) { txn } }", name: "redo", near: .name("redoChange")),
         OldNameCase(
             document: #"mutation { deleteChecklistItem(input: { id: "x", item: 0 }) { id } }"#,
-            name: "deleteChecklistItem"
+            name: "deleteChecklistItem",
+            near: .name("removeChecklistItem")
         ),
         OldNameCase(
             document: #"mutation { renameTag(input: { from: "x", to: "y" }) { id } }"#,
-            name: "renameTag"
+            name: "renameTag",
+            near: .name("updateTag")
         ),
-        OldNameCase(document: #"mutation { updateTask(input: { id: "x", tags: ["y"] }) { id } }"#, name: "tags"),
+        OldNameCase(
+            document: #"mutation { updateTask(input: { id: "x", tags: ["y"] }) { id } }"#, name: "tags",
+            near: .name("addTags")
+        ),
         OldNameCase(document: "{ board { tasks { items { deleted } } } }", name: "deleted"),
-        OldNameCase(document: "{ board { tasks { totalCount } } }", name: "totalCount"),
+        OldNameCase(document: "{ board { tasks { totalCount } } }", name: "totalCount", near: .name("total")),
         OldNameCase(document: #"{ translateFilter(text: "x") { filter } }"#, name: "translateFilter"),
     ]
 
@@ -117,15 +142,19 @@ struct NameWithNoMatchTests {
     /// The text before the names in the error of a top-level mutation with no match.
     private static let mutationLead = "The fields of Mutation are: "
 
-    /// The wrong verbs of a mutation of a task: each one and the real verb (the user's ruling of 2026-12-09).
-    private static let wrongTaskVerbs = [("create", "add"), ("edit", "update"), ("done", "complete"), ("label", "tag")]
+    /// The wrong verbs of a mutation of a task: each one, the real verb (the user's ruling of 2026-12-09), and what the
+    /// "Did you mean" sentence of the correction asks for.
+    private static let wrongTaskVerbs: [(String, String, NearNames)] = [
+        ("create", "add", .some), ("edit", "update", .name("updateTask")), ("done", "complete", .some),
+        ("label", "tag", .name("tagTask")),
+    ]
 
     /// Names that a model can write and that the schema does not have (the user's ruling of 2026-12-09): fields of a
     /// task, an `input` field of `addTask`, an argument of a list, top-level mutations, and a root query.
-    static let wrongNameCases = wrongTaskVerbs.map { wrong, real in
+    static let wrongNameCases = wrongTaskVerbs.map { wrong, real, near in
         WrongNameCase(
             document: "mutation { \(wrong)Task\(nodeInput) }", name: wrong + "Task", real: real + "Task",
-            lead: mutationLead
+            lead: mutationLead, near: near
         )
     } + [
         WrongNameCase(
@@ -133,7 +162,8 @@ struct NameWithNoMatchTests {
             lead: "The arguments of Board.tasks are: "
         ),
         WrongNameCase(
-            document: #"{ getTask(id: "x") { id } }"#, name: "getTask", real: "task", lead: "The fields of Query are: "
+            document: #"{ getTask(id: "x") { id } }"#, name: "getTask", real: "task", lead: "The fields of Query are: ",
+            near: .name("task")
         ),
         WrongNameCase(
             document: "{ board { tasks { items { description } } } }", name: "description", real: "body", lead: taskLead
@@ -147,7 +177,7 @@ struct NameWithNoMatchTests {
         ),
         WrongNameCase(
             document: "mutation { createBoard(input: {}) { name } }", name: "createBoard", real: "initBoard",
-            lead: mutationLead
+            lead: mutationLead, near: .name("initBoard")
         ),
     ]
 
@@ -178,23 +208,50 @@ struct NameWithNoMatchTests {
     }
 
     /// Runs a document with a name that the schema does not have on the fixture board, and expects one validation error
-    /// with a correction that names the name and has at most one "Did you mean" sentence, and a response with no
+    /// with a correction that names the name and has the "Did you mean" sentence of `near`, and a response with no
     /// `extensions`: no warning.
     ///
     /// - Parameters:
     ///   - document: The document.
     ///   - name: The name that the schema does not have, as the document writes it.
+    ///   - near: What the "Did you mean" sentence of the correction asks for.
     /// - Returns: The `extensions.correction` of the error.
     /// - Throws: An error when the fixture cannot be made, or the response does not have exactly one error with a
     ///   correction.
-    private static func validationCorrection(of document: String, naming name: String) async throws -> String {
+    private static func validationCorrection(
+        of document: String,
+        naming name: String,
+        near: NearNames
+    ) async throws -> String {
         try await withFixture { graph in
             let response = try await KanbanGraphTests.execute(document, on: graph)
             let correction = try NameRewriteTests.onlyCorrection(of: response)
             #expect(correction.contains("\"\(name)\""), "\(response)")
-            #expect(NameRewriteTests.questionCount(in: correction) <= 1, "\(response)")
+            expectQuestion(of: near, in: correction)
             #expect(try KanbanGraphTests.object(of: response)["extensions"] == nil, "\(response)")
             return correction
+        }
+    }
+
+    /// Expects the "Did you mean" sentence of a correction: none, or exactly one, which names the real name when
+    /// `near` gives one.
+    ///
+    /// - Parameters:
+    ///   - near: What the sentence asks for.
+    ///   - correction: The correction.
+    private static func expectQuestion(of near: NearNames, in correction: String) {
+        let count = NameRewriteTests.questionCount(in: correction)
+        switch near {
+        case .none:
+            #expect(count == 0, "\(correction)")
+        case .some:
+            #expect(count == 1, "\(correction)")
+        case .name(let real):
+            #expect(count == 1, "\(correction)")
+            let question = correction.firstRange(of: "Did you mean ").map { start in
+                correction[start.upperBound...].prefix { character in character != "?" }
+            }
+            #expect(question?.contains("\"\(real)\"") == true, "\(correction)")
         }
     }
 
@@ -241,6 +298,7 @@ struct NameWithNoMatchTests {
     ) throws {
         let correction = try NameRewriteTests.onlyCorrection(of: response)
         #expect(correction.contains("\"\(written)\""), "\(response)")
+        expectQuestion(of: .none, in: correction)
         let listed = try listedNames(in: correction, after: lead)
         #expect(listed.count == names.count, "\(response)")
         #expect(Set(listed) == Set(names), "\(response)")
@@ -265,7 +323,7 @@ struct NameWithNoMatchTests {
 
     @Test("An old name gives a GraphQL validation error, with no rewrite and no warning", arguments: oldNameCases)
     func oldNameGivesValidationError(old: OldNameCase) async throws {
-        _ = try await Self.validationCorrection(of: old.document, naming: old.name)
+        _ = try await Self.validationCorrection(of: old.document, naming: old.name, near: old.near)
     }
 
     /// A type name is not a field, an argument, or an `input` field, so the gate of the door gives the error of the
@@ -288,7 +346,7 @@ struct NameWithNoMatchTests {
         arguments: wrongNameCases
     )
     func wrongNameGivesValidationErrorWithRealName(wrong: WrongNameCase) async throws {
-        let correction = try await Self.validationCorrection(of: wrong.document, naming: wrong.name)
+        let correction = try await Self.validationCorrection(of: wrong.document, naming: wrong.name, near: wrong.near)
         #expect(try Self.listedNames(in: correction, after: wrong.lead).contains(wrong.real), "\(correction)")
     }
 

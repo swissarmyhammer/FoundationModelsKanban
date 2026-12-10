@@ -402,7 +402,10 @@ struct KanbanHostTests {
         let unreadable = try TemporaryDirectory()
         try Self.writeUnreadableBoard(inRepoAt: unreadable.url)
         let events = QuietFolderEvents()
-        let host = HostFixture.makeHost(watchingWith: FolderWatcher(events: events))
+        let allEnded = FolderWatchTestSupport.TestGate()
+        defer { allEnded.release() }
+        let service = StreamEndSignal(wrapping: events, signalling: allEnded.entry)
+        let host = HostFixture.makeHost(watchingWith: FolderWatcher(events: service))
         for board in boards {
             _ = try await host.engine(ofBoardAt: board.url)
         }
@@ -415,8 +418,9 @@ struct KanbanHostTests {
         #expect(events.runningCount == 1)
         await host.close()
         // FolderWatch ends an old stream on its teardown queue, after the close returns (FolderWatch 1a44470), so the
-        // test waits for the count of the running streams to reach 0.
-        try await EventLogTests.waitUntil { events.runningCount == 0 }
+        // test waits at the gate for the end of the last running stream.
+        await allEnded.waitForArrival()
+        #expect(events.runningCount == 0)
     }
 
     @Test("The first scan starts the file watchers of all its scan places with one start of the FSEvents stream")

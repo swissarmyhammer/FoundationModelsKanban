@@ -117,18 +117,7 @@ struct AgentPlanPostTests {
 
         /// Makes a context that posts to the sink of the harness.
         var context: ToolContext {
-            ToolContext(
-                sessionID: ULID(),
-                runPlane: FormerDefaults.runPlane(),
-                sink: sink,
-                tool: AgentPlanPostTests.toolName,
-                op: AgentPlanPostTests.toolName,
-                completionToken: ToolContext.makeCompletionToken(),
-                isCancelled: { false },
-                inlineSettleGrace: FormerDefaults.inlineSettleGrace,
-                correctiveRetryCap: FormerDefaults.correctiveRetryCap,
-                personNoticeSink: DroppingPersonNoticeSink()
-            )
+            FormerDefaults.toolContext(of: AgentPlanPostTests.toolName, postingTo: sink)
         }
 
         /// Runs a document on the endpoint while the context of the harness is bound. With no viewer, the call is the
