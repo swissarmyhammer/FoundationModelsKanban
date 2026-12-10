@@ -141,8 +141,15 @@ final class ChangeFeed: Sendable {
     /// The subscribers of the feed, behind a lock.
     private let state = Mutex(FeedState.open(Subscribers()))
 
+    /// The tasks of the host (card ^tz2k7k4): the relay task of each subscriber starts there, so that a close of the
+    /// host waits for it.
+    private let tasks: HostTasks
+
     /// Makes a feed with an empty change log.
-    init() {
+    ///
+    /// - Parameter tasks: The tasks of the host, where the relay task of each subscriber starts.
+    init(keepingTasksIn tasks: HostTasks) {
+        self.tasks = tasks
         log = Mutex(ChangeLog(capacity: Self.unbounded))
     }
 
@@ -230,7 +237,7 @@ final class ChangeFeed: Sendable {
             filter: filter,
             continuation: continuation,
             route: SubscriberRoute(),
-            relay: SubscriberRelay()
+            relay: SubscriberRelay(keepingTasksIn: tasks)
         )
         guard let id = insert(subscriber) else {
             continuation.finish()
@@ -618,6 +625,16 @@ private final class SubscriberRelay: Sendable {
     /// The state of the relay, and the number of the last run, behind a lock.
     private let state = Mutex((relay: State.idle, lastRun: 0))
 
+    /// The tasks of the host, where each task of the relay starts (card ^tz2k7k4).
+    private let tasks: HostTasks
+
+    /// Makes an idle relay.
+    ///
+    /// - Parameter tasks: The tasks of the host, where each task of the relay starts.
+    init(keepingTasksIn tasks: HostTasks) {
+        self.tasks = tasks
+    }
+
     /// Starts a task that reads the changes of a log and yields the event of each one, and cancels the task that ran
     /// before. A stopped relay starts no task, and the stream of the log then ends.
     ///
@@ -644,7 +661,7 @@ private final class SubscriberRelay: Sendable {
             }
             state.lastRun += 1
             let run = state.lastRun
-            let task = Task { [self] in
+            let task = tasks.start { [self] in
                 await relay(entries, into: continuation, mapping: event, inRun: run)
             }
             state.relay = .running(task, run: run)

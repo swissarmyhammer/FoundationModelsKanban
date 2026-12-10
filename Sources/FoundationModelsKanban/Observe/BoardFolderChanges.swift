@@ -88,6 +88,7 @@ struct BoardFolderFeed: Sendable {
     /// - Parameters:
     ///   - folder: The folder that holds `.kanban/`. It must exist. It does not have to hold `.kanban/` yet.
     ///   - folderWatcher: The folder watcher of the host.
+    ///   - tasks: The tasks of the host, where the task of the stream starts, so that a close of the host waits for it.
     ///   - observer: Gets a call when each worker of the loader reads a file, or `nil` for no calls.
     ///   - fileVersions: The store of the iCloud conflict versions of the board files.
     /// - Returns: The started feed.
@@ -97,6 +98,7 @@ struct BoardFolderFeed: Sendable {
     static func start(
         watching folder: URL,
         in folderWatcher: FolderWatcher,
+        keepingTaskIn tasks: HostTasks,
         reportingTo observer: (any LoaderWorkerObserver)?,
         readingVersionsWith fileVersions: any FileVersionSource
     ) async throws -> BoardFolderFeed {
@@ -112,7 +114,7 @@ struct BoardFolderFeed: Sendable {
             await watcher.stop()
             throw error
         }
-        let feed = BoardFolderFeed(feeding: watcher, to: reader)
+        let feed = BoardFolderFeed(feeding: watcher, to: reader, keepingTaskIn: tasks)
         watcher.compareEachFile()
         return feed
     }
@@ -129,9 +131,10 @@ struct BoardFolderFeed: Sendable {
     /// - Parameters:
     ///   - watcher: The started watcher of the folder.
     ///   - reader: The reader of the board, after its load.
-    private init(feeding watcher: BoardWatcher, to reader: BoardFolderReader) {
+    ///   - tasks: The tasks of the host, where the task starts.
+    private init(feeding watcher: BoardWatcher, to reader: BoardFolderReader, keepingTaskIn tasks: HostTasks) {
         let (changes, continuation) = AsyncStream<BoardFolderChange>.makeStream()
-        let consumer = Task {
+        let consumer = tasks.start {
             var reader = reader
             for await batch in watcher.batches {
                 for change in await reader.changes(after: batch.paths) {

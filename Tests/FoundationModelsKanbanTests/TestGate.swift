@@ -12,11 +12,11 @@ import Testing
 ///
 /// A held async call waits with ``waitUntilReleased()``, and a cancel of its task ends that wait. A held synchronous
 /// call, for example a fake FSEvents call on a thread of its own, waits with ``blockUntilReleased()``. That wait blocks
-/// its thread and no cancel can end it, so the test must release the gate on each path.
+/// its thread and no cancel can end it.
 ///
-/// The two async waits do not poll. Each has a second end: the time limit of the gate (``limit``). When the limit ends
-/// first, the wait records an issue that names the gate, and it returns, so that the test or the held call goes on and
-/// the test fails with that issue instead of a wait with no end.
+/// The waits do not poll. Each has a second end: the time limit of the gate (``limit``). When the limit ends first,
+/// the wait records an issue that names the gate, and it returns, so that the test or the held call goes on and the
+/// test fails with that issue instead of a wait with no end.
 final class TestGate: Sendable {
     /// The arrivals, the release, and the waits of the gate.
     private struct State {
@@ -150,13 +150,32 @@ final class TestGate: Sendable {
         }
     }
 
-    /// Blocks the thread until the release of the gate. It does not record an arrival. No cancel ends the wait. A block
-    /// on a thread of the Swift cooperative pool holds that thread, so a different thread or task must release the
-    /// gate.
+    /// Blocks the thread until the release of the gate, at most the time limit of the gate. It does not record an
+    /// arrival. No cancel ends the wait. A block on a thread of the Swift cooperative pool holds that thread, so a
+    /// different thread or task must release the gate. When the limit ends first, the wait records an issue that names
+    /// the gate, and returns.
     func blockUntilReleased() {
-        releaseSignal.wait()
+        guard releaseSignal.wait(timeout: .now() + Self.dispatchInterval(of: limit)) == .success else {
+            Issue.record("The test did not release \(name) in \(limit)")
+            return
+        }
         releaseSignal.signal()
     }
+
+    /// Gives a duration as a time interval of Dispatch.
+    ///
+    /// - Parameter duration: The duration.
+    /// - Returns: The interval, in whole nanoseconds.
+    private static func dispatchInterval(of duration: Duration) -> DispatchTimeInterval {
+        let (seconds, attoseconds) = duration.components
+        return .nanoseconds(Int(seconds) * nanosecondsPerSecond + Int(attoseconds / attosecondsPerNanosecond))
+    }
+
+    /// The number of nanoseconds in one second.
+    private static let nanosecondsPerSecond = 1_000_000_000
+
+    /// The number of attoseconds in one nanosecond.
+    private static let attosecondsPerNanosecond: Int64 = 1_000_000_000
 
     /// Gives the number of the next async wait.
     ///

@@ -111,17 +111,13 @@ public actor KanbanHost {
     /// alive.
     private var views: [ObjectIdentifier: Weak<KanbanGraph>] = [:]
 
-    /// Each change stream of a board folder (``boardChanges(inFolder:)``) whose task runs, by a number, until its task
-    /// ends. ``close()`` stops the watcher of each one, and waits until its task has ended.
-    private var folderFeeds: [UInt64: BoardFolderFeed] = [:]
+    /// The file watcher of each change stream of a board folder (``boardChanges(inFolder:)``). The host does not keep
+    /// a watcher alive: the task of its stream keeps it until the stream ends. ``close()`` stops each watcher that is
+    /// still alive, so that its stream ends, and the tasks of the host (``tasks``) hold the task of the stream.
+    private var folderFeedWatchers: [Weak<BoardWatcher>] = []
 
-    /// The task of each watch that the host stopped with no wait for its task, by a number, until the task ends (card
-    /// ^tz2k7k4): the `git init` watch of a board that no view holds any more, and the watch whose own batch stopped
-    /// it. ``close()`` waits until each of these tasks has ended.
-    private var endingWatches: [UInt64: Task<Void, Never>] = [:]
-
-    /// The number of the last entry of ``folderFeeds`` and ``endingWatches``. Each entry gets the next number.
-    private var lastTaskNumber: UInt64 = 0
+    /// The tasks of the host and of its engines that run now (card ^tz2k7k4). ``close()`` waits until none runs.
+    nonisolated let tasks = HostTasks()
 
     /// `true` after the start of ``close()``: no file watcher starts, no change round runs, and each new session, each
     /// call, and each hold fails with ``KanbanHostClosedError``.
@@ -329,10 +325,7 @@ public actor KanbanHost {
     /// - Throws: ``KanbanError/incompatibleBoard(directory:)`` when the `.kanban/` folder is a board of the old Rust
     ///   kanban. An I/O fault when a folder or a log file cannot be read, or when the file watcher cannot start.
     public func boardChanges(inFolder folder: URL) async throws -> AsyncStream<BoardFolderChange> {
-        guard let feed = try await startBoardFolderFeed(inFolder: folder) else {
-            return AsyncStream { continuation in continuation.finish() }
-        }
-        return feed.changes
+        try await startBoardFolderFeed(inFolder: folder).changes
     }
 
     /// The state of each folder that the folder watcher of the host watches now (``FolderWatcher/states``): whether an
@@ -364,27 +357,26 @@ public actor KanbanHost {
     /// that ``close()`` stops it.
     ///
     /// - Parameter folder: The folder that holds `.kanban/`.
-    /// - Returns: The feed of the stream, or `nil` when the host is closed: then no watcher starts. A feed that started
-    ///   while the host closed has a stopped watcher and an ended task, so its stream ends.
-    /// - Throws: The errors of ``boardChanges(inFolder:)``.
-    func startBoardFolderFeed(inFolder folder: URL) async throws -> BoardFolderFeed? {
-        guard !isClosed else {
-            return nil
-        }
+    /// - Returns: The feed of the stream.
+    /// - Throws: The errors of ``boardChanges(inFolder:)``. ``KanbanHostClosedError`` after the start of ``close()``:
+    ///   then no watcher starts, or the watcher of a feed whose start ran during the close stops again.
+    func startBoardFolderFeed(inFolder folder: URL) async throws -> BoardFolderFeed {
+        try checkOpen()
         let feed = try await Self.mappingCallFailure {
             try await BoardFolderFeed.start(
                 watching: folder,
                 in: folderWatcher,
+                keepingTaskIn: tasks,
                 reportingTo: configuration.workerObserver,
                 readingVersionsWith: configuration.fileVersions
             )
         }
         guard !isClosed else {
             await feed.watcher.stop()
-            await feed.consumer.value
-            return feed
+            throw KanbanHostClosedError()
         }
-        keepUntilEnded(feed)
+        folderFeedWatchers.removeGoneObjects()
+        folderFeedWatchers.append(Weak(object: feed.watcher))
         return feed
     }
 
@@ -643,25 +635,40 @@ public actor KanbanHost {
         of key: UInt64,
         after earlier: Task<Result<Void, FolderWatchError>, Never>?
     ) -> Task<Result<Void, FolderWatchError>, Never> {
-        let step = Task {
-            _ = await earlier?.value
-            let result = await self.performWatchStep(of: key)
-            self.watchControls[key]?.runningSteps -= 1
-            return result
+        let step = tasks.start {
+            await self.runQueuedStep(of: key, after: earlier)
         }
         watchControls[key]?.lastStep = step
         watchControls[key]?.runningSteps += 1
         return step
     }
 
+    /// Runs a queued step of the chain of an engine: it waits for the step before it, runs the step, and records its
+    /// end.
+    ///
+    /// - Parameters:
+    ///   - key: The number of the engine.
+    ///   - earlier: The step before it, or `nil`.
+    /// - Returns: The result of the step.
+    private func runQueuedStep(
+        of key: UInt64,
+        after earlier: Task<Result<Void, FolderWatchError>, Never>?
+    ) async -> Result<Void, FolderWatchError> {
+        _ = await earlier?.value
+        let result = await performWatchStep(of: key)
+        watchControls[key]?.runningSteps -= 1
+        return result
+    }
+
     /// Runs one step for an engine: it starts the watches when the engine has a hold and its watches do not run, and
-    /// it stops them when the engine has no hold and its watches run. Else it does nothing.
+    /// it stops them when the engine has no hold and its watches run. Else it does nothing. After the start of
+    /// ``close()``, a step does nothing: the close stops each watch itself, and no observer gets a call.
     ///
     /// - Parameter key: The number of the engine (``BoardEngine/number``).
     /// - Returns: A failure when the start of the watcher failed. Then the watches do not run, and the next step starts
     ///   them again.
     private func performWatchStep(of key: UInt64) async -> Result<Void, FolderWatchError> {
-        guard let control = watchControls[key] else {
+        guard !isClosed, let control = watchControls[key] else {
             return .success(())
         }
         let needsWatches = !control.holds.isEmpty && !isClosed
@@ -700,9 +707,8 @@ public actor KanbanHost {
     private func stopWatches(of engine: BoardEngine) async {
         await configuration.loadObserver?.boardWatchesWillStop(at: engine.root)
         watchControls[engine.number]?.isWatching = false
-        if isLoaded(engine), let gitInitWatch = bareBoardWatches.removeValue(forKey: engine.identity) {
-            keepUntilEnded(gitInitWatch)
-            await gitInitWatch.stop()
+        if isLoaded(engine) {
+            await bareBoardWatches.removeValue(forKey: engine.identity)?.stop()
         }
         await engine.stopWatching()
     }
@@ -739,9 +745,10 @@ public actor KanbanHost {
             startsWatcher: !isClosed,
             folderWatcher: folderWatcher,
             publish: { [weak self] changed in await self?.publish(changed) },
-            reportRetirement: { [weak self] engine in await self?.retire(engine) }
+            reportRetirement: { [weak self] engine in await self?.retire(engine) },
+            tasks: tasks
         )
-        let load = Task { try await BoardEngine.load(request) }
+        let load = tasks.start(throwing: { try await BoardEngine.load(request) })
         engines[identity] = .loading(load)
         do {
             let engine = try await load.value
@@ -796,10 +803,7 @@ public actor KanbanHost {
             retiredEngines.removeGoneObjects()
             retiredEngines.append(Weak(object: engine))
         }
-        if let gitInitWatch = bareBoardWatches.removeValue(forKey: engine.identity) {
-            keepUntilEnded(gitInitWatch)
-            await gitInitWatch.stop()
-        }
+        await bareBoardWatches.removeValue(forKey: engine.identity)?.stop()
         await engine.retire()
     }
 
@@ -856,7 +860,7 @@ public actor KanbanHost {
         _ identity: FolderIdentity
     ) async throws(FolderWatchError) -> BoardWatch {
         let started = try await BoardWatcher.started(onBoardAt: root, in: folderWatcher)
-        return BoardWatch(of: started, heldWeaklyBy: self) { host, _ in
+        return BoardWatch(of: started, heldWeaklyBy: self, keepingTaskIn: tasks) { host, _ in
             await host.unloadableBoardDidChange(identity, at: root)
         }
     }
@@ -876,7 +880,6 @@ public actor KanbanHost {
             return
         }
         configuration.loadObserver?.unreadableBoardDidChange(at: root)
-        keepUntilEnded(board.watch)
         await board.watch.watcher.stop()
     }
 
@@ -1076,7 +1079,7 @@ public actor KanbanHost {
             return
         }
         let paths = places.map(\.canonicalPath)
-        let start = Task { await self.keepWatches(ofPlaces: places) }
+        let start = tasks.start { await self.keepWatches(ofPlaces: places) }
         for path in paths {
             placeWatchStarts[path] = start
         }
@@ -1137,7 +1140,7 @@ public actor KanbanHost {
         let started = try await StartedWatcher.started(watching: places, in: folderWatcher)
         return zip(started, places).map { watcher, place in
             let watched = WatchedPlace(watching: place)
-            return BoardWatch(of: watcher, heldWeaklyBy: self) { host, paths in
+            return BoardWatch(of: watcher, heldWeaklyBy: self, keepingTaskIn: tasks) { host, paths in
                 await host.placeDidChange(watched, in: paths)
             }
         }
@@ -1310,7 +1313,6 @@ public actor KanbanHost {
         }
         knownFolders[path] = nil
         configuration.scanObserver?.pathRefDidChange(change)
-        keepUntilEnded(known.watch)
         await known.watch.watcher.stop()
     }
 
@@ -1410,10 +1412,7 @@ public actor KanbanHost {
             return
         }
         await engine.changeKey(to: key)
-        if let gitInitWatch = bareBoardWatches.removeValue(forKey: identity) {
-            keepUntilEnded(gitInitWatch)
-            await gitInitWatch.stop()
-        }
+        await bareBoardWatches.removeValue(forKey: identity)?.stop()
         configuration.scanObserver?.bareBoardDidChange(change)
     }
 
@@ -1499,7 +1498,7 @@ public actor KanbanHost {
         sendingBatchesTo receive: @escaping @Sendable (KanbanHost, [URL]) async -> Void
     ) async throws(FolderWatchError) -> BoardWatch {
         let started = try await StartedWatcher(watching: folder, in: folderWatcher)
-        return BoardWatch(of: started, heldWeaklyBy: self, sendingBatchesTo: receive)
+        return BoardWatch(of: started, heldWeaklyBy: self, keepingTaskIn: tasks, sendingBatchesTo: receive)
     }
 
     /// Records with swift-log that a file watcher of the host cannot start.
@@ -1591,30 +1590,49 @@ public actor KanbanHost {
     /// change and no call starts board work after them. The close does not stop the ``folderWatcher``: the host package
     /// owns it, and other packages of the process share it.
     ///
-    /// At its start, the host is closed: a new session (``session(workingDirectory:actor:)``), and each new call, each
-    /// new subscription, and each hold of a board, fail with ``KanbanHostClosedError``. Then the close waits, in this
-    /// order:
+    /// At its start, the host is closed: a new session (``session(workingDirectory:actor:)``), each new call and each
+    /// new subscription of a session view, each new change stream of a folder (``boardChanges(inFolder:)``), and each
+    /// hold of a board (also a related board in a call), throw ``KanbanHostClosedError``. A step of the board watches
+    /// does nothing. Then the close waits, in this order:
     ///
-    /// 1. Until each call of a session view of the host that runs now has ended. Such a call ends as usual, or it fails
-    ///    with ``KanbanHostClosedError`` at its next hold of a board.
+    /// 1. Until each call of a session view of the host that runs now has ended. Such a call ends as usual, or it
+    ///    throws ``KanbanHostClosedError`` at its next hold of a board, and then it writes nothing.
     /// 2. Until the watch of each scan place, of each board that could not load, of each folder that a path ref named,
     ///    and of the folder of each current board outside git has stopped, and its task has ended.
-    /// 3. Until each queued and each running step of the watches of the boards has ended (``runWatchStep(of:)``).
-    /// 4. Until each engine, also each engine of a load that runs now and each retired engine, has closed: its watcher
-    ///    stopped, its subscriptions ended, and the task of each of its watches ended, also of each watch that it
-    ///    stopped before (``BoardEngine/close()``).
-    /// 5. Until the watcher of each change stream of a board folder (``boardChanges(inFolder:)``) has stopped, and its
-    ///    task has ended.
-    /// 6. Until the task of each watch that the host stopped before with no wait for its task has ended.
+    /// 3. Until each engine (also the engine of a load that runs now, and each retired engine) has closed: its watcher
+    ///    stopped, its subscriptions ended, and the embeddings of its search ended (``BoardEngine/close()``).
+    /// 4. Until the watcher of each change stream of a board folder has stopped.
+    /// 5. Until each task of the host and of its engines has ended (``tasks``): the task of each watch (also of each
+    ///    watch that a step stopped before), each step of the watches, each load, each start of the watches of the scan
+    ///    places, each change stream of a folder, and each relay of a subscription. The close waits again for each task
+    ///    that a task started during the wait, until no task runs.
     ///
-    /// After the close returns, no task of the host or of its engines runs: a folder event, a batch, a step, and a
-    /// change round do no board work, and the observers get no call. A read of a folder with no session
-    /// (``readBoard(inFolder:)``, ``boardStamp(ofFolder:)``, ``purgedFiles(inFolder:)``) still works: it holds no
-    /// watch and no engine, and it does its work in the call of its caller.
+    /// After the close returns, no task of the host or of its engines runs, and the observers get no call. A read of a
+    /// folder with no session (``readBoard(inFolder:)``, ``boardStamp(ofFolder:)``, ``purgedFiles(inFolder:)``) still
+    /// works: it holds no watch and no engine, and it does its work in the call of its caller.
     ///
-    /// A second close waits until the first close has ended. The boards stay in memory until the host is gone. A
-    /// closed host stays closed: make a new host to load the boards again.
+    /// A second close waits until the first close has ended. The boards stay in memory until the host is gone. A closed
+    /// host stays closed: make a new host to load the boards again.
+    ///
+    /// Do not await the close from inside work of the host: a call of a session view, a serial gate, a load, a step of
+    /// the watches, a batch, or a call of an observer. The close waits for that work, so it would never return. Such a
+    /// close stops the process at once with a precondition failure that tells this (``KanbanHostCloseError``).
     public func close() async {
+        do {
+            try await closeOrRefuse()
+        } catch {
+            preconditionFailure("\(error)")
+        }
+    }
+
+    /// Runs ``close()``, or refuses a close that comes from inside work of the host (``HostTasks/isHostWork``).
+    ///
+    /// - Throws: ``KanbanHostCloseError/insideHostWork`` when the caller runs inside work of the host. Then the close
+    ///   does nothing.
+    func closeOrRefuse() async throws(KanbanHostCloseError) {
+        guard !HostTasks.isHostWork else {
+            throw .insideHostWork
+        }
         if let closing {
             await closing.value
             return
@@ -1632,22 +1650,13 @@ public actor KanbanHost {
         configuration.loadObserver?.hostCloseDidStart()
         await waitForRunningCalls()
         await endHostWatches()
-        for step in watchControls.values.compactMap(\.lastStep) {
-            // The result of a step goes to the hold that queued it; the close only waits for its end.
-            _ = await step.value
-        }
         await closeEngines()
-        let feeds = folderFeeds.values
-        folderFeeds = [:]
-        for feed in feeds {
-            await feed.watcher.stop()
-            await feed.consumer.value
+        let feedWatchers = folderFeedWatchers.compactMap(\.object)
+        folderFeedWatchers = []
+        for watcher in feedWatchers {
+            await watcher.stop()
         }
-        let ending = endingWatches.values
-        endingWatches = [:]
-        for task in ending {
-            await task.value
-        }
+        await tasks.waitUntilEmpty()
     }
 
     /// Stops the watch of each scan place, of each board that could not load, of each folder that a path ref named,
@@ -1666,7 +1675,7 @@ public actor KanbanHost {
     }
 
     /// Closes each engine of the table, also the engine of each load that runs now, and each retired engine that is
-    /// still alive. After it, no step of the watches starts or stops a watch again.
+    /// still alive.
     private func closeEngines() async {
         for slot in engines.values {
             switch slot {
@@ -1684,53 +1693,6 @@ public actor KanbanHost {
         for key in watchControls.keys {
             watchControls[key]?.isWatching = false
         }
-    }
-
-    /// Keeps the task of a watch that the host stopped with no wait for its task, until the task ends. ``close()``
-    /// waits for it.
-    ///
-    /// - Parameter watch: The stopped watch.
-    private func keepUntilEnded(_ watch: BoardWatch) {
-        let number = nextTaskNumber()
-        endingWatches[number] = watch.consumer
-        forget(number, whenEnded: watch.consumer)
-    }
-
-    /// Keeps a change stream of a board folder until its task ends. ``close()`` stops its watcher and waits for it.
-    ///
-    /// - Parameter feed: The feed of the stream.
-    private func keepUntilEnded(_ feed: BoardFolderFeed) {
-        let number = nextTaskNumber()
-        folderFeeds[number] = feed
-        forget(number, whenEnded: feed.consumer)
-    }
-
-    /// Gives the next number of an entry of ``endingWatches`` or ``folderFeeds``.
-    ///
-    /// - Returns: The number.
-    private func nextTaskNumber() -> UInt64 {
-        lastTaskNumber += 1
-        return lastTaskNumber
-    }
-
-    /// Removes the entry of a number from ``endingWatches`` and ``folderFeeds`` when a task ends.
-    ///
-    /// - Parameters:
-    ///   - number: The number of the entry.
-    ///   - task: The task of the entry.
-    private func forget(_ number: UInt64, whenEnded task: Task<Void, Never>) {
-        Task { [weak self] in
-            await task.value
-            await self?.forgetEndedTask(number)
-        }
-    }
-
-    /// Removes the entry of a task that ended.
-    ///
-    /// - Parameter number: The number of the entry.
-    private func forgetEndedTask(_ number: UInt64) {
-        endingWatches[number] = nil
-        folderFeeds[number] = nil
     }
 }
 

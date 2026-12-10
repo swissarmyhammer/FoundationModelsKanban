@@ -21,7 +21,8 @@ struct ChangeFeedTests {
     ///
     /// - Returns: The old feed and the new feed.
     static func makeFeeds() -> (old: ChangeFeed, new: ChangeFeed) {
-        (ChangeFeed(), ChangeFeed())
+        let tasks = HostTasks()
+        return (ChangeFeed(keepingTasksIn: tasks), ChangeFeed(keepingTasksIn: tasks))
     }
 
     /// Adds a subscriber with no filter to a feed, for the new changes only.
@@ -128,7 +129,7 @@ struct ChangeFeedTests {
 
     @Test("A cursor many changes old resumes with each change after it, in order")
     func oldCursorResumesEachLaterChange() async throws {
-        let feed = ChangeFeed()
+        let feed = ChangeFeed(keepingTasksIn: HostTasks())
         let cursor = await feed.cursor
         let txns = (0..<Self.manyChanges).map { _ in NodeID(text: ULID().ulidString) }
         try await Self.appendBoardChanges(inTransactions: txns, to: feed)
@@ -147,7 +148,7 @@ struct ChangeFeedTests {
 
     @Test("A cursor of a log that restart replaced gives RESYNC_REQUIRED with the steps to read the board again")
     func cursorOfReplacedLogNeedsResync() async throws {
-        let feed = ChangeFeed()
+        let feed = ChangeFeed(keepingTasksIn: HostTasks())
         let cursor = await feed.cursor
         try await Self.appendBoardChange(inTransaction: NodeID(text: ULID().ulidString), to: feed)
         feed.restart()
@@ -164,7 +165,7 @@ struct ChangeFeedTests {
 
     @Test("A restart ends the stream of a live subscriber with RESYNC_REQUIRED and the reason of the restart")
     func restartEndsLiveSubscriber() async throws {
-        let feed = ChangeFeed()
+        let feed = ChangeFeed(keepingTasksIn: HostTasks())
         let stream = try await Self.subscribe(to: feed, ownedBy: Self.movedOwner)
         feed.restart()
         let error = await #expect(throws: GraphQLToolkitError.self) {

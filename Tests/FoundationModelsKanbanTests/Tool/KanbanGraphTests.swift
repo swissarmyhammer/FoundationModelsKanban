@@ -113,6 +113,8 @@ struct KanbanGraphTests {
     ///   - locator: Finds the related boards. The default looks only in the parent directory of the repo.
     ///   - observer: Gets a call when each call starts and ends, or `nil` for no calls.
     ///   - batchObserver: Gets a call when the file watcher applies a batch, or `nil` for no calls.
+    ///   - loadObserver: Gets a call at each load, each step of the watches, and the start of a close of the host, or
+    ///     `nil` for no calls.
     ///   - writer: The writer of the appends of each commit. The default writes the log files.
     ///   - extend: Adds test fields to the public schema. The default adds no field.
     ///   - folderWatcher: The folder watcher of the host of the engine. The default is the watcher that the hosts of
@@ -133,6 +135,7 @@ struct KanbanGraphTests {
         locatedBy locator: BoardLocator = .default,
         reportingTo observer: (any KanbanCallObserver)? = nil,
         observingBatchesWith batchObserver: (any LiveGraphObserver)? = nil,
+        observingLoadsWith loadObserver: (any BoardLoadObserver)? = nil,
         writingLogsWith writer: any EventLogWriter = FileEventLogWriter(),
         extendingSchemaWith extend: SchemaExtension? = nil,
         watchingWith folderWatcher: FolderWatcher = .testHosts,
@@ -149,6 +152,7 @@ struct KanbanGraphTests {
             locatedBy: locator,
             reportingTo: observer,
             observingBatchesWith: batchObserver,
+            observingLoadsWith: loadObserver,
             writingLogsWith: writer,
             extendingSchemaWith: extend,
             watchingWith: folderWatcher,

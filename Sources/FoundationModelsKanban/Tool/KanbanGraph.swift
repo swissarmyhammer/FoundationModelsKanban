@@ -96,10 +96,14 @@ public actor KanbanGraph: GraphQLEndpoint {
     /// go of its boards when its last operation ends.
     private var isClosed = false
 
-    /// `true` when a view that owns its host closed during one of its own operations. The close of the host waits for
-    /// each running call, so the view closes its host after its last running call (``runningOnBoard(postingPlansTo:_:)``),
+    /// `true` when a view that owns its host closed during one of its own calls. The close of the host waits for each
+    /// running call, so the view closes its host after its last running call (``runningOnBoard(postingPlansTo:_:)``),
     /// not inside that call.
     private var closesHostAfterCalls = false
+
+    /// The number of calls and subscription starts of the view that run now (``runningOnBoard(postingPlansTo:_:)``).
+    /// A change round is not a call: ``runningOperations`` counts both.
+    private var runningCalls = 0
 
     /// The hold of each engine that the view holds in the host (card ^r5v2k7m): the board of the working directory and
     /// each related board. The view releases each hold one time, so a release never lets go of a later hold.
@@ -164,6 +168,8 @@ public actor KanbanGraph: GraphQLEndpoint {
     ///   - embedder: The embedder of `searchTasks`, or `nil` for BM25 and trigram only.
     ///   - observer: Gets a call when each call starts and ends, or `nil` for no calls.
     ///   - batchObserver: Gets a call when a file watcher applies a batch, or `nil` for no calls.
+    ///   - loadObserver: Gets a call at each load, each step of the watches, and the start of a close of the host, or
+    ///     `nil` for no calls.
     ///   - logWriter: The writer of the appends of each commit. The default writes the log files.
     ///   - extend: Adds test fields to the public schema, for example a field that adds a warning. The default adds no
     ///     field.
@@ -184,6 +190,7 @@ public actor KanbanGraph: GraphQLEndpoint {
         embeddingWith embedder: (any PooledEmbedding)? = nil,
         reportingTo observer: (any KanbanCallObserver)? = nil,
         observingBatchesWith batchObserver: (any LiveGraphObserver)? = nil,
+        observingLoadsWith loadObserver: (any BoardLoadObserver)? = nil,
         writingLogsWith logWriter: any EventLogWriter = FileEventLogWriter(),
         extendingSchemaWith extend: SchemaExtension? = nil,
         watchingWith folderWatcher: FolderWatcher,
@@ -199,6 +206,7 @@ public actor KanbanGraph: GraphQLEndpoint {
             embedder: embedder,
             batchObserver: batchObserver,
             logWriter: logWriter,
+            loadObserver: loadObserver,
             fileVersions: fileVersions
         )
         try self.init(
@@ -520,8 +528,16 @@ public actor KanbanGraph: GraphQLEndpoint {
         guard ownsHost else {
             return
         }
-        guard runningOperations == 0 else {
+        guard runningCalls == 0 else {
             closesHostAfterCalls = true
+            return
+        }
+        guard !HostTasks.isHostWork else {
+            // The close comes from inside host work, for example a change round: the close of the host waits for
+            // that work, so it runs outside it, in a task that has no mark of host work.
+            Task.detached { [host] in
+                await host.close()
+            }
             return
         }
         await host.close()
@@ -780,9 +796,32 @@ public actor KanbanGraph: GraphQLEndpoint {
     ) async throws -> Value {
         try await host.callDidStart()
         operationDidStart(reopening: true)
-        let result: Result<Value, any Error>
+        runningCalls += 1
+        let result = await HostTasks.$isHostWork.withValue(true) {
+            await self.callResult(postingPlansTo: context, operation)
+        }
+        runningCalls -= 1
+        await operationDidFinish()
+        await host.callDidFinish()
+        if closesHostAfterCalls, runningCalls == 0 {
+            closesHostAfterCalls = false
+            await host.close()
+        }
+        return try result.get()
+    }
+
+    /// Runs the steps of a call of ``runningOnBoard(postingPlansTo:_:)`` as host work, and gives their result.
+    ///
+    /// - Parameters:
+    ///   - context: The context of the tool call that gets the plans, or `nil` for no post.
+    ///   - operation: The operation.
+    /// - Returns: The value of the operation, or its error.
+    private func callResult<Value: Sendable>(
+        postingPlansTo context: ToolContext?,
+        _ operation: @Sendable (Result<BoardEngine, any Error>, HeldGates) async throws -> CallResult<Value>
+    ) async -> Result<Value, any Error> {
         do {
-            result = .success(
+            return .success(
                 try await followingMovedBoards { board in
                     try await holdingGates(startingWith: board) { held in
                         try await self.publishingChanges(of: held, postingPlansTo: context) {
@@ -792,14 +831,8 @@ public actor KanbanGraph: GraphQLEndpoint {
                 }
             )
         } catch {
-            result = .failure(error)
+            return .failure(error)
         }
-        await operationDidFinish()
-        await host.callDidFinish()
-        if closesHostAfterCalls, runningOperations == 0 {
-            await host.close()
-        }
-        return try result.get()
     }
 
     /// Runs an operation while it holds the serial gate of each board that it can write, in the sort order of the
@@ -1615,13 +1648,14 @@ public actor KanbanGraph: GraphQLEndpoint {
     /// - Parameter copy: The copy of the related repo.
     /// - Returns: The board: the copy at the root directory of its engine, ``BoardResolution/current``, or
     ///   ``BoardResolution/unreadable(_:)`` when the board cannot load.
-    /// - Throws: The error of the load when the task is cancelled.
+    /// - Throws: The error of the load when the task is cancelled. ``KanbanHostClosedError`` when the host closed:
+    ///   then the call stops, and writes nothing.
     private func loadRelatedBoard(_ copy: BoardCopy) async throws -> BoardResolution {
         let held: HeldEngine
         do {
             held = try await host.relatedEngine(ofBoardAt: copy.directory, knownKey: copy.key)
         } catch {
-            guard !Task.isCancelled else {
+            guard !Task.isCancelled, !(error is KanbanHostClosedError) else {
                 throw error
             }
             let board = UnreadableBoard(

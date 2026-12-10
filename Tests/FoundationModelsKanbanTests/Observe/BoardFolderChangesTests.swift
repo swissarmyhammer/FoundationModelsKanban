@@ -540,7 +540,7 @@ struct BoardFolderChangesTests {
             watchingWith: FolderWatcher(events: QuietFolderEvents()),
             readingVersionsWith: source
         )
-        let feed = try #require(try await host.startBoardFolderFeed(inFolder: directory.url))
+        let feed = try await host.startBoardFolderFeed(inFolder: directory.url)
         try BoardWatcherTests.writeLaterTitle(to: task, mintingFrom: &ids, in: log)
         feed.watcher.compareEachFile()
         #expect(try await Self.waits(for: .tasksChanged([taskID]), in: feed.changes, at: log.directory))
@@ -563,7 +563,7 @@ struct BoardFolderChangesTests {
     @Test("A cancel of the loop that reads the stream stops the watcher")
     func cancelStopsWatcher() async throws {
         let host = HostFixture.makeHost(watchingWith: FolderWatcher(events: QuietFolderEvents()))
-        let feed = try #require(try await host.startBoardFolderFeed(inFolder: directory.url))
+        let feed = try await host.startBoardFolderFeed(inFolder: directory.url)
         let reading = Task {
             for await _ in feed.changes {}
         }
@@ -586,17 +586,15 @@ struct BoardFolderChangesTests {
         #expect(received.isEmpty)
     }
 
-    @Test("A closed host gives a stream that ends at once and starts no watcher")
+    @Test("A closed host refuses a stream of a folder with the closed error, and starts no watcher")
     func closedHostStartsNoWatcher() async throws {
         let events = QuietFolderEvents()
         let host = HostFixture.makeHost(watchingWith: FolderWatcher(events: events))
         await host.close()
-        let changes = try await host.boardChanges(inFolder: directory.url)
-        var received: [BoardFolderChange] = []
-        for await change in changes {
-            received.append(change)
+        let folder = directory.url
+        await #expect(throws: KanbanHostClosedError.self) {
+            try await host.boardChanges(inFolder: folder)
         }
-        #expect(received.isEmpty)
         #expect(events.startCount == 0)
     }
 }

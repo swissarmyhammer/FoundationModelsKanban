@@ -18,7 +18,7 @@ struct BoardWatchTests {
         let directory = try TemporaryDirectory()
         let owner = BatchOwner()
         let started = try await StartedWatcher(watching: directory.url, in: .testHosts)
-        let watch = BoardWatch(of: started, heldWeaklyBy: owner) { owner, paths in
+        let watch = BoardWatch(of: started, heldWeaklyBy: owner, keepingTaskIn: HostTasks()) { owner, paths in
             await owner.record(paths)
         }
         let file = directory.url.appendingPathComponent(Self.fileName)
@@ -35,7 +35,8 @@ struct BoardWatchTests {
         weak let released = owner
         let watch = BoardWatch(
             of: try await StartedWatcher(watching: directory.url, in: .testHosts),
-            heldWeaklyBy: try #require(owner)
+            heldWeaklyBy: try #require(owner),
+            keepingTaskIn: HostTasks()
         ) { owner, paths in
             await owner.record(paths)
         }

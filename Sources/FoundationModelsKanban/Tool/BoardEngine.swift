@@ -127,6 +127,10 @@ actor BoardEngine {
     /// The identity of the repo directory of the board: the key of the engine in the host.
     nonisolated let identity: FolderIdentity
 
+    /// The tasks of the host (``HostTasks``, card ^tz2k7k4): the task of each watch of the engine and the relay task of
+    /// each subscriber of its feed start there, so that a close of the host waits for them.
+    nonisolated let tasks: HostTasks
+
     /// The number that the host gave to the engine at its load (card ^r5v2k7m). The host gives each engine the next
     /// number, so two engines of one host never have the same number, also after a retired engine is gone. The host
     /// keys the holds and the steps of the file watches of the engine by it.
@@ -190,6 +194,7 @@ actor BoardEngine {
     ///   - number: The number that the host gives to the engine.
     ///   - root: The root directory of the repo of the board.
     ///   - session: The loaded session of the board.
+    ///   - tasks: The tasks of the host, where the task of each watch and each relay of the engine starts.
     ///   - batchObserver: Gets a call when the watcher applies a batch, or `nil` for no calls.
     ///   - fileVersions: The store of the iCloud conflict versions of the board files.
     ///   - publish: Sends the changes of a batch of the watcher to the session views.
@@ -199,15 +204,17 @@ actor BoardEngine {
         number: UInt64,
         root: URL,
         session: CommitSession,
+        keepingTasksIn tasks: HostTasks,
         observingBatchesWith batchObserver: (any LiveGraphObserver)?,
         readingVersionsWith fileVersions: any FileVersionSource,
         publishingTo publish: @escaping ChangePublisher,
         reportingRetirementTo reportRetirement: @escaping EngineRetirement
     ) async {
-        let feed = ChangeFeed()
+        let feed = ChangeFeed(keepingTasksIn: tasks)
         let cursor = await feed.cursor
         self.identity = identity
         self.number = number
+        self.tasks = tasks
         self.root = root
         canonicalRoot = root.canonicalPath
         self.session = session
@@ -279,6 +286,7 @@ actor BoardEngine {
             number: request.number,
             root: request.root,
             session: session,
+            keepingTasksIn: request.tasks,
             observingBatchesWith: request.configuration.batchObserver,
             readingVersionsWith: request.configuration.fileVersions,
             publishingTo: request.publish,
@@ -446,11 +454,11 @@ actor BoardEngine {
         return taken
     }
 
-    /// Stops the file watcher, ends each subscription of the board, and waits until the task of each watch of the
-    /// engine has ended: the watch that runs now, and each watch that the engine stopped before with no wait for its
-    /// task (``endingConsumers``, card ^tz2k7k4). After the call returns, no task of a watch of the engine runs, so no
-    /// batch reaches the engine. The board and its search stay in memory. A second call only waits for the tasks again.
-    /// A retired engine closes too: its subscriptions end.
+    /// Stops the file watcher, ends each subscription of the board, and waits until the task of the watch that runs now
+    /// and the embeddings of the search of the board have ended (card ^tz2k7k4). The task of each watch that the engine
+    /// stopped before with no wait is in the tasks of the host (``HostTasks``), and the close of the host waits for it.
+    /// After the call returns, a batch that still reaches the engine applies nothing. The board and its search stay in
+    /// memory. A second call only waits again. A retired engine closes too: its subscriptions end.
     ///
     /// The caller must hold no serial gate of the engine: a task of a watch can wait for the gate to give its batch.
     func close() async {
@@ -458,39 +466,7 @@ actor BoardEngine {
         let watch = activeWatch
         watchState = .closed
         await watch?.end()
-        for consumer in endingConsumers.values {
-            await consumer.value
-        }
-        endingConsumers = [:]
-    }
-
-    /// The task of each watch that the engine stopped with no wait for its task (``BoardWatch/stop()``), by a number,
-    /// until the task ends (card ^tz2k7k4). Such a task can still give the batch that it has; the engine then applies
-    /// nothing, but ``close()`` waits for the task, so that no task of a watch runs after the close.
-    private var endingConsumers: [Int: Task<Void, Never>] = [:]
-
-    /// The number of the last task in ``endingConsumers``. Each task gets the next number.
-    private var lastEndingNumber = 0
-
-    /// Keeps the task of a watch that the engine stopped with no wait for its task, until the task ends.
-    ///
-    /// - Parameter watch: The stopped watch.
-    private func keepUntilEnded(_ watch: BoardWatch) {
-        lastEndingNumber += 1
-        let number = lastEndingNumber
-        let consumer = watch.consumer
-        endingConsumers[number] = consumer
-        Task { [weak self] in
-            await consumer.value
-            await self?.forgetEnded(number)
-        }
-    }
-
-    /// Forgets the task of a stopped watch that ended.
-    ///
-    /// - Parameter number: The number of the task in ``endingConsumers``.
-    private func forgetEnded(_ number: Int) {
-        endingConsumers[number] = nil
+        await session.source.search.waitForEmbeddings()
     }
 
     /// Stops the file watcher, because no session view holds the board (card ^r5v2k7m). The board stays in memory,
@@ -508,7 +484,6 @@ actor BoardEngine {
             return
         }
         watchState = .paused
-        keepUntilEnded(watch)
         await watch.stop()
     }
 
@@ -542,7 +517,12 @@ actor BoardEngine {
             await started.watcher.stop()
             return
         }
-        let watch = BoardWatch(of: started, heldWeaklyBy: self, sendingBatchesTo: Self.batchDidArrive)
+        let watch = BoardWatch(
+            of: started,
+            heldWeaklyBy: self,
+            keepingTaskIn: tasks,
+            sendingBatchesTo: Self.batchDidArrive
+        )
         watchState = .watching(watch)
         await receive([watch.directory])
     }
@@ -565,10 +545,7 @@ actor BoardEngine {
         }
         let watch = activeWatch
         watchState = .retired
-        if let watch {
-            keepUntilEnded(watch)
-            await watch.stop()
-        }
+        await watch?.stop()
     }
 
     // MARK: - File watcher
@@ -581,7 +558,9 @@ actor BoardEngine {
         guard case .unwatched = watchState else {
             return
         }
-        watchState = .watching(BoardWatch(of: started, heldWeaklyBy: self, sendingBatchesTo: Self.batchDidArrive))
+        watchState = .watching(
+            BoardWatch(of: started, heldWeaklyBy: self, keepingTaskIn: tasks, sendingBatchesTo: Self.batchDidArrive)
+        )
     }
 
     /// Gives one batch of the watcher of an engine to ``receive(_:)``. It is the receiver of each watch of an engine,
@@ -604,7 +583,9 @@ actor BoardEngine {
     /// with swift-log. The live graph then does not change, and the commit check still finds the change.
     ///
     /// A stopped engine (closed, retired, or with no watcher after ``stopWatching()``) does nothing with the batch: no
-    /// conflict check, no gate, and no apply (card ^tz2k7k4).
+    /// conflict check, no apply, and no publish (card ^tz2k7k4). The engine checks the stop at the start, after the
+    /// first conflict check, inside the gate before the apply, and before the second conflict check, so a stop that
+    /// comes during a batch ends the batch at its next step.
     ///
     /// Before the apply, the engine merges the iCloud conflict versions of the changed files of the batch
     /// (``resolveConflicts(in:scanningBoardDirectory:)``). A batch that holds the board directory checks each file of
@@ -628,6 +609,9 @@ actor BoardEngine {
         if scansBoard && checked {
             checkedEachFileForConflicts = true
         }
+        guard !isStopped else {
+            return
+        }
         let applied: [URL]
         do {
             applied = try await gate.run {
@@ -640,7 +624,7 @@ actor BoardEngine {
             )
             return
         }
-        if holdsBoard && !scansBoard && !applied.isEmpty {
+        if holdsBoard && !scansBoard && !applied.isEmpty, !isStopped {
             await resolveConflicts(in: applied, scanningBoardDirectory: false)
         }
     }
@@ -678,6 +662,9 @@ actor BoardEngine {
     ///   read.
     @discardableResult
     private func applyPublishing(_ paths: [URL]) async throws -> [URL] {
+        guard !isStopped else {
+            return []
+        }
         let applied: [URL]
         do {
             applied = try await apply(paths)
@@ -769,7 +756,6 @@ actor BoardEngine {
     /// - Returns: `true` when the engine keeps the watch, or `false` when the engine is stopped.
     func adopt(_ moved: BoardWatch) async -> Bool {
         guard !isStopped else {
-            keepUntilEnded(moved)
             await moved.stop()
             return false
         }
@@ -806,9 +792,9 @@ actor BoardEngine {
         let moved = BoardWatch(
             of: try await StartedWatcher(watching: boardDirectory, in: watch.watcher.folderWatcher),
             heldWeaklyBy: self,
+            keepingTaskIn: tasks,
             sendingBatchesTo: Self.batchDidArrive
         )
-        keepUntilEnded(watch)
         await watch.watcher.stop()
         return moved
     }
@@ -847,6 +833,9 @@ struct EngineLoad: Sendable {
 
     /// Tells the host that the engine retired because its folder moved away from its root path.
     let reportRetirement: EngineRetirement
+
+    /// The tasks of the host, where the load, the task of each watch, and each relay of the engine start.
+    let tasks: HostTasks
 
     /// Gives the key of the board: the known key, the key that git gives (with the first commit of a repo with no
     /// commit, divergence.md §16 M8), or the board ID of a board outside git (divergence.md M9).
@@ -1050,16 +1039,22 @@ extension BoardWatch {
     /// that comes in two batches changes nothing the second time.
     ///
     /// - Parameters:
+    /// The task starts in the tasks of the host (``HostTasks``), so a close of the host waits for it, also after a
+    /// stop of the watch that did not wait for it (``stop()``).
+    ///
+    /// - Parameters:
     ///   - started: The started watcher and its directory.
     ///   - owner: The owner of the watch.
+    ///   - tasks: The tasks of the host, where the task of the watch starts.
     ///   - receive: Gets the owner and the changed paths of each batch.
     init<Owner: AnyObject & Sendable>(
         of started: StartedWatcher,
         heldWeaklyBy owner: Owner,
+        keepingTaskIn tasks: HostTasks,
         sendingBatchesTo receive: @escaping @Sendable (Owner, [URL]) async -> Void
     ) {
         let batches = started.watcher.batches
-        let consumer = Task { [weak owner] in
+        let consumer = tasks.start { [weak owner] in
             for await batch in batches {
                 guard let owner else {
                     continue

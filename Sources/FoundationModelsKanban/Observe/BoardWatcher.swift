@@ -111,7 +111,8 @@ actor BoardWatcher {
     }
 
     /// Stops the watcher and ends ``batches``. After the call returns, the FSEvents stream of the host does not watch
-    /// the directory for this watcher any more. A second call does nothing.
+    /// the directory for this watcher any more, and the task that forwards the batches has ended. A second call does
+    /// nothing.
     func stop() async {
         guard isRunning else {
             return
@@ -119,6 +120,7 @@ actor BoardWatcher {
         isRunning = false
         await watched.stop()
         forwarding.cancel()
+        await forwarding.value
         continuation.finish()
     }
 
