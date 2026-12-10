@@ -105,15 +105,21 @@ public actor KanbanGraph: GraphQLEndpoint {
     /// The number of releases of the view that run now (``startRelease()``).
     private var runningReleases = 0
 
-    /// Ends the waits of the ``close()`` calls that wait now, or `nil` when no close waits. The view ends it when no
-    /// release is pending any more (``isReleasePending``).
-    private var releaseSignal: ViewReleaseSignal?
+    /// What a ``close()`` that waits now waits for.
+    private enum CloseWait {
+        /// Each release of the view that runs, and the release that comes after the last operation of the view: while a
+        /// release runs, and while the view is closed and an operation of the view runs. The wait of a close from
+        /// outside work of the host.
+        case everyRelease
 
-    /// `true` while a release of the view runs, and while the view is closed and an operation of the view runs, so
-    /// that a release comes after the last operation.
-    private var isReleasePending: Bool {
-        runningReleases > 0 || (isClosed && runningOperations > 0)
+        /// Only each release of the view that runs. The wait of a close from inside work of the host: an operation of
+        /// the view can need what that work holds, and a release needs no such thing.
+        case runningReleases
     }
+
+    /// Ends the waits of the ``close()`` calls that wait now, by what they wait for. It has no signal for a wait that
+    /// no close waits for. The view ends a signal when nothing of its wait is pending any more (``isPending(_:)``).
+    private var closeSignals: [CloseWait: ViewReleaseSignal] = [:]
 
     /// `true` when a view that owns its host closed during one of its own calls. The close of the host waits for each
     /// running call, so the view closes its host after its last running call (``runningOnBoard(postingPlansTo:_:)``),
@@ -537,7 +543,8 @@ public actor KanbanGraph: GraphQLEndpoint {
     /// and the watches that the release stops have stopped. A watch that a different session still uses goes on. When
     /// the host stops a watch of a scan place while a different caller starts it, the new watcher stops at the end of
     /// that start, and the close does not wait for it. After the start of ``KanbanHost/close()``, the release stops no
-    /// watch: the close of the host stops each watch, and its return tells that they stopped.
+    /// watch: the close of the host stops each watch, and when that close returns with no cancel of its caller, they
+    /// stopped.
     ///
     /// The wait of the close also ends in these two cases:
     ///
@@ -548,9 +555,12 @@ public actor KanbanGraph: GraphQLEndpoint {
     ///   or it comes when the last operation of the view ends.
     ///
     /// A close from inside work of the host (a call, a change round, an observer, or a `Task` that such work started;
-    /// ``HostTasks/isInsideWork``) does not wait for the operations of the view: such an operation can be the work that
-    /// calls the close, or can wait for it, so the wait would never end. The close returns, and the last operation lets
-    /// go of the boards. When no operation of the view runs, such a close waits for its release as each other close.
+    /// ``HostTasks/isInsideWork``) never waits for an operation of the view, also not for one that starts while the
+    /// close waits: such an operation can be the work that calls the close, or can need what that work holds, for
+    /// example the serial gate of a board, so the wait would never end. Such a close waits only for the releases of the
+    /// view that run, because a release waits for no operation and no serial gate. Thus when no operation of the view
+    /// runs, it returns after its release. When an operation runs and no release runs, it returns at once, and the last
+    /// operation lets go of the boards.
     ///
     /// After the view let go of its boards, a later call or subscription finds its board again, and the view holds its
     /// boards and is in the host until its next close.
@@ -594,25 +604,38 @@ public actor KanbanGraph: GraphQLEndpoint {
         await host.close()
     }
 
-    /// Waits until no release of the view is pending (``isReleasePending``), or until the waiting task is cancelled.
-    /// From inside work of the host, the method does not wait while an operation of the view runs (``close()``).
+    /// Waits for the releases of the view, as far as the caller can wait for them (``CloseWait``), or until the
+    /// waiting task is cancelled. It returns at once when nothing of that wait is pending.
     private func waitForRelease() async {
-        guard isReleasePending, runningOperations == 0 || !host.tasks.isInsideWork else {
+        let wait: CloseWait = host.tasks.isInsideWork ? .runningReleases : .everyRelease
+        guard isPending(wait) else {
             return
         }
-        let signal = releaseSignal ?? ViewReleaseSignal()
-        releaseSignal = signal
+        let signal = closeSignals[wait] ?? ViewReleaseSignal()
+        closeSignals[wait] = signal
         observer?.closeWillWait()
         await signal.wait()
     }
 
-    /// Ends the wait of each close when no release is pending any more.
-    private func endCloseWaitsIfReleased() {
-        guard !isReleasePending else {
-            return
+    /// Tells whether something of a wait of a close is pending.
+    ///
+    /// - Parameter wait: The wait.
+    /// - Returns: `true` while the close must wait.
+    private func isPending(_ wait: CloseWait) -> Bool {
+        switch wait {
+        case .everyRelease:
+            runningReleases > 0 || (isClosed && runningOperations > 0)
+        case .runningReleases:
+            runningReleases > 0
         }
-        releaseSignal?.end()
-        releaseSignal = nil
+    }
+
+    /// Ends each wait of a close that has nothing pending any more.
+    private func endCloseWaitsIfReleased() {
+        for (wait, signal) in closeSignals where !isPending(wait) {
+            signal.end()
+            closeSignals[wait] = nil
+        }
     }
 
     /// Lets go of the boards of a view that goes away with no ``close()`` (card ^xgnsy06): the subscriptions of the
@@ -953,6 +976,7 @@ public actor KanbanGraph: GraphQLEndpoint {
     ) async throws -> Value {
         try await host.callDidStart()
         operationDidStart(reopening: true)
+        observer?.callWillTakeGate()
         runningCalls += 1
         let result = await host.tasks.runAsWork {
             await self.callResult(postingPlansTo: context, operation)
@@ -2035,11 +2059,16 @@ actor LastRunWarnings {
 
 // MARK: - Serial gate
 
-/// Gets a call when each call of a ``KanbanGraph`` starts and ends, inside the serial gate, when a change round of the
-/// view starts, and when a close of the view waits.
+/// Gets a call when each call of a ``KanbanGraph`` starts and ends, inside the serial gate, when a call starts before
+/// it takes that gate, when a change round of the view starts, and when a close of the view waits.
 ///
-/// A test uses it to record the order of the calls, to hold a call or a change round, and to know that a close waits.
+/// A test uses it to record the order of the calls, to hold a call or a change round, and to know that a call runs or
+/// that a close waits.
 protocol KanbanCallObserver: Sendable {
+    /// Tells that a call or a subscription start of the view started. It counts as an operation of the view now, and
+    /// it did not take a serial gate yet.
+    func callWillTakeGate()
+
     /// Tells that a call started. The call waits until this method returns.
     func callDidStart() async
 
@@ -2055,6 +2084,9 @@ protocol KanbanCallObserver: Sendable {
 }
 
 extension KanbanCallObserver {
+    /// Does nothing. An observer that follows only the calls inside the gate does not follow their starts before it.
+    func callWillTakeGate() {}
+
     /// Does nothing. An observer that follows only the calls does not hold a change round.
     func changeRoundDidStart() async {}
 

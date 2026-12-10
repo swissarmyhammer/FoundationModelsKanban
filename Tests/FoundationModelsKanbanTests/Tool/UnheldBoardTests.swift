@@ -528,14 +528,14 @@ struct UnheldBoardTests {
     func closeDuringCallWaitsForCall() async throws {
         let (host, counts) = try await Self.closeDuringCall()
         #expect(counts.duringCall == 1)
-        await host.close()
+        try await HostTasksTests.requireClose(of: host)
     }
 
     @Test("The view that closes during its own call stops the watcher of its board when the call ends")
     func closeDuringCallStopsAtEnd() async throws {
         let (host, counts) = try await Self.closeDuringCall()
         #expect(counts.afterCall == 0)
-        await host.close()
+        try await HostTasksTests.requireClose(of: host)
     }
 
     /// Runs a call of a view, closes the view while the call is held at its start inside the serial gate, waits until
@@ -547,7 +547,7 @@ struct UnheldBoardTests {
     static func closeDuringCall() async throws -> (KanbanHost, (duringCall: Int, afterCall: Int)) {
         let directory = try TemporaryDirectory()
         let host = HostFixture.makeHost()
-        let probe = CallStartGate()
+        let probe = ViewCloseProbe(holdingCalls: true)
         let view = try await makeProbedView(at: directory.url, on: host, reportingTo: probe)
         defer { probe.start.release() }
         let calling = Task { try await CrossRepoFixture.addTask(with: "", on: view) }
@@ -556,8 +556,8 @@ struct UnheldBoardTests {
         await probe.closeWait.waitForArrival()
         let duringCall = await host.runningWatcherCount
         probe.start.release()
-        _ = try await calling.value
-        await closing.value
+        _ = try await HostTasksTests.requireValue(of: calling)
+        try await HostTasksTests.requireEnd(of: closing)
         let afterCall = await host.runningWatcherCount
         withExtendedLifetime(directory) {}
         return (host, (duringCall, afterCall))
@@ -663,34 +663,6 @@ final class WatchStepGate: BoardLoadObserver {
         gate.recordArrival()
         // A cancel of the task of the step ends the hold.
         try? await gate.waitUntilReleased()
-    }
-}
-
-// MARK: - Call start gate
-
-/// Holds each call of a view at its start, inside the serial gate, until the test releases ``start``. Thus a test can
-/// close the view while its call runs.
-final class CallStartGate: KanbanCallObserver {
-    /// The gate of each call start. The release is permanent, so each later call goes on at once.
-    let start = TestGate(named: "the start of a call")
-
-    /// Records each close of the view that waits. No close waits at it.
-    let closeWait = TestGate(named: "a close of the view that waits")
-
-    /// Records the arrival of a call at ``start``, and waits until the test releases it, at most the time limit of the
-    /// gate.
-    func callDidStart() async {
-        start.recordArrival()
-        // A cancel of the task of the call ends the hold.
-        try? await start.waitUntilReleased()
-    }
-
-    /// Does nothing: the gate holds only the starts.
-    func callDidFinish() {}
-
-    /// Records the wait of a close.
-    func closeWillWait() {
-        closeWait.recordArrival()
     }
 }
 

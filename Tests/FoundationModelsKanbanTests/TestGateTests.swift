@@ -9,6 +9,9 @@ struct TestGateTests {
     /// them, so the limit only decides how long those tests run; a short limit keeps them fast.
     static let shortLimit = Duration.milliseconds(50)
 
+    /// The number of arrivals of the tests of a wait for a second arrival.
+    static let twoArrivals = 2
+
     /// The name of the gates of the tests of the limit, which the issue of the limit names.
     static let limitedGateName = "the gate of the limit test"
 
@@ -69,6 +72,27 @@ struct TestGateTests {
         await gate.waitForArrival()
         await gate.waitForArrival()
         #expect(gate.arrivalCount == 1)
+    }
+
+    @Test("A wait for two arrivals does not end at the first arrival")
+    func waitForSecondArrivalNeedsTwo() async {
+        let gate = TestGate(named: Self.limitedGateName, limit: Self.shortLimit)
+        gate.recordArrival()
+        await withKnownIssue {
+            await gate.waitForArrival(count: Self.twoArrivals)
+        } matching: { issue in
+            issue.comments.contains { comment in comment.rawValue.contains(Self.limitedGateName) }
+        }
+    }
+
+    @Test("A wait for two arrivals ends at the second arrival")
+    func waitForSecondArrivalEnds() async {
+        let gate = TestGate()
+        let waiting = Task { await gate.waitForArrival(count: Self.twoArrivals) }
+        gate.recordArrival()
+        gate.recordArrival()
+        await waiting.value
+        #expect(gate.arrivalCount == Self.twoArrivals)
     }
 
     @Test("A task that waits for the release goes on after the release")

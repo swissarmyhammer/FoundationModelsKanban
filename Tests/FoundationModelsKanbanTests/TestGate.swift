@@ -5,10 +5,10 @@ import Testing
 /// A gate of a test: a call that the test holds records its arrival at the gate, and then waits until the test
 /// releases the gate.
 ///
-/// The test waits for the arrival with ``waitForArrival()``, so it knows that the held call is at the gate. Then it
-/// does its checks, and lets the call go with ``release()``. The release is permanent: each later wait at the gate
-/// returns at once. A second release does nothing more, so a test can release the gate in a `defer` and also release
-/// it earlier in its body.
+/// The test waits for the arrival with ``waitForArrival(count:)``, so it knows that the held call is at the gate.
+/// Then it does its checks, and lets the call go with ``release()``. The release is permanent: each later wait at the
+/// gate returns at once. A second release does nothing more, so a test can release the gate in a `defer` and also
+/// release it earlier in its body.
 ///
 /// A held async call waits with ``waitUntilReleased()``, and a cancel of its task ends that wait. A held synchronous
 /// call, for example a fake FSEvents call on a thread of its own, waits with ``blockUntilReleased()``. That wait blocks
@@ -31,10 +31,19 @@ final class TestGate: Sendable {
         var lastWaitNumber = 0
 
         /// The tasks that wait for an arrival, by the number of their wait.
-        var arrivalWaiters: [Int: CheckedContinuation<Void, Never>] = [:]
+        var arrivalWaiters: [Int: ArrivalWaiter] = [:]
 
         /// The tasks that wait for the release, by the number of their wait.
         var releaseWaiters: [Int: CheckedContinuation<Void, any Error>] = [:]
+    }
+
+    /// A task that waits for an arrival.
+    private struct ArrivalWaiter {
+        /// The number of arrivals that ends the wait.
+        let count: Int
+
+        /// The task.
+        let continuation: CheckedContinuation<Void, Never>
     }
 
     /// The name of the gate in the issue of a wait that reached the time limit.
@@ -77,25 +86,30 @@ final class TestGate: Sendable {
         state.withLock { state in state.isReleased }
     }
 
-    /// Records that a held call arrived at the gate, and lets each wait for an arrival go.
+    /// Records that a held call arrived at the gate, and lets each wait go that has its number of arrivals now.
     func recordArrival() {
         let waiters = state.withLock { state in
             state.arrivalCount += 1
-            defer { state.arrivalWaiters = [:] }
-            return Array(state.arrivalWaiters.values)
+            let reached = state.arrivalWaiters.filter { _, waiter in waiter.count <= state.arrivalCount }
+            for number in reached.keys {
+                state.arrivalWaiters[number] = nil
+            }
+            return reached.values.map(\.continuation)
         }
         for waiter in waiters {
             waiter.resume()
         }
     }
 
-    /// Waits until a call arrived at the gate. When a call arrived before, the wait returns at once, so the test can
-    /// wait more than one time. A cancel of the task ends the wait. When no call arrives before the time limit, the
-    /// wait records an issue that names the gate, and returns.
-    func waitForArrival() async {
+    /// Waits until a number of calls arrived at the gate. When they arrived before, the wait returns at once, so the
+    /// test can wait more than one time. A cancel of the task ends the wait. When they do not arrive before the time
+    /// limit, the wait records an issue that names the gate, and returns.
+    ///
+    /// - Parameter count: The number of arrivals. The default is the first arrival.
+    func waitForArrival(count: Int = 1) async {
         let reachedLimit = await withTaskGroup(of: Bool.self) { group in
             group.addTask {
-                await self.arrival()
+                await self.arrival(count: count)
                 return false
             }
             group.addTask {
@@ -106,7 +120,7 @@ final class TestGate: Sendable {
             return await group.next() ?? false
         }
         if reachedLimit, !Task.isCancelled {
-            Issue.record("No call arrived at \(name) in \(limit)")
+            Issue.record("Arrival number \(count) did not come at \(name) in \(limit)")
         }
     }
 
@@ -192,16 +206,18 @@ final class TestGate: Sendable {
         }
     }
 
-    /// Waits with no limit until a call arrived at the gate, or until the task is cancelled.
-    private func arrival() async {
+    /// Waits with no limit until a number of calls arrived at the gate, or until the task is cancelled.
+    ///
+    /// - Parameter count: The number of arrivals.
+    private func arrival(count: Int) async {
         let number = nextWaitNumber()
         await withTaskCancellationHandler {
             await withCheckedContinuation { (waiter: CheckedContinuation<Void, Never>) in
                 let resumesNow = state.withLock { state in
-                    guard state.arrivalCount == 0, !Task.isCancelled else {
+                    guard state.arrivalCount < count, !Task.isCancelled else {
                         return true
                     }
-                    state.arrivalWaiters[number] = waiter
+                    state.arrivalWaiters[number] = ArrivalWaiter(count: count, continuation: waiter)
                     return false
                 }
                 if resumesNow {
@@ -209,7 +225,7 @@ final class TestGate: Sendable {
                 }
             }
         } onCancel: {
-            state.withLock { state in state.arrivalWaiters.removeValue(forKey: number) }?.resume()
+            state.withLock { state in state.arrivalWaiters.removeValue(forKey: number) }?.continuation.resume()
         }
     }
 

@@ -172,11 +172,11 @@ struct HostTasksTests {
     ///
     /// - Parameter task: The task.
     /// - Returns: `true` when the task ended before the limit.
-    static func ends<Value: Sendable>(_ task: Task<Value, Never>) async -> Bool {
+    static func ends<Value: Sendable, Failure: Error>(_ task: Task<Value, Failure>) async -> Bool {
         await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
             let first = Mutex<CheckedContinuation<Bool, Never>?>(continuation)
             Task {
-                _ = await task.value
+                _ = await task.result
                 first.withLock { first in first.take() }?.resume(returning: true)
             }
             Task {
@@ -184,6 +184,41 @@ struct HostTasksTests {
                 first.withLock { first in first.take() }?.resume(returning: false)
             }
         }
+    }
+
+    /// Requires that a task ends before the time limit of ``ends(_:)``, so that a task that never ends makes the test
+    /// fail, not hang.
+    ///
+    /// - Parameter task: The task.
+    /// - Throws: An error when the task did not end before the limit.
+    static func requireEnd<Value: Sendable, Failure: Error>(of task: Task<Value, Failure>) async throws {
+        try #require(await ends(task))
+    }
+
+    /// Gives the value of a task that ends before the time limit of ``ends(_:)``.
+    ///
+    /// - Parameter task: The task.
+    /// - Returns: The value of the task.
+    /// - Throws: The error of the task, or an error when the task did not end before the limit.
+    static func requireValue<Value: Sendable, Failure: Error>(of task: Task<Value, Failure>) async throws -> Value {
+        try await requireEnd(of: task)
+        return try await task.value
+    }
+
+    /// Closes a session view, and requires that the close ends before the time limit of ``ends(_:)``.
+    ///
+    /// - Parameter view: The view.
+    /// - Throws: An error when the close did not end before the limit.
+    static func requireClose(of view: KanbanGraph) async throws {
+        try await requireEnd(of: Task { await view.close() })
+    }
+
+    /// Closes a host, and requires that the close ends before the time limit of ``ends(_:)``.
+    ///
+    /// - Parameter host: The host.
+    /// - Throws: An error when the close did not end before the limit.
+    static func requireClose(of host: KanbanHost) async throws {
+        try await requireEnd(of: Task { await host.close() })
     }
 }
 

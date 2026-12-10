@@ -10,10 +10,15 @@ import Testing
 /// boards and their watches stopped. The wait also ends at a cancel of the caller, and when a call keeps the view open.
 /// A close from inside work of the host does not wait for the operations of the view.
 ///
-/// Each test holds an operation of the view, or a stop of the watches, at a gate with a time limit
-/// (``TestGate/limit``). Each host watches with a folder watcher of its own, so its watched folders are only its own.
+/// A test that holds an operation of the view, or a stop of the watches, holds it at a gate with a time limit
+/// (``TestGate/limit``). Each wait for a close, or for a call that can wait for a close, has the time limit of
+/// ``HostTasksTests/ends(_:)``. Each host watches with a folder watcher of its own, so its watched folders are only its
+/// own.
 @Suite("KanbanGraph: the close of a session view waits for its release", .watcherBudget)
 struct ViewCloseWaitTests {
+    /// The number of waits of a close in the test with two closes of one view: one wait of each close.
+    static let waitsOfBothCloses = 2
+
     @Test("A close during a change round returns only after the watches of the board of the view stopped")
     func closeDuringRoundReturnsAfterWatchesStop() async throws {
         let held = try await HeldRound.make()
@@ -21,8 +26,8 @@ struct ViewCloseWaitTests {
         let closing = held.closeRecordingWatches()
         await held.probe.closeWait.waitForArrival()
         held.probe.rounds.round.release()
-        #expect(await closing.value.isEmpty)
-        await held.host.close()
+        #expect(try await HostTasksTests.requireValue(of: closing).isEmpty)
+        try await HostTasksTests.requireClose(of: held.host)
     }
 
     @Test("A cancel of the caller ends a close that waits for a change round")
@@ -34,7 +39,7 @@ struct ViewCloseWaitTests {
         closing.cancel()
         #expect(await HostTasksTests.ends(closing))
         held.probe.rounds.round.release()
-        await held.host.close()
+        try await HostTasksTests.requireClose(of: held.host)
     }
 
     @Test("After a cancel ended a close, the view still lets go of its board when its change round ends")
@@ -47,8 +52,8 @@ struct ViewCloseWaitTests {
         try #require(await HostTasksTests.ends(closing))
         held.probe.rounds.round.release()
         // A second close waits for the release that the first close asked for.
-        #expect(await held.closeRecordingWatches().value.isEmpty)
-        await held.host.close()
+        #expect(try await HostTasksTests.requireValue(of: held.closeRecordingWatches()).isEmpty)
+        try await HostTasksTests.requireClose(of: held.host)
     }
 
     @Test("A call that starts while a close waits keeps the view open, and the close returns")
@@ -62,9 +67,9 @@ struct ViewCloseWaitTests {
         // The call waits for the gate of the board, which the held round has. The close returns before that.
         #expect(await HostTasksTests.ends(closing))
         held.probe.rounds.round.release()
-        _ = try await calling.value
+        _ = try await HostTasksTests.requireValue(of: calling)
         #expect(!held.host.watchedFolders.isEmpty)
-        await held.host.close()
+        try await HostTasksTests.requireClose(of: held.host)
     }
 
     @Test("A second close that comes while the first close stops the watches returns only after they stopped")
@@ -82,9 +87,9 @@ struct ViewCloseWaitTests {
         let second = Self.close(view, of: host, reportingTo: probe)
         await probe.closeWait.waitForArrival()
         steps.stop.release()
-        #expect(await second.value.isEmpty)
-        await first.value
-        await host.close()
+        #expect(try await HostTasksTests.requireValue(of: second).isEmpty)
+        try await HostTasksTests.requireEnd(of: first)
+        try await HostTasksTests.requireClose(of: host)
         withExtendedLifetime(directory) {}
     }
 
@@ -96,12 +101,10 @@ struct ViewCloseWaitTests {
         let probe = InsideViewCloseProbe()
         let view = try await UnheldBoardTests.makeProbedView(at: directory.url, on: host, reportingTo: probe)
         probe.closeInNextCall(view)
-        let calling = Task {
-            _ = try? await KanbanGraphTests.execute(KanbanHostTests.countQuery, on: view)
-        }
-        try #require(await HostTasksTests.ends(calling))
+        let calling = Task { try await KanbanGraphTests.execute(KanbanHostTests.countQuery, on: view) }
+        #expect(try await HostTasksTests.requireValue(of: calling) == KanbanHostTests.countResponse(of: 1))
         #expect(host.watchedFolders.isEmpty)
-        await host.close()
+        try await HostTasksTests.requireClose(of: host)
         withExtendedLifetime(directory) {}
     }
 
@@ -115,9 +118,50 @@ struct ViewCloseWaitTests {
         // A close inside the round that waits for the round never returns. Then the second close would never return.
         try #require(probe.closeReturned.arrivalCount == 1)
         // A second close waits for the release that the close inside the round asked for.
-        await board.view.close()
+        try await HostTasksTests.requireClose(of: board.view)
         #expect(board.host.watchedFolders.isEmpty)
-        await board.host.close()
+        try await HostTasksTests.requireClose(of: board.host)
+    }
+
+    @Test("A close from inside a call that holds a gate does not wait for a later call that needs that gate")
+    func closeInsideCallDoesNotWaitForLaterCall() async throws {
+        let repos = try await CrossRepoFixture.SideBySide.make()
+        let steps = WatchStepGate()
+        let host = HostFixture.makeGitHost(observingLoadsWith: steps, watchingWith: UnheldBoardTests.quietWatcher())
+        let lib = try await host.session(workingDirectory: repos.lib, actor: UnheldBoardTests.actor)
+        let target = try await CrossRepoFixture.addTask(with: "", on: lib)
+        try await HostTasksTests.requireClose(of: lib)
+        // The closed view holds the boards of app and lib. The other view holds only the board of app. Thus the release
+        // of the closed view stops only the watches of lib, and the test holds the release at that stop.
+        let probe = ViewCloseProbe()
+        let view = try await UnheldBoardTests.makeProbedView(at: repos.app, on: host, reportingTo: probe)
+        _ = try await CrossRepoFixture.addTask(dependingOn: target, on: view)
+        let inside = InsideViewCloseProbe()
+        let other = try await UnheldBoardTests.makeProbedView(at: repos.app, on: host, reportingTo: inside)
+        steps.arm(holding: steps.stop)
+        defer { steps.stop.release() }
+
+        // First event: a call of the other view holds the gate of the board of app, and closes the view.
+        inside.closeInNextCall(view)
+        let holding = Task { try await KanbanGraphTests.execute(KanbanHostTests.countQuery, on: other) }
+        // A cancel ends a close that waits with no end, so that a failed test leaves no deadlock.
+        defer { holding.cancel() }
+        await steps.stop.waitForArrival()
+        // Second event: before the release ends, a call of the view starts. It needs the gate of the board of app.
+        let earlierCalls = probe.startedCalls.arrivalCount
+        let queued = Task { try await KanbanGraphTests.execute(KanbanHostTests.countQuery, on: view) }
+        await probe.startedCalls.waitForArrival(count: earlierCalls + 1)
+        // Third event: before the release ends, a second close closes the view again.
+        let second = Task { await view.close() }
+        await probe.closeWait.waitForArrival(count: Self.waitsOfBothCloses)
+        steps.stop.release()
+
+        await inside.closeReturned.waitForArrival()
+        try #require(inside.closeReturned.arrivalCount == 1)
+        _ = try await HostTasksTests.requireValue(of: holding)
+        _ = try await HostTasksTests.requireValue(of: queued)
+        try await HostTasksTests.requireEnd(of: second)
+        try await HostTasksTests.requireClose(of: host)
     }
 
     /// Closes a view in a new task. The task records an arrival at the gate of the wait of the close after the close
@@ -228,19 +272,45 @@ private struct HeldRound {
 
 // MARK: - Probes
 
-/// Holds each change round of a view after ``HeldRoundProbe/arm()`` of ``rounds``, and records each close of the view
-/// that waits.
+/// The observer of the tests of a close: it records each close of the view that waits and each call of the view that
+/// starts. It holds each change round after the ``HeldRoundProbe/arm()`` of ``rounds``. A probe that holds calls also
+/// holds each call at its start, inside the serial gate, until the test releases ``start``.
 final class ViewCloseProbe: KanbanCallObserver {
     /// Holds the change rounds.
     let rounds = HeldRoundProbe()
 
+    /// The gate of each call start. The release is permanent, so each later call goes on at once.
+    let start = TestGate(named: "the start of a call")
+
+    /// Records each call and each subscription start of the view, before it takes the serial gate. No call waits at
+    /// it.
+    let startedCalls = TestGate(named: "a call of the view that starts")
+
     /// Records each close of the view that waits. No close waits at it.
     let closeWait = TestGate(named: "a close of the view that waits")
 
-    /// Does nothing: the probe holds no call.
-    func callDidStart() async {}
+    /// Makes a probe.
+    ///
+    /// - Parameter holdsCalls: `true` to hold each call at its start until the test releases ``start``.
+    init(holdingCalls holdsCalls: Bool = false) {
+        if !holdsCalls {
+            start.release()
+        }
+    }
 
-    /// Does nothing: the probe holds no call.
+    /// Records the start of a call.
+    func callWillTakeGate() {
+        startedCalls.recordArrival()
+    }
+
+    /// Records the arrival of a call at ``start``, and waits until the release of that gate, at most its time limit.
+    func callDidStart() async {
+        start.recordArrival()
+        // A cancel of the task of the call ends the hold.
+        try? await start.waitUntilReleased()
+    }
+
+    /// Does nothing: the probe follows only the starts.
     func callDidFinish() {}
 
     /// Holds the round with ``rounds``.
@@ -265,8 +335,8 @@ final class InsideViewCloseProbe: KanbanCallObserver {
         var inRound: KanbanGraph?
     }
 
-    /// Records the return of the close inside a change round.
-    let closeReturned = TestGate(named: "the return of the close inside a change round")
+    /// Records the return of each close inside a call or a change round.
+    let closeReturned = TestGate(named: "the return of a close inside work of the host")
 
     /// The targets, behind a lock, because the calls run on different threads.
     private let targets = Mutex(Targets())
@@ -285,10 +355,9 @@ final class InsideViewCloseProbe: KanbanCallObserver {
         targets.withLock { targets in targets.inRound = view }
     }
 
-    /// Closes the view of ``closeInNextCall(_:)`` from inside the call.
+    /// Closes the view of ``closeInNextCall(_:)`` from inside the call, and records the return.
     func callDidStart() async {
-        let view = targets.withLock { targets in targets.inCall.take() }
-        await view?.close()
+        await close(targets.withLock { targets in targets.inCall.take() })
     }
 
     /// Does nothing: the probe follows only the starts.
@@ -296,7 +365,14 @@ final class InsideViewCloseProbe: KanbanCallObserver {
 
     /// Closes the view of ``closeInNextRound(_:)`` from inside the round, and records the return.
     func changeRoundDidStart() async {
-        guard let view = targets.withLock({ targets in targets.inRound.take() }) else {
+        await close(targets.withLock { targets in targets.inRound.take() })
+    }
+
+    /// Closes a view, and records the return.
+    ///
+    /// - Parameter view: The view, or `nil` to do nothing.
+    private func close(_ view: KanbanGraph?) async {
+        guard let view else {
             return
         }
         await view.close()

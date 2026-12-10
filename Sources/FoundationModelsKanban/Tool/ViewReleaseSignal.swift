@@ -1,8 +1,10 @@
 import Synchronization
 
-/// The signal that ends each wait of the ``KanbanGraph/close()`` calls of a session view (card ^jcjfgrf). The view
-/// ends it when no release of the view is pending any more: the release ran to its end, or a call kept the view open
-/// and no release comes. A cancel of a waiting task ends the wait of that task only.
+/// The signal that ends the waits of the ``KanbanGraph/close()`` calls of a session view that wait for the same thing
+/// (card ^jcjfgrf). A view has one signal for the closes from outside work of the host: it ends the signal when no
+/// release of the view runs and none comes, because each release ran to its end, or a call kept the view open. It has a
+/// second signal for the closes from inside work of the host: it ends that signal when no release of the view runs. A
+/// cancel of a waiting task ends the wait of that task only.
 final class ViewReleaseSignal: Sendable {
     /// The state of the signal.
     private enum State {

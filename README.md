@@ -121,15 +121,20 @@ only. When a session ends, call `await graph.close()`. It ends the
 subscriptions of the session at once. The session lets go of its boards when no
 work of it runs (a call, a subscription start, or the log of a change): at
 once, or when the last such work ends. `close()` returns only after that, and
-after the watches that no other session needs have stopped. It returns earlier
-in three cases. A new call or subscription of the session that starts before the
-session let go keeps the session open. A cancel of the task that calls
-`close()` ends its wait only: the session still lets go. A close from inside
-work of the same host (for example from a call) does not wait for the work of
-the session, because it would wait for itself: the session lets go when that
-work ends. A view that you drop with no close ends its subscriptions too, and
-lets go of its boards a moment later, but `close()` is the clean end: you know
-when it happens. When no session uses a folder any more, the host stops its watch and keeps what it
+after the watches that no other session needs have stopped, with two
+exceptions. When the host stops the watch of a folder around a board while a
+different caller starts it, the new watcher stops at the end of that start, and
+`close()` does not wait for it. After the start of `host.close()`, a session
+that lets go stops no watch: the close of the host stops each watch.
+`close()` also returns earlier in three cases. A new call or subscription of
+the session that starts before the session let go keeps the session open. A
+cancel of the task that calls `close()` ends its wait only: the session still
+lets go. A close from inside work of the same host (for example from a call)
+never waits for the work of the session, because that work can need what the
+caller holds: the session lets go when that work ends. A view that you drop with
+no close ends its subscriptions too, and lets go of its boards a moment later,
+but `close()` is the clean end: you know when it happens. When no session uses a
+folder any more, the host stops its watch and keeps what it
 knows of it: the boards, the scan of the folders around a board, and what git
 told about a folder that a path ref named. The next session that uses the
 folder starts its watch again first, and then checks the files that changed
