@@ -123,8 +123,17 @@ comments:
     - evidence: c417c748 test(search): keep one search path in TaskSearchTests (^rvhax8p). Not pushed.
     - next: review
   timestamp: 2026-12-10T23:28:06.424117+00:00
-position_column: doing
-position_ordinal: '80'
+- actor: claude-code
+  id: 01m9h4kd6vhhn0zn69cqx63k8z
+  text: |-
+    ### review — clean
+    - evidence: `review sha 29c8d5e4..641b2dcd`: 0 findings, 0 failed review tasks. The engine reviewed 1 file, `Tests/FoundationModelsKanbanTests/Search/TaskSearchTests.swift`. It did not review the 2 files in `.kanban/`, because `.reviewignore` excludes them.
+    - All earlier review items are checked.
+    - No build ran on this Mac. The test evidence is the last test record: 2177 tests in 194 suites passed, with 3 known issues.
+    - next: none. The card is in `done`.
+  timestamp: 2026-12-10T23:28:47.323017+00:00
+position_column: done
+position_ordinal: ffff8b80
 title: TaskSearchPage uses the shared Extras search page type
 ---
 Follow-up of ^f3ph34a. Extras main f5d5f82 (2026-12-08): `GraphQLPage.searchObjectType(of:itemType:noun:)` and `searchTypeDefinition(itemType:noun:)` take an optional `noun` that names the page type apart from the item type: `searchObjectType(of: TaskHit.self, itemType: "TaskHit", noun: "Task")` gives `TaskSearchPage` with `items: [TaskHit!]!`. Pin Extras f5d5f82 or later, move TaskSearchPage to it (keep rows, total, unknownKeys as the shared type gives them; no copy of Extras code), extend the test listPageTypesAreTheSharedPageType to cover it, update README ("searchTasks is the exception" goes), record the golden if texts change, and give KanbanViewKit and TestudoApp the exact SDL lines.
