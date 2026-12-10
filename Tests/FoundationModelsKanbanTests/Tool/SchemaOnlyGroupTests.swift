@@ -7,12 +7,15 @@ import Testing
 /// is the same group as the ``KanbanGraph/catalogGroup`` of a view, with an endpoint that needs no board.
 @Suite("Schema-only group: the group kanban with no board")
 struct SchemaOnlyGroupTests {
-    @Test("The schema-only group is the catalog group of a view: schema text, each mark, the fields, feeds, and hints")
+    @Test("The schema-only group is the catalog group of a view, and its endpoint has the hints of the view's endpoint")
     func schemaOnlyGroupIsCatalogGroup() async throws {
         let directory = try TemporaryDirectory()
         let graph = try KanbanGraphTests.makeGraph(at: directory.url)
         let problems = await GraphQLSchemaOnlyGroupCheck.problems(
-            schemaOnly: try KanbanGraph.schemaOnlyGroup(), live: graph.catalogGroup)
+            schemaOnly: try KanbanGraph.schemaOnlyGroup(),
+            live: graph.catalogGroup,
+            liveEndpointNameHints: KanbanGraph.endpointNameHints
+        )
         await graph.close()
         #expect(problems.isEmpty, "\(problems)")
     }

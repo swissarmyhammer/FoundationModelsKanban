@@ -126,8 +126,9 @@ extension KanbanGraph {
     ///
     /// The group has the same schema text (``schemaSDL``), field marks (``derivedFieldMarks()``), fields, feeds, and
     /// name hints (``groupNameHints``) as ``catalogGroup``. Its endpoint is a `SchemaOnlyGraphQLEndpoint` of Extras: it
-    /// gives the schema, the version (``schemaVersion``), the marks, and the hints with no session, and refuses each
-    /// call with `STORE_NOT_BOUND`. The host binds the endpoint of a session at the call
+    /// gives the schema, the version (``schemaVersion``), the marks, and the hints of the endpoint of a view
+    /// (``endpointNameHints``, none) with no session, and refuses each call with
+    /// `STORE_NOT_BOUND`. The host binds the endpoint of a session at the call
     /// (`GraphQLCatalogGroup.with(endpoint:)`). The call loads no board, starts no watch and no task, and reads no
     /// file.
     ///
@@ -142,7 +143,7 @@ extension KanbanGraph {
             scope: endpointScope,
             schema: sdl,
             fieldMarks: marks,
-            nameHints: groupNameHints
+            nameHints: endpointNameHints
         )
         return group(marks: marks, sdl: sdl) { _ in endpoint }
     }

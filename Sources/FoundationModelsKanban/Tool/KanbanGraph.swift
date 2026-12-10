@@ -270,10 +270,14 @@ public actor KanbanGraph: GraphQLEndpoint {
     public nonisolated let scope = endpointScope
 
     /// The name hints of the correction of a wrong name of a direct call of the endpoint (`GraphQLEndpoint.nameHints`):
+    /// ``endpointNameHints``.
+    public nonisolated let nameHints: [String: String] = endpointNameHints
+
+    /// The name hints of each endpoint `kanban`, of a view and of the schema-only group (``schemaOnlyGroup()``):
     /// none. The hints of the group are ``groupNameHints``: a key on `Mutation` there names a field of the group, for
     /// example `complete`, and the endpoint names the same field `completeTask`, so the endpoint would need a map of
     /// its own (divergence.md §49).
-    public nonisolated let nameHints: [String: String] = [:]
+    public static let endpointNameHints: [String: String] = [:]
 
     /// The public schema of the view in the GraphQL schema definition language (SDL).
     public nonisolated var schema: String {
