@@ -257,10 +257,14 @@ public actor KanbanGraph: GraphQLEndpoint {
     /// The name of the endpoint: ``endpointName``.
     public nonisolated let name = endpointName
 
-    /// The version of the schema of the endpoint (EXTRAS-9 rule 1). A change that removes or renames a field, or
-    /// makes a field stricter, increases it. Version 2 gives each mutation the form `verbNoun(input: VerbNounInput!)`
-    /// (EXTRAS-9 rule 7): one required argument `input`, whose type has the name of the mutation.
-    public nonisolated let version = "2"
+    /// The version of the schema of the endpoint: ``schemaVersion``.
+    public nonisolated let version = schemaVersion
+
+    /// The version of the schema of an endpoint `kanban` (EXTRAS-9 rule 1). A change that removes or renames a field,
+    /// or makes a field stricter, increases it. Version 2 gives each mutation the form
+    /// `verbNoun(input: VerbNounInput!)` (EXTRAS-9 rule 7): one required argument `input`, whose type has the name of
+    /// the mutation. The view and the schema-only group (``schemaOnlyGroup()``) give it.
+    static let schemaVersion = "2"
 
     /// The scope of the endpoint: ``endpointScope``.
     public nonisolated let scope = endpointScope

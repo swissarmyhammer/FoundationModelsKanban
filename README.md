@@ -337,6 +337,15 @@ change:
   builds the table one time, when it is made, from the declared operations;
   the table does not change after that. The gate denies a mutation with no
   mark (`UNMARKED_MUTATION`), so each mutation of the endpoint has one.
+- A host that composes its schema one time at start, before a session exists,
+  takes `KanbanGraph.schemaOnlyGroup()`: the same group (the schema text, the
+  field marks, the fields, the feeds, and the name hints) with no board. It
+  loads no board, starts no watch and no task, and reads no file. Its endpoint
+  (`SchemaOnlyGraphQLEndpoint` of Extras) refuses each call with
+  `STORE_NOT_BOUND`, so the host binds the engine of a session at the call
+  (`GraphQLCatalogGroup.with(endpoint:)`). `KanbanGraph.derivedFieldMarks()`
+  and `KanbanGraph.group(marks:sdl:endpoint:)` are public too. See
+  divergence.md §54.
 
 ### 4. Code mode
 

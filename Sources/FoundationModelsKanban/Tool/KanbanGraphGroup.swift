@@ -98,7 +98,7 @@ extension KanbanGraph {
     /// gives each field to the rule checks with those facts.
     ///
     /// - Returns: The table of marks.
-    static func derivedFieldMarks() -> GraphQLFieldMarks {
+    public static func derivedFieldMarks() -> GraphQLFieldMarks {
         // The derivation reads only the fields, the feeds, and the noun of the group: never its SDL and never its
         // endpoint. The init of the graph calls this function before the graph exists, so this group has no endpoint
         // to give and no SDL (the SDL of the graph is a print of its schema, which the derivation does not need).
@@ -121,6 +121,32 @@ extension KanbanGraph {
         Self.group(marks: fieldMarks, sdl: schema) { [self] _ in self }
     }
 
+    /// The group of an endpoint `kanban` with no board: the schema-only form of ``catalogGroup``
+    /// (`/tmp/sah-shared/schema-only-group.md`, step 5; card ^wnn4v6n, divergence.md §54).
+    ///
+    /// The group has the same schema text (``schemaSDL``), field marks (``derivedFieldMarks()``), fields, feeds, and
+    /// name hints (``groupNameHints``) as ``catalogGroup``. Its endpoint is a `SchemaOnlyGraphQLEndpoint` of Extras: it
+    /// gives the schema, the version (``schemaVersion``), the marks, and the hints with no session, and refuses each
+    /// call with `STORE_NOT_BOUND`. The host binds the endpoint of a session at the call
+    /// (`GraphQLCatalogGroup.with(endpoint:)`). The call loads no board, starts no watch and no task, and reads no
+    /// file.
+    ///
+    /// - Returns: The group.
+    /// - Throws: An error from Graphiti when a type of the public schema is not valid.
+    public static func schemaOnlyGroup() throws -> GraphQLCatalogGroup {
+        let sdl = try PublicSchema().sdl
+        let marks = derivedFieldMarks()
+        let endpoint = SchemaOnlyGraphQLEndpoint(
+            name: endpointName,
+            version: schemaVersion,
+            scope: endpointScope,
+            schema: sdl,
+            fieldMarks: marks,
+            nameHints: groupNameHints
+        )
+        return group(marks: marks, sdl: sdl) { _ in endpoint }
+    }
+
     /// Makes the group of an endpoint `kanban`.
     ///
     /// The standard fields come from the noun table of the task and the columns: `list`, `show`, `search`, `cursor`,
@@ -138,7 +164,7 @@ extension KanbanGraph {
     ///   - sdl: The SDL of the endpoint.
     ///   - endpoint: Gives the endpoint of the group.
     /// - Returns: The group.
-    static func group(
+    public static func group(
         marks: GraphQLFieldMarks,
         sdl: String,
         endpoint: @escaping @Sendable (String?) -> any GraphQLEndpoint
