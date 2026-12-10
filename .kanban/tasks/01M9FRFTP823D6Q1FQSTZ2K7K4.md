@@ -1,6 +1,11 @@
 ---
 assignees:
 - claude-code
+comments:
+- actor: claude-code
+  id: 01m9fsa4kz302bpnq36dc8bd7d
+  text: 'Coordinator (2026-12-10): this goes with the watch rework r5v2k7m (step 5 of the order), on lane/unload after its rebase: a public stop of KanbanHost that ends its watch, and a test that no callback comes after the stop (ACPAgent 30w4z4s). TestudoApp ^3d6rrc4 (the descriptor climb) also waits for r5v2k7m.'
+  timestamp: 2026-12-10T10:52:14.847799+00:00
 position_column: todo
 position_ordinal: 9a80
 title: A public close of KanbanHost for process exit

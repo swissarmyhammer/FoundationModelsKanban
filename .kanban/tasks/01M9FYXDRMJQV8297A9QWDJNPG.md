@@ -1,0 +1,28 @@
+---
+assignees:
+- claude-code
+comments:
+- actor: claude-code
+  id: 01m9fyympwavqnsfnz4hz9cykg
+  text: |-
+    ### cause — confirmed by FolderWatch (folderwatch-5a, the new owner) and agentviewkit-0b, by reading
+    - A rebuild on a stop starts the new stream at `sinceNow`, not at the old stream's last event id. The router then drops each later group of the old stream. So an event as a PATH can be lost.
+    - The cover by design: when the new stream proves each still-watched folder with its marker, each receiver gets ONE batch with `compareReason: .live`, which holds the watched folder.
+    - Kanban's PRODUCT handles this: BoardWatch (BoardEngine.swift:876) gives each batch to the receiver, and a batch with a compareReason makes the receiver compare each file of the directory. So the app misses no change. A test that waits for one exact file path can wait past its limit, also because the `.live` batch comes only after the marker proof (slower under load).
+    - FolderWatch fix in work: card "A stream rebuild starts at the old stream's last event id" (replays the gap). Pin it when it lands.
+    - Kanban: unit tests that prove logic after a file event move to a fake events seam; a test that must use real FSEvents waits for the EFFECT (the board read), not one path.
+    - Not verified by FolderWatch yet: that every still-watched folder gets a new marker on a remove-rebuild. If not, it is a FolderWatch bug.
+  timestamp: 2026-12-10T12:30:49.564281+00:00
+position_column: todo
+position_ordinal: 9d80
+title: Unit tests lose real FSEvents events on the shared test watcher (3 timeouts in 3 lanes)
+---
+Three unit tests timed out at the 60 s file-event limit in three different lanes on 2026-12-10, each in code the lane did not change:
+- UnreadableRelatedBoardTests.changeOfFilesLoadsAgain (lane/strictpins, local, load high)
+- ScanCacheTests.newRepoFolderIsFound (lane/gate, local, load average 42)
+- BoardWatcherTests.mergedLinesUpdateTaskAndHistory (lane/unload, remote m3u1)
+Each passes alone. All wait for a REAL FSEvents event through the shared test watcher `FolderWatcher.testHosts`.
+
+Possible cause (not proven): FolderWatch 72392472 rebuilds the stream of the still-watched folders on a stop when stale paths ≥ live paths; an event between the old stream's end and the new stream's start may be lost. If so, that is a PRODUCT fault too (in the app, a board can miss a change while another folder's watch stops). Asked FolderWatch (agentviewkit-0b) whether a rebuild can lose events (FSEvents sinceWhen / event id should cover the gap).
+
+Do: (1) get FolderWatch's answer; if it can lose events, it is a FolderWatch card, and Kanban pins the fix. (2) Kanban unit tests: each test that proves Kanban logic after a file event uses a fake events service (a seam) that delivers the event; real FSEvents only in IntegrationTests. List each unit test that waits for a real event, and move them.

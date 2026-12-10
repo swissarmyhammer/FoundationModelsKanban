@@ -81,6 +81,23 @@ comments:
     - (2) startWatching checks the state again after the start; a close or retire during it stops the new watcher (tests with HeldStartFolderEvents holding the stream start). (5) loadedCopies(withKey:) retires an engine not at its root (test with a new repo at the old path). (6) controls, holds, and steps are keyed by BoardEngine.number, which the host gives at each load and never repeats. (8) replaced test: old repo has an extra task (absent), count 2, engineCount 1. (1) CloseProbe replaced by CallStartGate (no Optional): the test closes the view while the call waits at its start. (9) divergence ruling bullet names the change round and "before the first read"; README tells it for related boards too.
     - next: /review
   timestamp: 2026-12-09T20:44:20.069698+00:00
+- actor: claude-code
+  id: 01m9fygnjvefd92eaqmdd8zsfp
+  text: |-
+    ### state — in work, not stuck (2026-12-10)
+    - Since 17332c38: rebased on main 9847ed15 (2f3b92d6), and the public host close for process exit added (3c2a5124, card ^tz2k7k4, ACPAgent 30w4z4s).
+    - The full remote run of 3c2a5124 HUNG on m3u1 (pid 65077, ended by pid; dumps in /tmp/sah-shared/samples/kanban-m3u1-65077-*): UnheldBoardTests.retireDuringStartLeavesNoWatcher waits with no end in holdDuringHeldStart's gate. The lane fixes it (each gate wait gets a second end so a missed arrival FAILS; the real cause by reading). Its full remote run is going now.
+    - Next: the third review of the whole lane, then the merge. The merge order is the coordinator's: lane/strictpins and lane/gate first, then this lane.
+  timestamp: 2026-12-10T12:23:11.707843+00:00
+- actor: claude-code
+  id: 01m9fywrd2a2z1qqqmk1fhjc3c
+  text: |-
+    ### implement — stuck
+    - lane/unload on main 9847ed15, pushed: 2f3b92d6 (unload/stop watching, Sonnet trailer), 3c2a5124 (public KanbanHost.close, ^tz2k7k4), e4a610c0 (test fix of the hang), 859ebec5 (two tests that called a view after its host closed).
+    - Full run REMOTE of 2f3b92d6 alone: "✔ Test run with 2093 tests in 184 suites passed after 106.969 seconds."
+    - Hang (m3u1 pid 65077, 40 min) — cause: at FolderWatch 72392472 a stop does not wait for the actor; the empty stream ends later on the actor queue. The restart of the watcher in holdDuringHeldStart came before that end, so FolderWatch watched the folder on the kept stream and started no new stream: the held start never arrived, and TestGate.waitForArrival (polls via EventLogTests.waitUntil, no end) never returned. Product correct. Fix: HeldStartFolderEvents records each stream end at a gate; the tests wait for it before they arm the held start (also the refused-start test). New AsyncGate (no poll): each arrival wait ends after FolderEventWait.timeLimit with GateArrivalMissed naming the gate; held stream start blocks at the FolderWatch TestGate entry; no EventLogTests.waitUntil in the suite. UnheldBoardTests+HostCloseTests locally: 27/27 passed.
+    - Last full run REMOTE (859ebec5): "✘ Test run with 2097 tests in 185 suites failed after 104.507 seconds with 1 issue." — BoardWatcherTests.mergedLinesUpdateTaskAndHistory (not changed by this lane): the given file event of its task file brought no batch in 60 s. The suite alone locally: 14/14 passed. Not proven; possible cause: a given event during a stream change of the shared test watcher (FolderWatcher.testHosts) is dropped (FolderWatch 72392472 starts a new stream at stops when stale paths >= live paths). Not repeated (no repeat runs to find a flaky test). Needs a decision: a card for the shared-watcher event loss, or one more full run.
+  timestamp: 2026-12-10T12:29:47.810670+00:00
 position_column: review
 position_ordinal: '80'
 title: A board keeps its data and stops its watches when its last session view closes
