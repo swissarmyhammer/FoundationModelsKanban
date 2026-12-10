@@ -27,7 +27,8 @@ import GraphQL
 ///
 /// The view is the `kanban` ``GraphQLEndpoint`` of its folder (KANBAN-5, EXTRAS-9): ``KanbanOperationTool`` gives it
 /// in ``KanbanOperationTool/graphQLEndpoints``, so a host and the model use the same engine and the same serial gate.
-/// Each call reaches each board, with a ``GraphQLViewer`` or with no viewer.
+/// Each call reaches each board, with a ``GraphQLViewer`` or with no viewer. Each door runs the gate of Extras first
+/// (divergence.md §51): a mutation of a call with no viewer and no bound ``ToolContext`` gets `UNKNOWN_CALLER`.
 public actor KanbanGraph: GraphQLEndpoint {
     /// The working directory of the session. The board is in the `.kanban/` directory of the top folder of its
     /// worktree, or outside git in the nearest folder up that has a `.kanban/` (divergence.md §16, M9).
@@ -51,6 +52,11 @@ public actor KanbanGraph: GraphQLEndpoint {
 
     /// The public schema that each call runs against.
     private let publicSchema: PublicSchema
+
+    /// The schema that the gate of the direct door checks each document against (divergence.md §51). The init builds
+    /// it one time from ``publicSchema``, which does not change after the init, so the gate builds no schema for a
+    /// call.
+    private let gateSchema: GraphQLGateSchema
 
     /// The operation marks of the root fields of the endpoint (divergence.md §45), from
     /// ``derivedFieldMarks()``.
@@ -117,6 +123,7 @@ public actor KanbanGraph: GraphQLEndpoint {
         self.locator = locator
         self.observer = observer
         publicSchema = try PublicSchema(extendedWith: extend)
+        gateSchema = GraphQLGateSchema(schema: publicSchema.schema.schema)
         fieldMarks = deriveMarks()
     }
 
@@ -199,7 +206,7 @@ public actor KanbanGraph: GraphQLEndpoint {
     }
 
     /// Gives the write actor of a call: the person of the viewer, else the session actor of the view (divergence.md
-    /// §26). A model tool call and the direct caller have no viewer, so they write as the session actor.
+    /// §26). A model run has no viewer, so it writes as the session actor.
     ///
     /// - Parameter viewer: The client that makes the call, or `nil`.
     /// - Returns: The write actor, or the error of a person whose id gives no actor ref
@@ -259,6 +266,10 @@ public actor KanbanGraph: GraphQLEndpoint {
     /// it in `errors`. When a log of the board changed before each commit attempt, the response has the one error
     /// `BOARD_BUSY` and the warnings of the last run in `extensions.warnings`, and the call wrote nothing.
     ///
+    /// The call has no viewer. So it is a known caller only in a bound ``ToolContext`` (a model run): the gate gives a
+    /// mutation with no bound context `UNKNOWN_CALLER`, and the call applies nothing (divergence.md §51). A person
+    /// or a client calls ``execute(query:variables:operationName:viewer:)`` with its viewer.
+    ///
     /// - Parameters:
     ///   - query: The GraphQL document.
     ///   - variables: The values of the variables of the document.
@@ -281,6 +292,9 @@ public actor KanbanGraph: GraphQLEndpoint {
     /// the task of the tool call. So a call with no viewer reads the bound ``ToolContext``, and posts the agent plan of
     /// each board whose tasks the call changed to that context (plan.md §7.3). A call with a viewer is the call of a
     /// client, not of a model, and posts nothing. With no bound context, the call does no plan work.
+    ///
+    /// A call with no viewer and no bound context has no known caller: the gate gives each mutation of it
+    /// `UNKNOWN_CALLER`, and the call applies nothing (divergence.md §51).
     ///
     /// - Parameters:
     ///   - query: The GraphQL document.
@@ -325,6 +339,11 @@ public actor KanbanGraph: GraphQLEndpoint {
         viewer: GraphQLViewer?,
         postingPlansTo context: ToolContext?
     ) async throws -> String {
+        if let refusal = try await gateRefusal(
+            of: query, variables: variables, operationName: operationName, viewer: viewer)
+        {
+            return refusal
+        }
         let actor = writeActor(of: viewer)
         return try await runningOnBoard(postingPlansTo: context) { board, held in
             try await self.respond(
@@ -345,7 +364,8 @@ public actor KanbanGraph: GraphQLEndpoint {
     /// process at once, also a commit of a different session, and a change of a log file when the file watcher of its
     /// board applies it. Each response reads the board as the engine read it through the gate. A document that does
     /// not parse or validate, and a subscription that cannot start, give a stream with one response with the errors,
-    /// and the stream then ends. ``close()`` ends the stream.
+    /// and the stream then ends. ``close()`` ends the stream. The gate of the door runs first (divergence.md §51): a
+    /// document that it denies gives a stream with the one response of the gate, and no subscription starts.
     ///
     /// The subscriber reads the change log of its board inside the gate, so the stream gets each change that the log
     /// takes after the start, and with `after` first each change of the log after that cursor (KANBAN-7). A
@@ -385,6 +405,11 @@ public actor KanbanGraph: GraphQLEndpoint {
         operationName: String?,
         viewer: GraphQLViewer?
     ) async throws -> AsyncThrowingStream<String, Error> {
+        if let refusal = try await gateRefusal(
+            of: query, variables: variables, operationName: operationName, viewer: viewer)
+        {
+            return .single(refusal)
+        }
         let actor = writeActor(of: viewer)
         await host.register(self)
         return try await runningOnBoard(postingPlansTo: nil) { board, held in
@@ -397,6 +422,47 @@ public actor KanbanGraph: GraphQLEndpoint {
                 actingAs: actor
             )
         }
+    }
+
+    /// Gives the response of the gate for a document that the gate denies at the direct door, or `nil` when the
+    /// document can run (divergence.md §51).
+    ///
+    /// The door runs `GraphQLGate.check` of Extras before it loads a board and before any resolver runs, as the
+    /// package doors of FoundationModelsMultitool and the `graphql` tool of Extras do: with `refusesUnknownCaller:
+    /// true`, the viewer of the call, the field marks of the endpoint (``fieldMarks``), the schema of
+    /// ``gateSchema``, and no field check, because the checks of a host stay in the gate of the host. A call in a
+    /// run whose session has a parent session is a child run.
+    ///
+    /// A caller is known when the call has a viewer (a person or a client) or runs in a bound ``ToolContext`` (a
+    /// model run, at the root or in a child session). A mutation of a call with neither gets `UNKNOWN_CALLER`. Each
+    /// denial is final, whatever its code: the door gives the response of the gate, and the document never goes to
+    /// the engine.
+    ///
+    /// - Parameters:
+    ///   - query: The GraphQL document.
+    ///   - variables: The values of the variables of the document.
+    ///   - operationName: The operation of the document to run, or `nil`.
+    ///   - viewer: The client that makes the call, or `nil`.
+    /// - Returns: The JSON response of the denial, or `nil`.
+    /// - Throws: An error from the JSON encoder.
+    private func gateRefusal(
+        of query: String,
+        variables: [String: Map],
+        operationName: String?,
+        viewer: GraphQLViewer?
+    ) async throws -> String? {
+        try await GraphQLGate.check(
+            query: query,
+            variables: variables,
+            operationName: operationName,
+            endpoint: self,
+            schema: gateSchema,
+            viewer: viewer,
+            checks: [],
+            isChildRun: ToolContext.current?.parentSessionID != nil,
+            refusesUnknownCaller: true,
+            nameHints: nameHints
+        )?.responseJSON()
     }
 
     /// Ends each subscription of this session view that runs now, and takes the view out of the host until its next

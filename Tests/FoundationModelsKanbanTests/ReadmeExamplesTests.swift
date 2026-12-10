@@ -38,6 +38,10 @@ struct ReadmeExamplesTests {
         }
         """
 
+    /// The person of the examples: the viewer of the line `let person = …` of example 2. Each mutation of the
+    /// examples runs as this person, as the README shows (divergence.md §51).
+    private static let person = GraphQLViewer(clientId: "mac", actor: GraphQLActor(id: "local/sam", name: "Sam"))
+
     /// The variables of ``addTaskMutation``.
     private static let addTaskVariables: [String: Map] = ["title": .string(taskTitle)]
 
@@ -226,7 +230,16 @@ struct ReadmeExamplesTests {
     /// - Parameter graph: The engine.
     /// - Returns: The response JSON text.
     private static func addFirstTask(on graph: KanbanGraph) async throws -> String {
-        try await KanbanGraphTests.execute(addTaskMutation, variables: addTaskVariables, on: graph)
+        try await graph.execute(
+            query: addTaskMutation, variables: addTaskVariables, operationName: nil, viewer: person)
+    }
+
+    /// Runs the mutation of example 5 as the person of the examples.
+    ///
+    /// - Parameter graph: The engine.
+    /// - Returns: The response JSON text.
+    private static func addSecondBug(on graph: KanbanGraph) async throws -> String {
+        try await graph.execute(query: secondBugMutation, variables: [:], operationName: nil, viewer: person)
     }
 
     /// Runs one query of the README on a board that has the task of example 2.
@@ -390,7 +403,7 @@ struct ReadmeExamplesTests {
         try Self.expectNoErrors(try await Self.addFirstTask(on: board.graph))
         let subscription = DocumentationTests.bugOrCommentSubscription
         let stream = try await SubscriptionTests.subscribe(subscription, on: board.graph)
-        try Self.expectNoErrors(try await KanbanGraphTests.execute(Self.secondBugMutation, on: board.graph))
+        try Self.expectNoErrors(try await Self.addSecondBug(on: board.graph))
         let events = try await SubscriptionTests.events(
             SubscriptionTests.oneEvent, of: stream, afterChangeAt: board.boardDirectory
         )
@@ -478,7 +491,7 @@ struct ReadmeExamplesTests {
     func boardEntriesAreInLayout() async throws {
         let board = try await ExampleBoard()
         try Self.expectNoErrors(try await Self.addFirstTask(on: board.graph))
-        try Self.expectNoErrors(try await KanbanGraphTests.execute(Self.secondBugMutation, on: board.graph))
+        try Self.expectNoErrors(try await Self.addSecondBug(on: board.graph))
         await board.graph.close()
         let entries = try FileManager.default.contentsOfDirectory(atPath: board.boardDirectory.path)
         #expect(Set(entries).isSubset(of: Self.boardEntries), "\(entries)")
@@ -527,7 +540,7 @@ struct ReadmeExamplesTests {
             return try await KanbanGraphTests.execute(document, on: graph)
         }
         let stream = try await SubscriptionTests.subscribe(document, on: graph)
-        try expectNoErrors(try await KanbanGraphTests.execute(secondBugMutation, on: graph))
+        try expectNoErrors(try await addSecondBug(on: graph))
         let events = try await SubscriptionTests.events(SubscriptionTests.oneEvent, of: stream, afterChangeAt: board)
         return try #require(events.first, "the subscription \(document) must send one event")
     }

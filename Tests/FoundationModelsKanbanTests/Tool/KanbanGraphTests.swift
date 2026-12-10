@@ -172,7 +172,9 @@ struct KanbanGraphTests {
         return SessionActor(ref: .actor(slug: try Slug(columnOrActorName: userName).value), name: userName)
     }
 
-    /// Runs one document with no operation name.
+    /// Runs one document with no operation name, as a tool call of a root model run
+    /// (``TestCaller/asModelRun(_:)``): the call has no viewer and writes as the session actor, and the gate of the
+    /// door knows its caller (divergence.md §51).
     ///
     /// - Parameters:
     ///   - query: The GraphQL document.
@@ -184,7 +186,9 @@ struct KanbanGraphTests {
         variables: [String: Map] = [:],
         on graph: KanbanGraph
     ) async throws -> String {
-        try await graph.execute(query: query, variables: variables, operationName: nil)
+        try await TestCaller.asModelRun {
+            try await graph.execute(query: query, variables: variables, operationName: nil)
+        }
     }
 
     /// Runs one document with no operation name on a new engine of the board of a repo. Each suite that runs a

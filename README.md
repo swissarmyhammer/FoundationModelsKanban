@@ -117,12 +117,25 @@ only. When a session ends, call `await graph.close()`.
 
 ### 2. Add and list tasks
 
-`execute(query:variables:operationName:)` runs one GraphQL document. It gives
-the response (`{data, errors}`) as JSON text with sorted keys. A GraphQL error
-does not throw: the response has it in `errors`.
+`execute(query:variables:operationName:viewer:)` runs one GraphQL document. It
+gives the response (`{data, errors}`) as JSON text with sorted keys. A GraphQL
+error does not throw: the response has it in `errors`.
 
-This mutation adds the actor `alice`, and a task with the tag `bug` that
-`alice` does. The title comes from a variable:
+Each call states its caller. The direct door runs the gate of
+FoundationModelsExtras before any resolver runs (divergence.md §51). A person
+or a client gives a `GraphQLViewer`:
+
+```swift
+let person = GraphQLViewer(clientId: "mac", actor: GraphQLActor(id: "local/sam", name: "Sam"))
+```
+
+A model run has no viewer: the host runs its call in the task of the tool call,
+where the `ToolContext` of the call is bound. A call with no viewer and no bound
+`ToolContext` has no known caller. The gate refuses each mutation of that call
+with `UNKNOWN_CALLER`, and the call applies nothing. A query of that call runs.
+
+This mutation of the person adds the actor `alice`, and a task with the tag
+`bug` that `alice` does. The title comes from a variable:
 
 ```swift
 let added = try await graph.execute(
@@ -135,7 +148,8 @@ let added = try await graph.execute(
         }
         """,
     variables: ["title": "Fix the login bug"],
-    operationName: nil
+    operationName: nil,
+    viewer: person
 )
 ```
 
@@ -252,7 +266,10 @@ the tool. `KanbanGraph` is that `GraphQLEndpoint`, with the name `kanban`, the
 version `2`, and the scope `sessionFolder`. A host gives it to a client, with the
 `GraphQLViewer` of the client in each `execute` and `subscribe` call. There is
 one kind of connection: a client with a valid token has full access. A call with
-a viewer and a call with no viewer reach each board.
+a viewer and a call with no viewer reach each board. Each `execute` and
+`subscribe` call runs the gate first, with `refusesUnknownCaller: true`: a
+mutation of a call with no viewer and no bound `ToolContext` gets
+`UNKNOWN_CALLER`, and nothing is applied.
 
 `KanbanOperationTool` is also a `GraphQLCatalogGroupProviding` of
 FoundationModelsExtras. Its `graphQLGroups` is a list of one:
@@ -366,7 +383,7 @@ kind `CREATED`:
 ```swift
 _ = try await graph.execute(query: """
     mutation { addTask(input: { title: "Fix the logout bug", tags: ["bug"] }) { title } }
-    """, variables: [:], operationName: nil)
+    """, variables: [:], operationName: nil, viewer: person)
 ```
 
 `close()` ends each stream of the session. The board stays loaded for the

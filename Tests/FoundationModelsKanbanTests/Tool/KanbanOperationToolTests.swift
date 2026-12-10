@@ -30,6 +30,8 @@ struct KanbanOperationToolTests {
 
     /// Gives the answer of the tool to a JSON payload, through ``KanbanOperationTool/perform(_:)``: each operation has
     /// the exposure `.graphQL`, so only the full list of operations runs it, as the resolver of a group field does.
+    /// The call runs in a bound ``ToolContext``, as a tool call of a model run, so the gate of the door knows its
+    /// caller (divergence.md §51).
     ///
     /// - Parameters:
     ///   - json: The payload, for example `{"op": "list tasks"}`.
@@ -43,9 +45,6 @@ struct KanbanOperationToolTests {
         counting count: @escaping @Sendable (String) -> Int = { text in text.count },
         sink: (any OperationEventSink)? = nil
     ) async throws -> String {
-        guard room != nil || sink != nil else {
-            return try await tool.perform(GeneratedContent(json: json))
-        }
         let budget = room.map { room in ModelTextBudget(tokensLeft: { room }, countTokens: { text in count(text) }) }
         let context = ToolContext(
             sessionID: .init(), runPlane: FormerDefaults.runPlane(), sink: sink ?? NoSink(), tool: "kanban",

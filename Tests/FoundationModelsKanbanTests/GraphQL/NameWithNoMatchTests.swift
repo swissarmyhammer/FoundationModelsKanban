@@ -268,15 +268,16 @@ struct NameWithNoMatchTests {
         _ = try await Self.validationCorrection(of: old.document, naming: old.name)
     }
 
-    /// A type name is not a field, an argument, or an `input` field, so the error of the GraphQL engine has no
-    /// correction: its message names the type and the near types.
+    /// A type name is not a field, an argument, or an `input` field, so the gate of the door gives the error of the
+    /// GraphQL engine as the correction: it names the type and the near types (divergence.md §51).
     @Test("The former input type UndoInput gives a GraphQL validation error that names it")
     func oldInputTypeGivesValidationError() async throws {
         try await Self.withFixture { graph in
             let document = "mutation ($i: UndoInput!) { undoChange(input: $i) { txn } }"
             let error = try Self.onlyError(of: try await KanbanGraphTests.execute(document, on: graph))
             #expect(ErrorCoverageTests.code(of: error) == Self.validationCode)
-            #expect((error["message"] as? String)?.contains(#""UndoInput""#) == true, "\(error)")
+            let extensions = try #require(error["extensions"] as? [String: Any], "\(error)")
+            #expect((extensions["correction"] as? String)?.contains(#""UndoInput""#) == true, "\(error)")
         }
     }
 

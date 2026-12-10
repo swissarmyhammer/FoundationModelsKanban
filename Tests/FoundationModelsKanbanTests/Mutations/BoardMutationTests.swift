@@ -256,7 +256,7 @@ struct BoardMutationTests {
         let graph = try KanbanGraphTests.makeGraph(at: directory.url)
         let mutation = "mutation($body: String) { updateBoard(input: { body: $body }) { body } }"
         for body in [Self.firstBody, Self.secondBody] {
-            _ = try await graph.execute(query: mutation, variables: ["body": .string(body)], operationName: nil)
+            _ = try await KanbanGraphTests.execute(mutation, variables: ["body": .string(body)], on: graph)
         }
         let last = try #require(try Self.events(of: .board, inRepoAt: directory.url).last)
         let expected = try PatchInput(
@@ -330,7 +330,7 @@ struct BoardMutationTests {
         let mutation = "mutation($name: String) { updateBoard(input: { name: $name }) { name } }"
         let names = [Self.boardName, KanbanGraphTests.boardName]
         for name in names {
-            _ = try await graph.execute(query: mutation, variables: ["name": .string(name)], operationName: nil)
+            _ = try await KanbanGraphTests.execute(mutation, variables: ["name": .string(name)], on: graph)
         }
         let namePatches = try names.map { name in
             try PatchInput(node: .board, set: [PropertyName.name: .json(.string(name))])

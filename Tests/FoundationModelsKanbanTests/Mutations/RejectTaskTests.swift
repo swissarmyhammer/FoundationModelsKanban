@@ -242,11 +242,9 @@ struct RejectTaskTests {
             after: Self.columnsSetup(movingToDone: task),
             in: try TemporaryDirectory()
         )
-        let inputColumn = try #require(document.range(of: "{ id:")).lowerBound.utf16Offset(in: document) + 1
-        let message = #"Field \"RejectTaskInput.comment\" of required type \"String!\" was not provided."#
-        let location = #"{"column":\#(inputColumn),"line":1}"#
-        let error = #"{"extensions":{"code":"GRAPHQL_VALIDATION_FAILED"},"locations":[\#(location)],"#
-            + #""message":"\#(message)","path":[]}"#
+        let correction = #"Field \"RejectTaskInput.comment\" of required type \"String!\" was not provided."#
+        let error = #"{"extensions":{"code":"GRAPHQL_VALIDATION_FAILED","correction":"\#(correction)"},"#
+            + #""message":"This request can’t be run.","path":[]}"#
         #expect(response == #"{"errors":[\#(error)]}"#)
     }
 

@@ -12,6 +12,11 @@ private let productPackageName = "FoundationModelsKanban"
 /// same name in its own `folderWatchPackage` constant.
 private let folderWatchPackage = "FolderWatch"
 
+/// The name of the package of the GraphQL toolkit, and of its product. The root manifest holds the same name in its
+/// own `extrasPackage` constant. A test states its caller with a `GraphQLViewer` of this package, because the door of
+/// the board refuses a mutation of an unknown caller (divergence.md §51).
+private let extrasPackage = "FoundationModelsExtras"
+
 /// The URL prefix of the swissarmyhammer packages on GitHub. The root manifest holds the same prefix in its own
 /// `swissArmyHammerOrg` constant.
 private let swissArmyHammerOrg = "git@github.com:swissarmyhammer/"
@@ -54,6 +59,8 @@ let package = Package(
         .package(path: ".."),
         // The host of the tests watches with the one `FolderWatcher` of the test process, as an app does.
         .package(url: "\(swissArmyHammerOrg)\(folderWatchPackage).git", branch: "main"),
+        // The viewer of a person, which each test that changes a board gives to the door of the board.
+        .package(url: "\(swissArmyHammerOrg)\(extrasPackage).git", branch: "main"),
     ],
     targets: [
         // The integration suite. It links the library product of the root package.
@@ -62,6 +69,7 @@ let package = Package(
             dependencies: [
                 .product(name: productPackageName, package: productPackageName),
                 .product(name: folderWatchPackage, package: folderWatchPackage),
+                .product(name: extrasPackage, package: extrasPackage),
             ],
             path: "Tests/\(productPackageName)IntegrationTests"
         )

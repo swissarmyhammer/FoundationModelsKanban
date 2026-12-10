@@ -1002,12 +1002,9 @@ struct AddUpdateTaskTests {
         let add = Self.addTask(with: #"\#(field): "2026-10-07T00:00:00Z""#)
         let document = Self.mutation(of: add)
         let response = try await ColumnActorTests.respondWritingNothing(to: document, in: directory)
-        let start = try #require(document.range(of: field)).lowerBound
-        let column = document.distance(from: document.startIndex, to: start) + 1
         let fields = "title, body, column, ordinal, assignees, tags, dependsOn, board, priority"
         let correction = #"AddTaskInput has no field \"\#(field)\". The fields of AddTaskInput are: \#(fields)."#
         let error = #"{"extensions":{"code":"GRAPHQL_VALIDATION_FAILED","correction":"\#(correction)"},"#
-            + #""locations":[{"column":\#(column),"line":1}],"#
             + #""message":"This request uses a name that doesn’t exist.","path":[]}"#
         #expect(response == #"{"errors":[\#(error)]}"#)
     }

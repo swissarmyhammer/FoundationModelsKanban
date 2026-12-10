@@ -163,15 +163,17 @@ struct UnreadableRelatedBoardTests {
         try Self.expectUnreadableWarning(in: response, for: dependency.repos)
     }
 
-    @Test("A document that does not parse, with a related board that cannot be read, fails and warns about the board")
-    func parseFailureWarnsAboutRelatedBoard() async throws {
+    /// The gate of the door refuses the document before any board loads (divergence.md §51), so the response has
+    /// the error of the gate and no warning about the related board.
+    @Test("A document that does not parse fails at the gate, before a related board that cannot be read loads")
+    func parseFailureLoadsNoRelatedBoard() async throws {
         let dependency = try await Self.makeBrokenDependency(.brokenLog)
         let app = try GitGraphFixture.makeGraph(at: dependency.repos.app)
         let response = try await KanbanGraphTests.execute(ErrorCoverageTests.syntaxErrorDocument, on: app)
         await app.close()
         let errors = try NameRewriteTests.errors(of: response)
         #expect(errors.map(ErrorCoverageTests.code(of:)) == ["GRAPHQL_PARSE_FAILED"], "\(response)")
-        try Self.expectUnreadableWarning(in: response, for: dependency.repos)
+        #expect(try KanbanGraphTests.object(of: response)["extensions"] == nil, "\(response)")
     }
 
     @Test(

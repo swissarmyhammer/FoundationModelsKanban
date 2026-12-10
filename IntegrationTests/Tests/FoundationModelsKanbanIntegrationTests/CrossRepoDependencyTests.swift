@@ -1,4 +1,5 @@
 import Foundation
+import FoundationModelsExtras
 import FoundationModelsKanban
 import Testing
 
@@ -21,9 +22,13 @@ struct CrossRepoDependencyTests {
     /// The `ready` value of the dependent task before and after the task of the repo beside it is done.
     static let readyBeforeAndAfter = [false, true]
 
+    /// The person who changes the boards. The door of the board refuses a mutation of a call with no viewer and no
+    /// model run (divergence.md §51), so each call states this person.
+    static let person = GraphQLViewer(clientId: "integration", actor: GraphQLActor(id: "local/tester", name: "Tester"))
+
     // MARK: - Helpers
 
-    /// Runs one document on a session, and gives one named object of the `data` object of the response.
+    /// Runs one document on a session as ``person``, and gives one named object of the `data` object of the response.
     ///
     /// - Parameters:
     ///   - document: The GraphQL document.
@@ -36,7 +41,7 @@ struct CrossRepoDependencyTests {
         runningDocument document: String,
         on session: KanbanGraph
     ) async throws -> [String: Any] {
-        let response = try await session.execute(query: document, variables: [:], operationName: nil)
+        let response = try await session.execute(query: document, variables: [:], operationName: nil, viewer: person)
         let json = try #require(JSONSerialization.jsonObject(with: Data(response.utf8)) as? [String: Any])
         let data = try #require(json["data"] as? [String: Any], "\(response)")
         return try #require(data[key] as? [String: Any], "\(response)")
