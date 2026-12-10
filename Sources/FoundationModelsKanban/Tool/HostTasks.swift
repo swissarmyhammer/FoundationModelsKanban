@@ -2,11 +2,11 @@ import Synchronization
 
 /// The tasks of one ``KanbanHost`` that run now: each task that the host, an engine of the host, or a change feed of
 /// an engine starts (card ^tz2k7k4). The task of each watch, each step of the watches of a board or of the scan places,
-/// each load, each change stream of a folder, each relay of a subscription, and each stop of the close of the host
-/// starts through ``start(_:_:)``. Each call of the embedder of a search of the host runs through
-/// ``runUnlessRefused(_:_:)``, and the release of the boards of a session view that goes away with no close through
-/// ``startUnlessRefused(_:_:)``. Each task has the name of its work (``HostWork``), so that a wait that ends early can
-/// tell which work still runs.
+/// each load, each change stream of a folder, each relay of a subscription, each release of a session view, and each
+/// stop of the close of the host starts through ``start(_:_:)``. Each call of the embedder of a search of the host
+/// runs through ``runUnlessRefused(_:_:)``, and the release of the boards of a session view that goes away with no
+/// close through ``startUnlessRefused(_:_:)``. Each task has the name of its work (``HostWork``), so that a wait that
+/// ends early can tell which work still runs.
 ///
 /// A task removes itself when it ends, so the registry holds only the tasks that run. ``KanbanHost/close()`` waits
 /// until the registry is empty (``waitUntilEmpty()``), also for each task that a task started while the close waited.
@@ -303,6 +303,9 @@ struct HostWork: Hashable, Sendable, CustomStringConvertible {
 
     /// A call of the embedder of the search of a board.
     static let embed = HostWork(name: "a call of the embedder of a search")
+
+    /// The release of the boards and the folders of a session view at its close, or after its last operation.
+    static let viewRelease = HostWork(name: "the release of a session view")
 
     /// The release of the boards and the folders of a session view that went away with no close.
     static let droppedViewRelease = HostWork(name: "the release of a session view that went away")

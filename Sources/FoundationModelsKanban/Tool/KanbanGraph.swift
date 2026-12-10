@@ -102,6 +102,19 @@ public actor KanbanGraph: GraphQLEndpoint {
     /// go of its boards when its last operation ends.
     private var isClosed = false
 
+    /// The number of releases of the view that run now (``startRelease()``).
+    private var runningReleases = 0
+
+    /// Ends the waits of the ``close()`` calls that wait now, or `nil` when no close waits. The view ends it when no
+    /// release is pending any more (``isReleasePending``).
+    private var releaseSignal: ViewReleaseSignal?
+
+    /// `true` while a release of the view runs, and while the view is closed and an operation of the view runs, so
+    /// that a release comes after the last operation.
+    private var isReleasePending: Bool {
+        runningReleases > 0 || (isClosed && runningOperations > 0)
+    }
+
     /// `true` when a view that owns its host closed during one of its own calls. The close of the host waits for each
     /// running call, so the view closes its host after its last running call (``runningOnBoard(postingPlansTo:_:)``),
     /// not inside that call.
@@ -515,13 +528,32 @@ public actor KanbanGraph: GraphQLEndpoint {
     }
 
     /// Closes this session view: it ends each subscription of the view that runs now, and then the view leaves the
-    /// host and lets go of each board that it holds (plan.md §7.2, divergence.md §16, card ^r5v2k7m).
+    /// host and lets go of each board that it holds and each folder that it uses (plan.md §7.2, divergence.md §16 and
+    /// §56, cards ^r5v2k7m and ^jcjfgrf).
     ///
     /// The subscriptions end at once. The view leaves the host (it gets no more change rounds) and lets go of its
     /// boards when no operation of the view runs: at once, or when the last call, subscription start, or change round
-    /// that runs now ends. A call or subscription of the view that starts before that keeps the view open: the view
-    /// stays in the host and keeps its boards. After the view let go of its boards, a later call or subscription finds
-    /// its board again, and the view holds its boards and is in the host until its next close.
+    /// that runs now ends. The close returns only after that release ended: the view let go of each hold and each use,
+    /// and the watches that the release stops have stopped. A watch that a different session still uses goes on. When
+    /// the host stops a watch of a scan place while a different caller starts it, the new watcher stops at the end of
+    /// that start, and the close does not wait for it. After the start of ``KanbanHost/close()``, the release stops no
+    /// watch: the close of the host stops each watch, and its return tells that they stopped.
+    ///
+    /// The wait of the close also ends in these two cases:
+    ///
+    /// - A call or subscription of the view starts before the release. It keeps the view open: the view stays in the
+    ///   host and keeps its boards, no release comes, and the waiting close returns at once. A call that starts during
+    ///   the release holds its boards again, and the close returns after the release of the earlier holds.
+    /// - The task that calls the close is cancelled. The close returns, and the view stays closed: the release goes on,
+    ///   or it comes when the last operation of the view ends.
+    ///
+    /// A close from inside work of the host (a call, a change round, an observer, or a `Task` that such work started;
+    /// ``HostTasks/isInsideWork``) does not wait for the operations of the view: such an operation can be the work that
+    /// calls the close, or can wait for it, so the wait would never end. The close returns, and the last operation lets
+    /// go of the boards. When no operation of the view runs, such a close waits for its release as each other close.
+    ///
+    /// After the view let go of its boards, a later call or subscription finds its board again, and the view holds its
+    /// boards and is in the host until its next close.
     ///
     /// The boards stay loaded in the host. The file watches of a board run while a view holds it. When no view holds a
     /// board any more, its file watches stop. When a view holds it again, its watches start again, and the board reads
@@ -535,11 +567,18 @@ public actor KanbanGraph: GraphQLEndpoint {
         isClosed = true
         feeds.finish()
         if runningOperations == 0 {
-            await releaseBoards()
+            startRelease()
+            await waitForRelease()
         }
-        guard ownsHost else {
-            return
+        if ownsHost {
+            await closeOwnedHost()
         }
+        await waitForRelease()
+    }
+
+    /// Closes the host of a view that owns its host, for ``close()``: now, after the last running call of the view, or,
+    /// from inside host work, in a task outside that work.
+    private func closeOwnedHost() async {
         guard runningCalls == 0 else {
             closesHostAfterCalls = true
             return
@@ -555,14 +594,35 @@ public actor KanbanGraph: GraphQLEndpoint {
         await host.close()
     }
 
+    /// Waits until no release of the view is pending (``isReleasePending``), or until the waiting task is cancelled.
+    /// From inside work of the host, the method does not wait while an operation of the view runs (``close()``).
+    private func waitForRelease() async {
+        guard isReleasePending, runningOperations == 0 || !host.tasks.isInsideWork else {
+            return
+        }
+        let signal = releaseSignal ?? ViewReleaseSignal()
+        releaseSignal = signal
+        observer?.closeWillWait()
+        await signal.wait()
+    }
+
+    /// Ends the wait of each close when no release is pending any more.
+    private func endCloseWaitsIfReleased() {
+        guard !isReleasePending else {
+            return
+        }
+        releaseSignal?.end()
+        releaseSignal = nil
+    }
+
     /// Lets go of the boards of a view that goes away with no ``close()`` (card ^xgnsy06): the subscriptions of the
     /// view end at once, and a task of the host releases each hold of the view and each use of a folder
     /// (``HostTasks/startUnlessRefused(_:_:)``). The task holds the host and the holds, not the view. Thus a view that
     /// a caller drops stops the watches of its boards, as ``close()`` does, and ``KanbanHost/close()`` waits for that
     /// task. After the start of ``KanbanHost/close()``, no such task starts.
     ///
-    /// ``close()`` stays the clean end of a session: it ends the subscriptions at once, and it lets go of the boards
-    /// when no operation of the view runs, so the caller knows when the view let go.
+    /// ``close()`` stays the clean end of a session: it ends the subscriptions at once, and it returns after the view
+    /// let go of its boards, so the caller knows when the view let go.
     deinit {
         feeds.finish()
         let (host, released) = (host, holds)
@@ -590,34 +650,56 @@ public actor KanbanGraph: GraphQLEndpoint {
         await hostClosing?.value
     }
 
-    /// Takes the view out of the host and lets go of each hold of the view (card ^r5v2k7m): the board of the working
-    /// directory and each related board. The view then has no board, and its next call finds its board again. The
-    /// streams of the subscribers of the view end.
+    /// Starts one release of the view (card ^r5v2k7m): it takes away each hold of the view, of the board of the
+    /// working directory and of each related board, and starts a task of the host that takes the view out of the host
+    /// and releases those holds (``finishRelease(of:)``). The view then has no board, and its next call finds its
+    /// board again. The streams of the subscribers of the view end.
     ///
-    /// A call that starts during the waits of this method finds its board again, gets new holds, and uses folders with
-    /// a new identity (``ViewUseOwner``): the method releases only the holds and the uses of the period that it took
-    /// away, and registers the view again for that call.
-    private func releaseBoards() async {
+    /// The method takes the holds away before it returns, so a call that starts during the release finds its board
+    /// again, gets new holds, and uses folders with a new identity (``ViewUseOwner``): the release lets go only of the
+    /// holds and the uses of the period that it took away.
+    ///
+    /// The release runs in a task of its own, so that a cancel ends the wait of a ``close()`` and not the release.
+    /// ``KanbanHost/close()`` waits for that task.
+    ///
+    /// - Returns: The task of the release.
+    @discardableResult
+    private func startRelease() -> Task<Void, Never> {
         let released = holds
         holds = ViewHolds()
         boardState = .unresolved
         relatedBoards = [:]
         feeds.removeAll()
+        runningReleases += 1
+        return host.tasks.start(.viewRelease) {
+            await self.finishRelease(of: released)
+        }
+    }
+
+    /// Runs the waiting part of a release of ``startRelease()``: it takes the view out of the host, releases the holds
+    /// and the uses, and registers the view again when a call found its board during the release.
+    ///
+    /// - Parameter released: The holds that the release took away.
+    private func finishRelease(of released: ViewHolds) async {
         await host.unregister(self)
         await Self.release(released, in: host)
         if case .resolved = boardState {
             await host.register(self)
         }
+        runningReleases -= 1
+        endCloseWaitsIfReleased()
     }
 
     /// Records the start of an operation of the view (``runningOperations``).
     ///
     /// - Parameter reopens: `true` for a call or a subscription start: it keeps the view open after a ``close()``
-    ///   whose release did not run yet. `false` for a change round, which the host sends only to a registered view.
+    ///   whose release did not run yet, and ends the wait of that close. `false` for a change round, which the host
+    ///   sends only to a registered view.
     private func operationDidStart(reopening reopens: Bool) {
         runningOperations += 1
         if reopens {
             isClosed = false
+            endCloseWaitsIfReleased()
         }
     }
 
@@ -626,7 +708,7 @@ public actor KanbanGraph: GraphQLEndpoint {
     private func operationDidFinish() async {
         runningOperations -= 1
         if runningOperations == 0, isClosed {
-            await releaseBoards()
+            await startRelease().value
         }
     }
 
@@ -1953,10 +2035,10 @@ actor LastRunWarnings {
 
 // MARK: - Serial gate
 
-/// Gets a call when each call of a ``KanbanGraph`` starts and ends, inside the serial gate, and when a change round of
-/// the view starts.
+/// Gets a call when each call of a ``KanbanGraph`` starts and ends, inside the serial gate, when a change round of the
+/// view starts, and when a close of the view waits.
 ///
-/// A test uses it to record the order of the calls, and to hold a call or a change round.
+/// A test uses it to record the order of the calls, to hold a call or a change round, and to know that a close waits.
 protocol KanbanCallObserver: Sendable {
     /// Tells that a call started. The call waits until this method returns.
     func callDidStart() async
@@ -1967,11 +2049,17 @@ protocol KanbanCallObserver: Sendable {
     /// Tells that a change round of the view started (``KanbanGraph/publish(_:skipping:)``). The round waits until
     /// this method returns.
     func changeRoundDidStart() async
+
+    /// Tells that a ``KanbanGraph/close()`` of the view is about to wait for the release of the view.
+    func closeWillWait()
 }
 
 extension KanbanCallObserver {
     /// Does nothing. An observer that follows only the calls does not hold a change round.
     func changeRoundDidStart() async {}
+
+    /// Does nothing. An observer that follows only the work does not follow the waits of a close.
+    func closeWillWait() {}
 }
 
 /// Gets a call when a file watcher of a board engine applies a batch to a live graph, inside the serial gate.
