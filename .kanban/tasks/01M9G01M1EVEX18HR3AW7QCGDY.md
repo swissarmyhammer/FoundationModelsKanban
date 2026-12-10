@@ -52,6 +52,20 @@ comments:
   id: 01m9ggs4trv0hh8vngd84f4hr0
   text: 'KanbanViewKit ^4st1cwk is on kit main f890e10, 989b1df (board 0781cc5): on RESYNC_REQUIRED the board reads itself again with no banner and follows from the new cursor; a second one during the read gives one more read; a third shows the banner with Reload (no loop). End-to-end test on the real KanbanGraph. So the app-pin rule of this card can be met. The card still waits for Extras'' comparable-position design (the coordinator''s ruling).'
   timestamp: 2026-12-10T17:42:23.832004+00:00
+- actor: claude-code
+  id: 01m9gp5hvh3hpbh2gbzkb746q0
+  text: |-
+    ### unblocked in part — Extras MAIN 736ffe6 (2026-12-10)
+    Extras' follow protocol: `ChangeLogPosition(cursor:)` with `isAtOrBefore(_:) -> Bool?` (nil across runs). The cursor already holds the sequence and its epoch, so it REPLACES Kanban's `LoggedChange.ordinal` (drop the ordinal from lane/bound when pinning). The ONE order for a client: subscribe live, read the state and its `{ cursor }` in the same serial step, drop the stream's events at or before that cursor. Do: pin Extras 736ffe6 (+ the Multitool that builds), rebase lane/bound on it, drop the ordinal (use ChangeLogPosition for the oldest live resumer), move the 10 tests to the one order (no holdLog), docs (README "Watch changes", group doc, schema descriptions) state the order. Merge rule (coordinator): the bound is safe once KanbanViewKit uses the follower too; tell kanbanviewkit-15 and testudoapp-a4 the main id with the rule line.
+  timestamp: 2026-12-10T19:16:33.265001+00:00
+- actor: claude-code
+  id: 01m9gp5wf09mnhg1vph5mpfn15
+  text: 'Order (Extras, the coordinator''s condition 4): two steps. (1) As soon as a lane is free: pin Extras 736ffe6, drop the ordinal, move the 10 tests to the one order, docs — this can merge. (2) The BOUND (dropEntries) merges only after KanbanViewKit''s own follower card is on kit main (a kit still on read-then-subscribe would get RESYNC_REQUIRED from it). Keep the bound on lane/bound until kanbanviewkit-15 sends that id.'
+  timestamp: 2026-12-10T19:16:44.128140+00:00
+- actor: claude-code
+  id: 01m9gxckge2kcyr54ryswxjj6a
+  text: 'Coordinator (2026-12-10): the FolderWatch hold (note 85) ended. Pin FolderWatch eca3594 with the next pin move — do it with this card''s step 1 pin of Extras 736ffe6 (note 91 has the numbers). With eca3594, GivenFolderEvents.currentEventID() returns the newest KEPT id (a test that means "this already happened" must log(_:) or give(_:) its event), and ReplacedRepoTests.viewReadsNewRepo can go back to the shared fake. Until the user restarts m3u1''s fseventsd, run suites with real FSEvents on m5u1: SAH_REMOTE_HOST=m5u1.local.'
+  timestamp: 2026-12-10T21:22:44.366058+00:00
 position_column: todo
 position_ordinal: '9e80'
 title: Bound the change log by the oldest live subscriber's cursor (after an Extras trim API)
