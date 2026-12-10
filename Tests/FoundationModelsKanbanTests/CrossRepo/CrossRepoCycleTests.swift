@@ -1,3 +1,5 @@
+import FolderWatch
+import FolderWatchTestSupport
 import Foundation
 import Testing
 
@@ -69,12 +71,18 @@ struct CrossRepoCycleTests {
         let first = try GitGraphFixture.makeGraph(at: repos.app)
         let appTask = try await CrossRepoFixture.addTask(with: "", on: first)
         let libTask = try await CrossRepoWriteTests.addLibTask(on: first)
-        // The second engine is a different process: it loads both boards, and then its file watchers stop. Thus its
-        // live graphs do not see the write of the first engine, the same as before an FSEvents event comes in. Only
-        // the commit check under the locks (plan.md §5.4 step 5.2) can find the write.
-        let second = try GitGraphFixture.makeGraph(at: repos.lib, mintingFrom: GitGraphFixture.secondEngineIDs)
+        // The second engine is a different process: its host has its own folder watcher, over a fake whose streams
+        // give no events. Thus its live graphs do not see the write of the first engine, the same as before an FSEvents
+        // event comes in. The commit check under the locks (plan.md §5.4 step 5.2) finds the write.
+        let secondHost = HostFixture.makeGitHost(
+            mintingFrom: GitGraphFixture.secondEngineIDs,
+            watchingWith: FolderWatcher(events: QuietFolderEvents())
+        )
+        let second = try await secondHost.session(
+            workingDirectory: repos.lib,
+            actor: KanbanGraphTests.sessionActor.name
+        )
         _ = try await CrossRepoReadTests.board("name", of: CrossRepoWriteTests.appKey(), on: second)
-        await second.close()
         let firstHalf = try await CommentTests.run(Self.dependencyField(from: appTask, to: libTask), on: first)
         #expect(try CrossRepoWriteTests.hasNoErrors(firstHalf), "\(firstHalf)")
         let before = try Design.PortabilityTests.logTexts(inRepoAt: repos.lib)
@@ -87,5 +95,6 @@ struct CrossRepoCycleTests {
         )
         #expect(try Design.PortabilityTests.logTexts(inRepoAt: repos.lib) == before)
         await first.close()
+        await secondHost.close()
     }
 }
