@@ -39,7 +39,27 @@ enum FolderEventWait {
         of wait: @escaping @Sendable () async throws -> Value
     ) async throws -> Value {
         GivenFolderEvents.shared.give(changeAt: URL(filePath: path))
-        return try await withThrowingTaskGroup(of: Value.self) { group in
+        return try await withinTimeLimit(waitingFor: change, at: path, within: limit, of: wait)
+    }
+
+    /// Runs a wait for an effect that a test caused, and stops the wait when the time limit ends first. It gives no
+    /// file event: ``value(waitingFor:at:within:of:)`` gives the event of a changed path, and then calls it. A test
+    /// whose wait reads no file event, for example a read of a stream of the change feed, calls it directly.
+    ///
+    /// - Parameters:
+    ///   - change: The effect that the test waits for. The failure message names it.
+    ///   - path: The file, the folder, or the object of the effect. The failure message names it.
+    ///   - limit: The time limit. The default is ``timeLimit``.
+    ///   - wait: Gives the value that the test waits for.
+    /// - Returns: The value of the wait.
+    /// - Throws: ``FolderEventTimeout`` when the time limit ends first, or the error of the wait.
+    static func withinTimeLimit<Value: Sendable>(
+        waitingFor change: String,
+        at path: String,
+        within limit: Duration = timeLimit,
+        of wait: @escaping @Sendable () async throws -> Value
+    ) async throws -> Value {
+        try await withThrowingTaskGroup(of: Value.self) { group in
             group.addTask {
                 try await wait()
             }
@@ -55,7 +75,7 @@ enum FolderEventWait {
     /// Gives the first result of the task group of a wait: the value of the wait, or the error of the wait or of the
     /// time limit.
     ///
-    /// The group of ``value(waitingFor:at:within:of:)`` has two child tasks, so it always gives a first result. A
+    /// The group of ``withinTimeLimit(waitingFor:at:within:of:)`` has two child tasks, so it always gives a first result. A
     /// group that gives no result is a defect of the wait, not a lost file event, so the error is
     /// ``FolderEventWaitDefect`` and not ``FolderEventTimeout``.
     ///
@@ -115,7 +135,7 @@ struct FolderEventWaitDefect: Error, CustomStringConvertible {
     }
 }
 
-/// The error of a wait for a file event that did not end before its time limit.
+/// The error of a wait for a file event, or for another effect of a test, that did not end before its time limit.
 struct FolderEventTimeout: Error, CustomStringConvertible {
     /// The change that the test waited for.
     let change: String
@@ -128,6 +148,6 @@ struct FolderEventTimeout: Error, CustomStringConvertible {
 
     /// The message of the test failure.
     var description: String {
-        "The file event did not come before the time limit (\(limit)). The test waited for \(change) at \(path)."
+        "The wait did not end before the time limit (\(limit)). The test waited for \(change) at \(path)."
     }
 }

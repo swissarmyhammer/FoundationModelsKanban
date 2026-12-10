@@ -246,22 +246,31 @@ struct BoardWatcherTests {
         let directory = try TemporaryDirectory()
         let root = try KanbanGraphTests.makeEmptyRepo(in: directory)
         let recorder = BatchRecorder()
-        let graph = try KanbanGraphTests.makeGraph(at: root, observingBatchesWith: recorder)
+        // The engine has its own fake event service, and the test gives each event only after the stream of its
+        // folder started, so each event has a stream to reach.
+        let folderEvents = OwnFolderEvents()
+        let graph = try KanbanGraphTests.makeGraph(
+            at: root, observingBatchesWith: recorder, watchingWith: folderEvents.watcher
+        )
         let emptyName = #"{"data":{"board":{"name":"\#(KanbanGraphTests.emptyRepoName)"}}}"#
         #expect(try await KanbanGraphTests.execute(KanbanGraphTests.nameQuery, on: graph) == emptyName)
         let rootWatch = try #require(await graph.activeWatch)
         #expect(rootWatch.directory == root)
+        #expect(try await folderEvents.waitForStream(watching: root))
         var (task, ids) = try KanbanGraphTests.writeFixture(inRepoAt: root)
         let loaded = KanbanGraphTests.boardResponse(withTask: task, titled: KanbanGraphTests.taskTitle)
         let log = EventLog(repositoryAt: root)
         let query = KanbanGraphTests.boardQuery
         let board = log.directory
+        folderEvents.service.give(changeAt: board)
         #expect(try await Self.query(query, reaches: loaded, on: graph, recordedBy: recorder, afterChangeAt: board))
         #expect(await graph.activeWatch?.directory == log.directory)
         #expect(await !rootWatch.watcher.isRunning)
+        #expect(try await folderEvents.waitForStream(watching: log.directory))
         try Self.writeLaterTitle(to: task, mintingFrom: &ids, in: log)
         let edited = KanbanGraphTests.boardResponse(withTask: task, titled: KanbanGraphTests.laterTitle)
         let file = log.fileURL(for: .task(task))
+        folderEvents.service.give(changeAt: file)
         #expect(try await Self.query(query, reaches: edited, on: graph, recordedBy: recorder, afterChangeAt: file))
         await graph.close()
     }

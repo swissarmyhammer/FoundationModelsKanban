@@ -70,8 +70,10 @@ extension KanbanGraph {
         .init(root: .mutation, packageField: "collectBoards", verb: "collect", noun: "boards"),
     ]
 
-    /// The name hints of the group (card ^syjgmhy, divergence.md §49): each wrong name that is far in spelling from its
-    /// real name, by the key `<Type>.<wrong name>`, with the real name. A key on `Mutation` names a root field of the
+    /// The name hints of the group (card ^syjgmhy, divergence.md §49): each wrong name for which the near search of
+    /// Extras does not give the real name first, by the key `<Type>.<wrong name>`, with the real name. Some of these
+    /// names share a word with the real name (`createBoard` and `initBoard`), but the near search gives a different
+    /// name first. A wrong name for which the near search gives the real name first (`newBoard`) has no hint. A key on `Mutation` names a root field of the
     /// group, so its value is the name of the group, for example `complete`, not `completeTask`. A hint only adds the
     /// real name to the correction of the error of the wrong name: the wrong name still fails.
     static let groupNameHints: [String: String] = [
@@ -83,7 +85,6 @@ extension KanbanGraph {
         "AssignTaskInput.assignee": "actor",
         "Mutation.done": "complete",
         "Mutation.createBoard": "initBoard",
-        "Mutation.newBoard": "initBoard",
         "Mutation.removeTask": "trash",
         "Mutation.deleteTask": "trash",
     ]

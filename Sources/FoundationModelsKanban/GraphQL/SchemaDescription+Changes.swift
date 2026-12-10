@@ -148,9 +148,9 @@ extension SchemaDescription {
     /// The `after` argument of `Subscription.changes` (``ChangeFeed``).
     static let changesAfter = """
         A cursor of a query or of a Change. The subscription first sends each change after it, then each new change. \
-        A cursor whose changes the board no longer keeps, a cursor from before a restart, and a cursor after the \
-        newest change end the subscription with RESYNC_REQUIRED: query again for a new cursor. No value sends only \
-        the new changes.
+        A cursor of a different board, a cursor from before a restart of the engine or of the change log, and a \
+        cursor after the newest change end the subscription with RESYNC_REQUIRED: query again for a new cursor. No \
+        value sends only the new changes.
         """
 
     // MARK: - Cursor

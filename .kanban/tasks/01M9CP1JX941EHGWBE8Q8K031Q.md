@@ -123,6 +123,13 @@ comments:
     - not done: no commit, no push (red result line). No repeat run.
     - next: coordinator decides: a seam for these two tests (own GivenFolderEvents, as changeOfFilesLoadsAgain), a FolderWatch replay in the fake, or a new card.
   timestamp: 2026-12-10T13:20:40.772258+00:00
+- actor: claude-code
+  id: 01m9g32y7xt5er7anx5vj0qxdn
+  text: |-
+    ### test — green
+    - evidence: coordinator decision applied: ChangeCursorTests.watcherChangeIsAfterEarlierCursor and BoardWatcherTests.appearingBoardIsLoadedAndWatched each have their own fake (OwnFolderEvents: own GivenFolderEvents, its FolderWatcher, and an AsyncStream of each stream start from GivenFolderEvents.onStarted). Each test waits for the start of the stream of its folder (OwnFolderEvents.waitForStream(watching:), limit FolderEventWait.timeLimit) before it gives the event. KanbanGraphTests.makeGraph has watchingWith: (default .testHosts). Full remote run (pre-rebase, main 757fde74): "✔ Test run with 2085 tests in 185 suites passed after 65.264 seconds."
+    - next: commit, rebase on origin/main b107abfa, full remote run, push.
+  timestamp: 2026-12-10T13:43:04.701305+00:00
 position_column: review
 position_ordinal: '8180'
 title: Pin Multitool 838ee7b9 and guard the release of a session view

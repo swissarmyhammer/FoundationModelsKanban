@@ -1,4 +1,5 @@
 import Foundation
+import FoundationModelsExtras
 import Testing
 import ULID
 
@@ -133,11 +134,45 @@ struct ChangeFeedTests {
         try await Self.appendBoardChanges(inTransactions: txns, to: feed)
         let stream = await feed.subscribe(
             after: cursor, filteredBy: try ChangeFilter(parsing: nil), ownedBy: Self.movedOwner)
-        let resumed = try await stream.prefix(Self.manyChanges).reduce(into: [NodeID]()) { got, event in
-            got.append(event.change.txn)
+        let resumed = try await FolderEventWait.withinTimeLimit(
+            waitingFor: "the \(Self.manyChanges) resumed changes", at: "the change feed of the test"
+        ) {
+            try await stream.prefix(Self.manyChanges).reduce(into: [NodeID]()) { got, event in
+                got.append(event.change.txn)
+            }
         }
         feed.finish()
         #expect(resumed == txns)
+    }
+
+    @Test("A cursor of a log that restart replaced gives RESYNC_REQUIRED with the steps to read the board again")
+    func cursorOfReplacedLogNeedsResync() async throws {
+        let feed = ChangeFeed()
+        let cursor = await feed.cursor
+        try await Self.appendBoardChange(inTransaction: NodeID(text: ULID().ulidString), to: feed)
+        feed.restart()
+        let stream = await feed.subscribe(
+            after: cursor, filteredBy: try ChangeFilter(parsing: nil), ownedBy: Self.movedOwner)
+        let error = await #expect(throws: GraphQLToolkitError.self) {
+            _ = try await Self.eventCount(of: stream)
+        }
+        feed.finish()
+        #expect(error?.code == ChangeCursorTests.resyncCode)
+        #expect(error?.message.contains(ChangeCursorTests.readAgainText) == true)
+        #expect(error?.message.contains(GraphQLChangeFeedText.order) == true)
+    }
+
+    @Test("A restart ends the stream of a live subscriber with RESYNC_REQUIRED and the reason of the restart")
+    func restartEndsLiveSubscriber() async throws {
+        let feed = ChangeFeed()
+        let stream = try await Self.subscribe(to: feed, ownedBy: Self.movedOwner)
+        feed.restart()
+        let error = await #expect(throws: GraphQLToolkitError.self) {
+            _ = try await Self.eventCount(of: stream)
+        }
+        feed.finish()
+        #expect(error?.code == ChangeCursorTests.resyncCode)
+        #expect(error?.message.hasPrefix(ChangeFeed.restartReason) == true)
     }
 
     @Test("The moved subscribers of one owner leave the old feed, and the subscribers of other owners stay")

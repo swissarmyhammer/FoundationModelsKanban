@@ -418,8 +418,12 @@ struct KanbanHostTests {
         #expect(events.runningCount == 1)
         await host.close()
         // FolderWatch ends an old stream on its teardown queue, after the close returns (FolderWatch 1a44470), so the
-        // test waits at the gate for the end of the last running stream.
-        await allEnded.waitForArrival()
+        // test waits at the gate for the end of the last running stream, with the time limit of a wait of a test.
+        try await FolderEventWait.withinTimeLimit(
+            waitingFor: "the end of the last FSEvents stream after the close", at: boards[0].url.path
+        ) {
+            await allEnded.waitForArrival()
+        }
         #expect(events.runningCount == 0)
     }
 

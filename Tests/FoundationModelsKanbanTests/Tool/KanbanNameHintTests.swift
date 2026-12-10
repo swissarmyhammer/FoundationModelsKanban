@@ -42,13 +42,31 @@ struct KanbanNameHintTests {
         ),
         NameHintCase(document: #"mutation { kanban { done(input: { id: "x" }) { id } } }"#, real: "complete"),
         NameHintCase(document: "mutation { kanban { createBoard(input: {}) { name } } }", real: "initBoard"),
-        NameHintCase(document: "mutation { kanban { newBoard(input: {}) { name } } }", real: "initBoard"),
         NameHintCase(document: #"mutation { kanban { removeTask(input: { id: "x" }) { id } } }"#, real: "trash"),
         NameHintCase(document: #"mutation { kanban { deleteTask(input: { id: "x" }) { id } } }"#, real: "trash"),
     ]
 
+    /// Each wrong name of the group that has no hint, because the near search of Extras gives its real name first.
+    static let nearCases = [
+        NameHintCase(document: "mutation { kanban { newBoard(input: {}) { name } } }", real: "initBoard"),
+    ]
+
     @Test("A wrong name of a hint fails, and the correction asks for the real name in one sentence", arguments: hintCases)
     func hintShowsInCorrection(hint: NameHintCase) async throws {
+        try await Self.expectCorrection(asking: hint)
+    }
+
+    @Test("A wrong name with no hint fails, and the near search asks for the real name first", arguments: nearCases)
+    func nearNameShowsFirstInCorrection(near: NameHintCase) async throws {
+        try await Self.expectCorrection(asking: near)
+    }
+
+    /// Sends the document of a case to the `graphql` tool, and expects one correction whose first question is the
+    /// real name of the case.
+    ///
+    /// - Parameter hint: The case.
+    /// - Throws: An error when the board cannot be made, or the response has not exactly one correction.
+    static func expectCorrection(asking hint: NameHintCase) async throws {
         let board = try await ReadmeExamplesTests.ExampleBoard(actor: KanbanSkillTests.actorName)
         let tool = try CodeModeTests.graphQLTool(on: board.graph)
         let response = try await CodeModeTests.graphQL(hint.document, with: tool)

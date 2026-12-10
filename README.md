@@ -407,9 +407,12 @@ Give the `cursor` of a read, or of a change, as `after` to resume after it:
 `changes(after: "<cursor>")` gives each change after that cursor, one event for
 each transaction, and then the new ones. The change log of a board keeps each
 change since the load of the board, with no bound, so a cursor of the log always
-resumes. A cursor that the log cannot resume (a cursor of a different board, of
-an earlier run of the engine, or of a log that a failed write replaced) ends the
-stream with one error with the code `RESYNC_REQUIRED`. Its message tells the
+resumes. The host replaces the log of a board with a new one when the board
+changed and no session view logged the changes of that round, for example a
+change of the files while no session of the board is open
+(`KanbanHost.publish`). A cursor that the log cannot resume (a cursor of a
+different board, of an earlier run of the engine, or of a log that the host
+replaced) ends the stream with one error with the code `RESYNC_REQUIRED`. Its message tells the
 client to read the board again: "… The changes after the cursor are lost.
 Forget the cursor and the state that you have. …", then the steps to read the
 state and to subscribe again. See divergence.md §52.

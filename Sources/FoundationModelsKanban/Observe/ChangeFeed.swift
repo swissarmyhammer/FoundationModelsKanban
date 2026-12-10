@@ -671,17 +671,19 @@ private final class SubscriberRelay: Sendable {
     ///   - next: The event.
     ///   - continuation: The continuation of the stream of the subscriber.
     ///   - run: The run of the task that yields.
-    /// - Returns: The result of the yield, or `nil` when the run is not the run of the relay.
+    /// - Returns: `true` when the run is the run of the relay and the event went to the stream, or `false` when the
+    ///   run is not the run of the relay and the task must stop.
     private func yield(
         _ next: ChangeEvent,
         to continuation: AsyncThrowingStream<ChangeEvent, Error>.Continuation,
         inRun run: Int
-    ) -> AsyncThrowingStream<ChangeEvent, Error>.Continuation.YieldResult? {
+    ) -> Bool {
         state.withLock { state in
             guard state.relay.isRunning(run) else {
-                return nil
+                return false
             }
-            return continuation.yield(next)
+            continuation.yield(next)
+            return true
         }
     }
 
@@ -713,7 +715,7 @@ private final class SubscriberRelay: Sendable {
                 guard let next = event(entry) else {
                     continue
                 }
-                guard yield(next, to: continuation, inRun: run) != nil else {
+                guard yield(next, to: continuation, inRun: run) else {
                     return
                 }
             }

@@ -1,4 +1,5 @@
 import Foundation
+import FoundationModelsExtras
 import Graphiti
 import Synchronization
 import Testing
@@ -24,7 +25,8 @@ struct ChangeCursorTests {
     /// update.
     static let idListSelection = "{ added changed removed updates { id kind } }"
 
-    /// The start of the message of `RESYNC_REQUIRED`: it tells the client to read the board again.
+    /// A sentence of the message of `RESYNC_REQUIRED` (Extras `GraphQLToolkitError.resyncRequired`), after the reason
+    /// and before the steps of `GraphQLChangeFeedText.order`: it tells the client to forget its cursor and its state.
     static let readAgainText = "Forget the cursor and the state that you have."
 
     /// The name of the session actor of the first session of a host test.
@@ -289,13 +291,21 @@ struct ChangeCursorTests {
     func watcherChangeIsAfterEarlierCursor() async throws {
         let directory = try TemporaryDirectory()
         var (task, ids) = try KanbanGraphTests.writeFixture(inRepoAt: directory.url)
-        let graph = try KanbanGraphTests.makeGraph(at: directory.url)
+        // The engine has its own fake event service, and the test gives the event of its write only after the stream
+        // of the board folder started, so the event has a stream to reach.
+        let folderEvents = OwnFolderEvents()
+        let graph = try KanbanGraphTests.makeGraph(at: directory.url, watchingWith: folderEvents.watcher)
         let cursor = try await Self.cursor(on: graph)
         let lineTxn = SubscriptionTests.nextTxn(of: ids)
         let log = EventLog(repositoryAt: directory.url)
+        #expect(try await folderEvents.waitForStream(watching: log.directory))
         try BoardWatcherTests.writeLaterTitle(to: task, mintingFrom: &ids, in: log)
         let stream = try await Self.subscribe(after: cursor, on: graph)
-        let events = try await SubscriptionTests.events(1, of: stream, afterChangeAt: log.fileURL(for: .task(task)))
+        let file = log.fileURL(for: .task(task))
+        folderEvents.service.give(changeAt: file)
+        let events = try await FolderEventWait.withinTimeLimit(waitingFor: "1 event of the change feed", at: file.path) {
+            try await stream.prefix(1).reduce(into: [String]()) { events, event in events.append(event) }
+        }
         #expect(try Self.text("txn", of: events[0]) == lineTxn)
         #expect(try Self.text("cursor", of: events[0]) != cursor)
         await graph.close()
@@ -334,14 +344,9 @@ struct ChangeCursorTests {
         let secondGraph = try KanbanGraphTests.makeGraph(at: second.url)
         let cursor = try await Self.cursor(on: firstGraph)
         let stream = try await Self.subscribe(after: cursor, on: secondGraph)
-        let events = try await SubscriptionTests.allEvents(of: stream)
+        try await Self.expectReadAgain(endingWith: stream)
         await firstGraph.close()
         await secondGraph.close()
-        let event = try #require(events.first)
-        let error = try #require(try NameRewriteTests.errors(of: event).first)
-        #expect(events.count == SubscriptionTests.oneEvent)
-        #expect(ErrorCoverageTests.code(of: error) == Self.resyncCode)
-        #expect((error["message"] as? String)?.contains(Self.readAgainText) == true, "\(error)")
     }
 
     @Test("A cursor from before a restart of the engine gives RESYNC_REQUIRED, and the stream ends")
@@ -353,10 +358,25 @@ struct ChangeCursorTests {
         await first.close()
         let restarted = try KanbanGraphTests.makeGraph(at: directory.url)
         let stream = try await Self.subscribe(after: cursor, on: restarted)
-        let (eventCount, code) = try await SubscriptionTests.errorCode(of: stream)
-        #expect(eventCount == SubscriptionTests.oneEvent)
-        #expect(code == Self.resyncCode)
+        try await Self.expectReadAgain(endingWith: stream)
         await restarted.close()
+    }
+
+    /// Reads each event of a stream of a cursor that the change log cannot resume, and expects one event with one
+    /// error: the code `RESYNC_REQUIRED`, and a message that tells the client to forget its cursor and its state
+    /// (``readAgainText``) and gives the steps to read the board and subscribe again (`GraphQLChangeFeedText.order`).
+    ///
+    /// - Parameter stream: The stream of the subscription.
+    /// - Throws: An error when the stream has no event, or its first event has no error.
+    static func expectReadAgain(endingWith stream: AsyncThrowingStream<String, Error>) async throws {
+        let events = try await SubscriptionTests.allEvents(of: stream)
+        let event = try #require(events.first)
+        let error = try #require(try NameRewriteTests.errors(of: event).first)
+        let message = error["message"] as? String ?? ""
+        #expect(events.count == SubscriptionTests.oneEvent)
+        #expect(ErrorCoverageTests.code(of: error) == resyncCode)
+        #expect(message.contains(readAgainText), "\(error)")
+        #expect(message.contains(GraphQLChangeFeedText.order), "\(error)")
     }
 
     @Test(
