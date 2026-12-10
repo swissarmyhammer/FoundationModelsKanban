@@ -4,7 +4,8 @@ import Foundation
 
 /// The former defaults of hosting that a test states for a session, so that it keeps the behaviour that it had before
 /// the host had to state them. A test is a host, so it states each value, and this type names the source of each one:
-/// a line of Extras f5e364f (the pin before 2ba803a) and the commit of Extras 2ba803a that removed it.
+/// a line of Extras f5e364f (the pin before 2ba803a) and the commit of Extras that removed it, or the commit of Extras
+/// that added a parameter with no default and the behaviour before it.
 enum FormerDefaults {
     /// The settle period of a background call of a session: 6 s. The source is the former Extras default
     /// `ToolMount.defaultInlineSettleGrace` (Extras f5e364f, `Sources/FoundationModelsExtras/Hosting/ToolMount.swift`),
@@ -20,6 +21,11 @@ enum FormerDefaults {
     /// parameter of the Extras `RunPlane` init (Extras f5e364f,
     /// `Sources/FoundationModelsExtras/Hosting/RunPlaneActor.swift`), which Extras b49e1b8 (safety-required) removed.
     static let userPresence = UserPresence.interactive
+
+    /// The working directory of a test session: none (`nil`, a session with no folder). The source is Extras b94e3c5
+    /// (working-directory), which added the `workingDirectory:` parameter of the `ToolContext` init and of
+    /// `childSite`, with no default. Before it, a session had no working directory.
+    static let workingDirectory: URL? = nil
 
     /// Makes the run plane of a test session with ``userPresence``.
     ///
@@ -47,6 +53,7 @@ enum FormerDefaults {
             sessionID: ULID(), runPlane: runPlane(), sink: sink, tool: tool, op: tool,
             completionToken: completionToken, isCancelled: { false },
             inlineSettleGrace: inlineSettleGrace, correctiveRetryCap: correctiveRetryCap,
-            personNoticeSink: DroppingPersonNoticeSink(), modelTextBudget: modelTextBudget)
+            personNoticeSink: DroppingPersonNoticeSink(), workingDirectory: workingDirectory,
+            modelTextBudget: modelTextBudget)
     }
 }

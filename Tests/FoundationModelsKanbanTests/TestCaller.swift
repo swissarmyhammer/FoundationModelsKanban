@@ -44,7 +44,8 @@ enum TestCaller {
             isCancelled: { false },
             inlineSettleGrace: FormerDefaults.inlineSettleGrace,
             correctiveRetryCap: FormerDefaults.correctiveRetryCap,
-            personNoticeSink: DroppingPersonNoticeSink()
+            personNoticeSink: DroppingPersonNoticeSink(),
+            workingDirectory: FormerDefaults.workingDirectory
         )
     }
 
@@ -66,7 +67,10 @@ enum TestCaller {
     /// - Throws: An error when the mounted call reads no context.
     static func childRun() async throws -> ToolContext {
         let childID = ULID()
-        let site = rootRun().childSite(sessionID: childID, runPlane: FormerDefaults.runPlane(), sink: DroppingSink())
+        let site = rootRun().childSite(
+            sessionID: childID, runPlane: FormerDefaults.runPlane(), sink: DroppingSink(),
+            workingDirectory: FormerDefaults.workingDirectory
+        )
         let box = ContextBox()
         let mounted = try #require(
             ToolMounting.makeWrapped(tool: ContextReadingTool(box: box), site: site, configuration: .synchronous)

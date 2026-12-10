@@ -10,6 +10,12 @@ comments:
   id: 01m9g438ymzh1ykhq3pdvyv9rs
   text: 'Extras: working-directory is on Extras MAIN 7589cd8; the window is open (2026-12-10). Do it after lane/strictpins and lane/close merge, together with the Extras 9af311b pin of card w7qcgdy if it fits (7589cd8 is later and includes it if it is on main after 9af311b: check). Send Extras the main id.'
   timestamp: 2026-12-10T14:00:44.244702+00:00
+- actor: claude-code
+  id: 01m9g77sa04ns1kekcdnaybc00
+  text: |-
+    ### implement — changed
+    - evidence: lane/extras379 (kbx379) on main 986afa0c. Pins: Extras 379c99a (contains 9af311b dropEntries and 7589cd8 working-directory), Multitool origin/main 984ead5b (Multitool tracks Extras main and has no Package.resolved; Kanban Sources build on it). The compiler asked in two test files only: FormerDefaults.toolContext and TestCaller (rootRun, childRun's childSite). New FormerDefaults.workingDirectory = nil, source Extras b94e3c5 (it added the parameter with no default; before it a session had no folder). The three lines of the card are now the one helper. Filtered local run (CodeModeTests, DirectDoorGateTests, ViewerActorTests, AgentPlanPostTests, KanbanOperationToolTests, KanbanGraphTests): 77 tests in 6 suites passed. The pin and this change are one commit: the pin does not build without it.
+  timestamp: 2026-12-10T14:55:37.792181+00:00
 position_column: todo
 position_ordinal: 9c80
 title: 'Extras working-directory break (c4d09aa): state workingDirectory at each MountSite and ToolContext'
