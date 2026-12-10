@@ -1,4 +1,5 @@
 import Foundation
+import FoundationModelsExtras
 import FoundationModelsMetadataRegistry
 import GraphQL
 import Testing
@@ -236,6 +237,17 @@ struct KanbanSkillTests {
     @Test("The skill has the syntax guide of the registry as it is")
     func hasSyntaxGuide() throws {
         #expect(try Self.skillText().contains(SearchQuery.syntaxGuide))
+    }
+
+    /// The marketplace renders a skill with the template engine of FoundationModelsExtras before a model reads it, and
+    /// it ships no partial that the skill includes (the marketplace deleted `_partials/sah-findings-are-requirements`
+    /// on purpose, its a554ad3). An include of a missing partial throws, and then the skill does not render.
+    @Test("The skill renders with the template engine of Extras and no partials, as a skill of an untrusted layer")
+    func skillRendersWithNoPartials() throws {
+        let engine = TemplateEngine(partials: nil)
+        #expect(throws: Never.self) {
+            try engine.render(try Self.skillText(), context: TemplateContext(), trust: .untrusted)
+        }
     }
 
     @Test("No code block of the skill has the start of a Stencil tag")
