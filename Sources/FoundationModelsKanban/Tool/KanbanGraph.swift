@@ -293,7 +293,7 @@ public actor KanbanGraph: GraphQLEndpoint {
     /// - Returns: The GraphQL response (`{data, errors}`) as JSON text with sorted keys.
     /// - Throws: An I/O fault only: a ``BoardKeyError`` when git cannot give the board key, an ``EventLogError``
     ///   when a log file cannot be read, locked, or written, or a ``FolderWatchError`` when the file watcher of a
-    ///   board cannot start.
+    ///   board cannot start. ``KanbanHostClosedError`` after ``KanbanHost/close()``: a closed host does no board work.
     public func execute(query: String, variables: [String: Map], operationName: String?) async throws -> String {
         try await execute(
             query: query, variables: variables, operationName: operationName, viewer: nil, postingPlansTo: nil)
@@ -493,8 +493,8 @@ public actor KanbanGraph: GraphQLEndpoint {
     /// The boards stay loaded in the host. The file watches of a board run while a view holds it. When no view holds a
     /// board any more, its file watches stop. When a view holds it again, its watches start again, and the board reads
     /// again the files that changed while no watcher ran, before the first read of that view. A view that a test made
-    /// with its own host also closes that host: its file watchers stop, its subscriptions end, and its graphs stay in
-    /// memory but do not follow the files any more.
+    /// with its own host also closes that host (``KanbanHost/close()``): its file watchers stop, its subscriptions end,
+    /// and each later call of the view throws ``KanbanHostClosedError``.
     public func close() async {
         isClosed = true
         feeds.finish()
@@ -748,11 +748,13 @@ public actor KanbanGraph: GraphQLEndpoint {
     ///   - operation: The operation. It gets the board of the working directory, or the error that stops each call,
     ///     and the gates that it holds.
     /// - Returns: The value of the result of the operation.
-    /// - Throws: The error of the operation, or the error of ``followingMovedBoards(_:)``.
+    /// - Throws: The error of the operation, or the error of ``followingMovedBoards(_:)``. ``KanbanHostClosedError``
+    ///   after ``KanbanHost/close()``: then the operation does not run.
     private func runningOnBoard<Value: Sendable>(
         postingPlansTo context: ToolContext?,
         _ operation: @Sendable (Result<BoardEngine, any Error>, HeldGates) async throws -> CallResult<Value>
     ) async throws -> Value {
+        try await host.checkOpen()
         operationDidStart(reopening: true)
         do {
             let value = try await followingMovedBoards { board in

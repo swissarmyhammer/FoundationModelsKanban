@@ -464,16 +464,16 @@ struct KanbanGraphTests {
         #expect(recorder.events == [.start, .finish, .start, .finish])
     }
 
-    @Test("The first call loads the board, and a later call reads the same graph from memory")
-    func boardStaysInMemory() async throws {
+    @Test("A call after the close of a view that owns its host fails with the closed error of the host")
+    func callAfterOwnedHostCloseFails() async throws {
         let directory = try TemporaryDirectory()
-        var (_, ids) = try Self.writeFixture(inRepoAt: directory.url)
+        _ = try Self.writeFixture(inRepoAt: directory.url)
         let graph = try Self.makeGraph(at: directory.url)
-        let first = try await Self.execute(Self.boardQuery, on: graph)
+        _ = try await Self.execute(Self.boardQuery, on: graph)
         await graph.close()
-        _ = try Self.writeTask(titled: Self.laterTitle, mintingFrom: &ids, to: EventLog(repositoryAt: directory.url))
-        let second = try await Self.execute(Self.boardQuery, on: graph)
-        #expect(second == first)
+        await #expect(throws: KanbanHostClosedError.self) {
+            try await Self.execute(Self.boardQuery, on: graph)
+        }
     }
 
     @Test("A document with a syntax error gives a response with one error and no data, and execute does not throw")
