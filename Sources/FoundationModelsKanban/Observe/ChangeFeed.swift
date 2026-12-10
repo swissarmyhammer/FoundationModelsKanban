@@ -93,6 +93,9 @@ struct LoggedChange: Sendable {
 
     /// The board after the round of the change.
     let round: RoundBoard
+
+    /// The ordinal of the change in its log (``ChangeLogBound``).
+    let ordinal: Int
 }
 
 // MARK: - Feed
@@ -102,8 +105,10 @@ struct LoggedChange: Sendable {
 /// Each board engine has one feed, so each session view of the board reads the same log and the same cursors. Each
 /// change of the board goes into the log one time (``append(_:readingNodesOf:resolvingIn:)``): a commit of a call, a
 /// batch of the file watcher, and each transaction of a `git pull`. The log is the `ChangeLog` of the toolkit: it
-/// gives each change an opaque cursor. It keeps each change since the load of the board, with no bound
-/// (``unbounded``), so a cursor of the log always resumes, and a subscriber that reads slowly never falls behind.
+/// gives each change an opaque cursor. It has no count bound (``unbounded``), so a subscriber that reads slowly never
+/// falls behind. It keeps each change after the oldest cursor that the client of a live subscriber holds, and drops
+/// the older changes (``dropReadChanges()``, card ^w7qcgdy, divergence.md §54). With no live subscriber, it drops each
+/// change. A cursor of a dropped change gives `RESYNC_REQUIRED`: the client reads the board again.
 ///
 /// `Subscription.changes` adds a subscriber with its filter and its owner: the session view that made it. The
 /// subscriber gets the changes of the log after its cursor, then the new changes, in order, each change with the
@@ -123,17 +128,21 @@ final class ChangeFeed: Sendable {
     /// The capacity of the `ChangeLog` of the toolkit, which needs a number: the largest `Int`, which is no bound.
     ///
     /// The source is the coordinator's decision of 2026-12-10 (card ^q8k031q): the `changes` contract stays (one event
-    /// for each transaction, a resume after each change, an undo by its `txn`), and the log gets no number. A board is
-    /// fully in memory (the user's rule), and its event list keeps each event since the load with no bound, so the log
-    /// keeps each change since the load the same way. The board's own event list cannot be the log: it holds no change
+    /// for each transaction, a resume after each change, an undo by its `txn`), and the log gets no number. Its bound is
+    /// the oldest cursor that the client of a live subscriber holds (``dropReadChanges()``, card ^w7qcgdy), not a
+    /// count. The board's own event list cannot be the log: it holds no change
     /// that a transaction of a related board gives this board, it orders the transactions by their ULIDs and not in the
     /// order that they came (a `git pull` brings older ULIDs later), and it gives no value before and after of a batch
     /// of the file watcher. A cursor that the log cannot resume (a cursor of a different board, of an earlier run of
-    /// the engine, or of a log that ``restart()`` replaced) gives `RESYNC_REQUIRED`: read the board again.
+    /// the engine, of a log that ``restart()`` replaced, or of a dropped change) gives `RESYNC_REQUIRED`: read the
+    /// board again.
     static let unbounded = Int.max
 
     /// The change log of the board, behind a lock, because ``restart()`` puts a new log in its place.
     private let log: Mutex<ChangeLog<LoggedChange>>
+
+    /// The order of the changes that the log holds, for the drop of the changes that no live subscriber needs.
+    private let bound = ChangeLogBound()
 
     /// The boards after the newest rounds, oldest first, behind a lock.
     private let heldRounds = Mutex<[RoundBoard]>([])
@@ -176,8 +185,10 @@ final class ChangeFeed: Sendable {
         let round = hold(RoundState(board: board, view: view))
         let log = currentLog
         for change in kept {
-            await log.append(LoggedChange(change: change, round: round))
+            let entry = await log.append(LoggedChange(change: change, round: round, ordinal: bound.nextOrdinal))
+            bound.record(entry.cursor)
         }
+        await dropReadChanges()
     }
 
     /// Puts a new, empty change log in the place of the log, with a new epoch, when the engine could not append the
@@ -185,6 +196,7 @@ final class ChangeFeed: Sendable {
     /// `RESYNC_REQUIRED`, so that no client misses those changes with no word.
     func restart() {
         log.withLock { log in log = ChangeLog(capacity: Self.unbounded) }
+        bound.reset()
         let released = heldRounds.withLock { rounds in
             defer { rounds = [] }
             return rounds
@@ -230,8 +242,12 @@ final class ChangeFeed: Sendable {
             filter: filter,
             continuation: continuation,
             route: SubscriberRoute(),
-            relay: SubscriberRelay()
+            relay: SubscriberRelay(),
+            position: SubscriberPosition()
         )
+        // The changes that a subscriber that left needed go before the new subscriber comes: a cursor of a dropped
+        // change gives RESYNC_REQUIRED.
+        await dropReadChanges()
         guard let id = insert(subscriber) else {
             continuation.finish()
             return events
@@ -377,15 +393,54 @@ final class ChangeFeed: Sendable {
     ///   - cursor: The cursor to resume after, or `nil` for the new changes only.
     private func startRelay(of subscriber: Subscriber, after cursor: String?) async {
         let filter = subscriber.filter
+        subscriber.position.set(cursor.map { cursor in bound.ordinal(of: cursor) } ?? bound.newestOrdinal)
         let entries = await currentLog.changes(after: cursor) { [weak self] logged in
             guard let self, let state = roundState(of: logged) else {
                 return false
             }
             return !filter.applied(to: [logged.change], readingNodesOf: state.view).isEmpty
         }
-        subscriber.relay.start(reading: entries, into: subscriber.continuation) { [weak self] entry in
-            self?.event(of: entry, filteredBy: filter)
+        subscriber.relay.start(
+            reading: entries,
+            into: subscriber.continuation,
+            mapping: { [weak self] entry in self?.event(of: entry, filteredBy: filter) },
+            delivered: { [weak self] entry in
+                subscriber.position.set(entry.event.ordinal)
+                await self?.dropReadChanges()
+            }
+        )
+    }
+
+    /// Drops each change of the log that no live subscriber needs: each change up to the oldest position of the live
+    /// subscribers (``SubscriberPosition``), or each change when no subscriber is live (card ^w7qcgdy). A live
+    /// subscriber whose position is not known yet keeps each change. A drop does not end a live stream: its relay
+    /// holds the changes that it read.
+    func dropReadChanges() async {
+        guard let oldest = oldestLivePosition, let cursor = bound.drop(through: oldest) else {
+            return
         }
+        do {
+            try await currentLog.dropEntries(through: cursor)
+        } catch {
+            // ``restart()`` put a new log in the place of the log of the cursor, so the new log holds none of its
+            // changes: nothing is left to drop.
+        }
+    }
+
+    /// The ordinal through which the log can drop its changes: the oldest position of the live subscribers, the
+    /// newest ordinal when no subscriber is live, or `nil` when the position of a live subscriber is not known.
+    private var oldestLivePosition: Int? {
+        let positions = state.withLock { state -> [Int?] in
+            guard case .open(let subscribers) = state else {
+                return []
+            }
+            return subscribers.byID.values.map(\.position.current)
+        }
+        guard !positions.isEmpty else {
+            return bound.newestOrdinal
+        }
+        let known = positions.compactMap { $0 }
+        return known.count == positions.count ? known.min() : nil
     }
 
     /// Gives the subscribers of one owner.
@@ -496,6 +551,9 @@ private struct Subscriber: Sendable {
 
     /// The task that gives the changes of the log of the feed of the subscriber to its stream.
     let relay: SubscriberRelay
+
+    /// The newest change of the log whose cursor the client of the subscriber holds.
+    let position: SubscriberPosition
 
     /// Stops the relay and ends the stream.
     ///
@@ -627,10 +685,12 @@ private final class SubscriberRelay: Sendable {
     ///   - entries: The stream of the changes of the log.
     ///   - continuation: The continuation of the stream of the subscriber.
     ///   - event: Gives the event of one change, or `nil` when the subscriber gets no event for it.
+    ///   - delivered: Runs after the stream got the event of a change.
     func start(
         reading entries: ChangeLog<LoggedChange>.Changes,
         into continuation: AsyncThrowingStream<ChangeEvent, Error>.Continuation,
-        mapping event: @escaping @Sendable (ChangeLogEntry<LoggedChange>) -> ChangeEvent?
+        mapping event: @escaping @Sendable (ChangeLogEntry<LoggedChange>) -> ChangeEvent?,
+        delivered: @escaping @Sendable (ChangeLogEntry<LoggedChange>) async -> Void
     ) {
         let cancelled = state.withLock { state -> Task<Void, Never>? in
             let previous: Task<Void, Never>?
@@ -645,7 +705,7 @@ private final class SubscriberRelay: Sendable {
             state.lastRun += 1
             let run = state.lastRun
             let task = Task { [self] in
-                await relay(entries, into: continuation, mapping: event, inRun: run)
+                await relay(entries, into: continuation, mapping: event, delivered: delivered, inRun: run)
             }
             state.relay = .running(task, run: run)
             return previous
@@ -703,11 +763,13 @@ private final class SubscriberRelay: Sendable {
     ///   - entries: The stream of the changes of the log.
     ///   - continuation: The continuation of the stream of the subscriber.
     ///   - event: Gives the event of one change, or `nil` when the subscriber gets no event for it.
+    ///   - delivered: Runs after the stream got the event of a change.
     ///   - run: The run of this task.
     private func relay(
         _ entries: ChangeLog<LoggedChange>.Changes,
         into continuation: AsyncThrowingStream<ChangeEvent, Error>.Continuation,
         mapping event: @Sendable (ChangeLogEntry<LoggedChange>) -> ChangeEvent?,
+        delivered: @Sendable (ChangeLogEntry<LoggedChange>) async -> Void,
         inRun run: Int
     ) async {
         do {
@@ -718,6 +780,7 @@ private final class SubscriberRelay: Sendable {
                 guard yield(next, to: continuation, inRun: run) else {
                     return
                 }
+                await delivered(entry)
             }
         } catch {
             guard isCurrent(run: run) else {

@@ -406,15 +406,30 @@ _ = try await graph.execute(query: """
 Give the `cursor` of a read, or of a change, as `after` to resume after it:
 `changes(after: "<cursor>")` gives each change after that cursor, one event for
 each transaction, and then the new ones. The change log of a board keeps each
-change since the load of the board, with no bound, so a cursor of the log always
-resumes. The host replaces the log of a board with a new one when the board
+change after the oldest cursor that a live subscriber holds: the cursor of the
+last change that its stream got, or its start. It drops the older changes, and
+with no live subscriber it drops each change. Thus:
+
+- A client that reconnects while a different subscriber of the board is live,
+  and that subscriber holds a cursor at or before the cursor of the client,
+  resumes with each change after its cursor.
+- A client that reconnects with the cursor of the newest change resumes with
+  each later change.
+- A client that reconnects when no subscriber of the board is live, after a
+  change came, gets `RESYNC_REQUIRED`, and reads the board again. The same is
+  true for a client that reads the state and its cursor, and then subscribes,
+  when a change comes between the read and the subscribe and no other
+  subscriber is live.
+
+The host also replaces the log of a board with a new one when the board
 changed and no session view logged the changes of that round
 (`KanbanHost.publish`). A cursor that the log cannot resume (a cursor of a
-different board, of an earlier run of the engine, or of a log that the host
-replaced) ends the stream with one error with the code `RESYNC_REQUIRED`. Its message tells the
-client to read the board again: "… The changes after the cursor are lost.
-Forget the cursor and the state that you have. …", then the steps to read the
-state and to subscribe again. See divergence.md §52.
+different board, of an earlier run of the engine, of a log that the host
+replaced, or of a dropped change) ends the stream with one error with the code
+`RESYNC_REQUIRED`. Its message tells the client to read the board again: "…
+The changes after the cursor are lost. Forget the cursor and the state that you
+have. …", then the steps to read the state and to subscribe again. See
+divergence.md §52 and §54.
 
 `close()` ends each stream of the session. The board stays loaded. Its file
 watchers stop when no other session holds it, so close each session that you
