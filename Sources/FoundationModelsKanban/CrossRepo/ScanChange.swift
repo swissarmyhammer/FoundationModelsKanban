@@ -349,4 +349,32 @@ protocol BoardScanObserver: Sendable {
     /// - Parameter change: The change: ``ScanChange/repo(_:)`` of the root directory of the board, or
     ///   ``ScanChange/place(_:)`` of its parent folder.
     func bareBoardDidChange(_ change: ScanChange)
+
+    /// Tells that a use or a scan of some scan places waits for an earlier step of the file watches of one of the
+    /// places, for example a start that runs now (card ^xgnsy06).
+    ///
+    /// A test uses it to know that the call is queued after a step that the test holds.
+    ///
+    /// - Parameter paths: The canonical path of each place of the new step.
+    func placeStepWillWait(inPlaces paths: [String])
+
+    /// Tells that a start of the watch of a scan place ended after the last session view let go of the place, so the
+    /// host ends the new watch (card ^xgnsy06). The end waits until this method returns.
+    ///
+    /// A test uses it to hold the end, so that a new session view uses the place during the end.
+    ///
+    /// - Parameter path: The canonical path of the place.
+    func latePlaceWatchWillEnd(atPlace path: String) async
+}
+
+extension BoardScanObserver {
+    /// Does nothing. An observer that records only the scans does not wait for a queued step.
+    ///
+    /// - Parameter paths: The canonical path of each place of the new step.
+    func placeStepWillWait(inPlaces paths: [String]) {}
+
+    /// Does nothing. An observer that records only the scans does not hold the end of a watch.
+    ///
+    /// - Parameter path: The canonical path of the place.
+    func latePlaceWatchWillEnd(atPlace path: String) async {}
 }

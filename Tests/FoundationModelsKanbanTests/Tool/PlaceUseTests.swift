@@ -1,6 +1,7 @@
 import FolderWatch
 import FolderWatchTestSupport
 import Foundation
+import Synchronization
 import Testing
 
 @testable import FoundationModelsKanban
@@ -121,18 +122,70 @@ struct PlaceUseTests {
         await host.close()
     }
 
+    @Test("A view that a caller drops with no close ends its subscriptions")
+    func droppedViewEndsSubscriptions() async throws {
+        let directory = try TemporaryDirectory()
+        _ = try KanbanGraphTests.writeFixture(inRepoAt: directory.url)
+        let host = HostFixture.makeHost()
+        let stream = try await Self.subscriptionOfDroppedView(at: directory.url, on: host)
+        let ended = "the end of the subscription of the dropped view"
+        _ = try await FolderEventWait.withinTimeLimit(waitingFor: ended, at: directory.url.path) {
+            try await stream.reduce(into: 0) { count, _ in count += 1 }
+        }
+        await host.close()
+    }
+
+    @Test("The drop of a view after the close of the host starts no task of the host")
+    func dropAfterCloseStartsNoTask() async throws {
+        let directory = try TemporaryDirectory()
+        _ = try KanbanGraphTests.writeFixture(inRepoAt: directory.url)
+        let host = HostFixture.makeHost()
+        let box = ViewBox(
+            try await host.session(workingDirectory: directory.url, actor: KanbanHostTests.firstActor))
+        await host.close()
+        let work = await host.workAfterDrop(of: box)
+        #expect(box.viewIsGone)
+        #expect(work.isEmpty, "\(work)")
+    }
+
     // MARK: - Helpers
 
-    /// Makes a host whose git reads come from a key reader, with a folder watcher of the test.
+    /// Opens a session view, starts a subscription on it, and drops the view with no close: the view goes away when
+    /// the function returns.
     ///
     /// - Parameters:
-    ///   - reader: Gives the key and the worktree top of each repo, and counts each read.
+    ///   - folder: The working directory of the session.
+    ///   - host: The host.
+    /// - Returns: The stream of the subscription.
+    /// - Throws: An error when the board cannot load, or the subscription cannot start.
+    static func subscriptionOfDroppedView(
+        at folder: URL,
+        on host: KanbanHost
+    ) async throws -> AsyncThrowingStream<String, Error> {
+        let view = try await host.session(workingDirectory: folder, actor: KanbanHostTests.firstActor)
+        let document = SubscriptionTests.subscription(SubscriptionTests.taskArguments)
+        return try await SubscriptionTests.subscribe(document, on: view)
+    }
+
+    /// Makes a host whose git reads come from a key reader, with a folder watcher and the observers of the test.
+    ///
+    /// - Parameters:
+    ///   - reader: Gives the key and the worktree top of each repo, and counts each read. The default is a new reader.
     ///   - watcher: The folder watcher of the host.
+    ///   - loadObserver: Gets a call at each load and each step of the watches of a board, or `nil` for no calls.
+    ///   - scanObserver: Gets a call at each scan and each step of the watches of the places, or `nil` for no calls.
     /// - Returns: The host.
-    static func makeHost(reading reader: ScanKeyReader, watchingWith watcher: FolderWatcher) -> KanbanHost {
+    static func makeHost(
+        reading reader: ScanKeyReader = ScanKeyReader(),
+        watchingWith watcher: FolderWatcher,
+        observingLoadsWith loadObserver: (any BoardLoadObserver)? = nil,
+        observingScansWith scanObserver: (any BoardScanObserver)? = nil
+    ) -> KanbanHost {
         HostFixture.makeHost(
             readingKeyWith: reader.keyReader,
             findingTopWith: reader.topReader,
+            observingLoadsWith: loadObserver,
+            observingScansWith: scanObserver,
             watchingWith: watcher
         )
     }
@@ -204,5 +257,46 @@ struct PlaceUseTests {
                 name in (name, reader.keyReadCount(ofRepoNamed: name))
             }
         )
+    }
+}
+
+// MARK: - Dropped view
+
+/// Holds the only reference of a test to a session view, so that the test chooses where the view goes away.
+final class ViewBox: Sendable {
+    /// The view, or `nil` after ``drop()``.
+    private let view: Mutex<KanbanGraph?>
+
+    /// The view, with no reference that keeps it alive.
+    private weak let dropped: KanbanGraph?
+
+    /// Makes a box that holds a view.
+    ///
+    /// - Parameter view: The view.
+    init(_ view: KanbanGraph) {
+        self.view = Mutex(view)
+        dropped = view
+    }
+
+    /// `true` when the view went away.
+    var viewIsGone: Bool {
+        dropped == nil
+    }
+
+    /// Lets go of the view.
+    func drop() {
+        view.withLock { view in view = nil }
+    }
+}
+
+extension KanbanHost {
+    /// Drops the view of a box, and reads the tasks of the host in the same step of the host. A task that the drop
+    /// starts needs the host to release the holds of the view, so it cannot end before the read.
+    ///
+    /// - Parameter box: The box of the view.
+    /// - Returns: The work of each task that runs directly after the drop.
+    func workAfterDrop(of box: ViewBox) -> [HostWork] {
+        box.drop()
+        return tasks.runningWork
     }
 }

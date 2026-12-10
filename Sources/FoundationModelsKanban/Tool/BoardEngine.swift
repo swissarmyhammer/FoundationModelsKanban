@@ -74,8 +74,8 @@ protocol BoardLoadObserver: Sendable {
     /// during the close.
     func hostCloseDidStart()
 
-    /// Tells that a second close of the host reached the host while the first close runs (``KanbanHost/close()``,
-    /// card ^tz2k7k4). The second close now waits until the first close has ended.
+    /// Tells that a close reached a host that an earlier close closed already (``KanbanHost/close()``, card ^tz2k7k4).
+    /// The new close then waits for the same calls and tasks as the earlier one.
     ///
     /// A test uses it to know that a second close called the host before the test lets held work go.
     func hostCloseWillWaitForFirstClose()
@@ -478,6 +478,8 @@ actor BoardEngine {
     /// memory. A second call only waits again. A retired engine closes too: its subscriptions end.
     ///
     /// The caller must hold no serial gate of the engine: a task of a watch can wait for the gate to give its batch.
+    /// A cancel does not end the waits of the call. Thus the close of the host runs it in a task of the host, and waits
+    /// for that task with a wait that a cancel ends (``HostTasks/waitUntilEmpty()``).
     func close() async {
         feed.finish()
         let watch = activeWatch

@@ -117,14 +117,19 @@ the related boards more search roots, or to give the search an embedder, call
 `await host.configure(locator:embedder:)` one time, before the
 first session. A session is ready before the embeddings of its
 board are done: until then, `searchTasks` ranks with the keyword index
-only. When a session ends, call `await graph.close()`. A view that you drop
-with no close lets go of its boards too, a moment later, but `close()` is the
-clean end: it ends the subscriptions of the session and lets go at once. When no
+only. When a session ends, call `await graph.close()`. It ends the
+subscriptions of the session at once, and the session lets go of its boards
+when no call of it runs: at once, or when its last call ends. A view that you
+drop with no close ends its subscriptions too, and lets go of its boards a
+moment later, but `close()` is the clean end: you know when it happens. When no
 session uses a folder any more, the host stops its watch and keeps what it
 knows of it: the boards, the scan of the folders around a board, and what git
 told about a folder that a path ref named. The next session that uses the
 folder starts its watch again first, and then checks the files that changed
-while no watch ran, before it reads what the host knows.
+while no watch ran, before it reads what the host knows. This is also true for
+a ref with the key of a board that an earlier path ref reached. A related board
+that could not load is different: when no session uses it any more, the host
+forgets it, and the next session that asks for it loads it again.
 
 At the exit of the process, call `await host.close()` before the other
 libraries of the process stop. From its start, a new session, each new call
@@ -137,7 +142,9 @@ session whose load ends after the start of the close throws
 embed of a search (also of a board that a new repo replaced), and each other
 task of the host have ended. From its start, the search embeds nothing new and
 ranks by its keyword signals. Then no task of the host runs, and no folder
-change starts board work. A second close waits for the first. The close does
+change starts board work. A second close waits for the same work. A cancel of
+the task that calls `close()` ends the waits of that call only: it returns, and
+the work that still runs goes on. The close does
 not stop the `FolderWatcher` that you gave to the host: other packages of the
 process share it. Do not await the close from inside a call, an observer, or
 other work of the same host, also not from a `Task` that such work started: the

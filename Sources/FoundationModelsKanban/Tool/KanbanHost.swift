@@ -86,29 +86,14 @@ public actor KanbanHost {
     /// a second scan.
     private var runningScans: [[String]: RunningScan] = [:]
 
-    /// The file watcher of each scan place, by the canonical path of the place. A change that a watcher sees makes
-    /// the indexes of the place out of date.
-    private var placeWatches: [String: BoardWatch] = [:]
+    /// The users and the file watch of each scan place that a scan watched or that a session view used, by the
+    /// canonical path of the place (card ^xgnsy06). Each start and each stop of the watch of a place runs as one step
+    /// of its chain (``queuePlaceStep(of:)``), one after the other.
+    private var scanPlaces: [String: ScanPlaceState] = [:]
 
-    /// The start of the file watcher of each scan place whose start runs now, by the canonical path of the place. One
-    /// start holds the watchers of all the places of one call, so several places can have the same start. A second
-    /// call that needs the watcher of the place waits for this start, so that one place never gets two watchers.
-    private var placeWatchStarts: [String: Task<Void, Never>] = [:]
-
-    /// The number of the session views that use each scan place, by the canonical path of the place (card ^xgnsy06):
-    /// each hold of the current board of a session view counts one time for each place around the root of that board
-    /// (``BoardLocator/places(around:)``). When the count of a place goes to zero, its watch stops, and its scan index
-    /// stays (``pausedPlaces``).
-    private var placeUsers: [String: Int] = [:]
-
-    /// The scan places that each hold of the current board of a session view counts in ``placeUsers``, by the hold.
-    /// The release of the hold takes away the same places.
+    /// The scan places that each hold of the current board of a session view counts as a user, by the hold. The
+    /// release of the hold takes away the same places.
     private var sessionPlaces: [EngineHold: [String]] = [:]
-
-    /// Each scan place whose watch stopped because no session view used it any more (card ^xgnsy06). Its scan index
-    /// and the marks of that index stay. The next use starts the watch again first, and then compares the place with
-    /// the marks of the index (``usePlaces(around:by:)``).
-    private var pausedPlaces: Set<String> = []
 
     /// What git told about each folder that a path ref named, and the file watcher that keeps it current, by the
     /// canonical path of the folder (divergence.md §16, Gap 1; divergence.md X4). A later call with the same path ref
@@ -117,19 +102,20 @@ public actor KanbanHost {
     /// entry, the same as the scan index forgets the key of a repo.
     private var knownFolders: [String: KnownFolder] = [:]
 
-    /// The session views that used each folder that a path ref named, by the canonical path of the folder (card
-    /// ^xgnsy06). When the last of them lets go, the watch of the folder stops, and its record stays
-    /// (``pausedFolders``).
+    /// The session views that use each folder of ``knownFolders``, by the canonical path of the folder (card
+    /// ^xgnsy06): the views whose calls named the folder by a path ref or by the key of its board. When the last of
+    /// them lets go, the watch of the folder stops, and its record stays (``pausedFolders``).
     private var knownFolderUsers: [String: Set<ViewUseOwner>] = [:]
 
-    /// The record of each folder that a path ref named and that no session view uses any more, by the canonical path
-    /// of the folder (card ^xgnsy06). It has no watch. The next use starts the watch again first, and then compares
-    /// the folder with the mark of the record (``resumedKnownFolder(at:)``).
+    /// The record of each folder that a path ref named and that no session view uses, by the canonical path of the
+    /// folder (card ^xgnsy06). It has no watch. The next ref that names the folder, by its path or by the key of its
+    /// board, starts the watch again first, and then compares the folder with the mark of the record
+    /// (``resumedKnownFolder(at:usedBy:)``). When the watch cannot start, the record stays here.
     private var pausedFolders: [String: PathRefRecord] = [:]
 
-    /// The session views whose calls got the kept error of each board that could not load, by the identity of its
-    /// repo directory (card ^xgnsy06). When the last of them lets go, the host forgets the board and stops its watch:
-    /// the next load reads the files again.
+    /// The session views that asked for each related board that did not load, by the identity of its repo directory
+    /// (card ^xgnsy06). When the last of them lets go, the host forgets a board that it keeps as such, and stops its
+    /// watch: the next load reads the files again.
     private var unloadableUsers: [FolderIdentity: Set<ViewUseOwner>] = [:]
 
     /// The file watcher of the parent folder of each current board of a session outside git, by the identity of the
@@ -153,15 +139,20 @@ public actor KanbanHost {
     /// call, and each hold fails with ``KanbanHostClosedError``.
     private var isClosed = false
 
-    /// The task of the first ``close()``, or `nil` before it. Each later close waits for it.
-    private var closing: Task<Void, Never>?
+    /// `true` after a close started the stop of each part of the host (``stopBoardWork()``).
+    private var didStopBoardWork = false
 
     /// The number of calls of the session views of the host that run now (``callDidStart()``). ``close()`` waits
     /// until it is zero.
     private var runningCalls = 0
 
-    /// The close that waits until no call runs, or `nil` when no close waits (``waitForRunningCalls()``).
-    private var callEndWaiter: CheckedContinuation<Void, Never>?
+    /// The signal of each close that waits until no call runs (``waitForRunningCalls()``). The end of the last call
+    /// finishes each of them.
+    private var callEndSignals: [AsyncStream<Never>.Continuation] = []
+
+    /// The number of closes that wait now until no call runs. A close that a cancel ends stops the parts of the host
+    /// only when no other close waits for the calls.
+    private var closesWaitingForCalls = 0
 
     /// `true` for a host of ``init(watchingWith:)``: the host is in ``liveAppHostCount``.
     private nonisolated let isAppHost: Bool
@@ -474,8 +465,10 @@ public actor KanbanHost {
     /// not marked: an incompatible (Rust) board, whose error stops each call (divergence.md Q6), and a load that a
     /// cancel stopped.
     ///
-    /// The host counts the session view that gets the kept error as a user of the marked board (``unloadableUsers``).
-    /// When no session view uses the board any more, the host forgets it (``releaseUses(of:)``).
+    /// The host counts the session view of the call as a user of a board that does not load (``unloadableUsers``),
+    /// before the load starts. When no session view uses the board any more, the host forgets it
+    /// (``releaseUses(of:)``). When each such view let go before the host could mark the board, the host does not mark
+    /// it.
     ///
     /// - Parameters:
     ///   - root: The root directory of the repo of the board.
@@ -490,29 +483,20 @@ public actor KanbanHost {
         usedBy owner: ViewUseOwner? = nil
     ) async throws -> HeldEngine {
         let identity = try FolderIdentity(of: root)
+        if let owner {
+            unloadableUsers[identity, default: []].insert(owner)
+        }
         if engines[identity] == nil, let board = unloadableBoards[identity] {
-            useUnloadableBoard(identity, by: owner)
             throw board.error
         }
         do {
-            return try await engine(identifiedBy: identity, at: root, knownKey: knownKey)
+            let held = try await engine(identifiedBy: identity, at: root, knownKey: knownKey)
+            unloadableUsers[identity] = nil
+            return held
         } catch {
-            await markUnloadable(identity, at: root, failingWith: error)
-            useUnloadableBoard(identity, by: owner)
+            await markUnloadable(identity, at: root, failingWith: error, usedBy: owner)
             throw error
         }
-    }
-
-    /// Counts a session view as a user of a board that could not load, when the host keeps the board as such.
-    ///
-    /// - Parameters:
-    ///   - identity: The identity of the repo directory of the board.
-    ///   - owner: The session view, or `nil` for a caller that is no session view.
-    private func useUnloadableBoard(_ identity: FolderIdentity, by owner: ViewUseOwner?) {
-        guard let owner, unloadableBoards[identity] != nil else {
-            return
-        }
-        unloadableUsers[identity, default: []].insert(owner)
     }
 
     /// Gives the engine of a board by the identity of its repo directory, loads the board when no engine has it yet,
@@ -598,30 +582,20 @@ public actor KanbanHost {
         guard runningCalls == 0 else {
             return
         }
-        endCallWait()
+        for signal in callEndSignals {
+            signal.finish()
+        }
+        callEndSignals = []
     }
 
-    /// Waits until no call of a session view of the host runs.
+    /// Waits until no call of a session view of the host runs, or until the waiting task is cancelled.
     private func waitForRunningCalls() async {
-        guard runningCalls > 0 else {
-            return
+        while runningCalls > 0, !Task.isCancelled {
+            let (callsEnded, signal) = AsyncStream<Never>.makeStream()
+            callEndSignals.append(signal)
+            // The loop has no element: it ends at the finish of the signal, or at a cancel of this task.
+            for await _ in callsEnded {}
         }
-        await withTaskCancellationHandler {
-            await withCheckedContinuation { (waiter: CheckedContinuation<Void, Never>) in
-                guard !Task.isCancelled else {
-                    waiter.resume()
-                    return
-                }
-                callEndWaiter = waiter
-            }
-        } onCancel: {
-            Task { await self.endCallWait() }
-        }
-    }
-
-    /// Ends the wait of the close for the running calls: at the end of the last call, or at a cancel of the close.
-    private func endCallWait() {
-        callEndWaiter.take()?.resume()
     }
 
     // MARK: - Held boards
@@ -893,13 +867,20 @@ public actor KanbanHost {
     /// gives the same error until the board changes (divergence.md Q7). A closed host starts no watcher, so it marks
     /// nothing. When the watcher cannot start, the board is not marked, and the host records it with swift-log.
     /// The host can run other calls while the watcher starts. Thus the host checks the state again after the start,
-    /// and stops the new watcher when a close, a parallel mark, or a load came first.
+    /// and stops the new watcher when a close, a parallel mark, or a load came first, or when each session view that
+    /// asked for the board let go of it.
     ///
     /// - Parameters:
     ///   - identity: The identity of the repo directory of the board.
     ///   - root: The root directory of the repo of the board.
     ///   - error: The error of the load.
-    private func markUnloadable(_ identity: FolderIdentity, at root: URL, failingWith error: any Error) async {
+    ///   - owner: The session view of the call, or `nil` for a caller that is no session view.
+    private func markUnloadable(
+        _ identity: FolderIdentity,
+        at root: URL,
+        failingWith error: any Error,
+        usedBy owner: ViewUseOwner?
+    ) async {
         guard
             !isClosed,
             unloadableBoards[identity] == nil,
@@ -919,7 +900,8 @@ public actor KanbanHost {
             )
             return
         }
-        guard !isClosed, unloadableBoards[identity] == nil, engines[identity] == nil else {
+        let isUsed = owner == nil || unloadableUsers[identity] != nil
+        guard !isClosed, unloadableBoards[identity] == nil, engines[identity] == nil, isUsed else {
             await watch.end()
             return
         }
@@ -1124,14 +1106,13 @@ public actor KanbanHost {
         }
     }
 
-    /// Starts the file watcher of each place that has none yet, and waits until the start of the watcher of each place
-    /// ends. When a start fails, the place has no watcher after the call. A closed host starts no watcher.
+    /// Starts the file watcher of each place that has none, and waits until the step of the chain of each such place
+    /// ends (``queuePlaceStep(of:)``). When a start fails, the place has no watcher after the call. A closed host
+    /// starts no watcher.
     ///
     /// The watchers of all the new places start with one start of the FSEvents stream
-    /// (``StartedWatcher/started(watching:in:)``), not with one start for each place in turn. When the start of the
-    /// watcher of a place runs now for another call, this call waits for that start, and does not start a second
-    /// watcher. The host can run other calls while a watcher starts, so it checks the state again after the start
-    /// (``keepPlaceWatch(_:at:)``).
+    /// (``StartedWatcher/started(watching:in:)``), not with one start for each place in turn. When a step of a place
+    /// runs now for another call, the step of this call comes after it, so that one place never gets two watchers.
     ///
     /// The call waits for the start, because the scan after it must read the places only when each watcher runs. A
     /// change before the start of a watcher gives no event, and FolderWatch gives no compare batch to a second watch
@@ -1140,52 +1121,120 @@ public actor KanbanHost {
     ///
     /// - Parameter places: The places.
     private func watch(_ places: [URL]) async {
-        guard !isClosed else {
-            return
-        }
-        let unwatched = places.filter { place in placeWatches[place.canonicalPath] == nil }
-        let runningStarts = unwatched.compactMap { place in placeWatchStarts[place.canonicalPath] }
-        await startPlaceWatches(of: unwatched.filter { place in placeWatchStarts[place.canonicalPath] == nil })
-        for start in runningStarts {
-            await start.value
+        await settlePlaces(at: updatePlaces(places) { state in state.scan() })
+    }
+
+    /// Changes the state of each place of a list, and makes the state of a place that has none yet.
+    ///
+    /// - Parameters:
+    ///   - places: The places.
+    ///   - change: The change of the state of one place.
+    /// - Returns: The canonical path of each place, in the order of `places`.
+    private func updatePlaces(_ places: [URL], with change: (inout ScanPlaceState) -> Void) -> [String] {
+        places.map { place in
+            let path = place.canonicalPath
+            change(&scanPlaces[path, default: ScanPlaceState(of: place)])
+            return path
         }
     }
 
-    /// Starts the file watchers of the places with one start of the FSEvents stream (``keepWatches(ofPlaces:)``), and
-    /// waits until the start ends. While the start runs, ``placeWatchStarts`` holds it for each of the places.
+    /// Runs one step of the chain for the places whose watch is not as their state needs it, and waits for it. When
+    /// each watch is as needed, and after the start of ``close()``, the call does nothing.
     ///
-    /// - Parameter places: The places. Each place has no watcher and no start that runs now.
-    private func startPlaceWatches(of places: [URL]) async {
+    /// - Parameter paths: The canonical path of each place.
+    private func settlePlaces(at paths: [String]) async {
+        let unsettled = paths.filter { path in scanPlaces[path]?.isSettled == false }
+        guard !isClosed, !unsettled.isEmpty else {
+            return
+        }
+        await queuePlaceStep(of: unsettled).value
+    }
+
+    /// Queues one step of the chain of some scan places (card ^xgnsy06). The step runs after the last step of each of
+    /// the places, and reads their state when it runs, not when it is queued (``performPlaceStep(of:)``). Thus a start
+    /// and a stop of the watch of one place never run at the same time, and the last step leaves the watch as the last
+    /// uses and releases need it.
+    ///
+    /// - Parameter paths: The canonical path of each place.
+    /// - Returns: The task of the step. It runs on the host.
+    private func queuePlaceStep(of paths: [String]) -> Task<Void, Never> {
+        let earlier = paths.compactMap { path in scanPlaces[path]?.lastStep }
+        if paths.contains(where: { path in scanPlaces[path]?.runningSteps ?? 0 > 0 }) {
+            configuration.scanObserver?.placeStepWillWait(inPlaces: paths)
+        }
+        let step = tasks.start(.placeWatchStep) {
+            for task in earlier {
+                await task.value
+            }
+            await self.performPlaceStep(of: paths)
+        }
+        for path in paths {
+            scanPlaces[path]?.lastStep = step
+            scanPlaces[path]?.runningSteps += 1
+        }
+        return step
+    }
+
+    /// Runs one step for some scan places: it stops the watch of each place that needs none, and starts the watch of
+    /// each place that needs one and has none. After the start of ``close()``, a step starts and stops nothing: the
+    /// close stops each watch itself.
+    ///
+    /// - Parameter paths: The canonical path of each place.
+    private func performPlaceStep(of paths: [String]) async {
+        if !isClosed {
+            await stopUnneededWatches(ofPlaces: paths)
+            await startNeededWatches(ofPlaces: paths)
+        }
+        for path in paths {
+            scanPlaces[path]?.runningSteps -= 1
+        }
+    }
+
+    /// Stops the watch of each place that no session view uses any more, and keeps its scan index. The next watch of
+    /// the place compares it first (``ScanPlaceState/needsCompare``). The stop does not wait for the task of the watch:
+    /// the task is in the tasks of the host, and ``close()`` waits for it.
+    ///
+    /// - Parameter paths: The canonical path of each place.
+    private func stopUnneededWatches(ofPlaces paths: [String]) async {
+        for path in paths {
+            guard let state = scanPlaces[path], !state.needsWatch, let watch = state.watch else {
+                continue
+            }
+            scanPlaces[path]?.watch = nil
+            scanPlaces[path]?.needsCompare = true
+            await watch.stop()
+        }
+    }
+
+    /// Starts the file watchers of the places that need one and have none, with one start of the FSEvents stream, and
+    /// keeps each watcher (``keepPlaceWatch(_:at:)``).
+    ///
+    /// The start is "all or nothing" (``FolderWatcher/watch(folders:)``). When it fails, no place of the list gets a
+    /// watcher. This is also true for a place that a start of its own can watch. The indexes of these places are then
+    /// never current, so each call that needs more than the index scans again, and tries the start again. The host
+    /// compares each such place with the marks of its scan index now, and keeps its mark
+    /// (``ScanPlaceState/needsCompare``), so that each later use compares it again. The host records the failure with
+    /// swift-log one time for each place of the list, with the error of the list.
+    ///
+    /// - Parameter paths: The canonical path of each place.
+    private func startNeededWatches(ofPlaces paths: [String]) async {
+        let places = paths.compactMap { path -> URL? in
+            guard let state = scanPlaces[path], state.needsWatch, state.watch == nil else {
+                return nil
+            }
+            return state.place
+        }
         guard !places.isEmpty else {
             return
         }
-        let paths = places.map(\.canonicalPath)
-        let start = tasks.start(.placeWatchStart) { await self.keepWatches(ofPlaces: places) }
-        for path in paths {
-            placeWatchStarts[path] = start
-        }
-        await start.value
-        for path in paths {
-            placeWatchStarts[path] = nil
-        }
-    }
-
-    /// Starts the file watchers of the places with one start of the FSEvents stream, and keeps each watcher
-    /// (``keepPlaceWatch(_:at:)``).
-    ///
-    /// The start is "all or nothing" (``FolderWatcher/watch(folders:)``). When it fails, no place of the list has a
-    /// watcher. This is also true for a place that a start of its own can watch. The indexes of these places are then
-    /// never current, so each call that needs more than the index scans again, and tries the start again. The host records
-    /// the failure with swift-log one time for each place of the list, with the error of the list.
-    ///
-    /// - Parameter places: The places.
-    private func keepWatches(ofPlaces places: [URL]) async {
         do {
             for (watch, place) in zip(try await makePlaceWatches(of: places), places) {
                 await keepPlaceWatch(watch, at: place.canonicalPath)
             }
         } catch {
             for place in places {
+                scanPlaces[place.canonicalPath]?.needsCompare = true
+                compareScanPlace(at: place.canonicalPath)
                 Self.logWatchFailure(
                     "The host cannot watch a scan place, so a board ref that names no board scans again",
                     path: place.path,
@@ -1195,20 +1244,42 @@ public actor KanbanHost {
         }
     }
 
-    /// Keeps the file watcher of a scan place that started. A close or a parallel call can come during the start:
-    /// then the host stops the new watcher, so that each place has one watcher, and no watcher runs after ``close()``.
-    /// The last session view that used the place can also let go during the start (``pausedPlaces``): then the host
-    /// stops the new watcher too, and the place stays paused.
+    /// Keeps the file watcher of a scan place that started, and compares the place with the marks of its scan index
+    /// when no watcher ran for a time. The host does both in one step, so no call reads an index as current between
+    /// them.
+    ///
+    /// A close can come during the start, or the last session view that used the place can let go. Then the host stops
+    /// the new watcher, so that no watcher runs for a place with no user, and the next watch of the place compares it.
+    /// The scan observer gets a call before the stop of a watcher with no user, and no call after the start of
+    /// ``close()``.
     ///
     /// - Parameters:
     ///   - watch: The watch that started.
     ///   - path: The canonical path of the place.
     private func keepPlaceWatch(_ watch: BoardWatch, at path: String) async {
-        guard !isClosed, placeWatches[path] == nil, !pausedPlaces.contains(path) else {
-            await watch.end()
+        guard !isClosed, scanPlaces[path]?.needsWatch == true else {
+            scanPlaces[path]?.needsCompare = true
+            if !isClosed {
+                await configuration.scanObserver?.latePlaceWatchWillEnd(atPlace: path)
+            }
+            await watch.stop()
             return
         }
-        placeWatches[path] = watch
+        scanPlaces[path]?.watch = watch
+        if scanPlaces[path]?.needsCompare == true {
+            scanPlaces[path]?.needsCompare = false
+            compareScanPlace(at: path)
+        }
+    }
+
+    /// Compares a scan place with the marks of its scan indexes, as a compare batch of its watcher does
+    /// (``ScanMarks/changes(inPlaceAt:)``): the index forgets each repo whose files changed while no watcher ran, and a
+    /// new or removed repo folder makes the index out of date. Each other key stays, so the next scan reads git only
+    /// for those repos.
+    ///
+    /// - Parameter path: The canonical path of the place.
+    private func compareScanPlace(at path: String) {
+        scanCache.apply(.place(path), inPlace: path)
     }
 
     /// Makes the watch of each scan place of a list: a file watcher on the place, and a task that gives each of its
@@ -1252,7 +1323,7 @@ public actor KanbanHost {
     /// - Parameter places: The canonical path of each place.
     /// - Returns: `true` when each place has a watcher.
     private func isWatching(_ places: [String]) -> Bool {
-        places.allSatisfy { place in placeWatches[place] != nil }
+        places.allSatisfy { place in scanPlaces[place]?.watch != nil }
     }
 
     /// Gives the key of a list of scan places in the table of the scan indexes.
@@ -1266,70 +1337,46 @@ public actor KanbanHost {
     // MARK: - Uses of the session views
 
     /// Counts the hold of the current board of a session view as a user of each scan place around the root of the
-    /// board (card ^xgnsy06). A place that no session view used for a time (``pausedPlaces``) starts its watch again
-    /// first, and then the host compares the place with the marks of its scan index, as a compare batch of its watcher
-    /// does (``ScanMarks/changes(inPlaceAt:)``): the index forgets each repo whose files changed while no watcher ran,
-    /// and a new or removed repo folder makes the index out of date. Each other key stays, so the next scan reads git
-    /// only for those repos. Both steps end before the hold returns to the view, so the first read of the index
-    /// after the hold has each change.
+    /// board (card ^xgnsy06). A place whose watch stopped because no session view used it starts its watch again
+    /// first, and then the host compares the place with the marks of its scan index (``compareScanPlace(at:)``). Both
+    /// end before the hold returns to the view, so the first read of the index after the hold has each change. When a
+    /// step of a place runs now for another view, the call waits for it too.
+    ///
+    /// When the watch cannot start, the host compares the place one time, and each later use tries the start and
+    /// compares the place again. A place that no scan watched gets no watch from a use.
     ///
     /// - Parameters:
     ///   - root: The root directory of the current board of the session view.
     ///   - hold: The hold of the view on that board.
     private func usePlaces(around root: URL, by hold: EngineHold) async {
-        let places = locator.places(around: root)
-        sessionPlaces[hold] = Self.placesKey(of: places)
-        let resumed = places.filter { place in
-            let path = place.canonicalPath
-            placeUsers[path, default: 0] += 1
-            return placeUsers[path] == 1 && pausedPlaces.remove(path) != nil
-        }
-        guard !resumed.isEmpty else {
-            return
-        }
-        await watch(resumed)
-        for path in Self.placesKey(of: resumed) {
-            scanCache.apply(.place(path), inPlace: path)
-        }
+        let paths = updatePlaces(locator.places(around: root)) { state in state.addUser() }
+        sessionPlaces[hold] = paths
+        await settlePlaces(at: paths)
     }
 
-    /// Takes away the count of a hold of the current board of a session view from each of its scan places. A place
-    /// that no session view uses any more stops its watch, and its scan index stays (``pausedPlaces``). The watch
-    /// stops with no wait for its task: the task is in the tasks of the host, and ``close()`` waits for it.
+    /// Takes away a hold of the current board of a session view from the users of each of its scan places. A place
+    /// that no session view uses any more stops its watch, and its scan index stays. A start of a watch that runs now
+    /// for such a place stops its new watcher when it ends (``keepPlaceWatch(_:at:)``), and the call does not wait for
+    /// it.
     ///
     /// - Parameter hold: The hold. A hold of a related board counts in no place, and changes nothing.
     private func releasePlaces(of hold: EngineHold) async {
-        guard let places = sessionPlaces.removeValue(forKey: hold) else {
+        guard let paths = sessionPlaces.removeValue(forKey: hold) else {
             return
         }
-        for path in places {
-            let users = (placeUsers[path] ?? 1) - 1
-            placeUsers[path] = users > 0 ? users : nil
-            if users <= 0 {
-                await pausePlace(at: path)
-            }
+        for path in paths {
+            scanPlaces[path]?.removeUser()
         }
-    }
-
-    /// Stops the watch of a scan place that no session view uses any more, and keeps its scan index. A place whose
-    /// watch still starts is paused too: the start then ends its new watcher (``keepPlaceWatch(_:at:)``).
-    ///
-    /// - Parameter path: The canonical path of the place.
-    private func pausePlace(at path: String) async {
-        guard !isClosed, placeWatches[path] != nil || placeWatchStarts[path] != nil else {
-            return
-        }
-        pausedPlaces.insert(path)
-        await placeWatches.removeValue(forKey: path)?.stop()
+        await settlePlaces(at: paths.filter { path in scanPlaces[path]?.users == 0 })
     }
 
     /// Takes away a session view from the users of each folder that a path ref named and of each board that could not
     /// load (card ^xgnsy06). A folder that no session view uses any more stops its watch, and keeps its record
     /// (``pausedFolders``). A board that could not load and that no session view uses any more goes away with its
-    /// watch: the next load reads its files again. Each watch stops with no wait for its task: the task is in the tasks of
-    /// the host, and ``close()`` waits for it. After the start of ``close()``, the call does nothing.
+    /// watch: the next load reads its files again. Each watch stops with no wait for its task: the task is in the tasks
+    /// of the host, and ``close()`` waits for it. After the start of ``close()``, the call does nothing.
     ///
-    /// - Parameter owner: The session view.
+    /// - Parameter owner: The identity of the session view for the holds that it let go.
     func releaseUses(of owner: ViewUseOwner) async {
         guard !isClosed else {
             return
@@ -1375,12 +1422,13 @@ public actor KanbanHost {
     /// ``BoardLocator/board(ofFolderAt:readingKeysWith:findingTopsWith:)``, and records the result with
     /// ``recordBoard(_:ofFolderAt:folderMark:)``. The mark comes before the read of git, so that a change during the
     /// read makes the record out of date. A board that it records also resolves by its key in a later ref
-    /// (``pathCopy(namedBy:)``, divergence.md X4).
+    /// (``pathCopy(namedBy:usedBy:)``, divergence.md X4).
     ///
     /// The host counts the session view of the call as a user of the folder (``knownFolderUsers``). When no session
-    /// view uses the folder any more, its watch stops and its record stays (``releaseUses(of:)``). The next call with
-    /// the folder starts the watch again first, and then compares the folder with the mark of the record
-    /// (``resumedKnownFolder(at:)``): a folder whose repo changed reads git again.
+    /// view uses the folder any more, its watch stops and its record stays (``releaseUses(of:)``). The next ref that
+    /// names the folder starts the watch again first, and then compares the folder with the mark of the record
+    /// (``resumedKnownFolder(at:usedBy:)``): a folder whose repo changed reads git again. When each user let go while
+    /// the call read git or started the watch, the host stops the new watch and keeps the record.
     ///
     /// - Parameters:
     ///   - folder: The folder, from ``BoardLocator/folder(namedBy:currentRoot:)``.
@@ -1397,7 +1445,7 @@ public actor KanbanHost {
         if let known = knownFolders[path] {
             return known.record.board
         }
-        if let resumed = await resumedKnownFolder(at: path) {
+        if let resumed = await resumedKnownFolder(at: path, usedBy: owner) {
             return resumed.board
         }
         let mark = RepoMark(ofRepoAt: folder)
@@ -1406,20 +1454,24 @@ public actor KanbanHost {
             readingKeysWith: configuration.boardKeyReader,
             findingTopsWith: configuration.topReader
         )
-        await recordBoard(board, ofFolderAt: folder, folderMark: mark)
+        await recordBoard(board, ofFolderAt: folder, folderMark: mark, usedBy: owner)
         return board
     }
 
     /// Starts the watch of a folder that a path ref named and that no session view used for a time (card ^xgnsy06),
     /// and then compares the folder with the mark of its record. The watch starts first, so a change after the compare
-    /// gives an event.
+    /// gives an event. The record stays paused until the watch is kept, so a call that comes during the start finds
+    /// it.
     ///
-    /// - Parameter path: The canonical path of the folder.
-    /// - Returns: The record, kept again with its new watch, or `nil` when the folder has no paused record, when the
-    ///   files of its repo changed (then the host forgets the record, and the caller reads git again), when the watch
-    ///   cannot start, or when the host closed.
-    private func resumedKnownFolder(at path: String) async -> PathRefRecord? {
-        guard !isClosed, let record = pausedFolders.removeValue(forKey: path) else {
+    /// - Parameters:
+    ///   - path: The canonical path of the folder.
+    ///   - owner: The session view of the call, or `nil` for a caller that is no session view.
+    /// - Returns: The record, kept again with its new watch, or the record of a parallel call that came first. `nil`
+    ///   when the folder has no paused record, when the files of its repo changed (then the host forgets the record,
+    ///   and the caller reads git again), when the watch cannot start (then the record stays paused, and the caller
+    ///   reads git again), or when the host closed.
+    private func resumedKnownFolder(at path: String, usedBy owner: ViewUseOwner?) async -> PathRefRecord? {
+        guard !isClosed, let record = pausedFolders[path] else {
             return nil
         }
         let repo = URL(filePath: record.repo, directoryHint: .isDirectory)
@@ -1434,13 +1486,19 @@ public actor KanbanHost {
             )
             return nil
         }
-        guard !record.isExpired(by: .repo(record.repo)), knownFolders[path] == nil else {
+        if let known = knownFolders[path] {
             await watch.end()
-            return knownFolders[path]?.record
+            return known.record
         }
-        await keepKnownFolder(KnownFolder(record: record, watch: watch), at: path)
-        return knownFolders[path]?.record
+        guard !record.isExpired(by: .repo(record.repo)) else {
+            pausedFolders[path] = nil
+            await watch.end()
+            return nil
+        }
+        await keepKnownFolder(KnownFolder(record: record, watch: watch), at: path, usedBy: owner)
+        return record
     }
+
     /// Records what git told about a folder that a path ref named. A path can name a folder outside the scan places,
     /// and the scan index does not have such a folder.
     ///
@@ -1459,7 +1517,7 @@ public actor KanbanHost {
     /// watcher. A record with a different watched repo replaces the watcher too. A closed host records nothing, because
     /// no watcher can keep the result current. When the watcher cannot start, the host records nothing, and it records
     /// the failure with swift-log. The host can run other calls while the watcher starts, so it checks the state again
-    /// after the start (``keepKnownFolder(_:at:)``). Then the new watcher gives one compare batch, so the record compares
+    /// after the start (``keepKnownFolder(_:at:usedBy:)``). Then the new watcher gives one compare batch, so the record compares
     /// the mark of its watched repo one time: a change between the read of git and the start of the watcher gives no
     /// event, and the compare finds it (``BoardWatcher/compareEachFile()``).
     ///
@@ -1467,7 +1525,13 @@ public actor KanbanHost {
     ///   - board: What git told about the folder.
     ///   - folder: The folder that the path ref named.
     ///   - mark: The mark of the folder, read before the read of git.
-    private func recordBoard(_ board: FolderBoard, ofFolderAt folder: URL, folderMark mark: RepoMark?) async {
+    ///   - owner: The session view of the call, or `nil` for a caller that is no session view.
+    private func recordBoard(
+        _ board: FolderBoard,
+        ofFolderAt folder: URL,
+        folderMark mark: RepoMark?,
+        usedBy owner: ViewUseOwner?
+    ) async {
         let path = folder.canonicalPath
         let record = PathRefRecord(board: board, ofFolderAt: folder, folderMark: mark)
         if knownFolders[path]?.record.repo == record.repo {
@@ -1479,7 +1543,7 @@ public actor KanbanHost {
         if !isClosed {
             do {
                 let watch = try await makeKnownFolderWatch(of: path, watchingRepoAt: repo)
-                await keepKnownFolder(KnownFolder(record: record, watch: watch), at: path)
+                await keepKnownFolder(KnownFolder(record: record, watch: watch), at: path, usedBy: owner)
                 watch.watcher.compareEachFile()
             } catch {
                 Self.logWatchFailure(
@@ -1496,14 +1560,24 @@ public actor KanbanHost {
     /// parallel record can come during the start. After a close, the host stops the new watcher and records nothing.
     /// After a parallel record, the new record replaces it, and the host stops the watcher of the replaced record.
     ///
+    /// Each session view that used the folder can also let go during the start. Then no user is left, so the host
+    /// stops the new watcher at once, and keeps the record as paused (``pausedFolders``).
+    ///
     /// - Parameters:
     ///   - known: The record and its watcher.
     ///   - path: The canonical path of the folder that the path ref named.
-    private func keepKnownFolder(_ known: KnownFolder, at path: String) async {
+    ///   - owner: The session view of the call, or `nil` for a caller that is no session view.
+    private func keepKnownFolder(_ known: KnownFolder, at path: String, usedBy owner: ViewUseOwner?) async {
         guard !isClosed else {
             await known.watch.end()
             return
         }
+        guard owner == nil || knownFolderUsers[path] != nil else {
+            pausedFolders[path] = known.record
+            await known.watch.end()
+            return
+        }
+        pausedFolders[path] = nil
         await knownFolders.updateValue(known, forKey: path)?.watch.end()
     }
 
@@ -1548,27 +1622,61 @@ public actor KanbanHost {
         await known.watch.watcher.stop()
     }
 
-    /// Finds the copy that a key ref names among the boards that calls reached by a path (divergence.md X4). Copies
-    /// with the same key obey the rule of the scan: the key gives the first copy in a fixed order, here the sort order
-    /// of the canonical path of the top folder of its worktree (plan.md §6.6, many copies of one repo). A copy whose
-    /// folder is not there any more is not a match. Each name of a board matches (divergence.md M9). The record of a
-    /// folder keeps no file watcher on the board log, so the match reads the names from the board log now: a board ID
-    /// that a later write added matches too.
+    /// Finds the copy that a key ref names among the boards that calls reached by a path (divergence.md X4), also
+    /// the boards of the folders that no session view uses now (``pausedFolders``). Copies with the same key obey the
+    /// rule of the scan: the key gives the first copy in a fixed order, here the sort order of the canonical path of
+    /// the top folder of its worktree (plan.md §6.6, many copies of one repo). A copy whose folder is not there any
+    /// more is not a match. Each name of a board matches (divergence.md M9). The record of a folder keeps no file
+    /// watcher on the board log, so the match reads the names from the board log now: a board ID that a later write
+    /// added matches too.
     ///
-    /// - Parameter reference: The board ref: a name of a board, or the URI of a board. White space at the two ends is
-    ///   ignored.
+    /// The host gives the match through ``board(ofFolderAt:usedBy:)``. Thus the session view of the call is a user of
+    /// the folder, a paused folder starts its watch and compares its files first, and a folder whose repo changed
+    /// reads git again. When the folder then has no board with the key, the next copy in the order can match.
+    ///
+    /// - Parameters:
+    ///   - reference: The board ref: a name of a board, or the URI of a board. White space at the two ends is
+    ///     ignored.
+    ///   - owner: The session view of the call, or `nil` for a caller that is no session view.
     /// - Returns: The copy, or `nil` when the ref is not a key, or when no copy has the name.
-    func pathCopy(namedBy reference: String) -> BoardCopy? {
+    /// - Throws: The errors of ``board(ofFolderAt:usedBy:)``.
+    func pathCopy(
+        namedBy reference: String,
+        usedBy owner: ViewUseOwner? = nil
+    ) async throws(BoardKeyError) -> BoardCopy? {
         guard let key = BoardIndex.boardKey(in: reference.trimmingCharacters(in: .whitespacesAndNewlines)) else {
             return nil
         }
-        let copies = knownFolders.values.compactMap { known in
-            known.record.board.copy.map { copy in (path: known.record.repo, copy: copy) }
+        let watched = knownFolders.map { path, known in (path: path, record: known.record) }
+        let paused = pausedFolders.map { path, record in (path: path, record: record) }
+        let folders = (watched + paused).sorted { lhs, rhs in
+            (lhs.record.repo, lhs.path) < (rhs.record.repo, rhs.path)
         }
-        return copies.sorted { lhs, rhs in lhs.path < rhs.path }.lazy.map(\.copy).first { copy in
-            FileManager.default.fileExists(atPath: copy.directory.path)
-                && BoardNames.read(fromRepoAt: copy.directory, key: copy.key).contains(key)
+        for folder in folders where Self.copy(of: folder.record.board, named: key) != nil {
+            let url = URL(filePath: folder.path, directoryHint: .isDirectory)
+            let found = try await board(ofFolderAt: url, usedBy: owner)
+            if let copy = Self.copy(of: found, named: key) {
+                return copy
+            }
         }
+        return nil
+    }
+
+    /// Gives the copy of the board of a folder when its folder is there and it has a name.
+    ///
+    /// - Parameters:
+    ///   - board: What git told about the folder.
+    ///   - key: The name, with the host in lowercase.
+    /// - Returns: The copy, or `nil` when the folder has no copy with the name.
+    private static func copy(of board: FolderBoard, named key: String) -> BoardCopy? {
+        guard
+            let copy = board.copy,
+            FileManager.default.fileExists(atPath: copy.directory.path),
+            BoardNames.read(fromRepoAt: copy.directory, key: copy.key).contains(key)
+        else {
+            return nil
+        }
+        return copy
     }
 
     // MARK: - Current boards outside git
@@ -1826,36 +1934,38 @@ public actor KanbanHost {
     /// new subscription of a session view, each new change stream of a folder (``boardChanges(inFolder:)``), and each
     /// hold of a board (also a related board in a call), throw ``KanbanHostClosedError``. A hold or a release of a
     /// board queues no step of the board watches and calls no observer, and a step that runs does nothing. Then the
-    /// close waits, in this order:
+    /// close does these things, in this order:
     ///
-    /// 1. Until each call of a session view of the host that runs now, and the board load of each new session that
-    ///    runs now, has ended. Such a call ends as usual, or it throws ``KanbanHostClosedError`` at its next hold of a
-    ///    board, and then it writes nothing. A related board that moved and that the call cannot follow because of the
-    ///    close stays in the view. A session whose load ends after the start of the close closes the new engine, and
-    ///    throws ``KanbanHostClosedError``.
-    /// 2. Until the watch of each scan place, of each board that could not load, of each folder that a path ref named,
-    ///    and of the folder of each current board outside git has stopped. Its task ends in step 5.
-    /// 3. Until each engine (also the engine of a load that runs now, and each retired engine) has closed: its watcher
-    ///    stopped, its subscriptions ended, and the embeddings of its search ended (``BoardEngine/close()``).
-    /// 4. Until the watcher of each change stream of a board folder has stopped.
-    /// 5. Until each task of the host and of its engines has ended (``tasks``): the task of each watch (also of each
-    ///    watch that a step stopped before), each step of the watches, each load, each start of the watches of the scan
-    ///    places, each change stream of a folder, each relay of a subscription, and each call of the embedder of a
-    ///    search (``BoardEmbedder``), also of a retired engine that no one keeps. From the start of the close, each new
-    ///    call of the embedder is refused, and the search ranks by the keyword signals. The close waits again for each
-    ///    task that a task started during the wait, until no task runs.
+    /// 1. It waits until each call of a session view of the host that runs now, and the board load of each new session
+    ///    that runs now, has ended. Such a call ends as usual, or it throws ``KanbanHostClosedError`` at its next hold
+    ///    of a board, and then it writes nothing. A related board that moved and that the call cannot follow because of
+    ///    the close stays in the view. A session whose load ends after the start of the close closes the new engine,
+    ///    and throws ``KanbanHostClosedError``.
+    /// 2. It starts these stops, each in a task of the host: of the watch of each scan place, of each board that could
+    ///    not load, of each folder that a path ref named, and of the folder of each current board outside git; the close
+    ///    of each engine (also the engine of a load that runs now, and each retired engine), which stops its watcher,
+    ///    ends its subscriptions, and waits for the embeddings of its search (``BoardEngine/close()``); and the stop of
+    ///    the watcher of each change stream of a board folder.
+    /// 3. It waits until each task of the host and of its engines has ended (``tasks``): each of these stops, the task
+    ///    of each watch (also of each watch that a step stopped before), each step of the watches, each load, each
+    ///    change stream of a folder, each relay of a subscription, and each call of the embedder of a search
+    ///    (``BoardEmbedder``), also of a retired engine that no one keeps. From the start of the close, each new call of
+    ///    the embedder is refused, and the search ranks by the keyword signals. The close waits again for each task
+    ///    that a task started during the wait, until no task runs.
     ///
     /// After the close returns, no task of the host or of its engines runs, and the observers get no call. A read of a
     /// folder with no session (``readBoard(inFolder:)``, ``boardStamp(ofFolder:)``, ``purgedFiles(inFolder:)``) still
     /// works: it holds no watch and no engine, and it does its work in the call of its caller.
     ///
-    /// A second close waits until the first close has ended. The boards stay in memory until the host is gone. A closed
-    /// host stays closed: make a new host to load the boards again.
+    /// A second close waits for the same calls and tasks as the first. The boards stay in memory until the host is
+    /// gone. A closed host stays closed: make a new host to load the boards again.
     ///
-    /// A cancel of the task of a caller ends the close early (card ^xgnsy06): the waits of the close for the running
-    /// calls and for the tasks of the host end at once, the close records with swift-log the work of each task of the
-    /// host that still runs (``HostWork``), and returns. The host stays closed, and each task that still runs goes on
-    /// until it ends. A close that a cancel did not end returns only after each such task ended.
+    /// A cancel of the task of a caller ends the close of that caller early (card ^xgnsy06): its waits for the running
+    /// calls and for the tasks of the host end at once, also while a load, an embed, or a call never ends. The close
+    /// records with swift-log the work of each task of the host that still runs (``HostWork``), and returns. The host
+    /// stays closed, and each task that still runs goes on until it ends. The cancel ends no wait of a different caller:
+    /// a close that no cancel ended returns only after each call and each task ended. When a cancel ends the wait for
+    /// the running calls and no other close waits for them, the stops of step 2 start at once.
     ///
     /// Do not await the close from inside work of this host: a call of a session view, the board load of a new session,
     /// a serial gate, a load, a step of the watches, a batch, or a call of an observer. The close waits for that work,
@@ -1881,42 +1991,17 @@ public actor KanbanHost {
         guard !tasks.isInsideWork else {
             throw .insideHostWork
         }
-        if let closing {
+        if isClosed {
             configuration.loadObserver?.hostCloseWillWaitForFirstClose()
-            await Self.waitForEnd(of: closing)
-            return
+        } else {
+            startClose()
         }
-        let closing = Task {
-            await self.closeEachTask()
-        }
-        self.closing = closing
-        await Self.waitForEnd(of: closing)
-    }
-
-    /// Waits until the steps of the first close end. A cancel of the waiting task cancels those steps: each wait of the
-    /// close for a call or for a task of the host then ends at once (card ^xgnsy06).
-    ///
-    /// - Parameter closing: The task of the first close.
-    private static func waitForEnd(of closing: Task<Void, Never>) async {
-        await withTaskCancellationHandler {
-            await closing.value
-        } onCancel: {
-            closing.cancel()
-        }
-    }
-
-    /// Runs the steps of the first ``close()``.
-    private func closeEachTask() async {
-        isClosed = true
-        tasks.refuseGuardedWork()
-        configuration.loadObserver?.hostCloseDidStart()
+        closesWaitingForCalls += 1
         await waitForRunningCalls()
-        await endHostWatches()
-        await closeEngines()
-        let feedWatchers = folderFeedWatchers.compactMap(\.object)
-        folderFeedWatchers = []
-        for watcher in feedWatchers {
-            await watcher.stop()
+        closesWaitingForCalls -= 1
+        // A cancelled close leaves the stops to a close that still waits for the calls.
+        if !Task.isCancelled || closesWaitingForCalls == 0 {
+            stopBoardWork()
         }
         let left = await tasks.waitUntilEmpty()
         if !left.isEmpty {
@@ -1927,41 +2012,63 @@ public actor KanbanHost {
         }
     }
 
-    /// Stops the watch of each scan place, of each board that could not load, of each folder that a path ref named,
-    /// and of the folder of each current board outside git. The task of each watch is in ``tasks``, so the close waits
-    /// for it with the wait that a cancel ends (``HostTasks/waitUntilEmpty()``).
-    private func endHostWatches() async {
-        let watches =
-            Array(placeWatches.values) + unloadableBoards.values.map(\.watch) + knownFolders.values.map(\.watch)
-            + Array(bareBoardWatches.values)
-        placeWatches = [:]
-        unloadableBoards = [:]
-        knownFolders = [:]
-        bareBoardWatches = [:]
-        for watch in watches {
-            await watch.stop()
-        }
+    /// Closes the host: from now on it gives no new session, call, or hold, and starts no new embed.
+    private func startClose() {
+        isClosed = true
+        tasks.refuseGuardedWork()
+        configuration.loadObserver?.hostCloseDidStart()
     }
 
-    /// Closes each engine of the table, also the engine of each load that runs now, and each retired engine that is
-    /// still alive.
-    private func closeEngines() async {
+    /// Starts the stop of each part of the host, each in a task of the host: each watch of the host, each engine of the
+    /// table (also the engine of each load that runs now), each retired engine that is still alive, and the watcher of
+    /// each change stream of a board folder. A second call does nothing.
+    ///
+    /// The method waits for none of them, because a stop can wait for a load, an embed, or a call that never ends. Each
+    /// close waits for the tasks with ``HostTasks/waitUntilEmpty()``, which a cancel ends.
+    private func stopBoardWork() {
+        guard !didStopBoardWork else {
+            return
+        }
+        didStopBoardWork = true
+        for watch in takeHostWatches() {
+            tasks.start(.closeStop) { await watch.stop() }
+        }
         for slot in engines.values {
             switch slot {
             case .loaded(let engine):
-                await engine.close()
+                tasks.start(.closeStop) { await engine.close() }
             case .loading(let load):
-                await (try? load.value)?.close()
+                tasks.start(.closeStop) { await (try? load.value)?.close() }
             }
         }
-        let retired = retiredEngines.compactMap(\.object)
-        retiredEngines = []
-        for engine in retired {
-            await engine.close()
+        for engine in retiredEngines.compactMap(\.object) {
+            tasks.start(.closeStop) { await engine.close() }
         }
+        retiredEngines = []
+        for watcher in folderFeedWatchers.compactMap(\.object) {
+            tasks.start(.closeStop) { await watcher.stop() }
+        }
+        folderFeedWatchers = []
         for key in watchControls.keys {
             watchControls[key]?.isWatching = false
         }
+    }
+
+    /// Takes the watch of each scan place, of each board that could not load, of each folder that a path ref named, and
+    /// of the folder of each current board outside git away from the host. The caller stops them.
+    ///
+    /// - Returns: The watches.
+    private func takeHostWatches() -> [BoardWatch] {
+        let watches =
+            scanPlaces.values.compactMap(\.watch) + unloadableBoards.values.map(\.watch)
+            + knownFolders.values.map(\.watch) + Array(bareBoardWatches.values)
+        for path in scanPlaces.keys {
+            scanPlaces[path]?.watch = nil
+        }
+        unloadableBoards = [:]
+        knownFolders = [:]
+        bareBoardWatches = [:]
+        return watches
     }
 }
 
@@ -2130,6 +2237,72 @@ private struct EngineWatchControl {
     init(engine: BoardEngine, isWatching: Bool) {
         self.engine = engine
         self.isWatching = isWatching
+    }
+}
+
+/// The users and the file watch of one scan place, in the table of a ``KanbanHost`` (card ^xgnsy06). A scan asks for a
+/// watch of its places. The release of the last session view that uses a place takes the need for the watch away, and
+/// the next use or scan gives it again.
+private struct ScanPlaceState {
+    /// The folder of the place.
+    let place: URL
+
+    /// The number of the holds of session views that use the place (``KanbanHost/engine(ofSessionBoardAt:)``).
+    private(set) var users = 0
+
+    /// `true` after the first scan of the place. A use alone starts no watch.
+    private var isScanned = false
+
+    /// `true` from the release of the last user until the next use or scan.
+    private var isReleased = false
+
+    /// The file watch of the place while it runs.
+    var watch: BoardWatch?
+
+    /// `true` when the scan indexes of the place can miss a change, because no watcher ran for a time or a watcher
+    /// could not start. The next watch of the place compares the place with the marks of its indexes.
+    var needsCompare = false
+
+    /// The last step of the chain of the place, or `nil` before the first step. A new step waits for it.
+    var lastStep: Task<Void, Never>?
+
+    /// The number of steps of the chain of the place that are queued or run now.
+    var runningSteps = 0
+
+    /// Makes the state of a place with no user and no scan.
+    ///
+    /// - Parameter place: The folder of the place.
+    init(of place: URL) {
+        self.place = place
+    }
+
+    /// `true` while the place must have a watch: a scan watched it, and the release of a last user did not come after
+    /// the last use or scan.
+    var needsWatch: Bool {
+        isScanned && !isReleased
+    }
+
+    /// `true` when the place has a watch exactly when it needs one.
+    var isSettled: Bool {
+        needsWatch == (watch != nil)
+    }
+
+    /// Records a scan of the place: the place needs a watch.
+    mutating func scan() {
+        isScanned = true
+        isReleased = false
+    }
+
+    /// Records one more user of the place. A place that a scan watched before needs its watch again.
+    mutating func addUser() {
+        users += 1
+        isReleased = false
+    }
+
+    /// Records that one user let go of the place. After the last user, the place needs no watch.
+    mutating func removeUser() {
+        users -= 1
+        isReleased = users == 0
     }
 }
 

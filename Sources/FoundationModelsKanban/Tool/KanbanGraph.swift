@@ -119,10 +119,6 @@ public actor KanbanGraph: GraphQLEndpoint {
     /// each related board. The view releases each hold one time, so a release never lets go of a later hold.
     private var holds = ViewHolds()
 
-    /// The identity of the view as a user of the folders of its host: of each folder that a path ref of the view
-    /// named, and of each board that could not load for a call of the view (card ^xgnsy06).
-    private let useOwner = ViewUseOwner()
-
     /// The public schema in the GraphQL schema definition language (SDL), generated from the Graphiti schema.
     public static var schemaSDL: String {
         do {
@@ -563,16 +559,29 @@ public actor KanbanGraph: GraphQLEndpoint {
     /// view end at once, and a task of the host releases each hold of the view and each use of a folder
     /// (``HostTasks/startUnlessRefused(_:_:)``). The task holds the host and the holds, not the view. Thus a view that
     /// a caller drops stops the watches of its boards, as ``close()`` does, and ``KanbanHost/close()`` waits for that
-    /// task. ``close()`` stays the clean end of a session: it lets go at once, also while a call runs.
+    /// task. After the start of ``KanbanHost/close()``, no such task starts.
+    ///
+    /// ``close()`` stays the clean end of a session: it ends the subscriptions at once, and it lets go of the boards
+    /// when no operation of the view runs, so the caller knows when the view let go.
     deinit {
         feeds.finish()
-        let (host, released, owner) = (host, holds.all, useOwner)
+        let (host, released) = (host, holds)
         host.tasks.startUnlessRefused(.droppedViewRelease) {
-            for hold in released {
-                await host.release(hold)
-            }
-            await host.releaseUses(of: owner)
+            await Self.release(released, in: host)
         }
+    }
+
+    /// Releases the holds of one period of a view, and then each use of a folder of that period
+    /// (``KanbanHost/releaseUses(of:)``).
+    ///
+    /// - Parameters:
+    ///   - released: The holds of the period, with its identity as a user of folders.
+    ///   - host: The host of the holds.
+    private static func release(_ released: ViewHolds, in host: KanbanHost) async {
+        for hold in released.all {
+            await host.release(hold)
+        }
+        await host.releaseUses(of: released.useOwner)
     }
 
     /// Waits until the close of the host that ``close()`` started from inside host work has ended. It returns at once
@@ -585,19 +594,17 @@ public actor KanbanGraph: GraphQLEndpoint {
     /// directory and each related board. The view then has no board, and its next call finds its board again. The
     /// streams of the subscribers of the view end.
     ///
-    /// A call that starts during the waits of this method finds its board again and gets new holds: the method
-    /// releases only the holds that it took away, and registers the view again for that call.
+    /// A call that starts during the waits of this method finds its board again, gets new holds, and uses folders with
+    /// a new identity (``ViewUseOwner``): the method releases only the holds and the uses of the period that it took
+    /// away, and registers the view again for that call.
     private func releaseBoards() async {
-        let released = holds.all
+        let released = holds
         holds = ViewHolds()
         boardState = .unresolved
         relatedBoards = [:]
         feeds.removeAll()
         await host.unregister(self)
-        for hold in released {
-            await host.release(hold)
-        }
-        await host.releaseUses(of: useOwner)
+        await Self.release(released, in: host)
         if case .resolved = boardState {
             await host.register(self)
         }
@@ -786,7 +793,7 @@ public actor KanbanGraph: GraphQLEndpoint {
         let folder = URL(filePath: path, directoryHint: .isDirectory)
         let held: HeldEngine
         do {
-            held = try await host.relatedEngine(ofBoardAt: folder, knownKey: nil, usedBy: useOwner)
+            held = try await host.relatedEngine(ofBoardAt: folder, knownKey: nil, usedBy: holds.useOwner)
         } catch let closed as KanbanHostClosedError {
             throw closed
         } catch {
@@ -1636,8 +1643,10 @@ public actor KanbanGraph: GraphQLEndpoint {
     /// Finds the board that a board ref names in the index of the scan of the host (plan.md §6.6, index life, board
     /// refs). The first call scans. A path to a folder that the index does not have gives the board at the top folder
     /// of the worktree of that folder, with no scan (divergence.md §16). The host keeps what git told about that folder
-    /// in memory, so that a later call with the same path ref runs no `git`, and a later ref with the key of its board
-    /// resolves to it (divergence.md §16, Gap 1; divergence.md X4). A later call whose ref names no copy of the index
+    /// in memory, so that a later call with the same path ref runs no `git` while a view uses the folder, and a later
+    /// ref with the key of its board resolves to it, also after each view let go of the folder
+    /// (``KanbanHost/pathCopy(namedBy:usedBy:)``, divergence.md §16, Gap 1; divergence.md X4). A later call whose ref
+    /// names no copy of the index
     /// and no folder scans again only when a file watcher of a scan place saw a change since the last scan
     /// (divergence.md §16, Gap 1). A key that no copy of the current index has then gives the first board with that
     /// key that a call reached by a path. Else the ref is not found, with no scan and no `git`.
@@ -1660,7 +1669,7 @@ public actor KanbanGraph: GraphQLEndpoint {
             return found
         }
         if let folder = BoardLocator.folder(namedBy: reference, currentRoot: current.directory),
-            let found = try await host.board(ofFolderAt: folder, usedBy: useOwner)
+            let found = try await host.board(ofFolderAt: folder, usedBy: holds.useOwner)
                 .resolution(currentRoot: current.directory)
         {
             return found
@@ -1668,7 +1677,7 @@ public actor KanbanGraph: GraphQLEndpoint {
         if let found = resolve(try await host.currentScanIndex(around: current.directory)) {
             return found
         }
-        return await host.pathCopy(namedBy: reference).map { copy in
+        return try await host.pathCopy(namedBy: reference, usedBy: holds.useOwner).map { copy in
             BoardResolution(of: copy, currentRoot: current.directory)
         }
     }
@@ -1727,7 +1736,7 @@ public actor KanbanGraph: GraphQLEndpoint {
     private func loadRelatedBoard(_ copy: BoardCopy) async throws -> BoardResolution {
         let held: HeldEngine
         do {
-            held = try await host.relatedEngine(ofBoardAt: copy.directory, knownKey: copy.key, usedBy: useOwner)
+            held = try await host.relatedEngine(ofBoardAt: copy.directory, knownKey: copy.key, usedBy: holds.useOwner)
         } catch {
             guard !Task.isCancelled, !(error is KanbanHostClosedError) else {
                 throw error
@@ -1779,8 +1788,13 @@ public actor KanbanGraph: GraphQLEndpoint {
 
 // MARK: - Holds
 
-/// The holds of a ``KanbanGraph`` on the engines of the host (card ^r5v2k7m).
+/// The holds of a ``KanbanGraph`` on the engines of the host (card ^r5v2k7m), for one period: from a new view, or from
+/// a release of its holds, until the next release.
 private struct ViewHolds {
+    /// The identity of the view as a user of the folders of its host in this period (card ^xgnsy06): of each folder
+    /// that a ref of a call of the view named, and of each board that could not load for a call of the view.
+    let useOwner = ViewUseOwner()
+
     /// The hold of the board of the working directory, or `nil` while the view has no board.
     var current: EngineHold?
 
