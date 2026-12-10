@@ -679,6 +679,27 @@ enum HostFixture {
         )
     }
 
+    /// Makes a host that reads git, as ``makeGitHost(mintingFrom:observingLoadsWith:watchingWith:)`` does, with its own
+    /// folder watcher over a fake whose streams give no events. Thus no engine of the host sees a change of a file
+    /// through an event, and the watched folders of the host are only the folders of this host.
+    ///
+    /// - Parameters:
+    ///   - ids: The source of the transaction ULIDs and the event ids. The default is
+    ///     ``KanbanGraphTests/mutationIDs``.
+    ///   - loadObserver: Gets a call when each board load starts and ends, and at each step of the file watches of a
+    ///     board, or `nil` for no calls.
+    /// - Returns: The host.
+    static func makeQuietGitHost(
+        mintingFrom ids: any ULIDSource = KanbanGraphTests.mutationIDs,
+        observingLoadsWith loadObserver: (any BoardLoadObserver)? = nil
+    ) -> KanbanHost {
+        makeGitHost(
+            mintingFrom: ids,
+            observingLoadsWith: loadObserver,
+            watchingWith: FolderWatcher(events: QuietFolderEvents())
+        )
+    }
+
     /// Commits the `.kanban/` directory of a worktree to its branch.
     ///
     /// - Parameters:

@@ -55,14 +55,6 @@ struct UnheldBoardTests {
         HostFixture.makeHost(observingLoadsWith: observer, watchingWith: quietWatcher())
     }
 
-    /// Makes a host that reads git, with its own quiet folder watcher.
-    ///
-    /// - Parameter observer: Gets the calls of the loads and of the steps of the watches, or `nil` for no calls.
-    /// - Returns: The host.
-    static func makeQuietGitHost(observingLoadsWith observer: (any BoardLoadObserver)? = nil) -> KanbanHost {
-        HostFixture.makeGitHost(observingLoadsWith: observer, watchingWith: quietWatcher())
-    }
-
     /// Makes the folders of the watched-folder tests in a sandbox: ``boardCountOfEachKind`` git repos and
     /// ``boardCountOfEachKind`` folders outside git.
     ///
@@ -167,7 +159,7 @@ struct UnheldBoardTests {
     func closedBoardsStopTheirWatches() async throws {
         let sandbox = try GitSandbox()
         let folders = try await Self.makeBoardFolders(in: sandbox)
-        let host = Self.makeQuietGitHost()
+        let host = HostFixture.makeQuietGitHost()
         let startCount = host.watchedFolders.count
         let openCount = try await Self.openAndClose(folders, on: host)
         #expect(host.watchedFolders.count == startCount, "The open boards watched \(openCount) folders")
@@ -180,7 +172,7 @@ struct UnheldBoardTests {
         let sandbox = try GitSandbox()
         let folders = try await Self.makeBoardFolders(in: sandbox)
         let recorder = LoadRecorder()
-        let host = Self.makeQuietGitHost(observingLoadsWith: recorder)
+        let host = HostFixture.makeQuietGitHost(observingLoadsWith: recorder)
         try await Self.openAndClose(folders, on: host)
         try await Self.openAndClose(folders, on: host)
         #expect(recorder.loadStarts.count == folders.count)
@@ -242,8 +234,8 @@ struct UnheldBoardTests {
     func changedFileOutsideGitShowsAtReopen() async throws {
         let sandbox = try GitSandbox()
         let board = try Self.makeBareBoard(in: sandbox)
-        let response = try await Self.reopenAfterChange(of: board.folder, on: Self.makeQuietGitHost()) { folder in
-            try await Self.retitle(board.task, in: folder, through: Self.makeQuietGitHost())
+        let response = try await Self.reopenAfterChange(of: board.folder, on: HostFixture.makeQuietGitHost()) { folder in
+            try await Self.retitle(board.task, in: folder, through: HostFixture.makeQuietGitHost())
         }
         #expect(response.contains(KanbanGraphTests.laterTitle), "\(response)")
         withExtendedLifetime(sandbox) {}
@@ -263,7 +255,7 @@ struct UnheldBoardTests {
     func addedFileOutsideGitShowsAtReopen() async throws {
         let sandbox = try GitSandbox()
         var board = try Self.makeBareBoard(in: sandbox)
-        let response = try await Self.reopenAfterChange(of: board.folder, on: Self.makeQuietGitHost()) { folder in
+        let response = try await Self.reopenAfterChange(of: board.folder, on: HostFixture.makeQuietGitHost()) { folder in
             try Self.addLaterTask(to: folder, mintingFrom: &board.ids)
         }
         #expect(response.contains(KanbanGraphTests.laterTitle), "\(response)")
@@ -352,14 +344,14 @@ struct UnheldBoardTests {
         let sandbox = try GitSandbox()
         let folder = try Self.makeBareBoard(in: sandbox).folder
         let gate = WatchStepGate()
-        let host = Self.makeQuietGitHost(observingLoadsWith: gate)
+        let host = HostFixture.makeQuietGitHost(observingLoadsWith: gate)
         let first = try await host.session(workingDirectory: folder, actor: Self.actor)
         gate.arm(holding: gate.stop)
         defer { gate.stop.release() }
         let closing = Task { await first.close() }
-        try await gate.stop.waitForArrival()
+        await gate.stop.waitForArrival()
         let opening = Task { try await host.session(workingDirectory: folder, actor: Self.secondActor) }
-        try await gate.queuedHold.waitForArrival()
+        await gate.queuedHold.waitForArrival()
         gate.stop.release()
         await closing.value
         let second = try await opening.value
@@ -377,17 +369,17 @@ struct UnheldBoardTests {
         let host = HostFixture.makeHost(observingLoadsWith: gate, watchingWith: FolderWatcher(events: events))
         let root = directory.url
         try await Self.openAndClose([root], on: host)
-        try await events.streamEnd.waitForArrival()
+        await events.streamEnd.waitForArrival()
         events.refuseLaterStarts()
         gate.arm(holding: gate.start)
         defer { gate.start.release() }
         let first = Task { try await host.session(workingDirectory: root, actor: Self.actor) }
-        try await gate.start.waitForArrival()
+        await gate.start.waitForArrival()
         let second = Task { try await host.session(workingDirectory: root, actor: Self.secondActor) }
-        try await gate.queuedHold.waitForArrival()
+        await gate.queuedHold.waitForArrival()
         gate.start.release()
-        let failures = [await first.result, await second.result].filter { result in (try? result.get()) == nil }
-        #expect(failures.count == [first, second].count)
+        let refusals = [await first.result, await second.result].map(Self.refusal(of:))
+        #expect(refusals == [true, true], "Each hold fails with FolderWatchError.streamNotStarted")
         await host.close()
     }
 
@@ -419,9 +411,9 @@ struct UnheldBoardTests {
         gate.arm(holding: gate.stop)
         defer { gate.stop.release() }
         let closing = Task { await view.close() }
-        try await gate.stop.waitForArrival()
+        await gate.stop.waitForArrival()
         let calling = Task { try await KanbanGraphTests.execute(KanbanHostTests.countQuery, on: view) }
-        try await gate.queuedHold.waitForArrival()
+        await gate.queuedHold.waitForArrival()
         gate.stop.release()
         await closing.value
         _ = try await calling.value
@@ -432,7 +424,13 @@ struct UnheldBoardTests {
     @Test("A close of the host during the start of a watcher that holds the board again leaves no watcher running")
     func closeDuringStartLeavesNoWatcher() async throws {
         let (host, engine, start) = try await Self.holdDuringHeldStart()
-        await host.close()
+        defer { start.block.release() }
+        let closed = TestGate(named: "the end of the close of the host")
+        Task {
+            await host.close()
+            closed.recordArrival()
+        }
+        await closed.waitForArrival()
         start.block.release()
         _ = try? await start.task.value
         #expect(await engine.activeWatch == nil)
@@ -441,6 +439,7 @@ struct UnheldBoardTests {
     @Test("A retire of the engine during the start of a watcher that holds the board again leaves no watcher running")
     func retireDuringStartLeavesNoWatcher() async throws {
         let (host, engine, start) = try await Self.holdDuringHeldStart()
+        defer { start.block.release() }
         await host.retire(engine)
         start.block.release()
         _ = try? await start.task.value
@@ -466,17 +465,23 @@ struct UnheldBoardTests {
         let root = directory.url
         let first = try await host.engine(ofBoardAt: root)
         await host.release(first.hold)
-        try await events.streamEnd.waitForArrival()
+        await events.streamEnd.waitForArrival()
         let held = events.holdNextStart()
         let task = Task { try await host.engine(ofBoardAt: root) }
-        do {
-            try await held.arrival.waitForArrival()
-        } catch {
-            held.block.release()
-            throw error
-        }
+        await held.arrival.waitForArrival()
         withExtendedLifetime(directory) {}
         return (host, first.engine, HeldStart(block: held.block, task: task))
+    }
+
+    /// Tells whether a hold failed because the folder watcher could not start the stream of the board.
+    ///
+    /// - Parameter result: The result of the hold.
+    /// - Returns: `true` when the hold failed with ``FolderWatchError/streamNotStarted(path:)``.
+    static func refusal(of result: Result<KanbanGraph, any Error>) -> Bool {
+        guard case .failure(let error) = result, case .streamNotStarted = error as? FolderWatchError else {
+            return false
+        }
+        return true
     }
 
     // MARK: - Holders
@@ -540,7 +545,7 @@ struct UnheldBoardTests {
         let view = try await makeProbedView(at: directory.url, on: host, reportingTo: probe)
         defer { probe.start.release() }
         let calling = Task { try await CrossRepoFixture.addTask(with: "", on: view) }
-        try await probe.start.waitForArrival()
+        await probe.start.waitForArrival()
         await view.close()
         let duringCall = await host.runningWatcherCount
         probe.start.release()
@@ -576,142 +581,6 @@ struct UnheldBoardTests {
     }
 }
 
-// MARK: - Async gate
-
-/// A gate of an async step of a test, with no poll and no sleep: a held step records its arrival and waits until the
-/// test releases the gate. The release is permanent: each later wait at the gate returns at once.
-///
-/// The wait of the test for an arrival has a second end: the time limit of each wait for an event of the tests
-/// (``FolderEventWait/timeLimit``). Thus an arrival that does not come fails the test with ``GateArrivalMissed``, which
-/// names the gate, and the test does not wait with no end. The wait of a held step until the release has no limit:
-/// each test releases each of its gates in a `defer`.
-final class AsyncGate: Sendable {
-    /// The arrivals, the release, and the waits, behind a lock, because the steps and the test run on different
-    /// threads.
-    private struct State {
-        /// `true` after the first arrival.
-        var hasArrival = false
-
-        /// `true` after the release.
-        var isReleased = false
-
-        /// The number of the last wait for an arrival. Each wait gets the next number.
-        var lastWaitNumber = 0
-
-        /// The tasks that wait for an arrival, by the number of their wait.
-        var arrivalWaiters: [Int: CheckedContinuation<Void, Never>] = [:]
-
-        /// The steps that wait for the release.
-        var releaseWaiters: [CheckedContinuation<Void, Never>] = []
-    }
-
-    /// The name of the gate, for the error of a missed arrival.
-    let name: String
-
-    /// The state of the gate.
-    private let state = Mutex(State())
-
-    /// Makes a gate with no arrival and no release.
-    ///
-    /// - Parameter name: The name of the gate, for example "the stop of the watches".
-    init(named name: String) {
-        self.name = name
-    }
-
-    /// Records the arrival of a held step, and lets each wait for an arrival go.
-    func recordArrival() {
-        let waiters = state.withLock { state in
-            state.hasArrival = true
-            defer { state.arrivalWaiters = [:] }
-            return Array(state.arrivalWaiters.values)
-        }
-        for waiter in waiters {
-            waiter.resume()
-        }
-    }
-
-    /// Waits until a step arrived at the gate, at most ``FolderEventWait/timeLimit``.
-    ///
-    /// - Throws: ``GateArrivalMissed`` when no step arrived in that time.
-    func waitForArrival() async throws {
-        let name = name
-        try await withThrowingTaskGroup(of: Void.self) { group in
-            group.addTask {
-                await self.arrival()
-            }
-            group.addTask {
-                try await Task.sleep(for: FolderEventWait.timeLimit)
-                throw GateArrivalMissed(gate: name)
-            }
-            defer { group.cancelAll() }
-            try await group.next()
-        }
-    }
-
-    /// Waits until a step arrived at the gate, or until the task is cancelled.
-    private func arrival() async {
-        let number = state.withLock { state in
-            state.lastWaitNumber += 1
-            return state.lastWaitNumber
-        }
-        await withTaskCancellationHandler {
-            await withCheckedContinuation { (waiter: CheckedContinuation<Void, Never>) in
-                let resumesNow = state.withLock { state in
-                    guard !state.hasArrival, !Task.isCancelled else {
-                        return true
-                    }
-                    state.arrivalWaiters[number] = waiter
-                    return false
-                }
-                if resumesNow {
-                    waiter.resume()
-                }
-            }
-        } onCancel: {
-            state.withLock { state in state.arrivalWaiters.removeValue(forKey: number) }?.resume()
-        }
-    }
-
-    /// Waits until the test releases the gate. When the gate is released, the wait returns at once.
-    func waitUntilReleased() async {
-        await withCheckedContinuation { (waiter: CheckedContinuation<Void, Never>) in
-            let resumesNow = state.withLock { state in
-                guard !state.isReleased else {
-                    return true
-                }
-                state.releaseWaiters.append(waiter)
-                return false
-            }
-            if resumesNow {
-                waiter.resume()
-            }
-        }
-    }
-
-    /// Releases the gate: each held step goes on, and each later wait returns at once. A second release does nothing.
-    func release() {
-        let waiters = state.withLock { state in
-            state.isReleased = true
-            defer { state.releaseWaiters = [] }
-            return state.releaseWaiters
-        }
-        for waiter in waiters {
-            waiter.resume()
-        }
-    }
-}
-
-/// No step arrived at a gate of a test in the time limit of each wait for an event of the tests.
-struct GateArrivalMissed: Error, CustomStringConvertible {
-    /// The name of the gate.
-    let gate: String
-
-    /// Tells which gate missed its arrival.
-    var description: String {
-        "No step arrived at the gate \"\(gate)\" in \(FolderEventWait.timeLimit)"
-    }
-}
-
 // MARK: - Watch step gate
 
 /// Holds the steps of the file watches of a board at gates, after the test arms it (card ^r5v2k7m): each stop of the
@@ -720,13 +589,13 @@ struct GateArrivalMissed: Error, CustomStringConvertible {
 /// release, and the steps of the watches.
 final class WatchStepGate: BoardLoadObserver {
     /// The gate of each stop of the watches.
-    let stop = AsyncGate(named: "the stop of the watches")
+    let stop = TestGate(named: "the stop of the watches")
 
     /// The gate of each start of a watcher.
-    let start = AsyncGate(named: "the start of a watcher")
+    let start = TestGate(named: "the start of a watcher")
 
     /// Records each hold that waits for an earlier step. No hold waits at it.
-    let queuedHold = AsyncGate(named: "a hold that waits for an earlier step")
+    let queuedHold = TestGate(named: "a hold that waits for an earlier step")
 
     /// `true` after ``arm(holding:)``: the steps before it, for example of the loads, do not wait.
     private let isArmed = Mutex(false)
@@ -734,7 +603,7 @@ final class WatchStepGate: BoardLoadObserver {
     /// Makes the later steps of one kind wait at their gate. The steps of the other kind go on at once.
     ///
     /// - Parameter held: The gate that holds its steps: ``stop`` or ``start``.
-    func arm(holding held: AsyncGate) {
+    func arm(holding held: TestGate) {
         for gate in [stop, start] where gate !== held {
             gate.release()
         }
@@ -775,15 +644,17 @@ final class WatchStepGate: BoardLoadObserver {
         await wait(at: stop)
     }
 
-    /// Records an arrival at a gate and waits until the test releases it, after the test armed this gate.
+    /// Records an arrival at a gate and waits until the test releases it, at most the time limit of the gate, after the
+    /// test armed this gate.
     ///
     /// - Parameter gate: The gate.
-    private func wait(at gate: AsyncGate) async {
+    private func wait(at gate: TestGate) async {
         guard isArmed.withLock({ isArmed in isArmed }) else {
             return
         }
         gate.recordArrival()
-        await gate.waitUntilReleased()
+        // A cancel of the task of the step ends the hold.
+        try? await gate.waitUntilReleased()
     }
 }
 
@@ -793,12 +664,14 @@ final class WatchStepGate: BoardLoadObserver {
 /// close the view while its call runs.
 final class CallStartGate: KanbanCallObserver {
     /// The gate of each call start. The release is permanent, so each later call goes on at once.
-    let start = AsyncGate(named: "the start of a call")
+    let start = TestGate(named: "the start of a call")
 
-    /// Records the arrival of a call at ``start``, and waits until the test releases it.
+    /// Records the arrival of a call at ``start``, and waits until the test releases it, at most the time limit of the
+    /// gate.
     func callDidStart() async {
         start.recordArrival()
-        await start.waitUntilReleased()
+        // A cancel of the task of the call ends the hold.
+        try? await start.waitUntilReleased()
     }
 
     /// Does nothing: the gate holds only the starts.
@@ -823,7 +696,7 @@ struct HeldStreamStart: Sendable {
     let block: FolderWatchTestSupport.TestGate
 
     /// The gate where the start of the stream records its arrival.
-    let arrival: AsyncGate
+    let arrival: TestGate
 }
 
 /// A fake FSEvents service whose streams give no events, as ``QuietFolderEvents``. It records the end of each stream
@@ -835,11 +708,11 @@ final class HeldStartFolderEvents: FolderEventService {
 
     /// Records the end of each stream. A test waits for it so that the next watch needs a new stream: FolderWatch ends
     /// a stream with no watched folder later, and until then a watch of a folder of that stream starts no stream.
-    let streamEnd = AsyncGate(named: "the end of a stream")
+    let streamEnd = TestGate(named: "the end of a stream")
 
     /// The entry and the arrival gate of the next stream start, behind a lock, or `nil` when the next start does not
     /// wait.
-    private let nextStart = Mutex<(entry: FolderWatchTestSupport.TestGate.Entry, arrival: AsyncGate)?>(nil)
+    private let nextStart = Mutex<(entry: FolderWatchTestSupport.TestGate.Entry, arrival: TestGate)?>(nil)
 
     /// Makes the next stream start wait.
     ///
@@ -847,7 +720,7 @@ final class HeldStartFolderEvents: FolderEventService {
     func holdNextStart() -> HeldStreamStart {
         let held = HeldStreamStart(
             block: FolderWatchTestSupport.TestGate(),
-            arrival: AsyncGate(named: "the start of a stream")
+            arrival: TestGate(named: "the start of a stream")
         )
         nextStart.withLock { next in next = (held.block.entry, held.arrival) }
         return held
@@ -904,14 +777,14 @@ private final class EndRecordingStream: FolderEventStream {
     private let stream: any FolderEventStream
 
     /// The gate where the end is recorded.
-    private let endGate: AsyncGate
+    private let endGate: TestGate
 
     /// Makes the stream.
     ///
     /// - Parameters:
     ///   - stream: The stream of the quiet service.
     ///   - endGate: The gate where the end is recorded.
-    init(_ stream: any FolderEventStream, recordingEndAt endGate: AsyncGate) {
+    init(_ stream: any FolderEventStream, recordingEndAt endGate: TestGate) {
         self.stream = stream
         self.endGate = endGate
     }

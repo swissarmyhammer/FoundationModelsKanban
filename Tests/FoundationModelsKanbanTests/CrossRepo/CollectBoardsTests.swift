@@ -1,5 +1,3 @@
-import FolderWatch
-import FolderWatchTestSupport
 import Foundation
 import Testing
 import ULID
@@ -345,10 +343,7 @@ struct CollectBoardsTests {
     func collectEmptiesEngineOfEachSource() async throws {
         let fixture = try await Self.makeFixture()
         // The watchers of the host give no batch, so no engine sees a change of a file that a different engine makes.
-        let host = HostFixture.makeGitHost(
-            mintingFrom: GitGraphFixture.thirdEngineIDs,
-            watchingWith: FolderWatcher(events: QuietFolderEvents())
-        )
+        let host = HostFixture.makeQuietGitHost(mintingFrom: GitGraphFixture.thirdEngineIDs)
         let graph = try await Self.makeTargetGraph(of: fixture, on: host)
         _ = try await Self.collect(fixture.sourcePaths, on: graph)
         let first = try await host.engine(ofBoardAt: fixture.first.folder).engine.readSession().live.events

@@ -1,10 +1,37 @@
 import Foundation
 import Testing
 
-/// Tests the shared ``TestGate`` of the test target: the arrival signal, the release, and the two waits for the
-/// release.
+/// Tests the shared ``TestGate`` of the test target: the arrival signal, the release, the two waits for the release,
+/// and the time limit of each async wait.
 @Suite("Test gate: one gate that holds a call until the test releases it")
 struct TestGateTests {
+    /// The time limit of the gates of the two tests of the limit. No call arrives at these gates and no test releases
+    /// them, so the limit only decides how long those tests run; a short limit keeps them fast.
+    static let shortLimit = Duration.milliseconds(50)
+
+    /// The name of the gates of the tests of the limit, which the issue of the limit names.
+    static let limitedGateName = "the gate of the limit test"
+
+    @Test("A wait for an arrival that reaches the time limit records an issue that names the gate, and returns")
+    func arrivalWaitEndsAtLimit() async {
+        let gate = TestGate(named: Self.limitedGateName, limit: Self.shortLimit)
+        await withKnownIssue {
+            await gate.waitForArrival()
+        } matching: { issue in
+            issue.comments.contains { comment in comment.rawValue.contains(Self.limitedGateName) }
+        }
+    }
+
+    @Test("A wait for the release that reaches the time limit records an issue that names the gate, and returns")
+    func releaseWaitEndsAtLimit() async throws {
+        let gate = TestGate(named: Self.limitedGateName, limit: Self.shortLimit)
+        try await withKnownIssue {
+            try await gate.waitUntilReleased()
+        } matching: { issue in
+            issue.comments.contains { comment in comment.rawValue.contains(Self.limitedGateName) }
+        }
+    }
+
     @Test("A thread that blocks at the gate waits until the release")
     func blockedThreadWaitsForRelease() async throws {
         let gate = TestGate()
