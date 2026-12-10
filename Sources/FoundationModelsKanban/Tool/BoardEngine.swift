@@ -73,6 +73,12 @@ protocol BoardLoadObserver: Sendable {
     /// A test uses it to know that a close runs, so that it can let a held call, a held start, or a held batch go
     /// during the close.
     func hostCloseDidStart()
+
+    /// Tells that a second close of the host reached the host while the first close runs (``KanbanHost/close()``,
+    /// card ^tz2k7k4). The second close now waits until the first close has ended.
+    ///
+    /// A test uses it to know that a second close called the host before the test lets held work go.
+    func hostCloseWillWaitForFirstClose()
 }
 
 extension BoardLoadObserver {
@@ -104,6 +110,9 @@ extension BoardLoadObserver {
 
     /// Does nothing. An observer that records only the file loads does not follow a close.
     func hostCloseDidStart() {}
+
+    /// Does nothing. An observer that records only the file loads does not follow a second close.
+    func hostCloseWillWaitForFirstClose() {}
 }
 
 /// The engine of one board in a process: its live graph and commit path, its file watcher, its serial gate, its
@@ -466,6 +475,12 @@ actor BoardEngine {
         let watch = activeWatch
         watchState = .closed
         await watch?.end()
+        await waitForEmbeddings()
+    }
+
+    /// Waits until the background embeddings of the search of the board have ended (card ^tz2k7k4). The host waits
+    /// for them at its close, also for a retired engine that it does not keep.
+    func waitForEmbeddings() async {
         await session.source.search.waitForEmbeddings()
     }
 
@@ -517,12 +532,7 @@ actor BoardEngine {
             await started.watcher.stop()
             return
         }
-        let watch = BoardWatch(
-            of: started,
-            heldWeaklyBy: self,
-            keepingTaskIn: tasks,
-            sendingBatchesTo: Self.batchDidArrive
-        )
+        let watch = self.watch(of: started)
         watchState = .watching(watch)
         await receive([watch.directory])
     }
@@ -558,13 +568,20 @@ actor BoardEngine {
         guard case .unwatched = watchState else {
             return
         }
-        watchState = .watching(
-            BoardWatch(of: started, heldWeaklyBy: self, keepingTaskIn: tasks, sendingBatchesTo: Self.batchDidArrive)
-        )
+        watchState = .watching(watch(of: started))
+    }
+
+    /// Makes the watch of a started watcher of the board: the engine is its owner, its task starts in the tasks of
+    /// the host, and each batch goes to ``receive(_:)``. Each watch of the engine comes from here.
+    ///
+    /// - Parameter started: The started watcher and its directory.
+    /// - Returns: The watch.
+    private func watch(of started: StartedWatcher) -> BoardWatch {
+        BoardWatch(of: started, heldWeaklyBy: self, keepingTaskIn: tasks, sendingBatchesTo: Self.batchDidArrive)
     }
 
     /// Gives one batch of the watcher of an engine to ``receive(_:)``. It is the receiver of each watch of an engine,
-    /// for ``BoardWatch/init(of:heldWeaklyBy:sendingBatchesTo:)``.
+    /// for ``BoardWatch/init(of:heldWeaklyBy:keepingTaskIn:sendingBatchesTo:)``.
     ///
     /// - Parameters:
     ///   - engine: The engine.
@@ -592,10 +609,10 @@ actor BoardEngine {
     /// the board only one time. After that, such a batch checks the files that its apply read again.
     ///
     /// A batch that asks for a compare holds the watched directory
-    /// (``BoardWatch/init(of:heldWeaklyBy:sendingBatchesTo:)``), and the apply then compares each file of the board.
-    /// The paths have the form that FSEvents gives, and the board log compares them by their canonical path
-    /// (``Foundation/URL/canonicalPath``), which is the same for `/private/var/…` and `/var/…`. A path that comes in
-    /// two batches is correct: the apply reads only the files whose signature differs from the live graph, so the
+    /// (``BoardWatch/init(of:heldWeaklyBy:keepingTaskIn:sendingBatchesTo:)``), and the apply then compares each file
+    /// of the board. The paths have the form that FSEvents gives, and the board log compares them by their canonical
+    /// path (``Foundation/URL/canonicalPath``), which is the same for `/private/var/…` and `/var/…`. A path that comes
+    /// in two batches is correct: the apply reads only the files whose signature differs from the live graph, so the
     /// second batch reads nothing again, and the conflict check merges only a file that has a conflict version.
     ///
     /// - Parameter paths: The changed paths of the batch.
@@ -789,12 +806,8 @@ actor BoardEngine {
         else {
             return nil
         }
-        let moved = BoardWatch(
-            of: try await StartedWatcher(watching: boardDirectory, in: watch.watcher.folderWatcher),
-            heldWeaklyBy: self,
-            keepingTaskIn: tasks,
-            sendingBatchesTo: Self.batchDidArrive
-        )
+        let started = try await StartedWatcher(watching: boardDirectory, in: watch.watcher.folderWatcher)
+        let moved = self.watch(of: started)
         await watch.watcher.stop()
         return moved
     }
@@ -1038,7 +1051,6 @@ extension BoardWatch {
     /// file of the directory for that path. Each receiver also compares a path with its own known state, so a path
     /// that comes in two batches changes nothing the second time.
     ///
-    /// - Parameters:
     /// The task starts in the tasks of the host (``HostTasks``), so a close of the host waits for it, also after a
     /// stop of the watch that did not wait for it (``stop()``).
     ///

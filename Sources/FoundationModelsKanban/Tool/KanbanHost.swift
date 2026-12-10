@@ -210,9 +210,11 @@ public actor KanbanHost {
     /// - Throws: ``KanbanError/incompatibleBoard(directory:)`` when the `.kanban/` directory is a board of the old
     ///   Rust kanban (divergence.md Q6). ``KanbanError/invalidSlug(name:)`` when the actor name gives an empty slug.
     ///   An I/O fault when git cannot give the top folder or the key, when a log file cannot be read, or when the
-    ///   file watcher cannot start. ``KanbanHostClosedError`` after ``close()``.
+    ///   file watcher cannot start. ``KanbanHostClosedError`` after the start of ``close()``, also when the close
+    ///   starts during the load: then the session gets no view.
     public func session(workingDirectory: URL, actor: String?) async throws -> KanbanGraph {
-        try checkOpen()
+        try callDidStart()
+        defer { callDidFinish() }
         let view = try KanbanGraph(
             host: self,
             owningHost: false,
@@ -220,8 +222,10 @@ public actor KanbanHost {
             actingAs: KanbanGraph.sessionActor(named: actor),
             locatedBy: locator
         )
-        try await Self.mappingCallFailure {
-            try await view.prepareBoard()
+        try await tasks.runAsWork {
+            try await Self.mappingCallFailure {
+                try await view.prepareBoard()
+            }
         }
         return view
     }
@@ -525,8 +529,8 @@ public actor KanbanHost {
         }
     }
 
-    /// Records the start of a call of a session view of the host (card ^tz2k7k4). ``close()`` waits until each call
-    /// that started has ended (``callDidFinish()``).
+    /// Records the start of a call of a session view of the host, or of the board load of a new session (card
+    /// ^tz2k7k4). ``close()`` waits until each call that started has ended (``callDidFinish()``).
     ///
     /// - Throws: ``KanbanHostClosedError`` after the start of ``close()``: then the call does not run.
     func callDidStart() throws(KanbanHostClosedError) {
@@ -575,9 +579,11 @@ public actor KanbanHost {
     /// - Parameter engine: The engine.
     /// - Returns: The hold. Give it to ``release(_:)`` when the caller does not use the engine any more.
     /// - Throws: ``FolderWatchError/streamNotStarted(path:)`` when the watcher cannot start. Then the caller holds
-    ///   nothing, and the next hold starts the watcher again. ``KanbanHostClosedError`` when ``close()`` started
-    ///   during the step: then the caller holds nothing.
+    ///   nothing, and the next hold starts the watcher again. ``KanbanHostClosedError`` after the start of
+    ///   ``close()``, also when the close started during the step: then the caller holds nothing. A hold after the
+    ///   start of the close queues no step and calls no observer.
     private func hold(_ engine: BoardEngine) async throws -> EngineHold {
+        try checkOpen()
         let key = engine.number
         lastHoldNumber += 1
         let hold = EngineHold(engine: key, number: lastHoldNumber)
@@ -604,11 +610,12 @@ public actor KanbanHost {
     ///
     /// A session view lets go of its holds only after its last call ended, and each write of a board runs inside a
     /// call of a view that holds the board. Thus no write of a view is in flight when the watches of the board stop.
-    /// The step of a release waits for no serial gate, so a caller that holds a gate can release.
+    /// The step of a release waits for no serial gate, so a caller that holds a gate can release. After the start of
+    /// ``close()``, a release only lets go of the hold: it queues no step, because the close stops each watch itself.
     ///
     /// - Parameter hold: The hold.
     func release(_ hold: EngineHold) async {
-        guard watchControls[hold.engine]?.holds.remove(hold.number) != nil else {
+        guard watchControls[hold.engine]?.holds.remove(hold.number) != nil, !isClosed else {
             return
         }
         _ = await runWatchStep(of: hold.engine)
@@ -727,8 +734,12 @@ public actor KanbanHost {
     ///   - root: The root directory of the repo of the board.
     ///   - identity: The identity of the root directory.
     ///   - knownKey: The key of the board when the caller knows it, or `nil` to read it from git.
+    /// When ``close()`` started during the load, the engine closes, and the method does nothing more: it lets go of no
+    /// board that could not load, and retires no engine.
+    ///
     /// - Returns: The engine.
-    /// - Throws: An error of the load. Then the table has no engine for the board.
+    /// - Throws: An error of the load. Then the table has no engine for the board. ``KanbanHostClosedError`` when the
+    ///   close started during the load.
     private func startLoad(
         ofBoardAt root: URL,
         identity: FolderIdentity,
@@ -753,8 +764,9 @@ public actor KanbanHost {
         do {
             let engine = try await load.value
             engines[identity] = .loaded(engine)
-            if isClosed {
+            guard !isClosed else {
                 await engine.close()
+                throw KanbanHostClosedError()
             }
             await unloadableBoards.removeValue(forKey: identity)?.watch.end()
             await retireEngines(replacedBy: engine)
@@ -795,6 +807,10 @@ public actor KanbanHost {
     /// ``BoardEngine/retire()`` does not wait for the task of the watch. A second call does nothing. The watch of a
     /// `git init` in the folder of the engine stops too (``watchGitInit(of:)``).
     ///
+    /// The host keeps a retired engine only weakly, so no view can keep it while the search of its board still embeds
+    /// tasks in the background. Thus the retire starts a task of the host that keeps the engine and waits for those
+    /// embeddings (``BoardEngine/waitForEmbeddings()``), and ``close()`` waits for that task.
+    ///
     /// - Parameter engine: The engine whose folder moved away from its root path.
     func retire(_ engine: BoardEngine) async {
         watchControls[engine.number] = nil
@@ -802,6 +818,9 @@ public actor KanbanHost {
             engines[engine.identity] = nil
             retiredEngines.removeGoneObjects()
             retiredEngines.append(Weak(object: engine))
+            tasks.start {
+                await engine.waitForEmbeddings()
+            }
         }
         await bareBoardWatches.removeValue(forKey: engine.identity)?.stop()
         await engine.retire()
@@ -1148,8 +1167,9 @@ public actor KanbanHost {
 
     /// Applies the changes of one batch of the file watcher of a scan place to the scan indexes.
     ///
-    /// A batch that asks for a compare holds the place itself (``BoardWatch/init(of:heldWeaklyBy:sendingBatchesTo:)``),
-    /// and that change makes each index of the place out of date. The place reads each path in the form that FSEvents
+    /// A batch that asks for a compare holds the place itself
+    /// (``BoardWatch/init(of:heldWeaklyBy:keepingTaskIn:sendingBatchesTo:)``), and that change makes each index of the
+    /// place out of date. The place reads each path in the form that FSEvents
     /// gives (``WatchedPlace``). A path that comes in two batches is correct: the second change makes the index out of
     /// date again, which costs one more scan and loses no change.
     ///
@@ -1486,7 +1506,7 @@ public actor KanbanHost {
     }
 
     /// Starts a file watcher on one folder, and makes its watch with
-    /// ``BoardWatch/init(of:heldWeaklyBy:sendingBatchesTo:)``. The watch holds the host weakly.
+    /// ``BoardWatch/init(of:heldWeaklyBy:keepingTaskIn:sendingBatchesTo:)``. The watch holds the host weakly.
     ///
     /// - Parameters:
     ///   - folder: The folder to watch.
@@ -1592,11 +1612,15 @@ public actor KanbanHost {
     ///
     /// At its start, the host is closed: a new session (``session(workingDirectory:actor:)``), each new call and each
     /// new subscription of a session view, each new change stream of a folder (``boardChanges(inFolder:)``), and each
-    /// hold of a board (also a related board in a call), throw ``KanbanHostClosedError``. A step of the board watches
-    /// does nothing. Then the close waits, in this order:
+    /// hold of a board (also a related board in a call), throw ``KanbanHostClosedError``. A hold or a release of a
+    /// board queues no step of the board watches and calls no observer, and a step that runs does nothing. Then the
+    /// close waits, in this order:
     ///
-    /// 1. Until each call of a session view of the host that runs now has ended. Such a call ends as usual, or it
-    ///    throws ``KanbanHostClosedError`` at its next hold of a board, and then it writes nothing.
+    /// 1. Until each call of a session view of the host that runs now, and the board load of each new session that
+    ///    runs now, has ended. Such a call ends as usual, or it throws ``KanbanHostClosedError`` at its next hold of a
+    ///    board, and then it writes nothing. A related board that moved and that the call cannot follow because of the
+    ///    close stays in the view. A session whose load ends after the start of the close closes the new engine, and
+    ///    throws ``KanbanHostClosedError``.
     /// 2. Until the watch of each scan place, of each board that could not load, of each folder that a path ref named,
     ///    and of the folder of each current board outside git has stopped, and its task has ended.
     /// 3. Until each engine (also the engine of a load that runs now, and each retired engine) has closed: its watcher
@@ -1604,8 +1628,9 @@ public actor KanbanHost {
     /// 4. Until the watcher of each change stream of a board folder has stopped.
     /// 5. Until each task of the host and of its engines has ended (``tasks``): the task of each watch (also of each
     ///    watch that a step stopped before), each step of the watches, each load, each start of the watches of the scan
-    ///    places, each change stream of a folder, and each relay of a subscription. The close waits again for each task
-    ///    that a task started during the wait, until no task runs.
+    ///    places, each change stream of a folder, each relay of a subscription, and the wait for the embeddings of each
+    ///    retired engine (``retire(_:)``). The close waits again for each task that a task started during the wait,
+    ///    until no task runs.
     ///
     /// After the close returns, no task of the host or of its engines runs, and the observers get no call. A read of a
     /// folder with no session (``readBoard(inFolder:)``, ``boardStamp(ofFolder:)``, ``purgedFiles(inFolder:)``) still
@@ -1614,9 +1639,14 @@ public actor KanbanHost {
     /// A second close waits until the first close has ended. The boards stay in memory until the host is gone. A closed
     /// host stays closed: make a new host to load the boards again.
     ///
-    /// Do not await the close from inside work of the host: a call of a session view, a serial gate, a load, a step of
-    /// the watches, a batch, or a call of an observer. The close waits for that work, so it would never return. Such a
-    /// close stops the process at once with a precondition failure that tells this (``KanbanHostCloseError``).
+    /// Do not await the close from inside work of this host: a call of a session view, the board load of a new session,
+    /// a serial gate, a load, a step of the watches, a batch, or a call of an observer. The close waits for that work,
+    /// so it would never return. Such a close stops the process at once with a precondition failure that tells this
+    /// (``KanbanHostCloseError``). A `Task` that such work starts is work of this host too, because Swift copies the
+    /// task-local mark of the work into it (``HostTasks``). The host cannot know whether the work awaits that task, so
+    /// it refuses a close from it too: a close that the work awaits would never return. To close the host from inside
+    /// its work, start the close with `Task.detached`, and do not await it there. A close of a different host from
+    /// inside this work runs as usual.
     public func close() async {
         do {
             try await closeOrRefuse()
@@ -1625,15 +1655,16 @@ public actor KanbanHost {
         }
     }
 
-    /// Runs ``close()``, or refuses a close that comes from inside work of the host (``HostTasks/isHostWork``).
+    /// Runs ``close()``, or refuses a close that comes from inside work of this host (``HostTasks/isInsideWork``).
     ///
-    /// - Throws: ``KanbanHostCloseError/insideHostWork`` when the caller runs inside work of the host. Then the close
+    /// - Throws: ``KanbanHostCloseError/insideHostWork`` when the caller runs inside work of this host. Then the close
     ///   does nothing.
     func closeOrRefuse() async throws(KanbanHostCloseError) {
-        guard !HostTasks.isHostWork else {
+        guard !tasks.isInsideWork else {
             throw .insideHostWork
         }
         if let closing {
+            configuration.loadObserver?.hostCloseWillWaitForFirstClose()
             await closing.value
             return
         }

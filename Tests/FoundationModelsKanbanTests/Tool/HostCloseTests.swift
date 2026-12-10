@@ -111,13 +111,15 @@ struct HostCloseTests {
     func owningViewClosedInHostWorkClosesHost() async throws {
         let directory = try TemporaryDirectory()
         _ = try KanbanGraphTests.writeFixture(inRepoAt: directory.url)
-        let probe = CloseStartProbe()
-        let graph = try KanbanGraphTests.makeGraph(at: directory.url, observingLoadsWith: probe)
+        // The host has a folder watcher of its own, so no host of a different test has a watch in it.
+        let watcher = FolderWatcher(events: QuietFolderEvents())
+        let graph = try KanbanGraphTests.makeGraph(at: directory.url, watchingWith: watcher)
         _ = try await KanbanGraphTests.execute(KanbanGraphTests.nameQuery, on: graph)
-        await HostTasks.$isHostWork.withValue(true) {
+        await graph.host.tasks.runAsWork {
             await graph.close()
         }
-        await probe.closeStart.waitForArrival()
+        await graph.waitForHostClose()
+        #expect(graph.host.watchedFolders.isEmpty)
         await #expect(throws: KanbanHostClosedError.self) {
             try await KanbanGraphTests.execute(KanbanGraphTests.nameQuery, on: graph)
         }
@@ -160,24 +162,25 @@ struct HostCloseTests {
 
     @Test("A close during a call returns only after the call ended")
     func closeDuringCallWaitsForCall() async throws {
-        let order = try await Self.closesDuringHeldCall(count: 1)
+        let order = try await Self.closesDuringHeldCall(withSecondClose: false)
         #expect(order == [CloseFixture.callEnded, CloseFixture.closeReturned])
     }
 
     @Test("Two closes at the same time each return only after the call that ran at the close ended")
     func twoClosesWaitForCall() async throws {
-        let order = try await Self.closesDuringHeldCall(count: 2)
+        let order = try await Self.closesDuringHeldCall(withSecondClose: true)
         #expect(order == [CloseFixture.callEnded, CloseFixture.closeReturned, CloseFixture.closeReturned])
     }
 
-    /// Holds a call of a session view at its start, starts the closes of the host, waits until the first close started
-    /// and each other close called ``KanbanHost/close()``, lets the call go, and records the end of the call and the
-    /// return of each close, in their order.
+    /// Holds a call of a session view at its start, starts the close of the host, and waits until it started. With a
+    /// second close, it starts that close too, and waits until it reached the host and waits for the first close
+    /// (``BoardLoadObserver/hostCloseWillWaitForFirstClose()``). Then it lets the call go, and records the end of the
+    /// call and the return of each close, in their order.
     ///
-    /// - Parameter count: The number of closes.
+    /// - Parameter secondClose: `true` to start a second close while the first close waits for the call.
     /// - Returns: The recorded events, in their order.
     /// - Throws: An error when the board cannot load, or the error of the call.
-    static func closesDuringHeldCall(count: Int) async throws -> [String] {
+    static func closesDuringHeldCall(withSecondClose secondClose: Bool) async throws -> [String] {
         let directory = try TemporaryDirectory()
         let closeStart = CloseStartProbe()
         let host = HostFixture.makeHost(observingLoadsWith: closeStart)
@@ -189,10 +192,9 @@ struct HostCloseTests {
         await probe.start.waitForArrival()
         var closing = [Self.close(host, recordingIn: order)]
         await closeStart.closeStart.waitForArrival()
-        for _ in 1..<count {
-            let called = TestGate(named: "the call of a later close")
-            closing.append(Self.close(host, recordingIn: order, after: called))
-            await called.waitForArrival()
+        if secondClose {
+            closing.append(Self.close(host, recordingIn: order))
+            await closeStart.secondClose.waitForArrival()
         }
         probe.start.release()
         _ = try await calling.value
@@ -208,15 +210,9 @@ struct HostCloseTests {
     /// - Parameters:
     ///   - host: The host.
     ///   - order: Gets the return of the close.
-    ///   - called: Gets an arrival just before the task calls ``KanbanHost/close()``, or `nil` for no record.
     /// - Returns: The task of the close.
-    static func close(
-        _ host: KanbanHost,
-        recordingIn order: EventOrder,
-        after called: TestGate? = nil
-    ) -> Task<Void, Never> {
+    static func close(_ host: KanbanHost, recordingIn order: EventOrder) -> Task<Void, Never> {
         Task {
-            called?.recordArrival()
             await host.close()
             order.record(CloseFixture.closeReturned)
         }
@@ -432,10 +428,14 @@ final class HeldVersionSource: FileVersionSource {
     func markResolved(_ versions: [URL], of file: URL) {}
 }
 
-/// Records the start of a close of the host (``BoardLoadObserver/hostCloseDidStart()``).
+/// Records the start of a close of the host (``BoardLoadObserver/hostCloseDidStart()``), and a second close that
+/// waits for the first (``BoardLoadObserver/hostCloseWillWaitForFirstClose()``).
 final class CloseStartProbe: BoardLoadObserver {
     /// The gate where a close records that it started.
     let closeStart = TestGate(named: "the start of the close of the host")
+
+    /// The gate where a second close records that it reached the host and waits for the first close.
+    let secondClose = TestGate(named: "a second close that waits for the first")
 
     /// Does nothing: the probe does not hold a load.
     ///
@@ -450,6 +450,11 @@ final class CloseStartProbe: BoardLoadObserver {
     /// Records that a close started.
     func hostCloseDidStart() {
         closeStart.recordArrival()
+    }
+
+    /// Records that a second close waits for the first.
+    func hostCloseWillWaitForFirstClose() {
+        secondClose.recordArrival()
     }
 }
 
@@ -481,32 +486,65 @@ final class HeldCallProbe: KanbanCallObserver {
     }
 }
 
-/// Calls the close of its host from inside the start of each call of a view, records each refusal, and goes on.
+/// Calls the close of a host from inside the start of each call of a view, records each refusal and each close that
+/// returned, and goes on. The close runs in the call itself, or in a `Task` that the call starts and awaits.
 final class InsideCloseProbe: KanbanCallObserver {
     /// The host whose close the probe calls.
     private let host: KanbanHost
 
-    /// Each refusal of a close, behind a lock, because the calls run on different threads.
-    private let recorded = Mutex<[KanbanHostCloseError]>([])
+    /// `true` to call the close in a `Task` that the call starts and awaits.
+    private let startsTask: Bool
+
+    /// The result of each close, behind a lock, because the calls run on different threads.
+    private let recorded = Mutex<[Result<Void, KanbanHostCloseError>]>([])
 
     /// Each refusal of a close, in order.
     var refusals: [KanbanHostCloseError] {
-        recorded.withLock { refusals in refusals }
+        recorded.withLock { results in
+            results.compactMap { result in
+                guard case .failure(let refusal) = result else {
+                    return nil
+                }
+                return refusal
+            }
+        }
+    }
+
+    /// The number of closes that returned.
+    var closeCount: Int {
+        recorded.withLock { results in results.count { result in (try? result.get()) != nil } }
     }
 
     /// Makes the probe.
     ///
-    /// - Parameter host: The host whose close the probe calls.
-    init(host: KanbanHost) {
+    /// - Parameters:
+    ///   - host: The host whose close the probe calls.
+    ///   - startsTask: `true` to call the close in a `Task` that the call starts and awaits.
+    init(host: KanbanHost, inTask startsTask: Bool = false) {
         self.host = host
+        self.startsTask = startsTask
     }
 
-    /// Calls the close of the host from inside the call, and records its refusal.
+    /// Calls the close of the host from inside the call, and records its result.
     func callDidStart() async {
-        do {
+        let host = host
+        let result =
+            startsTask
+            ? await Task { await Self.close(host) }.value
+            : await Self.close(host)
+        recorded.withLock { results in results.append(result) }
+    }
+
+    /// Calls the close of a host, and gives its result.
+    ///
+    /// - Parameter host: The host.
+    /// - Returns: Success when the close returned, or its refusal.
+    private static func close(_ host: KanbanHost) async -> Result<Void, KanbanHostCloseError> {
+        do throws(KanbanHostCloseError) {
             try await host.closeOrRefuse()
+            return .success(())
         } catch {
-            recorded.withLock { refusals in refusals.append(error) }
+            return .failure(error)
         }
     }
 

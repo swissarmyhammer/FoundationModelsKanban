@@ -146,7 +146,7 @@ final class TestGate: Sendable {
             return try await group.next() ?? false
         }
         if reachedLimit {
-            Issue.record("The test did not release \(name) in \(limit)")
+            recordNotReleased()
         }
     }
 
@@ -156,10 +156,15 @@ final class TestGate: Sendable {
     /// the gate, and returns.
     func blockUntilReleased() {
         guard releaseSignal.wait(timeout: .now() + Self.dispatchInterval(of: limit)) == .success else {
-            Issue.record("The test did not release \(name) in \(limit)")
+            recordNotReleased()
             return
         }
         releaseSignal.signal()
+    }
+
+    /// Records the issue of a wait for the release whose time limit ended first. It names the gate and the limit.
+    private func recordNotReleased() {
+        Issue.record("The test did not release \(name) in \(limit)")
     }
 
     /// Gives a duration as a time interval of Dispatch.

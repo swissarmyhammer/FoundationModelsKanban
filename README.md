@@ -123,15 +123,20 @@ At the exit of the process, call `await host.close()` before the other
 libraries of the process stop. From its start, a new session, each new call
 and subscription of a session, each new `host.boardChanges(inFolder:)`, and each
 board load throw `KanbanHostClosedError`. The close returns only after each call
-that ran at the close has ended (it ends as usual, or throws
-`KanbanHostClosedError` at its next board load and writes nothing), and after
-each file watch, each change stream, the embeddings of each search, and each
-other task of the host have ended. Then no folder change starts board work. A
-second close waits for the first. The close does not stop the `FolderWatcher`
-that you gave to the host: other packages of the process share it. Do not await
-the close from inside a call, an observer, or other work of the host: the close
-waits for that work, so it stops the process at once with a message that tells
-this. A read of a folder with no session (`host.readBoard(inFolder:)`,
+and each session load that ran at the close has ended (a call ends as usual, or
+throws `KanbanHostClosedError` at its next board load and writes nothing; a
+session whose load ends after the start of the close throws
+`KanbanHostClosedError`), and after each file watch, each change stream, the
+embeddings of each search (also of a board that a new repo replaced), and each
+other task of the host have ended. Then no task of the host runs, and no folder
+change starts board work. A second close waits for the first. The close does
+not stop the `FolderWatcher` that you gave to the host: other packages of the
+process share it. Do not await the close from inside a call, an observer, or
+other work of the same host, also not from a `Task` that such work started: the
+close waits for that work, so it stops the process at once with a message that
+tells this. To close the host from inside its work, use `Task.detached` and do
+not await it there. The close of a different host from that work runs as usual.
+A read of a folder with no session (`host.readBoard(inFolder:)`,
 `host.boardStamp(ofFolder:)`) still works.
 
 ### 2. Add and list tasks

@@ -36,8 +36,8 @@ public actor KanbanGraph: GraphQLEndpoint {
     /// worktree, or outside git in the nearest folder up that has a `.kanban/` (divergence.md §16, M9).
     private let workingDirectory: URL
 
-    /// The host that holds the engine of each board.
-    private let host: KanbanHost
+    /// The host that holds the engine of each board. A test reads it to run work as work of the host.
+    nonisolated let host: KanbanHost
 
     /// `true` for a view that a test made with its own host: ``close()`` then closes the host too.
     private let ownsHost: Bool
@@ -86,6 +86,12 @@ public actor KanbanGraph: GraphQLEndpoint {
     /// The engine of each related board that a call of the view loaded, by the canonical path of its repo directory.
     private var relatedBoards: [String: BoardEngine] = [:]
 
+    /// The canonical path of the repo directory of each related board of the view. A test reads it to prove that the
+    /// view kept or forgot a related board.
+    var relatedBoardPaths: Set<String> {
+        Set(relatedBoards.keys)
+    }
+
     /// The number of operations of the view that run now: the calls and the subscription starts
     /// (``runningOnBoard(postingPlansTo:_:)``), and the change rounds (``publish(_:skipping:)``). A ``close()``
     /// during an operation lets go of the boards when the last operation ends (card ^r5v2k7m), so that the watches of
@@ -100,6 +106,10 @@ public actor KanbanGraph: GraphQLEndpoint {
     /// running call, so the view closes its host after its last running call (``runningOnBoard(postingPlansTo:_:)``),
     /// not inside that call.
     private var closesHostAfterCalls = false
+
+    /// The close of the host that a view that owns its host started from inside host work, in a task outside that work
+    /// (``close()``), or `nil` when the view started no such close. A test awaits it (``waitForHostClose()``).
+    private var hostClosing: Task<Void, Never>?
 
     /// The number of calls and subscription starts of the view that run now (``runningOnBoard(postingPlansTo:_:)``).
     /// A change round is not a call: ``runningOperations`` counts both.
@@ -518,7 +528,9 @@ public actor KanbanGraph: GraphQLEndpoint {
     /// again the files that changed while no watcher ran, before the first read of that view. A view that a test made
     /// with its own host also closes that host (``KanbanHost/close()``): its file watchers stop, its subscriptions end,
     /// and each later call of the view throws ``KanbanHostClosedError``. When the view closes during one of its own
-    /// calls, it closes the host after that call, because the close of the host waits for each running call.
+    /// calls, it closes the host after that call, because the close of the host waits for each running call. When the
+    /// view closes inside other work of its host, for example a change round, it starts the close of the host in a
+    /// task outside that work, and returns before that close ends (``waitForHostClose()``).
     public func close() async {
         isClosed = true
         feeds.finish()
@@ -532,15 +544,21 @@ public actor KanbanGraph: GraphQLEndpoint {
             closesHostAfterCalls = true
             return
         }
-        guard !HostTasks.isHostWork else {
+        guard !host.tasks.isInsideWork else {
             // The close comes from inside host work, for example a change round: the close of the host waits for
             // that work, so it runs outside it, in a task that has no mark of host work.
-            Task.detached { [host] in
+            hostClosing = Task.detached { [host] in
                 await host.close()
             }
             return
         }
         await host.close()
+    }
+
+    /// Waits until the close of the host that ``close()`` started from inside host work has ended. It returns at once
+    /// when the view started no such close.
+    func waitForHostClose() async {
+        await hostClosing?.value
     }
 
     /// Takes the view out of the host and lets go of each hold of the view (card ^r5v2k7m): the board of the working
@@ -677,7 +695,7 @@ public actor KanbanGraph: GraphQLEndpoint {
     ) async throws -> Value {
         var moved: [URL] = []
         for _ in 1...Self.movedBoardRuns {
-            await followMovedBoards()
+            try await followMovedBoards()
             do {
                 return try await operation(await resolvedBoard())
             } catch let error as MovedBoards {
@@ -700,18 +718,41 @@ public actor KanbanGraph: GraphQLEndpoint {
     /// related board takes the engine of the folder that is now at its path, and the subscribers of the view move to
     /// that engine (``record(_:)``). A related board that cannot load at its path any more goes away from the view, and
     /// the streams of its subscribers end.
-    private func followMovedBoards() async {
+    ///
+    /// A board that the host cannot give because the host closed (``KanbanHostClosedError``) does not count as a board
+    /// that cannot load: the view keeps its related boards and the streams of their subscribers, and the error goes up.
+    ///
+    /// - Throws: ``KanbanHostClosedError`` after the start of ``KanbanHost/close()``.
+    private func followMovedBoards() async throws(KanbanHostClosedError) {
         if case .resolved(let current, _) = boardState, !current.isAtRoot {
             let oldHold = holds.current
             boardState = .unresolved
             holds.current = nil
-            _ = try? await resolveBoard()
+            let closed = await closedError { _ = try await resolveBoard() }
             if let oldHold {
                 await host.release(oldHold)
             }
+            if let closed {
+                throw closed
+            }
         }
         for (path, engine) in relatedBoards where !engine.isAtRoot {
-            await followMovedRelatedBoard(at: path)
+            try await followMovedRelatedBoard(at: path)
+        }
+    }
+
+    /// Runs an operation whose other errors the caller does not use, and gives only its ``KanbanHostClosedError``.
+    ///
+    /// - Parameter operation: The operation.
+    /// - Returns: The closed error of the operation, or `nil` when the operation did not throw it.
+    private func closedError(of operation: () async throws -> Void) async -> KanbanHostClosedError? {
+        do {
+            try await operation()
+            return nil
+        } catch let closed as KanbanHostClosedError {
+            return closed
+        } catch {
+            return nil
         }
     }
 
@@ -719,9 +760,15 @@ public actor KanbanGraph: GraphQLEndpoint {
     /// view, or takes the board away from the view when no board loads at the path (divergence.md §16, Gap 6).
     ///
     /// - Parameter path: The canonical path of the repo directory of the related board.
-    private func followMovedRelatedBoard(at path: String) async {
+    /// - Throws: ``KanbanHostClosedError`` after the start of ``KanbanHost/close()``. Then the view keeps the board.
+    private func followMovedRelatedBoard(at path: String) async throws(KanbanHostClosedError) {
         let folder = URL(filePath: path, directoryHint: .isDirectory)
-        guard let held = try? await host.relatedEngine(ofBoardAt: folder, knownKey: nil) else {
+        let held: HeldEngine
+        do {
+            held = try await host.relatedEngine(ofBoardAt: folder, knownKey: nil)
+        } catch let closed as KanbanHostClosedError {
+            throw closed
+        } catch {
             await forgetRelatedBoard(at: path)
             return
         }
@@ -797,7 +844,7 @@ public actor KanbanGraph: GraphQLEndpoint {
         try await host.callDidStart()
         operationDidStart(reopening: true)
         runningCalls += 1
-        let result = await HostTasks.$isHostWork.withValue(true) {
+        let result = await host.tasks.runAsWork {
             await self.callResult(postingPlansTo: context, operation)
         }
         runningCalls -= 1
@@ -1232,6 +1279,7 @@ public actor KanbanGraph: GraphQLEndpoint {
     ///   `logged` does not hold. No identity when the view did not find its board or could not make the changes.
     func publish(_ changed: [String: BoardChanges], skipping logged: Set<FolderIdentity>) async -> Set<FolderIdentity> {
         operationDidStart(reopening: false)
+        await observer?.changeRoundDidStart()
         let loggedNow = await logRound(of: changed, skipping: logged)
         await operationDidFinish()
         return loggedNow
@@ -1254,7 +1302,11 @@ public actor KanbanGraph: GraphQLEndpoint {
         guard loaded.keys.contains(where: { path in changed[path] != nil }) else {
             return Set(loaded.values.map(\.identity)).subtracting(logged)
         }
-        await followMovedBoards()
+        do {
+            try await followMovedBoards()
+        } catch {
+            return []
+        }
         guard case .resolved(let current, _) = boardState else {
             return []
         }
@@ -1865,15 +1917,25 @@ actor LastRunWarnings {
 
 // MARK: - Serial gate
 
-/// Gets a call when each call of a ``KanbanGraph`` starts and ends, inside the serial gate.
+/// Gets a call when each call of a ``KanbanGraph`` starts and ends, inside the serial gate, and when a change round of
+/// the view starts.
 ///
-/// A test uses it to record the order of the calls.
+/// A test uses it to record the order of the calls, and to hold a call or a change round.
 protocol KanbanCallObserver: Sendable {
     /// Tells that a call started. The call waits until this method returns.
     func callDidStart() async
 
     /// Tells that a call ended.
     func callDidFinish()
+
+    /// Tells that a change round of the view started (``KanbanGraph/publish(_:skipping:)``). The round waits until
+    /// this method returns.
+    func changeRoundDidStart() async
+}
+
+extension KanbanCallObserver {
+    /// Does nothing. An observer that follows only the calls does not hold a change round.
+    func changeRoundDidStart() async {}
 }
 
 /// Gets a call when a file watcher of a board engine applies a batch to a live graph, inside the serial gate.
