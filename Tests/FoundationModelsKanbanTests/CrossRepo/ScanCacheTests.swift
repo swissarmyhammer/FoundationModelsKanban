@@ -1,3 +1,4 @@
+import FolderWatch
 import FolderWatchTestSupport
 import Foundation
 import Synchronization
@@ -274,12 +275,18 @@ struct ScanCacheTests {
     /// - Parameters:
     ///   - reader: Gives the key and the worktree top of each repo, and counts each read.
     ///   - recorder: Records each scan and each change of a scan place.
+    ///   - folderWatcher: The folder watcher of the host. The default is ``FolderWatcher/testHosts``.
     /// - Returns: The host.
-    static func makeHost(reading reader: ScanKeyReader, recordedBy recorder: ScanRecorder) -> KanbanHost {
+    static func makeHost(
+        reading reader: ScanKeyReader,
+        recordedBy recorder: ScanRecorder,
+        watchingWith folderWatcher: FolderWatcher = .testHosts
+    ) -> KanbanHost {
         HostFixture.makeHost(
             readingKeyWith: reader.keyReader,
             findingTopWith: reader.topReader,
-            observingScansWith: recorder
+            observingScansWith: recorder,
+            watchingWith: folderWatcher
         )
     }
 }

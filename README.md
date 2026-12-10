@@ -408,8 +408,7 @@ Give the `cursor` of a read, or of a change, as `after` to resume after it:
 each transaction, and then the new ones. The change log of a board keeps each
 change since the load of the board, with no bound, so a cursor of the log always
 resumes. The host replaces the log of a board with a new one when the board
-changed and no session view logged the changes of that round, for example a
-change of the files while no session of the board is open
+changed and no session view logged the changes of that round
 (`KanbanHost.publish`). A cursor that the log cannot resume (a cursor of a
 different board, of an earlier run of the engine, or of a log that the host
 replaced) ends the stream with one error with the code `RESYNC_REQUIRED`. Its message tells the

@@ -130,6 +130,15 @@ comments:
     - evidence: coordinator decision applied: ChangeCursorTests.watcherChangeIsAfterEarlierCursor and BoardWatcherTests.appearingBoardIsLoadedAndWatched each have their own fake (OwnFolderEvents: own GivenFolderEvents, its FolderWatcher, and an AsyncStream of each stream start from GivenFolderEvents.onStarted). Each test waits for the start of the stream of its folder (OwnFolderEvents.waitForStream(watching:), limit FolderEventWait.timeLimit) before it gives the event. KanbanGraphTests.makeGraph has watchingWith: (default .testHosts). Full remote run (pre-rebase, main 757fde74): "✔ Test run with 2085 tests in 185 suites passed after 65.264 seconds."
     - next: commit, rebase on origin/main b107abfa, full remote run, push.
   timestamp: 2026-12-10T13:43:04.701305+00:00
+- actor: claude-code
+  id: 01m9g5xn8qyhgxkkwxs1zjevna
+  text: |-
+    ### test — red
+    - evidence: rebased on origin/main b107abfa (conflicts: README "Watch changes" — kept the cursor paragraph and main's close() paragraph; KanbanGraphTests.makeGraph — main added the same watchingWith: parameter, took main's; card files from the live board). Lane head 3908a25e, plus one uncommitted README change: removed my example "a change of the files while no session of the board is open", because main's watch rework stops the watchers of a board that no session holds, so that example may not be true. Full remote run: "✘ Test run with 2109 tests in 186 suites failed after 87.492 seconds with 3 issues (including 2 known issues)." The one real issue: PathRefCacheTests.gitInitWriteRecordsBareKey, in BareFolderRepo.make: "The wait did not end before the time limit (60.0 seconds). The test waited for a scan change after which git is read again". The 2 known issues are main's TestGateTests time-limit tests (expected).
+    - cause: the same as the two tests fixed before. ScanCacheTests.makeHost → HostFixture.makeHost uses the shared fake (FolderWatcher.testHosts), and ScanRecorder.waitForChange gives the event through GivenFolderEvents.shared one time. Neither this lane nor the rebase changed this test.
+    - not done: no push. No repeat run.
+    - next: coordinator decides: apply the same pattern to BareFolderRepo.make (an OwnFolderEvents for the host, and a wait for the stream of the folder before the event), or leave it to card qwdjnpg.
+  timestamp: 2026-12-10T14:32:37.399172+00:00
 position_column: review
 position_ordinal: '8180'
 title: Pin Multitool 838ee7b9 and guard the release of a session view

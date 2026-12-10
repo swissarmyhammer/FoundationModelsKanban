@@ -227,8 +227,9 @@ struct BareFolderRepo {
     let bareKey: String
 
     /// Makes the folder, the host, and the session view. A call with the path ref loads the board of the folder with
-    /// its board ID key. Then the method runs `git init` in the folder, and waits until a call with the path ref reads
-    /// the key of the folder from git again (``ScanRecorder/waitForChange(waitingFor:at:until:)``).
+    /// its board ID key. Then the method waits for the stream of the parent folder of its own fake event service
+    /// (``OwnFolderEvents``), runs `git init` in the folder, gives the event of the folder, and waits until a call with
+    /// the path ref reads the key of the folder from git again (``ScanRecorder/waitForChange(waitingFor:at:until:)``).
     ///
     /// - Returns: The folder after the `git init`.
     /// - Throws: An error when a folder, the host, or the view cannot be made, when `git init` fails, or
@@ -239,12 +240,18 @@ struct BareFolderRepo {
         let folder = try GitSandbox.makeFolder(named: ScanCacheTests.newName, in: outside.url)
         let reader = ScanKeyReader()
         let recorder = ScanRecorder()
-        let host = ScanCacheTests.makeHost(reading: reader, recordedBy: recorder)
+        let folderEvents = OwnFolderEvents()
+        let host = ScanCacheTests.makeHost(reading: reader, recordedBy: recorder, watchingWith: folderEvents.watcher)
         let session = try await host.session(workingDirectory: place.app, actor: KanbanHostTests.firstActor)
         let bareKey = try #require(try await CrossRepoReadTests.board("key", of: folder.path, on: session))
         #expect(ULID(boardKeyText: bareKey) != nil, "The key \(bareKey) of a folder outside git is not a board ID")
         #expect(reader.keyReadCount(ofRepoNamed: ScanCacheTests.newName) == 0)
+        // The host has its own fake event service. The host watches the parent folder of the bare folder, and the test
+        // gives the event of the `git init` only after the stream of that folder started, so the event has a stream to
+        // reach.
+        #expect(try await folderEvents.waitForStream(watching: outside.url))
         try await GitSandbox.initializeRepo(at: folder, withIdentity: false)
+        folderEvents.service.give(changeAt: folder)
         try await recorder.waitForChange(waitingFor: "a scan change after which git is read again", at: folder) {
             _ = try await CrossRepoReadTests.board("key", of: folder.path, on: session)
             return reader.keyReadCount(ofRepoNamed: ScanCacheTests.newName) > 0
