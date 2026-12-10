@@ -96,6 +96,11 @@ public actor KanbanGraph: GraphQLEndpoint {
     /// go of its boards when its last operation ends.
     private var isClosed = false
 
+    /// `true` when a view that owns its host closed during one of its own operations. The close of the host waits for
+    /// each running call, so the view closes its host after its last running call (``runningOnBoard(postingPlansTo:_:)``),
+    /// not inside that call.
+    private var closesHostAfterCalls = false
+
     /// The hold of each engine that the view holds in the host (card ^r5v2k7m): the board of the working directory and
     /// each related board. The view releases each hold one time, so a release never lets go of a later hold.
     private var holds = ViewHolds()
@@ -504,16 +509,22 @@ public actor KanbanGraph: GraphQLEndpoint {
     /// board any more, its file watches stop. When a view holds it again, its watches start again, and the board reads
     /// again the files that changed while no watcher ran, before the first read of that view. A view that a test made
     /// with its own host also closes that host (``KanbanHost/close()``): its file watchers stop, its subscriptions end,
-    /// and each later call of the view throws ``KanbanHostClosedError``.
+    /// and each later call of the view throws ``KanbanHostClosedError``. When the view closes during one of its own
+    /// calls, it closes the host after that call, because the close of the host waits for each running call.
     public func close() async {
         isClosed = true
         feeds.finish()
         if runningOperations == 0 {
             await releaseBoards()
         }
-        if ownsHost {
-            await host.close()
+        guard ownsHost else {
+            return
         }
+        guard runningOperations == 0 else {
+            closesHostAfterCalls = true
+            return
+        }
+        await host.close()
     }
 
     /// Takes the view out of the host and lets go of each hold of the view (card ^r5v2k7m): the board of the working
@@ -758,28 +769,37 @@ public actor KanbanGraph: GraphQLEndpoint {
     ///   - operation: The operation. It gets the board of the working directory, or the error that stops each call,
     ///     and the gates that it holds.
     /// - Returns: The value of the result of the operation.
+    /// The host counts the call from its start until the view let go of the holds of the call
+    /// (``KanbanHost/callDidStart()``), so that ``KanbanHost/close()`` returns only after the call ended.
+    ///
     /// - Throws: The error of the operation, or the error of ``followingMovedBoards(_:)``. ``KanbanHostClosedError``
-    ///   after ``KanbanHost/close()``: then the operation does not run.
+    ///   after the start of ``KanbanHost/close()``: then the operation does not run.
     private func runningOnBoard<Value: Sendable>(
         postingPlansTo context: ToolContext?,
         _ operation: @Sendable (Result<BoardEngine, any Error>, HeldGates) async throws -> CallResult<Value>
     ) async throws -> Value {
-        try await host.checkOpen()
+        try await host.callDidStart()
         operationDidStart(reopening: true)
+        let result: Result<Value, any Error>
         do {
-            let value = try await followingMovedBoards { board in
-                try await holdingGates(startingWith: board) { held in
-                    try await self.publishingChanges(of: held, postingPlansTo: context) {
-                        try await operation(board, held)
+            result = .success(
+                try await followingMovedBoards { board in
+                    try await holdingGates(startingWith: board) { held in
+                        try await self.publishingChanges(of: held, postingPlansTo: context) {
+                            try await operation(board, held)
+                        }
                     }
                 }
-            }
-            await operationDidFinish()
-            return value
+            )
         } catch {
-            await operationDidFinish()
-            throw error
+            result = .failure(error)
         }
+        await operationDidFinish()
+        await host.callDidFinish()
+        if closesHostAfterCalls, runningOperations == 0 {
+            await host.close()
+        }
+        return try result.get()
     }
 
     /// Runs an operation while it holds the serial gate of each board that it can write, in the sort order of the

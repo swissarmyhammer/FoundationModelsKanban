@@ -66,6 +66,13 @@ protocol BoardLoadObserver: Sendable {
     ///
     /// - Parameter root: The root directory of the repo of the board.
     func boardWatchesWillStop(at root: URL) async
+
+    /// Tells that a close of the host started (``KanbanHost/close()``, card ^tz2k7k4): the host is closed, and the
+    /// close now waits for each running call, each step of the watches, and each watch task.
+    ///
+    /// A test uses it to know that a close runs, so that it can let a held call, a held start, or a held batch go
+    /// during the close.
+    func hostCloseDidStart()
 }
 
 extension BoardLoadObserver {
@@ -94,6 +101,9 @@ extension BoardLoadObserver {
     ///
     /// - Parameter root: The root directory of the repo of the board.
     func boardWatchesWillStop(at root: URL) async {}
+
+    /// Does nothing. An observer that records only the file loads does not follow a close.
+    func hostCloseDidStart() {}
 }
 
 /// The engine of one board in a process: its live graph and commit path, its file watcher, its serial gate, its
@@ -436,13 +446,51 @@ actor BoardEngine {
         return taken
     }
 
-    /// Stops the file watcher, and ends each subscription of the board. After the call returns, a change of a file
-    /// applies nothing. The board and its search stay in memory. A second call does nothing. A retired engine closes too: its subscriptions end.
+    /// Stops the file watcher, ends each subscription of the board, and waits until the task of each watch of the
+    /// engine has ended: the watch that runs now, and each watch that the engine stopped before with no wait for its
+    /// task (``endingConsumers``, card ^tz2k7k4). After the call returns, no task of a watch of the engine runs, so no
+    /// batch reaches the engine. The board and its search stay in memory. A second call only waits for the tasks again.
+    /// A retired engine closes too: its subscriptions end.
+    ///
+    /// The caller must hold no serial gate of the engine: a task of a watch can wait for the gate to give its batch.
     func close() async {
         feed.finish()
         let watch = activeWatch
         watchState = .closed
         await watch?.end()
+        for consumer in endingConsumers.values {
+            await consumer.value
+        }
+        endingConsumers = [:]
+    }
+
+    /// The task of each watch that the engine stopped with no wait for its task (``BoardWatch/stop()``), by a number,
+    /// until the task ends (card ^tz2k7k4). Such a task can still give the batch that it has; the engine then applies
+    /// nothing, but ``close()`` waits for the task, so that no task of a watch runs after the close.
+    private var endingConsumers: [Int: Task<Void, Never>] = [:]
+
+    /// The number of the last task in ``endingConsumers``. Each task gets the next number.
+    private var lastEndingNumber = 0
+
+    /// Keeps the task of a watch that the engine stopped with no wait for its task, until the task ends.
+    ///
+    /// - Parameter watch: The stopped watch.
+    private func keepUntilEnded(_ watch: BoardWatch) {
+        lastEndingNumber += 1
+        let number = lastEndingNumber
+        let consumer = watch.consumer
+        endingConsumers[number] = consumer
+        Task { [weak self] in
+            await consumer.value
+            await self?.forgetEnded(number)
+        }
+    }
+
+    /// Forgets the task of a stopped watch that ended.
+    ///
+    /// - Parameter number: The number of the task in ``endingConsumers``.
+    private func forgetEnded(_ number: Int) {
+        endingConsumers[number] = nil
     }
 
     /// Stops the file watcher, because no session view holds the board (card ^r5v2k7m). The board stays in memory,
@@ -460,6 +508,7 @@ actor BoardEngine {
             return
         }
         watchState = .paused
+        keepUntilEnded(watch)
         await watch.stop()
     }
 
@@ -516,7 +565,10 @@ actor BoardEngine {
         }
         let watch = activeWatch
         watchState = .retired
-        await watch?.stop()
+        if let watch {
+            keepUntilEnded(watch)
+            await watch.stop()
+        }
     }
 
     // MARK: - File watcher
@@ -551,6 +603,9 @@ actor BoardEngine {
     /// Gives one batch of the watcher to the serial gate (plan.md §5.6, batch). A batch that cannot apply is recorded
     /// with swift-log. The live graph then does not change, and the commit check still finds the change.
     ///
+    /// A stopped engine (closed, retired, or with no watcher after ``stopWatching()``) does nothing with the batch: no
+    /// conflict check, no gate, and no apply (card ^tz2k7k4).
+    ///
     /// Before the apply, the engine merges the iCloud conflict versions of the changed files of the batch
     /// (``resolveConflicts(in:scanningBoardDirectory:)``). A batch that holds the board directory checks each file of
     /// the board only one time. After that, such a batch checks the files that its apply read again.
@@ -564,6 +619,9 @@ actor BoardEngine {
     ///
     /// - Parameter paths: The changed paths of the batch.
     private func receive(_ paths: [URL]) async {
+        guard !isStopped else {
+            return
+        }
         let holdsBoard = session.live.log.holdsBoardDirectory(paths)
         let scansBoard = holdsBoard && !checkedEachFileForConflicts
         let checked = await resolveConflicts(in: paths, scanningBoardDirectory: scansBoard)
@@ -711,6 +769,7 @@ actor BoardEngine {
     /// - Returns: `true` when the engine keeps the watch, or `false` when the engine is stopped.
     func adopt(_ moved: BoardWatch) async -> Bool {
         guard !isStopped else {
+            keepUntilEnded(moved)
             await moved.stop()
             return false
         }
@@ -749,6 +808,7 @@ actor BoardEngine {
             heldWeaklyBy: self,
             sendingBatchesTo: Self.batchDidArrive
         )
+        keepUntilEnded(watch)
         await watch.watcher.stop()
         return moved
     }

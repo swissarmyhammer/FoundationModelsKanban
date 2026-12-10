@@ -120,11 +120,15 @@ board are done: until then, `searchTasks` ranks with the keyword index
 only. When a session ends, call `await graph.close()`.
 
 At the exit of the process, call `await host.close()` before the other
-libraries of the process stop. Then each file watcher and each change stream
-of the host has ended, and no folder change starts board work. A new session,
-and each call and each subscription of a session of the host, then throw
-`KanbanHostClosedError`. A read of a folder with no session
-(`host.readBoard(inFolder:)`, `host.boardStamp(ofFolder:)`) still works.
+libraries of the process stop. From its start, a new session, and each new
+call, subscription, and board load of a session of the host, throw
+`KanbanHostClosedError`. The close returns only after each call that ran at the
+close has ended, and after each file watch, each change stream, and each other
+task of the host has ended. Then no folder change starts board work. A second
+close waits for the first. The close does not stop the `FolderWatcher` that
+you gave to the host: other packages of the process share it. A read of a
+folder with no session (`host.readBoard(inFolder:)`,
+`host.boardStamp(ofFolder:)`) still works.
 
 ### 2. Add and list tasks
 

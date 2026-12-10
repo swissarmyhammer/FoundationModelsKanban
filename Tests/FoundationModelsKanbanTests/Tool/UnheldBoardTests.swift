@@ -423,18 +423,18 @@ struct UnheldBoardTests {
         return (host, view)
     }
 
-    @Test("A close of the host during the start of a watcher that holds the board again leaves no watcher running")
+    @Test("A close of the host during the start of a watcher fails the hold with the closed error and leaves no watcher")
     func closeDuringStartLeavesNoWatcher() async throws {
-        let (host, engine, start) = try await Self.holdDuringHeldStart()
+        let probe = CloseStartProbe()
+        let (host, engine, start) = try await Self.holdDuringHeldStart(observingLoadsWith: probe)
         defer { start.block.release() }
-        let closed = TestGate(named: "the end of the close of the host")
-        Task {
-            await host.close()
-            closed.recordArrival()
-        }
-        await closed.waitForArrival()
+        let closing = Task { await host.close() }
+        await probe.closeStart.waitForArrival()
         start.block.release()
-        _ = try? await start.task.value
+        await #expect(throws: KanbanHostClosedError.self) {
+            try await start.task.value
+        }
+        await closing.value
         #expect(await engine.activeWatch == nil)
     }
 
@@ -456,14 +456,18 @@ struct UnheldBoardTests {
     /// path the stream still has starts no new stream. Thus the test waits for that end first: then the start of the
     /// watcher of the second hold needs a new stream, and it arrives at the gate.
     ///
+    /// - Parameter observer: Gets the calls of the loads, of the steps of the watches, and of the close of the host, or
+    ///   `nil` for no calls.
     /// - Returns: The host, the engine, and the held start: the gate that blocks the stream start, at which the start
     ///   arrived, and the task of the second hold. The caller releases the gate.
     /// - Throws: An error when the board cannot load.
-    static func holdDuringHeldStart() async throws -> (KanbanHost, BoardEngine, HeldStart) {
+    static func holdDuringHeldStart(
+        observingLoadsWith observer: (any BoardLoadObserver)? = nil
+    ) async throws -> (KanbanHost, BoardEngine, HeldStart) {
         let directory = try TemporaryDirectory()
         _ = try KanbanGraphTests.writeFixture(inRepoAt: directory.url)
         let events = HeldStartFolderEvents()
-        let host = HostFixture.makeHost(watchingWith: FolderWatcher(events: events))
+        let host = HostFixture.makeHost(observingLoadsWith: observer, watchingWith: FolderWatcher(events: events))
         let root = directory.url
         let first = try await host.engine(ofBoardAt: root)
         await host.release(first.hold)
@@ -568,7 +572,7 @@ struct UnheldBoardTests {
     static func makeProbedView(
         at folder: URL,
         on host: KanbanHost,
-        reportingTo probe: CallStartGate
+        reportingTo probe: any KanbanCallObserver
     ) async throws -> KanbanGraph {
         let view = try KanbanGraph(
             host: host,

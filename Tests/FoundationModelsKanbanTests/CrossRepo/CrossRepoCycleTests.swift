@@ -1,5 +1,3 @@
-import FolderWatch
-import FolderWatchTestSupport
 import Foundation
 import Testing
 
@@ -74,10 +72,7 @@ struct CrossRepoCycleTests {
         // The second engine is a different process: its host has its own folder watcher, over a fake whose streams
         // give no events. Thus its live graphs do not see the write of the first engine, the same as before an FSEvents
         // event comes in. The commit check under the locks (plan.md §5.4 step 5.2) finds the write.
-        let secondHost = HostFixture.makeGitHost(
-            mintingFrom: GitGraphFixture.secondEngineIDs,
-            watchingWith: FolderWatcher(events: QuietFolderEvents())
-        )
+        let secondHost = HostFixture.makeQuietGitHost(mintingFrom: GitGraphFixture.secondEngineIDs)
         let second = try await secondHost.session(
             workingDirectory: repos.lib,
             actor: KanbanGraphTests.sessionActor.name

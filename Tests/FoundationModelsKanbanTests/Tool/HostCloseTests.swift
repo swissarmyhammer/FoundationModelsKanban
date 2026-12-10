@@ -1,13 +1,15 @@
 import FolderWatch
 import FolderWatchTestSupport
 import Foundation
+import Synchronization
 import Testing
 
 @testable import FoundationModelsKanban
 
-/// Tests the public close of a ``KanbanHost`` at the exit of a process (card ^tz2k7k4): after ``KanbanHost/close()``,
-/// each board watch and each change feed of the host has ended, a folder event does no board work, and each call fails
-/// with ``KanbanHostClosedError``.
+/// Tests the public close of a ``KanbanHost`` at the exit of a process (card ^tz2k7k4): ``KanbanHost/close()`` returns
+/// only after each watch task, each queued step of the watches, and each running call of the host ended; after it, a
+/// folder event does no board work, and each new call, subscription, and session fails with ``KanbanHostClosedError``.
+/// A second close waits for the first.
 @Suite("KanbanHost: close at the exit of a process", .watcherBudget)
 struct HostCloseTests {
     /// The actor of each session of the tests.
@@ -26,20 +28,22 @@ struct HostCloseTests {
         withExtendedLifetime((sandbox, changes)) {}
     }
 
-    @Test("After close, a folder event of a board applies no batch to the board")
-    func folderEventAfterCloseAppliesNothing() async throws {
-        let directory = try TemporaryDirectory()
-        var ids = try KanbanGraphTests.writeFixture(inRepoAt: directory.url).ids
-        let log = EventLog(repositoryAt: directory.url)
-        let recorder = BatchRecorder()
-        let host = HostFixture.makeHost(observingBatchesWith: recorder)
-        _ = try await host.session(workingDirectory: directory.url, actor: Self.actor)
-        await host.close()
-        let probe = try await BoardWatcher(watching: log.directory, in: .testHosts)
-        let task = try KanbanGraphTests.writeTask(titled: KanbanGraphTests.laterTitle, mintingFrom: &ids, to: log)
-        #expect(try await BoardWatcherTests.hasBatch(in: probe.batches, holding: log.fileURL(for: .task(task))))
-        await probe.stop()
-        #expect(recorder.appliedBatches.isEmpty)
+    @Test("After close, a folder event of a board that a view holds starts no board work")
+    func folderEventAfterCloseOfHeldBoardDoesNothing() async throws {
+        let fixture = try await CloseFixture.make(closingViewFirst: false)
+        #expect(try await fixture.eventAfterClose() == [])
+    }
+
+    @Test("After close, a folder event of a board that no view holds starts no board work")
+    func folderEventAfterCloseOfUnheldBoardDoesNothing() async throws {
+        let fixture = try await CloseFixture.make(closingViewFirst: true)
+        #expect(try await fixture.eventAfterClose() == [])
+    }
+
+    @Test("A batch that a board receives before close, held in its conflict check, ends before the close returns")
+    func heldBatchEndsBeforeCloseReturns() async throws {
+        let fixture = try await CloseFixture.make(closingViewFirst: false)
+        #expect(try await fixture.batchHeldAcrossClose() == [CloseFixture.checkEnded, CloseFixture.closeReturned])
     }
 
     @Test("After close, a call of a session view of the host fails with the closed error")
@@ -62,5 +66,313 @@ struct HostCloseTests {
         await #expect(throws: KanbanHostClosedError.self) {
             try await host.session(workingDirectory: directory.url, actor: Self.actor)
         }
+    }
+
+    @Test("After close, a subscription of a session view of the host fails with the closed error")
+    func subscriptionAfterCloseFails() async throws {
+        let directory = try TemporaryDirectory()
+        _ = try KanbanGraphTests.writeFixture(inRepoAt: directory.url)
+        let host = HostFixture.makeHost()
+        let view = try await host.session(workingDirectory: directory.url, actor: Self.actor)
+        await host.close()
+        let document = SubscriptionTests.subscription(SubscriptionTests.taskArguments)
+        await #expect(throws: KanbanHostClosedError.self) {
+            try await SubscriptionTests.subscribe(document, on: view)
+        }
+    }
+
+    @Test("A close during a call returns only after the call ended")
+    func closeDuringCallWaitsForCall() async throws {
+        let order = try await Self.closesDuringHeldCall(count: 1)
+        #expect(order == [CloseFixture.callEnded, CloseFixture.closeReturned])
+    }
+
+    @Test("Two closes at the same time each return only after the call that ran at the close ended")
+    func twoClosesWaitForCall() async throws {
+        let order = try await Self.closesDuringHeldCall(count: 2)
+        #expect(order == [CloseFixture.callEnded, CloseFixture.closeReturned, CloseFixture.closeReturned])
+    }
+
+    /// Holds a call of a session view at its start, starts some closes of the host, lets the call go, and records the
+    /// end of the call and the return of each close, in their order.
+    ///
+    /// - Parameter count: The number of closes.
+    /// - Returns: The recorded events, in their order.
+    /// - Throws: An error when the board cannot load.
+    static func closesDuringHeldCall(count: Int) async throws -> [String] {
+        let directory = try TemporaryDirectory()
+        let host = HostFixture.makeHost()
+        let order = EventOrder()
+        let probe = HeldCallProbe(recordingIn: order)
+        defer { probe.start.release() }
+        let view = try await UnheldBoardTests.makeProbedView(at: directory.url, on: host, reportingTo: probe)
+        let calling = Task { try await CrossRepoFixture.addTask(with: "", on: view) }
+        await probe.start.waitForArrival()
+        let closing = (0..<count).map { _ in
+            Task {
+                await host.close()
+                order.record(CloseFixture.closeReturned)
+            }
+        }
+        probe.start.release()
+        _ = try? await calling.value
+        for close in closing {
+            await close.value
+        }
+        withExtendedLifetime(directory) {}
+        return order.events
+    }
+}
+
+// MARK: - Close fixture
+
+/// A host with its own folder watcher over a fake events service, a board in a folder that a session view of the
+/// host opened, and recorders of each callback of the host and of the engine of the board (card ^tz2k7k4).
+struct CloseFixture {
+    /// The event of the end of a conflict check that the test held.
+    static let checkEnded = "the conflict check ended"
+
+    /// The event of the return of a close of the host.
+    static let closeReturned = "the close returned"
+
+    /// The event of the end of a call of a session view.
+    static let callEnded = "the call ended"
+
+    /// The folder of the board.
+    let directory: TemporaryDirectory
+
+    /// The fake events service of the folder watcher of the host.
+    let events: GivenFolderEvents
+
+    /// The folder watcher of the host.
+    let folderWatcher: FolderWatcher
+
+    /// The host.
+    let host: KanbanHost
+
+    /// The session view of the board.
+    let view: KanbanGraph
+
+    /// Records each batch that the engine applies.
+    let batches: BatchRecorder
+
+    /// Records each conflict check of the engine, and holds a check when the test asks for it.
+    let versions: HeldVersionSource
+
+    /// Records the start of the close of the host.
+    let closeProbe: CloseStartProbe
+
+    /// The ULID source of the board, after the fixture task.
+    let ids: FixedULIDSource
+
+    /// Makes the fixture: the board, the host, and a session view of the board. When the view closes first, no view
+    /// holds the board at the close of the host, and its watch stopped before the close.
+    ///
+    /// - Parameter closesView: `true` to close the view before the test closes the host.
+    /// - Returns: The fixture.
+    /// - Throws: An error when the board cannot load.
+    static func make(closingViewFirst closesView: Bool) async throws -> CloseFixture {
+        let directory = try TemporaryDirectory()
+        let ids = try KanbanGraphTests.writeFixture(inRepoAt: directory.url).ids
+        let events = GivenFolderEvents()
+        let folderWatcher = FolderWatcher(events: events)
+        let batches = BatchRecorder()
+        let versions = HeldVersionSource()
+        let closeProbe = CloseStartProbe()
+        let host = HostFixture.makeHost(
+            observingLoadsWith: closeProbe,
+            observingBatchesWith: batches,
+            watchingWith: folderWatcher,
+            readingVersionsWith: versions
+        )
+        let view = try await host.session(workingDirectory: directory.url, actor: HostCloseTests.actor)
+        if closesView {
+            await view.close()
+        }
+        return CloseFixture(
+            directory: directory,
+            events: events,
+            folderWatcher: folderWatcher,
+            host: host,
+            view: view,
+            batches: batches,
+            versions: versions,
+            closeProbe: closeProbe,
+            ids: ids
+        )
+    }
+
+    /// Closes the host, writes a new task file, gives its event to the folder watcher, and waits until a probe
+    /// watcher of the same folder gets the event, so that the event was given out.
+    ///
+    /// - Returns: The callbacks of the engine after the close: each conflict check and each applied batch.
+    /// - Throws: An error when the file cannot be written, or when the probe gets no event.
+    func eventAfterClose() async throws -> [String] {
+        await host.close()
+        let checksAtClose = versions.checkedFiles.count
+        let log = EventLog(repositoryAt: directory.url)
+        let probe = try await BoardWatcher(watching: log.directory, in: folderWatcher)
+        var ids = ids
+        let task = try KanbanGraphTests.writeTask(titled: KanbanGraphTests.laterTitle, mintingFrom: &ids, to: log)
+        let file = log.fileURL(for: .task(task))
+        events.give(changeAt: file)
+        let given = "the event of the new task file at the probe watcher"
+        _ = try await FolderEventWait.value(waitingFor: given, at: file.path) {
+            await probe.batches.first { _ in true }
+        }
+        await probe.stop()
+        let checks = versions.checkedFiles.dropFirst(checksAtClose).map { file in "check \(file.lastPathComponent)" }
+        return checks + batches.appliedBatches.map { batch in "batch \(batch.map(\.lastPathComponent))" }
+    }
+
+    /// Holds the conflict check of a batch of a new task file in the engine, closes the view so that the watch of the
+    /// board stops, starts the close of the host, waits until the close started, and then lets the check go. The close
+    /// must not return before the held batch ended.
+    ///
+    /// - Returns: The end of the check and the return of the close, in their order.
+    /// - Throws: An error when the file cannot be written.
+    func batchHeldAcrossClose() async throws -> [String] {
+        let order = EventOrder()
+        let log = EventLog(repositoryAt: directory.url)
+        var ids = ids
+        let task = try KanbanGraphTests.writeTask(titled: KanbanGraphTests.laterTitle, mintingFrom: &ids, to: log)
+        let file = log.fileURL(for: .task(task))
+        let held = versions.holdCheck(of: file, recordingEndIn: order)
+        defer { held.release() }
+        events.give(changeAt: file)
+        await held.waitForArrival()
+        await view.close()
+        let host = host
+        let closing = Task {
+            await host.close()
+            order.record(Self.closeReturned)
+        }
+        await closeProbe.closeStart.waitForArrival()
+        held.release()
+        await closing.value
+        return order.events
+    }
+}
+
+/// The events of a test in their order, behind a lock, because the events come from different tasks.
+final class EventOrder: Sendable {
+    /// The events.
+    private let recorded = Mutex<[String]>([])
+
+    /// The events, in their order.
+    var events: [String] {
+        recorded.withLock { events in events }
+    }
+
+    /// Records one event.
+    ///
+    /// - Parameter event: The event.
+    func record(_ event: String) {
+        recorded.withLock { events in events.append(event) }
+    }
+}
+
+/// A store of conflict versions with no conflict version, which records each file that a conflict check reads and
+/// holds the check of one file at a gate when the test asks for it.
+final class HeldVersionSource: FileVersionSource {
+    /// The file whose check waits, its gate, and the record of the end of the check, behind a lock.
+    private let held = Mutex<(path: String, gate: TestGate, order: EventOrder)?>(nil)
+
+    /// Each file that a conflict check read, in order, behind a lock.
+    private let checked = Mutex<[URL]>([])
+
+    /// Each file that a conflict check read, in order.
+    var checkedFiles: [URL] {
+        checked.withLock { files in files }
+    }
+
+    /// Makes the next check of a file wait at a gate, and records the end of that check.
+    ///
+    /// - Parameters:
+    ///   - file: The file.
+    ///   - order: Gets the end of the check.
+    /// - Returns: The gate. The check records its arrival there, and waits until the test releases it.
+    func holdCheck(of file: URL, recordingEndIn order: EventOrder) -> TestGate {
+        let gate = TestGate(named: "the conflict check of \(file.lastPathComponent)")
+        held.withLock { held in held = (file.canonicalPath, gate, order) }
+        return gate
+    }
+
+    /// Records the check, waits at the gate when the test holds the check of the file, and gives no version.
+    ///
+    /// - Parameter file: The file.
+    /// - Returns: No version.
+    func conflictVersions(of file: URL) -> [URL] {
+        checked.withLock { files in files.append(file) }
+        if let held = held.withLock({ held in held?.path == file.canonicalPath ? held.take() : nil }) {
+            held.gate.recordArrival()
+            held.gate.blockUntilReleased()
+            held.order.record(CloseFixture.checkEnded)
+        }
+        return []
+    }
+
+    /// Gives the version itself.
+    ///
+    /// - Parameter version: The version.
+    /// - Returns: The version.
+    func contentsURL(of version: URL) -> URL {
+        version
+    }
+
+    /// Does nothing: the store has no version.
+    ///
+    /// - Parameters:
+    ///   - versions: The versions.
+    ///   - file: The file.
+    func markResolved(_ versions: [URL], of file: URL) {}
+}
+
+/// Records the start of a close of the host (``BoardLoadObserver/hostCloseDidStart()``).
+final class CloseStartProbe: BoardLoadObserver {
+    /// The gate where a close records that it started.
+    let closeStart = TestGate(named: "the start of the close of the host")
+
+    /// Does nothing: the probe does not hold a load.
+    ///
+    /// - Parameter root: The root directory of the repo of the board.
+    func boardLoadDidStart(at root: URL) async {}
+
+    /// Does nothing: the probe does not record a load.
+    ///
+    /// - Parameter root: The root directory of the repo of the board.
+    func boardLoadDidFinish(at root: URL) {}
+
+    /// Records that a close started.
+    func hostCloseDidStart() {
+        closeStart.recordArrival()
+    }
+}
+
+/// Holds each call of a view at its start until the test releases ``start``, and records the end of each call.
+final class HeldCallProbe: KanbanCallObserver {
+    /// The gate of each call start. The release is permanent.
+    let start = TestGate(named: "the start of a call")
+
+    /// Gets the end of each call.
+    private let order: EventOrder
+
+    /// Makes the probe.
+    ///
+    /// - Parameter order: Gets the end of each call.
+    init(recordingIn order: EventOrder) {
+        self.order = order
+    }
+
+    /// Records the arrival of a call at ``start``, and waits until the test releases it.
+    func callDidStart() async {
+        start.recordArrival()
+        // A cancel of the task of the call ends the hold.
+        try? await start.waitUntilReleased()
+    }
+
+    /// Records the end of the call.
+    func callDidFinish() {
+        order.record(CloseFixture.callEnded)
     }
 }
