@@ -22,6 +22,13 @@ comments:
     - note: the first start gave exit 73 (m5u1 held by an exclusive run, so no test ran); the command was sent again when the Mac was free.
     - next: commit
   timestamp: 2026-12-10T23:09:20.053739+00:00
+- actor: claude-code
+  id: 01m9h3fyz5pm6e29hkwt8wewqc
+  text: |-
+    ### commit — changed
+    - evidence: a583e477 feat(graphql): make TaskSearchPage the shared search page type of Extras (^rvhax8p). Not pushed.
+    - next: review
+  timestamp: 2026-12-10T23:09:25.861922+00:00
 position_column: doing
 position_ordinal: '80'
 title: TaskSearchPage uses the shared Extras search page type
