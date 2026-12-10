@@ -752,7 +752,7 @@ public actor KanbanHost {
             number: lastEngineNumber,
             knownKey: knownKey,
             configuration: configuration,
-            embedder: embedder,
+            embedder: embedder.map { embedder in BoardEmbedder(embeddingWith: embedder, keepingTasksIn: tasks) },
             startsWatcher: !isClosed,
             folderWatcher: folderWatcher,
             publish: { [weak self] changed in await self?.publish(changed) },
@@ -807,9 +807,9 @@ public actor KanbanHost {
     /// ``BoardEngine/retire()`` does not wait for the task of the watch. A second call does nothing. The watch of a
     /// `git init` in the folder of the engine stops too (``watchGitInit(of:)``).
     ///
-    /// The host keeps a retired engine only weakly, so no view can keep it while the search of its board still embeds
-    /// tasks in the background. Thus the retire starts a task of the host that keeps the engine and waits for those
-    /// embeddings (``BoardEngine/waitForEmbeddings()``), and ``close()`` waits for that task.
+    /// The host keeps a retired engine only weakly. Each embed of its search runs in the tasks of the host, so
+    /// ``close()`` waits for an embed that runs, also when no one keeps the engine any more, and the retired engine
+    /// refuses each new embed (``BoardEmbedder``).
     ///
     /// - Parameter engine: The engine whose folder moved away from its root path.
     func retire(_ engine: BoardEngine) async {
@@ -818,9 +818,6 @@ public actor KanbanHost {
             engines[engine.identity] = nil
             retiredEngines.removeGoneObjects()
             retiredEngines.append(Weak(object: engine))
-            tasks.start {
-                await engine.waitForEmbeddings()
-            }
         }
         await bareBoardWatches.removeValue(forKey: engine.identity)?.stop()
         await engine.retire()
@@ -1628,9 +1625,10 @@ public actor KanbanHost {
     /// 4. Until the watcher of each change stream of a board folder has stopped.
     /// 5. Until each task of the host and of its engines has ended (``tasks``): the task of each watch (also of each
     ///    watch that a step stopped before), each step of the watches, each load, each start of the watches of the scan
-    ///    places, each change stream of a folder, each relay of a subscription, and the wait for the embeddings of each
-    ///    retired engine (``retire(_:)``). The close waits again for each task that a task started during the wait,
-    ///    until no task runs.
+    ///    places, each change stream of a folder, each relay of a subscription, and each call of the embedder of a
+    ///    search (``BoardEmbedder``), also of a retired engine that no one keeps. From the start of the close, each new
+    ///    call of the embedder is refused, and the search ranks by the keyword signals. The close waits again for each
+    ///    task that a task started during the wait, until no task runs.
     ///
     /// After the close returns, no task of the host or of its engines runs, and the observers get no call. A read of a
     /// folder with no session (``readBoard(inFolder:)``, ``boardStamp(ofFolder:)``, ``purgedFiles(inFolder:)``) still
@@ -1678,6 +1676,7 @@ public actor KanbanHost {
     /// Runs the steps of the first ``close()``.
     private func closeEachTask() async {
         isClosed = true
+        tasks.refuseGuardedWork()
         configuration.loadObserver?.hostCloseDidStart()
         await waitForRunningCalls()
         await endHostWatches()

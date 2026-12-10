@@ -5,8 +5,8 @@ import Testing
 @testable import FoundationModelsKanban
 
 /// Tests the work of a ``KanbanHost`` that runs when its close starts (card ^tz2k7k4): the board load of a new session,
-/// a step of the board watches, the embeddings of a retired engine, a call with a moved related board, and a change
-/// round of a view that owns its host. ``KanbanHost/close()`` returns only after each of them ended, and no observer
+/// a step of the board watches, the embeds of a retired engine, a change round with a moved related board, and a
+/// change round of a view that owns its host. ``KanbanHost/close()`` returns only after each of them ended, and no observer
 /// gets a call and no task of the host runs after it. The tests also prove which close from inside host work the host
 /// refuses.
 @Suite("KanbanHost: the work that runs at the close", .watcherBudget)
@@ -111,8 +111,8 @@ struct HostCloseWorkTests {
         await host.close()
     }
 
-    @Test("A call at the close whose related board moved fails with the closed error, and the view keeps the board")
-    func movedRelatedBoardAtCloseFailsCall() async throws {
+    @Test("A change round at the close whose related board moved keeps the related board in the view")
+    func movedRelatedBoardInRoundAtCloseIsKept() async throws {
         let place = try ScanPlace.make()
         let outside = try TemporaryDirectory()
         let staging = try TemporaryDirectory()
@@ -124,22 +124,69 @@ struct HostCloseWorkTests {
             findingTopWith: reader.topReader,
             observingLoadsWith: probe
         )
-        let calls = ArmedCallGate()
-        defer { calls.start.release() }
-        let view = try await UnheldBoardTests.makeProbedView(at: place.app, on: host, reportingTo: calls)
+        let rounds = HeldRoundProbe()
+        defer { rounds.round.release() }
+        let view = try await UnheldBoardTests.makeProbedView(at: place.app, on: host, reportingTo: rounds)
         _ = try await PathBoardKeyTests.addTask(inFolderAt: folder, on: view)
-        calls.arm()
-        let calling = Task { try await PathBoardKeyTests.addTask(inFolderAt: folder, on: view) }
-        await calls.start.waitForArrival()
+        let writer = try await host.session(workingDirectory: place.app, actor: KanbanHostTests.secondActor)
+        rounds.arm()
+        // The write of the second view sends a change round to the first view, which holds the moved related board.
+        let writing = Task { try await CrossRepoFixture.addTask(with: "", on: writer) }
+        await rounds.round.waitForArrival()
         _ = try PathRepo.moveAndMakeNewRepo(at: folder, movingOldRepoInto: staging.url, keyedBy: reader)
         let closing = Task { await host.close() }
         await probe.closeStart.waitForArrival()
-        calls.start.release()
-        await #expect(throws: KanbanHostClosedError.self) {
-            try await calling.value
-        }
-        #expect(await view.relatedBoardPaths == [folder.canonicalPath])
+        rounds.round.release()
+        _ = try await writing.value
         await closing.value
+        #expect(await view.relatedBoardPaths == [folder.canonicalPath])
+    }
+
+    @Test("A retired engine refuses a new embed of its search, and the embedder of the host gets no call")
+    func retiredEngineRefusesNewEmbed() async throws {
+        let refusal = try await Self.refusalOfNewEmbed(retiring: true)
+        #expect(refusal.error == .retiredBoard)
+        #expect(refusal.newEmbeds == 0)
+    }
+
+    @Test("After the close, the search of a board refuses a new embed, and the embedder of the host gets no call")
+    func closedHostRefusesNewEmbed() async throws {
+        let refusal = try await Self.refusalOfNewEmbed(retiring: false)
+        #expect(refusal.error == .closedHost)
+        #expect(refusal.newEmbeds == 0)
+    }
+
+    /// Loads a board with an embedder, waits until its first embeddings ended, retires its engine or closes the host,
+    /// and asks the embedder of the search of the engine for one more embed.
+    ///
+    /// - Parameter retires: `true` to retire the engine, `false` to close the host.
+    /// - Returns: The refusal of the embed (or `nil` when the embed ran), and the number of the embeds of the embedder
+    ///   of the host after the first embeddings.
+    /// - Throws: An error when the board cannot load, or when the engine has no embedder.
+    static func refusalOfNewEmbed(retiring retires: Bool) async throws -> (error: BoardEmbedRefusal?, newEmbeds: Int) {
+        let directory = try TemporaryDirectory()
+        _ = try TaskSearchTests.writeFixture(inRepoAt: directory.url)
+        let embedder = GatedEmbedder()
+        embedder.release()
+        let host = HostFixture.makeHost(embeddingWith: embedder)
+        let held = try await host.engine(ofBoardAt: directory.url)
+        await held.engine.waitForEmbeddings()
+        await host.release(held.hold)
+        let embedsBefore = embedder.startCount
+        if retires {
+            await host.retire(held.engine)
+        } else {
+            await host.close()
+        }
+        let searchEmbedder = try #require(held.engine.searchEmbedder)
+        var refusal: BoardEmbedRefusal?
+        do {
+            _ = try await searchEmbedder.embed(texts: [KanbanGraphTests.laterTitle])
+        } catch let error as BoardEmbedRefusal {
+            refusal = error
+        }
+        await host.close()
+        return (refusal, embedder.startCount - embedsBefore)
     }
 
     @Test("A view that owns its host and closes during a change round of its own closes its host")
@@ -149,6 +196,7 @@ struct HostCloseWorkTests {
         let folderEvents = OwnFolderEvents()
         let rounds = HeldRoundProbe()
         defer { rounds.round.release() }
+        rounds.arm()
         let probe = CloseStartProbe()
         let graph = try KanbanGraphTests.makeGraph(
             at: directory.url,
@@ -285,38 +333,18 @@ final class RecordingLoadProbe: BoardLoadObserver {
     }
 }
 
-/// Holds each call of a view at its start, after the test arms it, until the test releases ``start``.
-final class ArmedCallGate: KanbanCallObserver {
-    /// The gate of each call start after the arm. The release is permanent.
-    let start = TestGate(named: "the start of a call after the arm")
+/// Holds each change round of a view at its start, after the test arms it, until the test releases ``round``.
+final class HeldRoundProbe: KanbanCallObserver {
+    /// The gate of each change round after the arm. The release is permanent.
+    let round = TestGate(named: "the start of a change round")
 
     /// `true` after ``arm()``.
     private let isArmed = Mutex(false)
 
-    /// Makes each later call wait at ``start``.
+    /// Makes each later change round wait at ``round``.
     func arm() {
         isArmed.withLock { isArmed in isArmed = true }
     }
-
-    /// Records the arrival of a call at ``start`` and waits until the test releases it, at most the time limit of the
-    /// gate, after the arm.
-    func callDidStart() async {
-        guard isArmed.withLock({ isArmed in isArmed }) else {
-            return
-        }
-        start.recordArrival()
-        // A cancel of the task of the call ends the hold.
-        try? await start.waitUntilReleased()
-    }
-
-    /// Does nothing: the gate acts only at a start.
-    func callDidFinish() {}
-}
-
-/// Holds each change round of a view at its start until the test releases ``round``.
-final class HeldRoundProbe: KanbanCallObserver {
-    /// The gate of each change round. The release is permanent.
-    let round = TestGate(named: "the start of a change round")
 
     /// Does nothing: the probe holds no call.
     func callDidStart() async {}
@@ -325,8 +353,11 @@ final class HeldRoundProbe: KanbanCallObserver {
     func callDidFinish() {}
 
     /// Records the arrival of a change round at ``round`` and waits until the test releases it, at most the time limit
-    /// of the gate.
+    /// of the gate, after the arm.
     func changeRoundDidStart() async {
+        guard isArmed.withLock({ isArmed in isArmed }) else {
+            return
+        }
         round.recordArrival()
         // A cancel of the task of the round ends the hold.
         try? await round.waitUntilReleased()

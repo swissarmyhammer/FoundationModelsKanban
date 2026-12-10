@@ -126,9 +126,10 @@ board load throw `KanbanHostClosedError`. The close returns only after each call
 and each session load that ran at the close has ended (a call ends as usual, or
 throws `KanbanHostClosedError` at its next board load and writes nothing; a
 session whose load ends after the start of the close throws
-`KanbanHostClosedError`), and after each file watch, each change stream, the
-embeddings of each search (also of a board that a new repo replaced), and each
-other task of the host have ended. Then no task of the host runs, and no folder
+`KanbanHostClosedError`), and after each file watch, each change stream, each
+embed of a search (also of a board that a new repo replaced), and each other
+task of the host have ended. From its start, the search embeds nothing new and
+ranks by its keyword signals. Then no task of the host runs, and no folder
 change starts board work. A second close waits for the first. The close does
 not stop the `FolderWatcher` that you gave to the host: other packages of the
 process share it. Do not await the close from inside a call, an observer, or

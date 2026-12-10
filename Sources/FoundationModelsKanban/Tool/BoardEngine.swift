@@ -196,6 +196,10 @@ actor BoardEngine {
     /// Tells the host that the engine retired.
     private let reportRetirement: EngineRetirement
 
+    /// The embedder of the search of the board, or `nil` for BM25 and trigram only. A retired engine makes it refuse
+    /// each new embed (``retire()``). A test reads it to prove the refusal.
+    nonisolated let searchEmbedder: BoardEmbedder?
+
     /// Makes the engine of a loaded board.
     ///
     /// - Parameters:
@@ -204,6 +208,7 @@ actor BoardEngine {
     ///   - root: The root directory of the repo of the board.
     ///   - session: The loaded session of the board.
     ///   - tasks: The tasks of the host, where the task of each watch and each relay of the engine starts.
+    ///   - searchEmbedder: The embedder of the search of the board, or `nil` for BM25 and trigram only.
     ///   - batchObserver: Gets a call when the watcher applies a batch, or `nil` for no calls.
     ///   - fileVersions: The store of the iCloud conflict versions of the board files.
     ///   - publish: Sends the changes of a batch of the watcher to the session views.
@@ -214,6 +219,7 @@ actor BoardEngine {
         root: URL,
         session: CommitSession,
         keepingTasksIn tasks: HostTasks,
+        embeddingWith searchEmbedder: BoardEmbedder?,
         observingBatchesWith batchObserver: (any LiveGraphObserver)?,
         readingVersionsWith fileVersions: any FileVersionSource,
         publishingTo publish: @escaping ChangePublisher,
@@ -224,6 +230,7 @@ actor BoardEngine {
         self.identity = identity
         self.number = number
         self.tasks = tasks
+        self.searchEmbedder = searchEmbedder
         self.root = root
         canonicalRoot = root.canonicalPath
         self.session = session
@@ -296,6 +303,7 @@ actor BoardEngine {
             root: request.root,
             session: session,
             keepingTasksIn: request.tasks,
+            embeddingWith: request.embedder,
             observingBatchesWith: request.configuration.batchObserver,
             readingVersionsWith: request.configuration.fileVersions,
             publishingTo: request.publish,
@@ -478,8 +486,7 @@ actor BoardEngine {
         await waitForEmbeddings()
     }
 
-    /// Waits until the background embeddings of the search of the board have ended (card ^tz2k7k4). The host waits
-    /// for them at its close, also for a retired engine that it does not keep.
+    /// Waits until the background embeddings of the search of the board have ended (card ^tz2k7k4).
     func waitForEmbeddings() async {
         await session.source.search.waitForEmbeddings()
     }
@@ -546,6 +553,7 @@ actor BoardEngine {
     /// The caller can hold ``gate``, and the task of the watch can wait for the gate to give a batch. Thus the engine
     /// does not wait for the end of that task (``BoardWatch/stop()``, not ``BoardWatch/end()``).
     func retire() async {
+        searchEmbedder?.refuseNewWork()
         if case .paused = watchState {
             watchState = .retired
             return
@@ -832,8 +840,9 @@ struct EngineLoad: Sendable {
     /// The readers, the clock, the ULID source, the writer, and the observers of the host.
     let configuration: HostConfiguration
 
-    /// The embedder of the search of the board, or `nil` for BM25 and trigram only.
-    let embedder: (any PooledEmbedding)?
+    /// The embedder of the search of the board, or `nil` for BM25 and trigram only. Each of its calls runs in the
+    /// tasks of the host.
+    let embedder: BoardEmbedder?
 
     /// `true` when the engine starts a file watcher. A closed host loads a board with no watcher.
     let startsWatcher: Bool
