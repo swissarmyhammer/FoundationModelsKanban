@@ -16,8 +16,8 @@ comments:
     ### implement — changed
     - evidence: lane/extras379 (kbx379) on main 986afa0c. Pins: Extras 379c99a (contains 9af311b dropEntries and 7589cd8 working-directory), Multitool origin/main 984ead5b (Multitool tracks Extras main and has no Package.resolved; Kanban Sources build on it). The compiler asked in two test files only: FormerDefaults.toolContext and TestCaller (rootRun, childRun's childSite). New FormerDefaults.workingDirectory = nil, source Extras b94e3c5 (it added the parameter with no default; before it a session had no folder). The three lines of the card are now the one helper. Filtered local run (CodeModeTests, DirectDoorGateTests, ViewerActorTests, AgentPlanPostTests, KanbanOperationToolTests, KanbanGraphTests): 77 tests in 6 suites passed. The pin and this change are one commit: the pin does not build without it.
   timestamp: 2026-12-10T14:55:37.792181+00:00
-position_column: todo
-position_ordinal: 9c80
+position_column: done
+position_ordinal: ffff8280
 title: 'Extras working-directory break (c4d09aa): state workingDirectory at each MountSite and ToolContext'
 ---
 Extras branch `working-directory` c4d09aa, held for the coordinator's window: `workingDirectory: URL?` with no default on MountSite's public inits, `ToolContext(sessionID:...)` and `childSite`. Kanban's lines: /tmp/sah-shared/extras-working-directory-breaks.md (## FoundationModelsKanban). Do it when it is on Extras main and the coordinator gives the window, after the open lanes (strictpins, gate, unload).

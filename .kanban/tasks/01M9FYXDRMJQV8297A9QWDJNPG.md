@@ -35,6 +35,17 @@ comments:
   id: 01m9g4rnfdq977295d85hcf8sv
   text: 'Coordinator: the same FolderWatch pin move (3yr7m0t, `startStream(from:)`) also adds a protocol requirement `func flush()` on `FolderEventStream` (the old stream is flushed before the new one starts after its last id). Each Kanban test type that implements a STREAM needs it: UnheldBoardTests.swift (on main and in the lanes) and StreamEndSignal.swift (lane/strictpins). Test code only; at the pin move.'
   timestamp: 2026-12-10T14:12:25.197842+00:00
+- actor: claude-code
+  id: 01m9gbzcn4g4c5phfwg30gdwq6
+  text: |-
+    ### unblocked — FolderWatch main 9f4e7d9 (2026-12-10)
+    - A rebuilt stream starts after the last event that reached the router; FSEvents replays the gap as PATHS (duplicates can come).
+    - GivenFolderEvents keeps its events and replays them to a new stream after its start id, sorted, on its queue (`log(_:)`, `giveLate(_:)`, `onHistory(_:)`).
+    - `TestGate.waitForArrival()` ends on cancel and records "never arrived".
+    - BREAKING: `startStream(watching:from:…)` with `FolderStreamStart`; new requirement `FolderEventStream.flush()`. Kanban's fakes that implement them: UnheldBoardTests.swift, StreamEndSignal.swift (now on main), OwnFolderEvents.swift, and each other fake service/stream in Tests.
+    - Do: pin 9f4e7d9 (in the coordinator's window), add the two to each fake, and then the per-test fakes may go back to the shared one where simpler. Read FolderWatch's README paragraph on compare batches and check Kanban's handling.
+    Order: after lane/extras379 and lane/close merge.
+  timestamp: 2026-12-10T16:18:25.572077+00:00
 position_column: todo
 position_ordinal: 9d80
 title: Unit tests lose real FSEvents events on the shared test watcher (3 timeouts in 3 lanes)

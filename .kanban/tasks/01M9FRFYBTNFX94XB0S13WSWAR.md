@@ -1,8 +1,13 @@
 ---
 assignees:
 - claude-code
+comments:
+- actor: claude-code
+  id: 01m9gd2xd22rzwt24c73tkkc4g
+  text: 'State (2026-12-10): parts 1 and 2 are done on main (the field-view check gives no problems; the safety-required break is in 44383445: marks personOnly: [] and parentOnly: []). Part 3 is NOT done: Kanban''s rows in /tmp/sah-shared/model-change-table.md (append only), with the output of GraphQLCatalogGroupConformance.modelChanges(of:), per /tmp/sah-shared/model-change-rule.md. I moved it to done by mistake and back.'
+  timestamp: 2026-12-10T16:37:49.602365+00:00
 position_column: todo
-position_ordinal: 9b80
+position_ordinal: 9f80
 title: Extras safety-required break and the field-view check for the kanban group
 ---
 From Extras (2026-12-09):
