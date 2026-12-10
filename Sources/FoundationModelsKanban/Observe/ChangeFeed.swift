@@ -102,7 +102,8 @@ struct LoggedChange: Sendable {
 /// Each board engine has one feed, so each session view of the board reads the same log and the same cursors. Each
 /// change of the board goes into the log one time (``append(_:readingNodesOf:resolvingIn:)``): a commit of a call, a
 /// batch of the file watcher, and each transaction of a `git pull`. The log is the `ChangeLog` of the toolkit: it
-/// gives each change an opaque cursor, and keeps the newest ``capacity`` changes.
+/// gives each change an opaque cursor. It keeps each change since the load of the board, with no bound
+/// (``unbounded``), so a cursor of the log always resumes, and a subscriber that reads slowly never falls behind.
 ///
 /// `Subscription.changes` adds a subscriber with its filter and its owner: the session view that made it. The
 /// subscriber gets the changes of the log after its cursor, then the new changes, in order, each change with the
@@ -119,11 +120,17 @@ final class ChangeFeed: Sendable {
     /// The reason of the `RESYNC_REQUIRED` of each subscriber when the feed starts a new log.
     static let restartReason = "The board changed, and the change log could not keep the changes."
 
-    /// The reason of the `RESYNC_REQUIRED` of a subscriber whose stream holds more than ``capacity`` changes.
-    static let fellBehindReason = "The subscriber fell more than the capacity of the change log behind."
-
-    /// The number of the newest changes that the change log keeps.
-    let capacity: Int
+    /// The capacity of the `ChangeLog` of the toolkit, which needs a number: the largest `Int`, which is no bound.
+    ///
+    /// The source is the coordinator's decision of 2026-12-10 (card ^q8k031q): the `changes` contract stays (one event
+    /// for each transaction, a resume after each change, an undo by its `txn`), and the log gets no number. A board is
+    /// fully in memory (the user's rule), and its event list keeps each event since the load with no bound, so the log
+    /// keeps each change since the load the same way. The board's own event list cannot be the log: it holds no change
+    /// that a transaction of a related board gives this board, it orders the transactions by their ULIDs and not in the
+    /// order that they came (a `git pull` brings older ULIDs later), and it gives no value before and after of a batch
+    /// of the file watcher. A cursor that the log cannot resume (a cursor of a different board, of an earlier run of
+    /// the engine, or of a log that ``restart()`` replaced) gives `RESYNC_REQUIRED`: read the board again.
+    static let unbounded = Int.max
 
     /// The change log of the board, behind a lock, because ``restart()`` puts a new log in its place.
     private let log: Mutex<ChangeLog<LoggedChange>>
@@ -135,11 +142,8 @@ final class ChangeFeed: Sendable {
     private let state = Mutex(FeedState.open(Subscribers()))
 
     /// Makes a feed with an empty change log.
-    ///
-    /// - Parameter capacity: The number of the newest changes that the change log keeps. It must be at least 1.
-    init(capacity: Int) {
-        self.capacity = capacity
-        log = Mutex(ChangeLog(capacity: capacity))
+    init() {
+        log = Mutex(ChangeLog(capacity: Self.unbounded))
     }
 
     /// The cursor of the newest change of the log: the cursor of the board now.
@@ -180,7 +184,7 @@ final class ChangeFeed: Sendable {
     /// changes of a round. A cursor of the old log then gives `RESYNC_REQUIRED`, and each subscriber ends with
     /// `RESYNC_REQUIRED`, so that no client misses those changes with no word.
     func restart() {
-        log.withLock { log in log = ChangeLog(capacity: capacity) }
+        log.withLock { log in log = ChangeLog(capacity: Self.unbounded) }
         let released = heldRounds.withLock { rounds in
             defer { rounds = [] }
             return rounds
@@ -219,7 +223,7 @@ final class ChangeFeed: Sendable {
         ownedBy owner: ObjectIdentifier
     ) async -> AsyncThrowingStream<ChangeEvent, Error> {
         let (events, continuation) = AsyncThrowingStream<ChangeEvent, Error>.makeStream(
-            bufferingPolicy: .bufferingOldest(capacity)
+            bufferingPolicy: .unbounded
         )
         let subscriber = Subscriber(
             owner: owner,
@@ -709,16 +713,8 @@ private final class SubscriberRelay: Sendable {
                 guard let next = event(entry) else {
                     continue
                 }
-                switch yield(next, to: continuation, inRun: run) {
-                case nil:
+                guard yield(next, to: continuation, inRun: run) != nil else {
                     return
-                case .dropped:
-                    // The finish is outside the lock: it calls the termination handler, which stops this relay.
-                    let reason = ChangeFeed.fellBehindReason
-                    continuation.finish(throwing: GraphQLToolkitError.resyncRequired(reason: reason))
-                    return
-                default:
-                    continue
                 }
             }
         } catch {

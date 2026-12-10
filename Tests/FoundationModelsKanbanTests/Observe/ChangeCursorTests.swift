@@ -24,8 +24,8 @@ struct ChangeCursorTests {
     /// update.
     static let idListSelection = "{ added changed removed updates { id kind } }"
 
-    /// The number of changes that the change log of the host of the overflow test keeps.
-    static let smallCapacity = 1
+    /// The start of the message of `RESYNC_REQUIRED`: it tells the client to read the board again.
+    static let readAgainText = "Forget the cursor and the state that you have."
 
     /// The name of the session actor of the first session of a host test.
     static let firstActor = "Agent A"
@@ -325,20 +325,23 @@ struct ChangeCursorTests {
 
     // MARK: - RESYNC_REQUIRED
 
-    @Test("A cursor whose changes left the buffer of the change log gives RESYNC_REQUIRED, and the stream ends")
-    func cursorOutsideBufferNeedsResync() async throws {
-        let directory = try TemporaryDirectory()
-        let task = try KanbanGraphTests.writeFixture(inRepoAt: directory.url).task
-        let host = HostFixture.makeHost(keepingChanges: Self.smallCapacity)
-        let graph = try await host.session(workingDirectory: directory.url, actor: Self.firstActor)
-        let cursor = try await Self.cursor(on: graph)
-        _ = try await Self.retitle(task, to: KanbanGraphTests.laterTitle, on: graph)
-        _ = try await Self.retitle(task, to: KanbanGraphTests.taskTitle, on: graph)
-        let stream = try await Self.subscribe(after: cursor, on: graph)
-        let (eventCount, code) = try await SubscriptionTests.errorCode(of: stream)
-        #expect(eventCount == SubscriptionTests.oneEvent)
-        #expect(code == Self.resyncCode)
-        await host.close()
+    @Test("A cursor of another board gives RESYNC_REQUIRED, whose message tells the client to read the board again")
+    func cursorOfOtherBoardNeedsResync() async throws {
+        let (first, second) = (try TemporaryDirectory(), try TemporaryDirectory())
+        _ = try KanbanGraphTests.writeFixture(inRepoAt: first.url)
+        _ = try KanbanGraphTests.writeFixture(inRepoAt: second.url)
+        let firstGraph = try KanbanGraphTests.makeGraph(at: first.url)
+        let secondGraph = try KanbanGraphTests.makeGraph(at: second.url)
+        let cursor = try await Self.cursor(on: firstGraph)
+        let stream = try await Self.subscribe(after: cursor, on: secondGraph)
+        let events = try await SubscriptionTests.allEvents(of: stream)
+        await firstGraph.close()
+        await secondGraph.close()
+        let event = try #require(events.first)
+        let error = try #require(try NameRewriteTests.errors(of: event).first)
+        #expect(events.count == SubscriptionTests.oneEvent)
+        #expect(ErrorCoverageTests.code(of: error) == Self.resyncCode)
+        #expect((error["message"] as? String)?.contains(Self.readAgainText) == true, "\(error)")
     }
 
     @Test("A cursor from before a restart of the engine gives RESYNC_REQUIRED, and the stream ends")

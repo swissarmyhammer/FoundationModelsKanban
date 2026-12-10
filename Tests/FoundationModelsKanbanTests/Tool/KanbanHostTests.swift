@@ -621,8 +621,6 @@ enum HostFixture {
     ///   - folderWatcher: The folder watcher of the host. The default is the watcher that each host of the tests
     ///     shares (``FolderWatcher/testHosts``), which gives the events that the test gives. A test with events of its
     ///     own gives its own `FolderWatcher(events:)`.
-    ///   - changeLogCapacity: The number of the newest changes that the change log of each board keeps. The default is
-    ///     the capacity of the process.
     ///   - fileVersions: The store of the iCloud conflict versions of the board files. The default is a fake store with
     ///     no conflict version, so that no test reads the iCloud Drive store of the machine.
     /// - Returns: The host.
@@ -636,7 +634,6 @@ enum HostFixture {
         observingScansWith scanObserver: (any BoardScanObserver)? = nil,
         observingBatchesWith batchObserver: (any LiveGraphObserver)? = nil,
         watchingWith folderWatcher: FolderWatcher = .testHosts,
-        keepingChanges changeLogCapacity: Int = HostConfiguration.defaultChangeLogCapacity,
         readingVersionsWith fileVersions: any FileVersionSource = FakeFileVersionSource(conflicts: [:])
     ) -> KanbanHost {
         KanbanHost(
@@ -650,7 +647,6 @@ enum HostFixture {
                 loadObserver: loadObserver,
                 workerObserver: workerObserver,
                 scanObserver: scanObserver,
-                changeLogCapacity: changeLogCapacity,
                 fileVersions: fileVersions
             ),
             watchingWith: folderWatcher

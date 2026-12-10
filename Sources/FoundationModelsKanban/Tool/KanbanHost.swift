@@ -1593,18 +1593,10 @@ struct HostConfiguration: Sendable {
     /// gets its git key, or `nil` for no calls.
     let scanObserver: (any BoardScanObserver)?
 
-    /// The number of the newest changes that the change log of each board keeps, so that a subscription resumes
-    /// after a cursor that is at most this many changes old (KANBAN-7).
-    let changeLogCapacity: Int
-
     /// The store of the iCloud conflict versions of the board files (TestudoApp D179). The engine of each board and
     /// each change stream of a folder (``KanbanHost/boardChanges(inFolder:)``) merge the conflict versions that it
     /// gives. A test gives a store of plain files, because only a ubiquitous item has real conflict versions.
     let fileVersions: any FileVersionSource
-
-    /// The number of the newest changes that the change log of each board of the process keeps: the default of the
-    /// toolkit `ChangeLog`.
-    static let defaultChangeLogCapacity = 1024
 
     /// The board IDs that the host gave to the boards outside git whose log has no board ID yet (divergence.md M9).
     let bareBoardIDs = BareBoardIDs(mintingFrom: SystemULIDSource())
@@ -1639,8 +1631,6 @@ struct HostConfiguration: Sendable {
     ///   - scanObserver: Gets a call when a scan starts, when the file watcher of a scan place sees a change, when the
     ///     host forgets what git told about a folder that a path ref named, and when a current board outside git gets
     ///     its git key, or `nil` for no calls.
-    ///   - changeLogCapacity: The number of the newest changes that the change log of each board keeps. It must be at
-    ///     least 1.
     ///   - fileVersions: The store of the iCloud conflict versions of the board files.
     init(
         keyReader: @escaping BoardKeyReader = BoardKey.read(fromRepoAt:),
@@ -1654,7 +1644,6 @@ struct HostConfiguration: Sendable {
         loadObserver: (any BoardLoadObserver)? = nil,
         workerObserver: (any LoaderWorkerObserver)? = nil,
         scanObserver: (any BoardScanObserver)? = nil,
-        changeLogCapacity: Int = defaultChangeLogCapacity,
         fileVersions: any FileVersionSource = ICloudFileVersions()
     ) {
         self.keyReader = keyReader
@@ -1668,7 +1657,6 @@ struct HostConfiguration: Sendable {
         self.loadObserver = loadObserver
         self.workerObserver = workerObserver
         self.scanObserver = scanObserver
-        self.changeLogCapacity = changeLogCapacity
         self.fileVersions = fileVersions
     }
 }

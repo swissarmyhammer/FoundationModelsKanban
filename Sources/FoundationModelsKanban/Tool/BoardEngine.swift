@@ -180,7 +180,6 @@ actor BoardEngine {
     ///   - number: The number that the host gives to the engine.
     ///   - root: The root directory of the repo of the board.
     ///   - session: The loaded session of the board.
-    ///   - capacity: The number of the newest changes that the change log of the board keeps.
     ///   - batchObserver: Gets a call when the watcher applies a batch, or `nil` for no calls.
     ///   - fileVersions: The store of the iCloud conflict versions of the board files.
     ///   - publish: Sends the changes of a batch of the watcher to the session views.
@@ -190,13 +189,12 @@ actor BoardEngine {
         number: UInt64,
         root: URL,
         session: CommitSession,
-        keepingChanges capacity: Int,
         observingBatchesWith batchObserver: (any LiveGraphObserver)?,
         readingVersionsWith fileVersions: any FileVersionSource,
         publishingTo publish: @escaping ChangePublisher,
         reportingRetirementTo reportRetirement: @escaping EngineRetirement
     ) async {
-        let feed = ChangeFeed(capacity: capacity)
+        let feed = ChangeFeed()
         let cursor = await feed.cursor
         self.identity = identity
         self.number = number
@@ -271,7 +269,6 @@ actor BoardEngine {
             number: request.number,
             root: request.root,
             session: session,
-            keepingChanges: request.configuration.changeLogCapacity,
             observingBatchesWith: request.configuration.batchObserver,
             readingVersionsWith: request.configuration.fileVersions,
             publishingTo: request.publish,

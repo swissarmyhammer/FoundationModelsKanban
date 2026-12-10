@@ -403,6 +403,17 @@ _ = try await graph.execute(query: """
     """, variables: [:], operationName: nil, viewer: person)
 ```
 
+Give the `cursor` of a read, or of a change, as `after` to resume after it:
+`changes(after: "<cursor>")` gives each change after that cursor, one event for
+each transaction, and then the new ones. The change log of a board keeps each
+change since the load of the board, with no bound, so a cursor of the log always
+resumes. A cursor that the log cannot resume (a cursor of a different board, of
+an earlier run of the engine, or of a log that a failed write replaced) ends the
+stream with one error with the code `RESYNC_REQUIRED`. Its message tells the
+client to read the board again: "… The changes after the cursor are lost.
+Forget the cursor and the state that you have. …", then the steps to read the
+state and to subscribe again. See divergence.md §52.
+
 `close()` ends each stream of the session. The board stays loaded. Its file
 watchers stop when no other session holds it, so close each session that you
 do not use any more. After `close()`, the loop of `watcher` ends:

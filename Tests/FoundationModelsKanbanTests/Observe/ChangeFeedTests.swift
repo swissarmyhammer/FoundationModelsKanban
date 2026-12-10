@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import ULID
 
 @testable import FoundationModelsKanban
 
@@ -15,14 +16,11 @@ struct ChangeFeedTests {
     /// The owner of the subscribers that stay in the old feed.
     static let otherOwner = ObjectIdentifier(String.self)
 
-    /// The number of changes that the change log of each feed of the tests keeps.
-    static let capacity = 8
-
     /// Makes two feeds: the old feed and the new feed of a move.
     ///
     /// - Returns: The old feed and the new feed.
     static func makeFeeds() -> (old: ChangeFeed, new: ChangeFeed) {
-        (ChangeFeed(capacity: capacity), ChangeFeed(capacity: capacity))
+        (ChangeFeed(), ChangeFeed())
     }
 
     /// Adds a subscriber with no filter to a feed, for the new changes only.
@@ -65,6 +63,17 @@ struct ChangeFeedTests {
     ///   - feed: The feed.
     /// - Throws: An error when a ULID text of the fixture graph is not valid.
     static func appendBoardChange(inTransaction txn: NodeID, to feed: ChangeFeed) async throws {
+        try await appendBoardChanges(inTransactions: [txn], to: feed)
+    }
+
+    /// Appends one change of the board node for each transaction to the change log of a feed, in one round, as
+    /// ``appendBoardChange(inTransaction:to:)`` makes each one.
+    ///
+    /// - Parameters:
+    ///   - txns: The transactions of the changes, in order.
+    ///   - feed: The feed.
+    /// - Throws: An error when a ULID text of the fixture graph is not valid.
+    static func appendBoardChanges(inTransactions txns: [NodeID], to feed: ChangeFeed) async throws {
         let graph = try QueryFixture().graph
         let key = DependencyMarkersTests.boardKey
         let view = BoardView(of: graph, inBoard: key)
@@ -76,18 +85,20 @@ struct ChangeFeedTests {
             fields: [],
             boardKey: key
         )
-        let change = Change(
-            txn: txn,
-            at: DependencyMarkersTests.time,
-            actorRef: ReplayTests.actor,
-            ops: [MutationName.updateBoard],
-            boards: [key],
-            undone: false,
-            undoes: nil,
-            nodeUpdates: [update],
-            logCursor: nil,
-            purged: []
-        )
+        let changes = txns.map { txn in
+            Change(
+                txn: txn,
+                at: DependencyMarkersTests.time,
+                actorRef: ReplayTests.actor,
+                ops: [MutationName.updateBoard],
+                boards: [key],
+                undone: false,
+                undoes: nil,
+                nodeUpdates: [update],
+                logCursor: nil,
+                purged: []
+            )
+        }
         let stamp = EventStamp(
             actingAs: ReplayTests.actor,
             mintingFrom: FixedULIDSource(at: ReplayTests.date(atStep: .zero)),
@@ -106,7 +117,27 @@ struct ChangeFeedTests {
             ),
             related: .unavailable
         )
-        await feed.append([change], readingNodesOf: view, resolvingIn: board)
+        await feed.append(changes, readingNodesOf: view, resolvingIn: board)
+    }
+
+    /// The number of changes of the resume test: one more than the 1024 changes that the bounded change log of a
+    /// board kept before (`HostConfiguration.defaultChangeLogCapacity`, removed 2026-12-10), so that a log with that
+    /// bound fails the test.
+    static let manyChanges = 1025
+
+    @Test("A cursor many changes old resumes with each change after it, in order")
+    func oldCursorResumesEachLaterChange() async throws {
+        let feed = ChangeFeed()
+        let cursor = await feed.cursor
+        let txns = (0..<Self.manyChanges).map { _ in NodeID(text: ULID().ulidString) }
+        try await Self.appendBoardChanges(inTransactions: txns, to: feed)
+        let stream = await feed.subscribe(
+            after: cursor, filteredBy: try ChangeFilter(parsing: nil), ownedBy: Self.movedOwner)
+        let resumed = try await stream.prefix(Self.manyChanges).reduce(into: [NodeID]()) { got, event in
+            got.append(event.change.txn)
+        }
+        feed.finish()
+        #expect(resumed == txns)
     }
 
     @Test("The moved subscribers of one owner leave the old feed, and the subscribers of other owners stay")
