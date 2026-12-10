@@ -111,7 +111,7 @@ struct HostCloseWorkTests {
         await host.close()
     }
 
-    @Test("A change round at the close whose related board moved keeps the related board in the view")
+    @Test("A change round at the close whose related board moved logs nothing, and keeps the related board in the view")
     func movedRelatedBoardInRoundAtCloseIsKept() async throws {
         let place = try ScanPlace.make()
         let outside = try TemporaryDirectory()
@@ -129,6 +129,7 @@ struct HostCloseWorkTests {
         let view = try await UnheldBoardTests.makeProbedView(at: place.app, on: host, reportingTo: rounds)
         _ = try await PathBoardKeyTests.addTask(inFolderAt: folder, on: view)
         let writer = try await host.session(workingDirectory: place.app, actor: KanbanHostTests.secondActor)
+        let loggedRounds = await view.changeRoundCount
         rounds.arm()
         // The write of the second view sends a change round to the first view, which holds the moved related board.
         let writing = Task { try await CrossRepoFixture.addTask(with: "", on: writer) }
@@ -139,6 +140,7 @@ struct HostCloseWorkTests {
         rounds.round.release()
         _ = try await writing.value
         await closing.value
+        #expect(await view.changeRoundCount == loggedRounds)
         #expect(await view.relatedBoardPaths == [folder.canonicalPath])
     }
 
