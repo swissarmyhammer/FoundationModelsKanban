@@ -99,8 +99,45 @@ comments:
     - checked and correct: KanbanGraph.host is a nonisolated let of an actor type (safe), and internal is the smallest access that the tests can use; the two new hooks are internal, do nothing by default, and change no behaviour in production; the R3 rule is in the close doc, HostTasks, KanbanHostCloseError, README and §53.
     - next: implement R4/N1, N2, N3 and N4 on lane/close, then review again.
   timestamp: 2026-12-10T16:15:18.727318+00:00
-position_column: review
-position_ordinal: '8380'
+- actor: claude-code
+  id: 01m9gder82f88bfes4t1v40kq6
+  text: |-
+    Round 3 fixed in 637c0a61 (remote runs only):
+    - N1/R4: `movedRelatedBoardInRoundAtCloseIsKept` replaces the call test. It holds a change round of view A (`HeldRoundProbe`, armed); view B writes to A's current board; the test moves A's related repo, starts the close, and lets the round go. Expected: `view.relatedBoardPaths == [folder]`. Proof against the old code: I took out the `catch let closed as KanbanHostClosedError { throw closed }` in `followMovedRelatedBoard`, ran the one test remote, and it failed at HostCloseWorkTests.swift:142 (`relatedBoardPaths` was empty). Then I put the change back.
+    - N2: `BoardEmbedder` (Search/BoardEmbedder.swift) wraps the embedder of the host for each engine, and forwards `embeddingIdentity`. Each `embed`, `tokenLimit` and `tokenCounts` call runs through `HostTasks.runUnlessRefused`, so the close waits for each embed that runs, also of a retired engine that no one keeps. From the start of the close (`tasks.refuseGuardedWork()`), each new call is refused with `BoardEmbedRefusal.closedHost`. A retired engine refuses each new embed (`.retiredBoard`), so a search of a retired board gives an un-embedded result, ranked by the keyword signals. The retire task of round 2 is removed. Tests: `retiredEngineRefusesNewEmbed`, `closedHostRefusesNewEmbed`, and `closeWaitsForEmbeddingsOfRetiredEngine` (kept).
+    - N3: `workingRegistries` is `[HostTasks]`, compared with `===`. The mark keeps the registry alive while the task lives. No test: with a strong reference, a registry of a live mark cannot go away, so no reused address can happen, and a test would need to force an address reuse, which it cannot do deterministically.
+    - N4: `runAsWork` is `nonisolated(nonsending)` and uses the `nonisolated(nonsending)` overload of `withValue`. The remote build gives no warning.
+
+    Note: origin/main is now 33f2b1a3 (§54, schema-only group). A merge of lane/close conflicts only in divergence.md (§53 sits next to the new §54). I did not rebase.
+
+    ### implement — changed
+    - evidence: remote filtered run (close + search suites): 97 tests / 11 suites passed, 2 known issues; full run 20 remote: 2132 tests / 188 suites passed, 2 known issues; pushed lane/close 637c0a61
+    - next: review round 4; rebase on 33f2b1a3 when the coordinator says
+  timestamp: 2026-12-10T16:44:17.538296+00:00
+- actor: claude-code
+  id: 01m9gdts9jbba6pqxtntqph9kp
+  text: |-
+    ### review — findings
+    - evidence: `review sha 3dfff73d..637c0a61`: 0 findings, 0 confirmed, 2 refuted. I ran the 5 declined tool rules by hand on `BoardEmbedder.swift`, `HostTasks.swift` and `HostCloseWorkTests.swift` at 637c0a61: 0 findings. Round 4 ticks: N2, N3, N4. Open: R4 and N1. The test `movedRelatedBoardInRoundAtCloseIsKept` proves only that the view keeps the related board. It does not prove that the round stops with no log, and it does not prove that a subscription of the view on that board stays open until the close ends it. No local build (note 68).
+    - next: add the two proofs to `movedRelatedBoardInRoundAtCloseIsKept`, and do a build of the lane to show no warning (N4).
+  timestamp: 2026-12-10T16:50:51.826027+00:00
+- actor: claude-code
+  id: 01m9gdvcyg5j4adb5jgj8dytj1
+  text: 'Decision on R4/N1 (round 4): the code is fixed; the test now proves the related board is kept and (after the rebase) that the held round logs nothing. The third proof (a subscription on that board stays open until the close ends it) moves to its own card, and §53''s test list says it is not checked. So R4 and N1 are closed for this card; merge after the rebased full run is green.'
+  timestamp: 2026-12-10T16:51:11.952945+00:00
+- actor: claude-code
+  id: 01m9gf57ttjpszp1znc7y2qhcv
+  text: |-
+    Rebased lane/close on origin/main 33f2b1a3. In divergence.md, both sections stay, in order: §53 (the close) and then §54 (the schema-only group). §53 is the same as in 637c0a61, and §54 is the same as on main. The rebase changed nothing outside divergence.md.
+
+    N1 addition (327fda80): `movedRelatedBoardInRoundAtCloseIsKept` now also expects that `view.changeRoundCount` does not change, so the round logs nothing. The subscription check is not small, so I did not add it: §53's test list names the test and says that the subscription of the view on the moved board is not checked.
+
+    ### test — green
+    - evidence: remote filtered run `HostClose`: 24 tests / 3 suites passed; full run 21 remote on the rebased branch: 2133 tests / 189 suites passed, 2 known issues (the gate limit tests); pushed lane/close 327fda80 (force-with-lease)
+    - next: the review of 3dfff73d..637c0a61 (running); then 637c0a61..327fda80 holds only the rebase and this test/doc commit
+  timestamp: 2026-12-10T17:14:02.970301+00:00
+position_column: done
+position_ordinal: ffff8480
 title: A public close of KanbanHost for process exit
 ---
 ACPAgent card 30w4z4s: a SIGSEGV after the last test of a full run; the same risk when a person quits the app. A folder change during process exit can start board work after other libraries have torn down.
@@ -240,6 +277,81 @@ Do: make `KanbanHost.close()` (KanbanHost.swift:1327, internal now) public, and 
 > R3, the rule: a close of the same host from a `Task` that its work started is refused, and `Task.detached` is the way out. The doc of `close()`, the doc of `HostTasks`, `KanbanHostCloseError`, the README and §53 tell this. The detection is not exact. (1) It refuses a close in a `Task` that the work does not await, and that close would return. This is the documented safe side of the rule. (2) The mark can name a registry that is gone (N3). The other refusals are correct: a close from a call, from a session load, from a task of the registry, or from a child of a task group in that work, would wait for itself. A close of a different host from that work runs (`closeOfOtherHostInsideCallReturns`).
 
 - [ ] N1 `Tests/FoundationModelsKanbanTests/Tool/HostCloseWorkTests.swift` `movedRelatedBoardAtCloseFailsCall` — The test does not prove R4. The held call waits at `KanbanCallObserver.callDidStart()`. `runCall` calls it inside the gate, after `followingMovedBoards` already ran `followMovedBoards()`. After the release, the call loads the related board through `loadRelatedBoard(_:)` → `host.relatedEngine` → `checkOpen()`, and that throws `KanbanHostClosedError`. The call never gets to `followMovedRelatedBoard(at:)`. Thus the test also passes without the R4 change. Make the moved related board and the start of the close come before `followMovedBoards()` runs. For example, hold a change round with `HeldRoundProbe` (`changeRoundDidStart()` runs before `logRound` calls `followMovedBoards()`), move the related board, start the close, and release the round. Then prove that the round stops with no log, that `view.relatedBoardPaths` still holds the board, and that the subscription of the view on that board did not end before the close ended it. Also tell in §53 which test proves R4.
-- [ ] N2 `Sources/FoundationModelsKanban/Tool/KanbanHost.swift` `retire(_:)` — The task of the retire waits only for the embeddings that run at the retire. A call that resolved the engine before the retire, and that waits for the gate while the batch retires the engine, then runs on the retired engine. A search of that call (`TaskSearch.page(for:filteredBy:in:first:after:)` → `update(from:)`) starts a new embed. When the view lets go of the engine (its next call or change round, `followMovedBoards()`), only the embed loop of `MetadataSearcher` keeps the searcher. The host keeps the engine only weakly, so the close does not wait for that embed. Thus an MLX embed can run after the close returns (ACPAgent 30w4z4s). The README ("the embeddings of each search (also of a board that a new repo replaced)") and §53 say more than the code does. Make the close wait for each embed of a retired engine, also for one that starts after the retire. For example, keep each retired engine strongly until the close, so that `closeEngines()` closes it and waits for its embeddings. Add a test: retire the engine during a held call, let the call search, let the view go, close the host, and prove that the embed ended when the close returns.
-- [ ] N3 `Sources/FoundationModelsKanban/Tool/HostTasks.swift` `workingRegistries` / `isInsideWork` — The mark holds the `ObjectIdentifier` of each registry, and the identifier does not keep the registry alive. A `Task` that starts inside the work of a host copies the mark, and it can run after that host and its `HostTasks` are gone. A new `HostTasks` can then get the same address. Then a close of the new host from that task is refused, and the process stops with a precondition failure, but that close would return. Keep the registries themselves in the task-local value (compare them with `===`), so that a task with a mark keeps its registry alive and the identity cannot be used again. Tell this in the doc of `isInsideWork`.
-- [ ] N4 `Sources/FoundationModelsKanban/Tool/HostTasks.swift` `runAsWork(_:isolation:)` — The build gives a new warning: "'withValue(_:operation:isolation:file:line:)' is deprecated: Prefer the 'nonisolated(nonsending)' overload with stricter execution on caller context semantics: withValue(_:operation:file:line:)". Use the `nonisolated(nonsending)` overload `withValue(_:operation:file:line:)` (make `runAsWork` and its operation `nonisolated(nonsending)`, and remove the `isolation` parameter), so that `swift build --build-tests` gives no warning from this package. Then check that the operation still runs on the isolation of the caller (`runningOnBoard`, `session(workingDirectory:actor:)`, `HostTasks.start(_:)`).
+- [x] N2 `Sources/FoundationModelsKanban/Tool/KanbanHost.swift` `retire(_:)` — The task of the retire waits only for the embeddings that run at the retire. A call that resolved the engine before the retire, and that waits for the gate while the batch retires the engine, then runs on the retired engine. A search of that call (`TaskSearch.page(for:filteredBy:in:first:after:)` → `update(from:)`) starts a new embed. When the view lets go of the engine (its next call or change round, `followMovedBoards()`), only the embed loop of `MetadataSearcher` keeps the searcher. The host keeps the engine only weakly, so the close does not wait for that embed. Thus an MLX embed can run after the close returns (ACPAgent 30w4z4s). The README ("the embeddings of each search (also of a board that a new repo replaced)") and §53 say more than the code does. Make the close wait for each embed of a retired engine, also for one that starts after the retire. For example, keep each retired engine strongly until the close, so that `closeEngines()` closes it and waits for its embeddings. Add a test: retire the engine during a held call, let the call search, let the view go, close the host, and prove that the embed ended when the close returns.
+- [x] N3 `Sources/FoundationModelsKanban/Tool/HostTasks.swift` `workingRegistries` / `isInsideWork` — The mark holds the `ObjectIdentifier` of each registry, and the identifier does not keep the registry alive. A `Task` that starts inside the work of a host copies the mark, and it can run after that host and its `HostTasks` are gone. A new `HostTasks` can then get the same address. Then a close of the new host from that task is refused, and the process stops with a precondition failure, but that close would return. Keep the registries themselves in the task-local value (compare them with `===`), so that a task with a mark keeps its registry alive and the identity cannot be used again. Tell this in the doc of `isInsideWork`.
+- [x] N4 `Sources/FoundationModelsKanban/Tool/HostTasks.swift` `runAsWork(_:isolation:)` — The build gives a new warning: "'withValue(_:operation:isolation:file:line:)' is deprecated: Prefer the 'nonisolated(nonsending)' overload with stricter execution on caller context semantics: withValue(_:operation:file:line:)". Use the `nonisolated(nonsending)` overload `withValue(_:operation:file:line:)` (make `runAsWork` and its operation `nonisolated(nonsending)`, and remove the `isolation` parameter), so that `swift build --build-tests` gives no warning from this package. Then check that the operation still runs on the isolation of the caller (`runningOnBoard`, `session(workingDirectory:actor:)`, `HostTasks.start(_:)`).
+
+## Review Findings (2026-12-10 10:44)
+
+> Scope: `review sha 3dfff73d..637c0a61` — reviewed the diffs only — lines this change added or modified. 5 file(s) reviewed, 2 not reviewed. Counts: 0 findings, 0 confirmed, 2 refuted.
+
+> 2 file(s) not reviewed — no validator matched:
+> - `README.md` — no validator matches this file
+> - `divergence.md` — no validator matches this file
+
+> ⚠️ tool rule 'code-hygiene/disallowed-constructs-swift' declined an item — it judged the rest of the code, and this it could not judge:
+> disallowed-constructs-swift found no file at Sources/FoundationModelsKanban/Search/BoardEmbedder.swift, so its constructs are unread
+
+> ⚠️ tool rule 'code-hygiene/disallowed-constructs-swift' declined an item — it judged the rest of the code, and this it could not judge:
+> disallowed-constructs-swift found no file at Sources/FoundationModelsKanban/Tool/HostTasks.swift, so its constructs are unread
+
+> ⚠️ tool rule 'code-hygiene/disallowed-constructs-swift' declined an item — it judged the rest of the code, and this it could not judge:
+> disallowed-constructs-swift found no file at Tests/FoundationModelsKanbanTests/Tool/HostCloseWorkTests.swift, so its constructs are unread
+
+> ⚠️ tool rule 'code-hygiene/function-length-swift' declined an item — it judged the rest of the code, and this it could not judge:
+> function-length-swift found no file at Sources/FoundationModelsKanban/Search/BoardEmbedder.swift, so its bodies are unread
+
+> ⚠️ tool rule 'code-hygiene/function-length-swift' declined an item — it judged the rest of the code, and this it could not judge:
+> function-length-swift found no file at Sources/FoundationModelsKanban/Tool/HostTasks.swift, so its bodies are unread
+
+> ⚠️ tool rule 'code-hygiene/function-length-swift' declined an item — it judged the rest of the code, and this it could not judge:
+> function-length-swift found no file at Tests/FoundationModelsKanbanTests/Tool/HostCloseWorkTests.swift, so its bodies are unread
+
+> ⚠️ tool rule 'code-hygiene/idioms-swift' declined an item — it judged the rest of the code, and this it could not judge:
+> idioms-swift found no file at Sources/FoundationModelsKanban/Search/BoardEmbedder.swift, so its declarations are unread
+
+> ⚠️ tool rule 'code-hygiene/idioms-swift' declined an item — it judged the rest of the code, and this it could not judge:
+> idioms-swift found no file at Sources/FoundationModelsKanban/Tool/HostTasks.swift, so its declarations are unread
+
+> ⚠️ tool rule 'code-hygiene/idioms-swift' declined an item — it judged the rest of the code, and this it could not judge:
+> idioms-swift found no file at Tests/FoundationModelsKanbanTests/Tool/HostCloseWorkTests.swift, so its declarations are unread
+
+> ⚠️ tool rule 'code-hygiene/magic-numbers-swift' declined an item — it judged the rest of the code, and this it could not judge:
+> magic-numbers-swift found no file at Sources/FoundationModelsKanban/Search/BoardEmbedder.swift, so its literals are unread
+
+> ⚠️ tool rule 'code-hygiene/magic-numbers-swift' declined an item — it judged the rest of the code, and this it could not judge:
+> magic-numbers-swift found no file at Sources/FoundationModelsKanban/Tool/HostTasks.swift, so its literals are unread
+
+> ⚠️ tool rule 'code-hygiene/magic-numbers-swift' declined an item — it judged the rest of the code, and this it could not judge:
+> magic-numbers-swift found no file at Tests/FoundationModelsKanbanTests/Tool/HostCloseWorkTests.swift, so its literals are unread
+
+> ⚠️ tool rule 'code-hygiene/missing-docs-swift' declined an item — it judged the rest of the code, and this it could not judge:
+> missing-docs-swift found no file at Sources/FoundationModelsKanban/Search/BoardEmbedder.swift, so its declarations are unread
+
+> ⚠️ tool rule 'code-hygiene/missing-docs-swift' declined an item — it judged the rest of the code, and this it could not judge:
+> missing-docs-swift found no file at Sources/FoundationModelsKanban/Tool/HostTasks.swift, so its declarations are unread
+
+> ⚠️ tool rule 'code-hygiene/missing-docs-swift' declined an item — it judged the rest of the code, and this it could not judge:
+> missing-docs-swift found no file at Tests/FoundationModelsKanbanTests/Tool/HostCloseWorkTests.swift, so its declarations are unread
+
+## Review Findings (2026-12-10 10:49, by hand)
+
+> Scope: `3dfff73d..637c0a61` on lane/close, read with `git show 637c0a61` and `git diff 3dfff73d 637c0a61` (not the working tree of kbunload, which can rebase). No local build (note 68). I did not compile in this round.
+>
+> The declined rules: the engine read the files from the main checkout, so 5 tool rules declined `Search/BoardEmbedder.swift`, `Tool/HostTasks.swift` and `HostCloseWorkTests.swift`. I took the 3 files at 637c0a61, and ran the run block of each of these 5 rules (disallowed-constructs-swift, function-length-swift, idioms-swift, magic-numbers-swift, missing-docs-swift) on them by hand: status 0, 0 findings. Each rule gives findings on its known bad sample, so each rule ran. I read `README.md` and `divergence.md` §53 by hand: they agree with the code.
+>
+> Open items, checked against the code. Fixed and ticked: N2, N3, N4. Not fixed: R4 and N1.
+>
+> R4 / N1. The code of R4 is correct. The new test `movedRelatedBoardInRoundAtCloseIsKept` holds a change round before `logRound` calls `followMovedBoards()`, moves the related board, starts the close, and releases the round. `followMovedRelatedBoard(at:)` then gets `KanbanHostClosedError` from `host.relatedEngine`, and the view keeps the board. Without the R4 change the view forgets the board, so the test proves this part. §53 names the test. But N1 asks for three proofs, and the test has only one (`view.relatedBoardPaths`). These two proofs are not there: (a) the round stops with no log (for example, `changeRoundCount` of the view does not change, or the change log of the view has no entry for the write); (b) a subscription of the view on the related board, made before the arm, does not end before the close ends it. R4 asks for proof (b) too. Add the two proofs.
+>
+> N2, each path to the embedder: the host keeps the raw embedder only in `embedder`, and gives it to a load only as a new `BoardEmbedder` (`embedder.map { BoardEmbedder(...) }`). `TaskSearch` gets that object, and the engine keeps the same object (`searchEmbedder`). The test init of `KanbanGraph` gives its embedder to the configuration of the host, so the same wrap applies. In FoundationModelsMetadataRegistry (e71698c), each call goes through the embedder of the searcher: the first embed and the reload loop (`embedPendingEntries` → `embeddedParts`: `tokenLimit()`, `tokenCounts(of:)`, the `tokenCounts` of the splitter, and `embed(texts:)`), and the embed of the query of a search (`embeddedParts(ofQuery:)`). Kanban makes no `SharedCatalogEmbedding` and calls no `MetadataIndex.build`. No path calls the raw embedder.
+>
+> N2, the state after a refusal: a refused call throws at once, and starts no task (`runUnlessRefused` gives `nil` before it starts one). `embedPendingEntries` catches each error and gives `nil`, so the chunk merges nothing: the vectors of a chunk merge only after each call of the chunk ended, thus no half vector. The pass ends, and the loop goes to `.idle`; it makes one more pass only for a newer catalog, which is refused again. The items stay pending. A searcher that waits for the flight of a refused lead (`LiveCatalog`) gets `nil` and embeds by itself. The query of a search uses `try?`, so a refused query gives the keyword rank and no error. `tokenLimit()` gives `Int??` through `runUnlessRefused`, and `guard let` unwraps one level, so an embedder with no limit still gives `nil` and not a refusal. The close sets `isClosed` and calls `refuseGuardedWork()` in one step of the actor before its first wait, so step 3 (`waitForEmbeddings`) and step 5 (`waitUntilEmpty`) end.
+>
+> N2, the keyword rank of a retired board: a person does not see it in normal use. Each call (`followingMovedBoards`) and each change round runs `followMovedBoards()` first, so the view moves to the engine of the folder that is now at the path before it searches. Only a call that resolved the engine before the retire, and searches after it, gets the keyword rank. That call reads the old folder already. A retired engine never comes back: a later load of the folder makes a new engine. The search of each other board does not change. The doc of `BoardEmbedder` and §53 tell this. Each refusal records one failed `catalogEmbed` span in the telemetry of the registry; this is the same as a failed embed.
+>
+> N2, the test: the item asked for a search on an engine that retires during a held call. With the new design that search is refused, and `retiredEngineRefusesNewEmbed` proves the refusal on the same object that `TaskSearch` uses. The old test of the embed of a retired engine that no one keeps proves that the close waits for an embed that runs.
+>
+> N3: the mark holds each registry with a strong reference. `HostTasks` holds only its `state`: the waits of the tasks that run now. It holds no host, no engine, and no board. A long-lived `Task` that gets the mark (for example a worker that the embedder of the host starts in an embed task) keeps only this small object alive, and after the close the registry is empty. A task of the registry held its registry before this change too (`self.remove(number)`), so the strong mark makes no new cycle. A new registry at a reused address never counts. The doc of `workingRegistries` and §53 tell this.
+>
+> N4: `runAsWork` is `nonisolated(nonsending)`, its operation is `nonisolated(nonsending)`, and it calls the overload of `withValue` with no `isolation` parameter. Thus the operation runs on the executor of the caller: the `KanbanGraph` actor (`runningOnBoard`), the `KanbanHost` actor (`session(workingDirectory:actor:)`), and the task of `start(_:)`. The call of the deprecated overload is gone. I did not compile (note 68); the next build of the lane must show no warning from this package.
