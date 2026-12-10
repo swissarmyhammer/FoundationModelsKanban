@@ -13,6 +13,20 @@ comments:
     - Kanban: unit tests that prove logic after a file event move to a fake events seam; a test that must use real FSEvents waits for the EFFECT (the board read), not one path.
     - Not verified by FolderWatch yet: that every still-watched folder gets a new marker on a remove-rebuild. If not, it is a FolderWatch bug.
   timestamp: 2026-12-10T12:30:49.564281+00:00
+- actor: claude-code
+  id: 01m9g1tpm6820eqhdne537wvbz
+  text: |-
+    ### second cause — the shared FAKE loses events too (2026-12-10)
+    Most unit tests do not use real FSEvents: they share the fake `FolderWatcher.testHosts` over `GivenFolderEvents.shared` (FolderWatch test support). `give(changeAt:)` sends an event only to the streams that run at that moment, and a new stream does not replay older event ids (real FSEvents does). So an event given while the shared watcher has no running stream for the test's folder (another test swapped the stream, or the folder's watch has not started yet) is lost, and the wait runs to its 60 s limit. Seen in: ChangeCursorTests.watcherChangeIsAfterEarlierCursor, BoardWatcherTests.appearingBoardIsLoadedAndWatched, UnreadableRelatedBoardTests.changeOfFilesLoadsAgain, BoardWatcherTests.mergedLinesUpdateTaskAndHistory. Fix in each: its own GivenFolderEvents, and give the event only after its stream started (a gate). Class fix: every unit test that gives an event owns its fake, or the fake replays (asked FolderWatch).
+  timestamp: 2026-12-10T13:21:06.182262+00:00
+- actor: claude-code
+  id: 01m9g1tzp2r019w1t0rfzxvjv5
+  text: 'FolderWatch (folderwatch-5a): the fix is card 3yr7m0t. GivenFolderEvents will keep its given events and replay to a new stream each event after that stream''s sinceWhen under its paths, as FSEvents does; the rebuild fix (start at the old stream''s last event id) is tested through it. When its main id comes: pin it, and then the per-test fakes may go back to the shared fake if that is simpler. Until then, a fake per test.'
+  timestamp: 2026-12-10T13:21:15.458977+00:00
+- actor: claude-code
+  id: 01m9g2jf6fdd4j6wv4aqvfvxpq
+  text: 'Coordinator (2026-12-10): FolderWatch 3yr7m0t changes the protocol: `FolderEventService.startStream(watching:from:groupingLatency:on:delivering:)` with `from: FolderStreamStart` (`.now` or `.after(FSEventStreamEventId)`), no default. Each Kanban type that implements FolderEventService breaks at that pin (UnheldBoardTests'' fake in lane/unload, StreamEndSignal in lane/strictpins, and each fake of this card). Write the seam for the new form when the pin moves.'
+  timestamp: 2026-12-10T13:34:05.007811+00:00
 position_column: todo
 position_ordinal: 9d80
 title: Unit tests lose real FSEvents events on the shared test watcher (3 timeouts in 3 lanes)
