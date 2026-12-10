@@ -54,7 +54,7 @@ struct HostTasksTests {
         await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
             let first = Mutex<CheckedContinuation<Bool, Never>?>(continuation)
             Task {
-                await task.value
+                _ = await task.value
                 first.withLock { first in first.take() }?.resume(returning: true)
             }
             Task {

@@ -87,9 +87,11 @@ struct KanbanHostTests {
         _ = try KanbanGraphTests.writeFixture(inRepoAt: directory.url)
         let recorder = LoadRecorder()
         let host = HostFixture.makeHost(observingLoadsWith: recorder)
-        _ = try await host.session(workingDirectory: directory.url, actor: Self.firstActor)
+        // The test keeps the session: a session view that goes away lets go of its board, and its watcher stops.
+        let session = try await host.session(workingDirectory: directory.url, actor: Self.firstActor)
         #expect(recorder.loadFinishes == [directory.url])
         #expect(await host.runningWatcherCount == 1)
+        await session.close()
         await host.close()
     }
 
