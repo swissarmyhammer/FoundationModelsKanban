@@ -62,6 +62,21 @@ comments:
   id: 01m9e67a7fx6wx327fwbqrvcc3
   text: 'lane/strictpins: Extras f5e364f (contains 3ab2b23; strict, UNKNOWN_CALLER, dotfolder watch) resolves and builds with Multitool b7a0ba4a (Multitool origin/main is still b7a0ba4a), CodeContext 9ab0a4c, Router cb502f9, FolderWatch 056040f: remote `swift build --build-tests` → "Build complete! (35.85 sec)", resolved at main (f5e364f). Pinned f5e364f in both Package.resolved files in place of 3ab2b23. Tests of step 1 are running.'
   timestamp: 2026-12-09T19:59:24.911665+00:00
+- actor: claude-code
+  id: 01m9e6tvp91g4kpc5n0xhrjtts
+  text: |-
+    lane/strictpins step 1 committed: 70a6d80a (rebased on main 319d2f49). Pins Extras f5e364f, Multitool b7a0ba4a, CodeContext 9ab0a4c, Router cb502f9, FolderWatch 056040f; strictNameRules/rules:/rootFields gone; tests pin the corrections. FolderWatch TestGate: Kanban's held calls in ScanCacheTests, BoardFolderProofTests, SearchReadinessTests, LoaderTests and KanbanHostTests (LoadRecorder) use Kanban's own TestGate (the test target's type shadows the import), and the two FolderWatchTestSupport.TestGate uses in KanbanHostTests only give the gate to QuietFolderEvents (which keeps the entry) and release it in a defer — no change needed. One host test now waits for FolderWatch's teardown queue to end the streams after close. Found: Extras no longer splits a JSON array in one string (Q13/N6 reversed by Extras); checkLinks(board:) only worked by the number rewrite — the argument is boards.
+    ### implement — changed
+    - evidence: /tmp/sah-build-remote swift test → "✔ Test run with 2071 tests in 183 suites passed after 54.079 seconds."
+  timestamp: 2026-12-09T20:10:05.385325+00:00
+- actor: claude-code
+  id: 01m9fs8eakexgrv5n3cshw4bbn
+  text: |-
+    Coordinator's urgent repin: lane/strictpins reset to 70a6d80a (a839817d kept as branch hints-wip), then 44383445: pins Extras 2ba803a0, Multitool a7a795e6, CodeContext d947a155, Router 9156ebc4, FolderWatch 72392472 (both Package.resolved where they apply; registry unchanged). Compiler-asked only: KanbanGraph.nameHints = [:] and nameHints: in respond/subscribe; personOnly: [] / parentOnly: [] in derivedFieldMarks (as main before 2026-12-09: no refusal); tests: FormerDefaults (6 s settle, retry cap 2, interactive; Extras sources) + DroppingPersonNoticeSink, nameHints: [:] in direct schema calls, BoardFieldEndpoint.nameHints. Pushed lane/strictpins (new branch on origin).
+    ### implement — changed
+    - evidence: SWIFT_BACKTRACE=enable=yes,interactive=no,threads=all /tmp/sah-build-remote swift test → "✔ Test run with 2071 tests in 183 suites passed after 117.642 seconds."
+    - open for the coordinator: ChangeFeed's ChangeLog(capacity: 1024) still cites "the default of the toolkit ChangeLog", a source Extras removed; the compiler does not ask. A Kanban measurement or KeyedChangeLog is a design choice — not changed here.
+  timestamp: 2026-12-10T10:51:19.251484+00:00
 position_column: review
 position_ordinal: '8180'
 title: Pin Multitool 838ee7b9 and guard the release of a session view
