@@ -821,14 +821,18 @@ public actor KanbanHost {
     /// folder that is now at that path (divergence.md §16, Gap 6). For example, a user moved the repo away and made a
     /// new repo at the same path.
     ///
+    /// The host takes each such engine out of its tables first (``takeOutOfTables(_:)``), and then stops them. Other
+    /// calls run during each stop, and such a call finds none of these engines.
+    ///
     /// - Parameter engine: The engine of the folder that is now at the path.
     private func retireEngines(replacedBy engine: BoardEngine) async {
         let path = engine.canonicalRoot
         let replaced = loadedEngines.filter { other in
             other.identity != engine.identity && other.canonicalRoot == path && !other.isAtRoot
         }
-        for other in replaced {
-            await retire(other)
+        let taken = replaced.map { other in (engine: other, gitInitWatch: takeOutOfTables(other)) }
+        for (other, gitInitWatch) in taken {
+            await stopRetired(other, and: gitInitWatch)
         }
     }
 
@@ -843,7 +847,8 @@ public actor KanbanHost {
     ///
     /// The engine calls this method while it holds its serial gate, so the method waits for no engine gate:
     /// ``BoardEngine/retire()`` does not wait for the task of the watch. A second call does nothing. The watch of a
-    /// `git init` in the folder of the engine stops too (``watchGitInit(of:)``).
+    /// `git init` in the folder of the engine stops too (``watchGitInit(of:)``). The watch of a newer engine of the
+    /// same folder stays.
     ///
     /// The host keeps a retired engine only weakly. Each embed of its search runs in the tasks of the host, so
     /// ``close()`` waits for an embed that runs, also when no one keeps the engine any more, and the retired engine
@@ -851,13 +856,34 @@ public actor KanbanHost {
     ///
     /// - Parameter engine: The engine whose folder moved away from its root path.
     func retire(_ engine: BoardEngine) async {
+        await stopRetired(engine, and: takeOutOfTables(engine))
+    }
+
+    /// Takes an engine to retire out of the tables of the host, in one step of the host with no wait. An engine that
+    /// is not the loaded engine of its folder, for example one that is retired already, changes no entry of its
+    /// folder.
+    ///
+    /// - Parameter engine: The engine.
+    /// - Returns: The watch of a `git init` in the folder of the engine, which the caller stops, or `nil` when the
+    ///   engine has no such watch.
+    private func takeOutOfTables(_ engine: BoardEngine) -> BoardWatch? {
         watchControls[engine.number] = nil
-        if isLoaded(engine) {
-            engines[engine.identity] = nil
-            retiredEngines.removeGoneObjects()
-            retiredEngines.append(Weak(object: engine))
+        guard isLoaded(engine) else {
+            return nil
         }
-        await bareBoardWatches.removeValue(forKey: engine.identity)?.stop()
+        engines[engine.identity] = nil
+        retiredEngines.removeGoneObjects()
+        retiredEngines.append(Weak(object: engine))
+        return bareBoardWatches.removeValue(forKey: engine.identity)
+    }
+
+    /// Stops an engine that is out of the tables of the host (``takeOutOfTables(_:)``).
+    ///
+    /// - Parameters:
+    ///   - engine: The engine.
+    ///   - gitInitWatch: The watch of a `git init` in the folder of the engine, or `nil`.
+    private func stopRetired(_ engine: BoardEngine, and gitInitWatch: BoardWatch?) async {
+        await gitInitWatch?.stop()
         await engine.retire()
     }
 
@@ -1373,24 +1399,45 @@ public actor KanbanHost {
     /// Takes away a session view from the users of each folder that a path ref named and of each board that could not
     /// load (card ^xgnsy06). A folder that no session view uses any more stops its watch, and keeps its record
     /// (``pausedFolders``). A board that could not load and that no session view uses any more goes away with its
-    /// watch: the next load reads its files again. Each watch stops with no wait for its task: the task is in the tasks
-    /// of the host, and ``close()`` waits for it. After the start of ``close()``, the call does nothing.
+    /// watch: the next load reads its files again.
+    ///
+    /// The host takes each such watch out of its tables first (``takeUnusedWatches(afterRemoving:)``), and then stops
+    /// the watches. Other calls run during each stop. Such a call finds no watch that is about to stop: it starts a
+    /// watch of its own, and the release does not stop that one.
+    ///
+    /// Each watch stops with no wait for its task: the task is in the tasks of the host, and ``close()`` waits for it.
+    /// After the start of ``close()``, the call does nothing.
     ///
     /// - Parameter owner: The identity of the session view for the holds that it let go.
     func releaseUses(of owner: ViewUseOwner) async {
         guard !isClosed else {
             return
         }
-        for path in Self.unusedKeys(afterRemoving: owner, from: &knownFolderUsers) {
-            guard let known = knownFolders.removeValue(forKey: path) else {
-                continue
+        for watch in takeUnusedWatches(afterRemoving: owner) {
+            await configuration.scanObserver?.unusedWatchWillStop(watching: watch.directory)
+            await watch.stop()
+        }
+    }
+
+    /// Takes a session view away from the users of each folder and each unloadable board, and takes the watch of each
+    /// one that then has no user out of the tables of the host. The record of such a folder becomes paused, and such a
+    /// board goes away. All of this is one step of the host, with no wait, so no call can start to use a folder or a
+    /// board between the check of its users and the removal of its watch.
+    ///
+    /// - Parameter owner: The session view.
+    /// - Returns: The watches. The caller stops them.
+    private func takeUnusedWatches(afterRemoving owner: ViewUseOwner) -> [BoardWatch] {
+        let folderWatches = Self.unusedKeys(afterRemoving: owner, from: &knownFolderUsers).compactMap { path in
+            let known = knownFolders.removeValue(forKey: path)
+            if let known {
+                pausedFolders[path] = known.record
             }
-            pausedFolders[path] = known.record
-            await known.watch.stop()
+            return known?.watch
         }
-        for identity in Self.unusedKeys(afterRemoving: owner, from: &unloadableUsers) {
-            await unloadableBoards.removeValue(forKey: identity)?.watch.stop()
+        let boardWatches = Self.unusedKeys(afterRemoving: owner, from: &unloadableUsers).compactMap { identity in
+            unloadableBoards.removeValue(forKey: identity)?.watch
         }
+        return folderWatches + boardWatches
     }
 
     /// Takes a session view away from each set of users of a table, and removes each set that is then empty.
@@ -1420,8 +1467,8 @@ public actor KanbanHost {
     ///
     /// The first call reads the mark of the folder (``RepoMark``), then reads git with
     /// ``BoardLocator/board(ofFolderAt:readingKeysWith:findingTopsWith:)``, and records the result with
-    /// ``recordBoard(_:ofFolderAt:folderMark:)``. The mark comes before the read of git, so that a change during the
-    /// read makes the record out of date. A board that it records also resolves by its key in a later ref
+    /// ``recordBoard(_:ofFolderAt:folderMark:usedBy:)``. The mark comes before the read of git, so that a change
+    /// during the read makes the record out of date. A board that it records also resolves by its key in a later ref
     /// (``pathCopy(namedBy:usedBy:)``, divergence.md X4).
     ///
     /// The host counts the session view of the call as a user of the folder (``knownFolderUsers``). When no session
@@ -1517,9 +1564,9 @@ public actor KanbanHost {
     /// watcher. A record with a different watched repo replaces the watcher too. A closed host records nothing, because
     /// no watcher can keep the result current. When the watcher cannot start, the host records nothing, and it records
     /// the failure with swift-log. The host can run other calls while the watcher starts, so it checks the state again
-    /// after the start (``keepKnownFolder(_:at:usedBy:)``). Then the new watcher gives one compare batch, so the record compares
-    /// the mark of its watched repo one time: a change between the read of git and the start of the watcher gives no
-    /// event, and the compare finds it (``BoardWatcher/compareEachFile()``).
+    /// after the start (``keepKnownFolder(_:at:usedBy:)``). Then the new watcher gives one compare batch, so the record
+    /// compares the mark of its watched repo one time: a change between the read of git and the start of the watcher
+    /// gives no event, and the compare finds it (``BoardWatcher/compareEachFile()``).
     ///
     /// - Parameters:
     ///   - board: What git told about the folder.

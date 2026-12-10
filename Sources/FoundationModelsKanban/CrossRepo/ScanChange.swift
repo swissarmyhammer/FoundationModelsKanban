@@ -365,6 +365,15 @@ protocol BoardScanObserver: Sendable {
     ///
     /// - Parameter path: The canonical path of the place.
     func latePlaceWatchWillEnd(atPlace path: String) async
+
+    /// Tells that a release of the uses of a session view stops a watch that has no user any more: the watch of a
+    /// folder that a path ref named, or of a board that could not load (card ^xgnsy06). The stop waits until this
+    /// method returns.
+    ///
+    /// A test uses it to hold the stop, so that a new call uses a different folder of the same release during the stop.
+    ///
+    /// - Parameter directory: The watched directory of the watch.
+    func unusedWatchWillStop(watching directory: URL) async
 }
 
 extension BoardScanObserver {
@@ -377,4 +386,9 @@ extension BoardScanObserver {
     ///
     /// - Parameter path: The canonical path of the place.
     func latePlaceWatchWillEnd(atPlace path: String) async {}
+
+    /// Does nothing. An observer that records only the scans does not hold the stop of a watch.
+    ///
+    /// - Parameter directory: The watched directory of the watch.
+    func unusedWatchWillStop(watching directory: URL) async {}
 }

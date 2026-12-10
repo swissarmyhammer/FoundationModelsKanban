@@ -195,6 +195,86 @@ struct PlaceRaceTests {
         await named.host.close()
     }
 
+    @Test("A release of a view keeps the watch of a second folder that a call named during the first stop")
+    func callDuringStopKeepsSecondFolderWatched() async throws {
+        let folders = [try OutsideRepo.make(), try OutsideRepo.make()]
+        let probe = PlaceStepProbe()
+        defer { probe.unusedStop.release() }
+        let watcher = FolderWatcher(events: QuietFolderEvents())
+        let host = PlaceUseTests.makeHost(watchingWith: watcher, observingScansWith: probe)
+        let released = ViewUseOwner()
+        for named in folders {
+            _ = try await host.board(ofFolderAt: named.repo, usedBy: released)
+        }
+        probe.holdFirstUnusedStop()
+        let releasing = Task { await host.releaseUses(of: released) }
+        await probe.unusedStop.waitForArrival()
+        let stopped = probe.firstUnusedDirectory?.canonicalPath
+        let second = try #require(folders.first { named in named.outside.url.canonicalPath != stopped })
+        _ = try await host.board(ofFolderAt: second.repo, usedBy: ViewUseOwner())
+        probe.unusedStop.release()
+        await releasing.value
+        #expect(PlaceUseTests.isWatched(second.outside.url, by: watcher))
+        await host.close()
+    }
+
+    @Test("A release of a view keeps the mark of a second unloadable board that a call asked for during the first stop")
+    func callDuringStopKeepsSecondUnloadableBoardWatched() async throws {
+        let breakage = UnreadableRelatedBoardTests.Breakage.noReadPermission
+        let dependencies = [
+            try await UnreadableRelatedBoardTests.makeBrokenDependency(breakage),
+            try await UnreadableRelatedBoardTests.makeBrokenDependency(breakage),
+        ]
+        let probe = PlaceStepProbe()
+        defer { probe.unusedStop.release() }
+        let watcher = FolderWatcher(events: QuietFolderEvents())
+        let host = HostFixture.makeHost(
+            readingKeyWith: BoardKey.read(fromRepoAt:),
+            findingTopWith: BoardKey.worktreeTop(of:),
+            observingScansWith: probe,
+            watchingWith: watcher
+        )
+        let released = ViewUseOwner()
+        for dependency in dependencies {
+            await #expect(throws: (any Error).self) {
+                try await host.relatedEngine(ofBoardAt: dependency.repos.lib, knownKey: nil, usedBy: released)
+            }
+        }
+        probe.holdFirstUnusedStop()
+        let releasing = Task { await host.releaseUses(of: released) }
+        await probe.unusedStop.waitForArrival()
+        let stopped = probe.firstUnusedDirectory?.canonicalPath
+        let boards = dependencies.map { dependency in EventLog(repositoryAt: dependency.repos.lib).directory }
+        let index = try #require(boards.firstIndex { board in board.canonicalPath != stopped })
+        await #expect(throws: (any Error).self) {
+            try await host.relatedEngine(
+                ofBoardAt: dependencies[index].repos.lib, knownKey: nil, usedBy: ViewUseOwner())
+        }
+        probe.unusedStop.release()
+        await releasing.value
+        #expect(PlaceUseTests.isWatched(boards[index], by: watcher))
+        await host.close()
+    }
+
+    @Test("A second retire of an engine keeps the git init watch of the new engine of its folder")
+    func secondRetireKeepsGitInitWatchOfNewEngine() async throws {
+        let before = try TemporaryDirectory()
+        let after = try TemporaryDirectory()
+        let folder = try GitSandbox.makeFolder(named: ScanCacheTests.newName, in: before.url)
+        let watcher = FolderWatcher(events: QuietFolderEvents())
+        let host = PlaceUseTests.makeHost(watchingWith: watcher)
+        let first = try await host.engine(ofSessionBoardAt: folder)
+        let moved = after.url.appending(path: ScanCacheTests.newName, directoryHint: .isDirectory)
+        try FileManager.default.moveItem(at: folder, to: moved)
+        // The identity of the folder gives the first engine, which is not at its root: the host retires it.
+        let second = try await host.engine(ofSessionBoardAt: moved)
+        await host.retire(first.engine)
+        #expect(PlaceUseTests.isWatched(after.url, by: watcher))
+        await host.release(second.hold)
+        await host.release(first.hold)
+        await host.close()
+    }
+
     // MARK: - Helpers
 
     /// Opens a session that scans the places around the current repo, holds the current board, and closes the session.
@@ -250,6 +330,26 @@ struct HeldScanStart {
 
     /// The task of the scan.
     let scan: Task<BoardIndex, any Error>
+}
+
+/// A repo in a temporary directory of its own, outside each scan place. The watch of a path ref to the repo is on that
+/// directory.
+struct OutsideRepo {
+    /// The temporary directory that holds ``repo``.
+    let outside: TemporaryDirectory
+
+    /// The repo.
+    let repo: URL
+
+    /// Makes the directory and the repo.
+    ///
+    /// - Returns: The repo.
+    /// - Throws: An error when a folder cannot be made.
+    static func make() throws -> OutsideRepo {
+        let outside = try TemporaryDirectory()
+        let repo = try ScanPlace.makeRepoFolder(named: ScanCacheTests.newName, in: outside.url)
+        return OutsideRepo(outside: outside, repo: repo)
+    }
 }
 
 /// A host with two session views of one repo, after the first view named a repo outside the scan places by its path.
@@ -316,7 +416,8 @@ struct NamedFolder {
 // MARK: - Probes
 
 /// Records each step of the watches of the scan places that waits for an earlier step, and holds each end of a late
-/// watch of a scan place when the test asks for it. It records nothing of the scans.
+/// watch of a scan place, or the first stop of a watch with no user, when the test asks for it. It records nothing of
+/// the scans.
 final class PlaceStepProbe: BoardScanObserver {
     /// Records each step that waits for an earlier step. No step waits at it.
     let queuedStep = TestGate(named: "a step of a scan place that waits for an earlier step")
@@ -326,6 +427,50 @@ final class PlaceStepProbe: BoardScanObserver {
 
     /// `true` after ``holdLateEnds()``.
     private let holdsLateEnds = Mutex(false)
+
+    /// The gate of the first stop of a watch with no user, after ``holdFirstUnusedStop()``.
+    let unusedStop = TestGate(named: "the first stop of a watch with no user")
+
+    /// The state of the held stop of a watch with no user.
+    private struct UnusedStop {
+        /// `true` after ``PlaceStepProbe/holdFirstUnusedStop()``.
+        var isArmed = false
+
+        /// The watched directory of the held stop, or `nil` before it.
+        var directory: URL?
+    }
+
+    /// The held stop, behind a lock.
+    private let unused = Mutex(UnusedStop())
+
+    /// The watched directory of the stop that waits at ``unusedStop``, or `nil` before it.
+    var firstUnusedDirectory: URL? {
+        unused.withLock { unused in unused.directory }
+    }
+
+    /// Makes the next stop of a watch with no user wait at ``unusedStop``. Each stop after it goes on at once.
+    func holdFirstUnusedStop() {
+        unused.withLock { unused in unused.isArmed = true }
+    }
+
+    /// Holds the first stop of a watch with no user at ``unusedStop``, after ``holdFirstUnusedStop()``.
+    ///
+    /// - Parameter directory: The watched directory of the watch.
+    func unusedWatchWillStop(watching directory: URL) async {
+        let isHeld = unused.withLock { unused in
+            guard unused.isArmed, unused.directory == nil else {
+                return false
+            }
+            unused.directory = directory
+            return true
+        }
+        guard isHeld else {
+            return
+        }
+        unusedStop.recordArrival()
+        // A cancel of the task of the release ends the hold.
+        try? await unusedStop.waitUntilReleased()
+    }
 
     /// Makes each later end of a late watch wait at ``lateEnd``.
     func holdLateEnds() {
