@@ -138,10 +138,47 @@ struct TaskSearchTests {
     /// Reads the page of a response.
     ///
     /// - Parameter response: The response JSON text.
-    /// - Returns: The page, or `nil` when the field is `null`.
-    /// - Throws: An error when the response is not the expected JSON.
-    static func page(of response: String) throws -> Page? {
-        try JSONDecoder().decode(SearchResponse.self, from: Data(response.utf8)).data.board.searchTasks
+    /// - Returns: The page.
+    /// - Throws: An error when the response is not the expected JSON, or when the field is `null`.
+    static func page(of response: String) throws -> Page {
+        let decoded = try JSONDecoder().decode(SearchResponse.self, from: Data(response.utf8))
+        return try #require(decoded.data.board.searchTasks, "\(response)")
+    }
+
+    /// Sends a `searchTasks` query to the board of a fixture.
+    ///
+    /// - Parameters:
+    ///   - arguments: The text of the arguments of `searchTasks`.
+    ///   - first: The page size.
+    ///   - fixture: The board that the call reads.
+    ///   - search: The task search of the call.
+    /// - Returns: The response JSON text.
+    /// - Throws: An error when the fixture cannot run the query.
+    static func response(
+        searchingWith arguments: String,
+        first: Int = fullPageSize,
+        in fixture: QueryFixture,
+        using search: TaskSearch
+    ) async throws -> String {
+        try await fixture.respond(to: document(searchingWith: arguments, first: first), searchingWith: search)
+    }
+
+    /// Reads one page of a search of the board of a fixture.
+    ///
+    /// - Parameters:
+    ///   - arguments: The text of the arguments of `searchTasks`.
+    ///   - first: The page size.
+    ///   - fixture: The board that the call reads.
+    ///   - search: The task search of the call.
+    /// - Returns: The page.
+    /// - Throws: An error when the response is not the expected JSON, or when the field is `null`.
+    static func page(
+        searchingWith arguments: String,
+        first: Int = fullPageSize,
+        in fixture: QueryFixture,
+        using search: TaskSearch
+    ) async throws -> Page {
+        try page(of: await response(searchingWith: arguments, first: first, in: fixture, using: search))
     }
 
     /// Searches the board of a fixture.
@@ -157,8 +194,7 @@ struct TaskSearchTests {
         in fixture: QueryFixture,
         using search: TaskSearch
     ) async throws -> [Hit] {
-        let response = try await fixture.respond(to: document(searchingWith: arguments), searchingWith: search)
-        return try #require(try page(of: response)).items
+        try await page(searchingWith: arguments, in: fixture, using: search).items
     }
 
     /// Searches the board of ``QueryFixture`` with a search that indexes the same board.
@@ -186,7 +222,7 @@ struct TaskSearchTests {
     /// - Throws: An error when the response is not the expected JSON, or when the field is `null`.
     static func hits(searchingWith arguments: String, on graph: KanbanGraph) async throws -> [Hit] {
         let response = try await KanbanGraphTests.execute(document(searchingWith: arguments), on: graph)
-        return try #require(try page(of: response)).items
+        return try page(of: response).items
     }
 
     /// Gives the URI of a task of ``QueryFixture``.
@@ -203,26 +239,6 @@ struct TaskSearchTests {
     /// - Returns: The argument text, for example `query: "tests"`.
     static func query(_ word: String) -> String {
         #"query: "\#(word)""#
-    }
-
-    /// Reads one page of a search of the board of a fixture.
-    ///
-    /// - Parameters:
-    ///   - arguments: The text of the arguments of `searchTasks`.
-    ///   - first: The page size.
-    ///   - fixture: The board that the call reads.
-    ///   - search: The task search of the call.
-    /// - Returns: The page.
-    /// - Throws: An error when the response is not the expected JSON, or when the field is `null`.
-    static func page(
-        searchingWith arguments: String,
-        first: Int = fullPageSize,
-        in fixture: QueryFixture,
-        using search: TaskSearch
-    ) async throws -> Page {
-        let document = document(searchingWith: arguments, first: first)
-        let response = try await fixture.respond(to: document, searchingWith: search)
-        return try #require(try page(of: response), "\(response)")
     }
 
     /// Gives the arguments of the page after a page.
@@ -399,10 +415,8 @@ struct TaskSearchTests {
     @Test("A search that asks for the Trash gives INVALID_QUERY with the corrective of the Trash", arguments: trashSearches)
     func trashSearchGivesInvalidQuery(arguments: String) async throws {
         let fixture = try QueryFixture()
-        let response = try await fixture.respond(
-            to: Self.document(searchingWith: arguments),
-            searchingWith: fixture.makeSearch()
-        )
+        let response = try await Self.response(
+            searchingWith: arguments, in: fixture, using: await fixture.makeSearch())
         #expect(response.contains(#""code":"INVALID_QUERY""#), "\(response)")
         #expect(response.contains(Trash.searchCorrective(nouns: "tasks")), "\(response)")
     }
@@ -416,13 +430,13 @@ struct TaskSearchTests {
         var paged: [String] = []
         var arguments = query
         for _ in all {
-            let document = Self.document(searchingWith: arguments, first: Self.limitedHitCount)
-            let page = try #require(try Self.page(of: await fixture.respond(to: document, searchingWith: search)))
+            let page = try await Self.page(
+                searchingWith: arguments, first: Self.limitedHitCount, in: fixture, using: search)
             paged += page.items.map(\.task.id)
-            guard let next = page.nextCursor else {
+            guard page.nextCursor != nil else {
                 break
             }
-            arguments = #"\#(query), after: "\#(next)""#
+            arguments = try Self.arguments(query, after: page)
         }
         #expect(all.count > Self.limitedHitCount)
         #expect(paged == all)
@@ -432,14 +446,11 @@ struct TaskSearchTests {
     func wrongCursorGivesError() async throws {
         let fixture = try QueryFixture()
         let search = await fixture.makeSearch()
-        let first = Self.document(searchingWith: Self.query(Self.sharedWord), first: Self.limitedHitCount)
-        let page = try #require(try Self.page(of: await fixture.respond(to: first, searchingWith: search)))
+        let page = try await Self.page(
+            searchingWith: Self.query(Self.sharedWord), first: Self.limitedHitCount, in: fixture, using: search)
         for cursor in ["nothing", try #require(page.nextCursor)] {
             let arguments = #"\#(Self.query(Self.titleWord)), after: "\#(cursor)""#
-            let response = try await fixture.respond(
-                to: Self.document(searchingWith: arguments),
-                searchingWith: search
-            )
+            let response = try await Self.response(searchingWith: arguments, in: fixture, using: search)
             #expect(response.contains(#""code":"INVALID_CURSOR""#), "\(response)")
         }
     }
@@ -507,11 +518,8 @@ struct TaskSearchTests {
     @Test("A key that no task has is in unknownKeys")
     func unknownKeyIsNamed() async throws {
         let fixture = try QueryFixture()
-        let response = try await fixture.respond(
-            to: Self.document(searchingWith: Self.query("project:x")),
-            searchingWith: await fixture.makeSearch()
-        )
-        let page = try #require(try Self.page(of: response))
+        let page = try await Self.page(
+            searchingWith: Self.query("project:x"), in: fixture, using: await fixture.makeSearch())
         #expect(page.items.isEmpty)
         #expect(page.unknownKeys == ["project"])
     }
@@ -520,11 +528,7 @@ struct TaskSearchTests {
     func unknownKeyOfFilterIsNamed() async throws {
         let fixture = try QueryFixture()
         let arguments = #"\#(Self.query(Self.sharedWord)), filter: "project:x""#
-        let response = try await fixture.respond(
-            to: Self.document(searchingWith: arguments),
-            searchingWith: await fixture.makeSearch()
-        )
-        let page = try #require(try Self.page(of: response))
+        let page = try await Self.page(searchingWith: arguments, in: fixture, using: await fixture.makeSearch())
         #expect(page.items.isEmpty)
         #expect(page.unknownKeys == ["project"])
     }
@@ -593,14 +597,11 @@ struct TaskSearchTests {
     func cursorOfOtherFilterGivesError() async throws {
         let fixture = try QueryFixture()
         let search = await fixture.makeSearch()
-        let first = Self.document(searchingWith: Self.query(Self.sharedWord), first: Self.limitedHitCount)
-        let page = try #require(try Self.page(of: await fixture.respond(to: first, searchingWith: search)))
-        let cursor = try #require(page.nextCursor)
-        let arguments = ##"\##(Self.query(Self.sharedWord)), filter: "!#DONE", after: "\##(cursor)""##
-        let response = try await fixture.respond(
-            to: Self.document(searchingWith: arguments, first: Self.limitedHitCount),
-            searchingWith: search
-        )
+        let query = Self.query(Self.sharedWord)
+        let page = try await Self.page(searchingWith: query, first: Self.limitedHitCount, in: fixture, using: search)
+        let arguments = try Self.arguments(##"\##(query), filter: "!#DONE""##, after: page)
+        let response = try await Self.response(
+            searchingWith: arguments, first: Self.limitedHitCount, in: fixture, using: search)
         #expect(response.contains(#""code":"INVALID_CURSOR""#), "\(response)")
     }
 
@@ -608,10 +609,8 @@ struct TaskSearchTests {
     func invalidFilterGivesNullField() async throws {
         let fixture = try QueryFixture()
         let arguments = #"\#(Self.query(Self.titleWord)), filter: "&&""#
-        let response = try await fixture.respond(
-            to: Self.document(searchingWith: arguments),
-            searchingWith: fixture.makeSearch()
-        )
+        let response = try await Self.response(
+            searchingWith: arguments, in: fixture, using: await fixture.makeSearch())
         #expect(response.hasPrefix(#"{"data":{"board":{"name":"\#(QueryFixture.boardName)","searchTasks":null}},"#))
         #expect(response.contains(#""path":["board","searchTasks"]"#))
     }
@@ -624,10 +623,8 @@ struct TaskSearchTests {
     ])
     func wrongInputGivesContractCode(arguments: String, first: Int, code: String) async throws {
         let fixture = try QueryFixture()
-        let response = try await fixture.respond(
-            to: Self.document(searchingWith: arguments, first: first),
-            searchingWith: fixture.makeSearch()
-        )
+        let response = try await Self.response(
+            searchingWith: arguments, first: first, in: fixture, using: await fixture.makeSearch())
         #expect(response.contains(#""code":"\#(code)""#), "\(response)")
     }
 

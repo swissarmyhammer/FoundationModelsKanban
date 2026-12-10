@@ -76,6 +76,46 @@ comments:
     - evidence: 6b257ed8 fix(search): make the TaskSearchPage texts of unknownKeys, total, and order true (^rvhax8p). Not pushed.
     - next: review
   timestamp: 2026-12-10T23:20:38.038915+00:00
+- actor: claude-code
+  id: 01m9h49vnj1nj1mnpg5znhx19b
+  text: |-
+    ### review — findings
+    - evidence: `review sha 30c06c6c..29c8d5e4`: 1 finding, `Tests/FoundationModelsKanbanTests/Search/TaskSearchTests.swift:217` (`reuse/reuse`). The check by hand gave no other finding.
+    - The 3 earlier items are corrected. `unknownKeys`: only an empty first page keeps the keys, and `withUnknownKeys` of Extras sorts them. Three tests show this. `total`: a later page gives null. `onlyFirstPageHasTotal` shows this. Order: the texts of `TaskSearchPage`, `Board.searchTasks`, `search tasks`, README, and divergence §42 agree with the two order tests.
+    - `TaskSearch.sharedPage`, the empty last cursor: no caller can read it. I read Extras at 6614ca1. `cursors` is internal. Only two functions read an element: `cursor(afterShowing:)` and `fitted(in:render:readingItem:)`. Each one gives `nextCursor` for the last item, and reads `cursors[n - 1]` only when n is less than the item count. `map` and `withUnknownKeys` copy the array and do not change the item count.
+    - `rows` has no cursor. `nextCursor` goes into the new page with no change. The unified search row (`SearchRow`) has no cursor field. The operation `search tasks` reads the GraphQL JSON (`items`, `nextCursor`, `unknownKeys`), and for a smaller page it runs the search again with a smaller size.
+    - It is not a copy of Extras code. It uses only the public `init`, `cursor(afterShowing:)`, and `withUnknownKeys` of `Page`.
+    - Dead code (by hand): none. Each new function and constant has a caller.
+    - No build on this Mac. The test evidence is the earlier test record (2177 tests passed).
+    - Card ^nr783hb is still in `todo`. The tests of this change cover its two acceptance criteria. This review did not move it.
+    - next: implement. Correct the finding about the test helper.
+  timestamp: 2026-12-10T23:23:34.450506+00:00
+- actor: claude-code
+  id: 01m9h4a6z71njt78sektrhncvn
+  text: |-
+    ### finish iteration 2 — findings
+    - implement: changed — 6b257ed8 (the 3 text findings)
+    - test: green — 2177 tests in 194 suites passed, 3 known issues
+    - commit: 6b257ed8, 29c8d5e4
+    - review: findings — Tests/FoundationModelsKanbanTests/Search/TaskSearchTests.swift:217 (reuse: two search helpers)
+  timestamp: 2026-12-10T23:23:46.023883+00:00
+- actor: claude-code
+  id: 01m9h4hz5scnz11p1t4erh9aeh
+  text: |-
+    ### implement — changed
+    - evidence: 1 file, Tests/FoundationModelsKanbanTests/Search/TaskSearchTests.swift
+    - One search path: `response(searchingWith:first:in:using:)` sends the query, `page(searchingWith:first:in:using:)` decodes it, and `hits(searchingWith:in:using:)` is `page(...).items`. `page(of:)` now does the `#require`, so `hits(searchingWith:on:)` does not repeat it.
+    - Same cause removed in the file: each test that called `fixture.respond` with a search document by hand now uses `response` or `page`; two hand-built `after` arguments now use `arguments(_:after:)`.
+    - Test code only, so no new test: the existing tests cover it.
+    - next: test
+  timestamp: 2026-12-10T23:28:00.185488+00:00
+- actor: claude-code
+  id: 01m9h4j0tbz1z00yrzpy3bx97t
+  text: |-
+    ### test — green
+    - evidence: `SAH_REMOTE_HOST=m5u1.local /tmp/sah-build-remote swift test --filter TaskSearch`, exit 0: "Test run with 29 tests in 1 suite passed after 0.135 seconds." `SWIFT_BACKTRACE=enable=yes,interactive=no,threads=all SAH_REMOTE_HOST=m5u1.local /tmp/sah-build-remote swift test`, exit 0: "Test run with 2177 tests in 194 suites passed after 60.694 seconds with 3 known issues." The only warnings are the known mlx-swift one and the backtrace-on-crash lines that `SWIFT_BACKTRACE` causes.
+    - next: commit
+  timestamp: 2026-12-10T23:28:01.867841+00:00
 position_column: doing
 position_ordinal: '80'
 title: TaskSearchPage uses the shared Extras search page type
@@ -89,3 +129,17 @@ Follow-up of ^f3ph34a. Extras main f5d5f82 (2026-12-08): `GraphQLPage.searchObje
 - [x] `Sources/FoundationModelsKanban/GraphQL/Schema.swift:1220` `hand/description-matches-code` — The new schema text of `TaskSearchPage.unknownKeys` is not true: "The filter keys that no item of the list has, sorted. Empty unless a filtered first page is empty." The code gives `SearchPage.unknownKeys` of the registry with no change. These are the keys of the query and of the filter, in the order of the query, not sorted. The registry calculates them for each page, also for a page with items and for a page after the first page (for example the query `login || project:x`). Make `searchTasks` agree with the text, with a test for two unknown keys and for a page with items, or change the shared text in Extras and move the pin. The same statement is in README.md in the paragraph about pages. Card ^nr783hb records this problem.
 - [x] `Sources/FoundationModelsKanban/GraphQL/Schema.swift:1220` `hand/description-matches-code` — The new schema text of `TaskSearchPage.total` is not true: "The count of the items that match the request, when the list can count them with no extra read. Null when it cannot." On a page after the first page, the registry removes the items of the earlier pages before it counts, so `total` is the count of the matches of this page and of the pages after it (the doc comment of `SearchPage.total`). Make `total` the count of all matches on each page, with a test that reads the second page, or change the text. README.md ("on each page") and divergence.md section 42 (`total`) make the same claim. Card ^nr783hb records this problem.
 - [x] `Sources/FoundationModelsKanban/GraphQL/SchemaDescription+Types.swift:357` `hand/description-matches-code` — The new type text "One page of a search of the tasks, the best match first." is not true for a query with no plain word and no phrase, for example `#bug`. Such a query has no ranking text, so the registry gives the tier `listing`: the newest `updated` first, then the id. Change the text so that it says the two orders. The text of `Board.searchTasks` also says "the best match first": correct the cause there too if it is in the same file.
+
+## Review Findings (2026-12-10 17:20)
+
+> Scope: `review sha 30c06c6c..29c8d5e4` — reviewed the diffs only — lines this change added or modified. 4 file(s) reviewed, 5 not reviewed.
+
+> 2 file(s) not reviewed — excluded by an ignore rule:
+> - `.kanban/ (from .reviewignore)` — 2 file(s)
+
+> 3 file(s) not reviewed — no validator matched:
+> - `README.md` — no validator matches this file
+> - `Tests/Fixtures/kanban.graphql` — no validator matches this file
+> - `divergence.md` — no validator matches this file
+
+- [x] `Tests/FoundationModelsKanbanTests/Search/TaskSearchTests.swift:217` `reuse/reuse` — The new test helper `page(searchingWith:first:in:using:)` reimplements the request and response plumbing of the existing `hits(searchingWith:in:using:)` helper. Both build the document, call `fixture.respond(to:searchingWith:)`, and decode with `page(of:)` through `#require`. The only differences are the `first:` parameter and whether `.items` is returned. A near-match the author did not extend leaves two copies of the same search path that can drift apart. Generalize the existing helper instead of adding a parallel one. Give `hits(searchingWith:in:using:)` a `first:` parameter with the `fullPageSize` default, and have it call `page(...)` and return `.items`, or have `page` be the single function and `hits` a thin `.items` wrapper. Either way keep one search path.
