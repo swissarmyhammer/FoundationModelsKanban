@@ -116,6 +116,13 @@ comments:
     - evidence: `SAH_REMOTE_HOST=m5u1.local /tmp/sah-build-remote swift test --filter TaskSearch`, exit 0: "Test run with 29 tests in 1 suite passed after 0.135 seconds." `SWIFT_BACKTRACE=enable=yes,interactive=no,threads=all SAH_REMOTE_HOST=m5u1.local /tmp/sah-build-remote swift test`, exit 0: "Test run with 2177 tests in 194 suites passed after 60.694 seconds with 3 known issues." The only warnings are the known mlx-swift one and the backtrace-on-crash lines that `SWIFT_BACKTRACE` causes.
     - next: commit
   timestamp: 2026-12-10T23:28:01.867841+00:00
+- actor: claude-code
+  id: 01m9h4j58r1msa448wb84y9f7h
+  text: |-
+    ### commit — changed
+    - evidence: c417c748 test(search): keep one search path in TaskSearchTests (^rvhax8p). Not pushed.
+    - next: review
+  timestamp: 2026-12-10T23:28:06.424117+00:00
 position_column: doing
 position_ordinal: '80'
 title: TaskSearchPage uses the shared Extras search page type
