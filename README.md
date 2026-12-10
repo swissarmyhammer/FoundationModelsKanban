@@ -648,6 +648,11 @@ A search takes the same syntax in `query`:
 { board { searchTasks(query: "login #bug") { items { task { id title } } nextCursor unknownKeys } } }
 ```
 
+The tasks that a plain word or a phrase of the query finds come first, the best
+match first. The other tasks of the result follow, the newest `updated` first.
+So a query with no plain word and no phrase, for example `#bug`, gives the
+newest updated task first.
+
 A search page also gives `rows`, one row of the unified search for each item in
 the same order: the shared `SearchRow { id noun title snippet matchedKeys }`
 of FoundationModelsExtras, with the noun `task`: the singular noun of the noun
@@ -658,9 +663,13 @@ The `tasks` fields (of the board, a column, an actor, and a tag),
 `searchTasks`, `history`, `Task.timeline`, the `columns`, `actors`, `tags`, and
 `virtualTags` of the board, `boards`, and `checkLinks` give a page of 10 items:
 `items`, `nextCursor`, `unknownKeys`, and `total`, the count of the items of the
-whole list that match the filter (for `searchTasks`, the query and the filter),
-on each page. `unknownKeys` holds the filter keys that no item of the list has;
-it is empty unless a filtered first page is empty. Each list page is the shared
+whole list that match the filter, on each page. `searchTasks` is different: its
+`total` counts the tasks that match the query and the filter on the first page
+only, and it is null on a later page, because a later page cannot count them
+with no second search. `unknownKeys` holds the filter keys that no item of the
+list has, sorted; it is empty unless a filtered first page is empty. For
+`searchTasks`, a filter key is a key of a `key:value` term of the query or of
+the filter. Each list page is the shared
 page type of FoundationModelsExtras (`GraphQLPage.objectType(of:itemType:)`),
 and the `TaskSearchPage` of `searchTasks` is its shared search page type
 (`GraphQLPage.searchObjectType(of:itemType:noun:)`), with the `rows` of the

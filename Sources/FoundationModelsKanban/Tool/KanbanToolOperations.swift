@@ -119,7 +119,10 @@ extension ShowTask {
 @Generable
 @Operation(
     verb: "search", noun: "tasks",
-    description: "Search the tasks of the board. The best match comes first. A plain word ranks the tasks.",
+    description: """
+        Search the tasks of the board. A plain word ranks the tasks, the best match first. With no plain word and no \
+        phrase, the newest updated task comes first.
+        """,
     isReadOnly: true,
     exposure: .graphQL)
 struct SearchTasks {

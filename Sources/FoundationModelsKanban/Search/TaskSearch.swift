@@ -55,12 +55,16 @@ struct TaskSearch: Sendable {
     /// the view of the call has. The searcher indexes only the tasks that changed.
     ///
     /// The page is the standard page of the registry (`MetadataSearcher.searchPage`), the one form of the standard
-    /// `search` field of a catalog group. It also gives the row of the unified search of each item, and the total. The
-    /// search asks for no snippet, so the `snippet` of each row is `nil`. The filter only tests: each task must pass
-    /// it, also each plain word in it, and it does not rank. The registry applies it before the rank and the limit, so
-    /// the page is full when enough tasks pass. The cursor holds the two queries and the list of the board
-    /// (``list(of:)``), so a cursor of another board gives `INVALID_CURSOR`. `unknownKeys` has the keys of the two
-    /// queries.
+    /// `search` field of a catalog group. It also gives the row of the unified search of each item. The search asks for
+    /// no snippet, so the `snippet` of each row is `nil`. The filter only tests: each task must pass it, also each plain
+    /// word in it, and it does not rank. The registry applies it before the rank and the limit, so the page is full when
+    /// enough tasks pass. The cursor holds the two queries and the list of the board (``list(of:)``), so a cursor of
+    /// another board gives `INVALID_CURSOR`.
+    ///
+    /// The tasks that the plain words and the phrases of the query find come first, the best match first. The other
+    /// tasks of the result follow, the newest `updated` first.
+    ///
+    /// `unknownKeys` and `total` follow the texts of the shared page type (``sharedPage(of:isFirst:)``).
     ///
     /// - Parameters:
     ///   - query: The query of the call.
@@ -98,12 +102,38 @@ struct TaskSearch: Sendable {
                 }
                 return TaskHit(task: task)
             }
-            return SearchRowPage(page: hits, rows: page.items.map { hit in hit.row(noun: KanbanNoun.taskNoun) })
+            return SearchRowPage(
+                page: Self.sharedPage(of: hits, isFirst: after == nil),
+                rows: page.items.map { hit in hit.row(noun: KanbanNoun.taskNoun) }
+            )
         } catch let error as PageError {
             throw KanbanError.page(error)
         } catch let error as SearchQueryError {
             throw KanbanError.query(error)
         }
+    }
+
+    /// Gives a page of the registry the `unknownKeys` and the `total` that the texts of the shared page type say
+    /// (`GraphQLPage.unknownKeysText` and `GraphQLPage.totalText`).
+    ///
+    /// - `unknownKeys`: the registry gives the keys of the query and of the filter on each page, in the order of the
+    ///   query. Only an empty first page keeps them, sorted.
+    /// - `total`: the registry counts the matches of this page and of the pages after it. Only on the first page is that
+    ///   the count of all matches. A later page cannot count them with no second search, so its `total` is `nil`.
+    ///
+    /// - Parameters:
+    ///   - page: The page of the registry.
+    ///   - isFirst: `true` for the first page: the call gave no `after`.
+    /// - Returns: The page with the same items and cursors.
+    private static func sharedPage<Item: Sendable>(of page: Page<Item>, isFirst: Bool) -> Page<Item> {
+        guard !isFirst else {
+            return page.withUnknownKeys(page.items.isEmpty ? page.unknownKeys : [])
+        }
+        // Only the `init` of a page can leave out `total`, and it takes the cursor after each item.
+        // `cursor(afterShowing:)` gives each cursor that a caller can read. For the last item it gives `nextCursor`,
+        // which is `nil` on the last page. No caller can read the cursor after the last item, so it is empty then.
+        let cursors = page.items.indices.map { index in page.cursor(afterShowing: index + 1) ?? "" }
+        return Page(items: page.items, nextCursor: page.nextCursor, cursors: cursors)
     }
 
     /// Gives the identity of the search of a board: `Board.searchTasks` of that board. `Query.searchTasks` is the

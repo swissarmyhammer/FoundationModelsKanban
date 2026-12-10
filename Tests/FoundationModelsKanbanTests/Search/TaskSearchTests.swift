@@ -40,7 +40,7 @@ struct TaskSearchTests {
     static let limitedHitCount = 1
 
     /// The selection of each hit of a `searchTasks` query.
-    static let hitSelection = "{ items { task { id } } nextCursor unknownKeys }"
+    static let hitSelection = "{ items { task { id } } nextCursor unknownKeys total }"
 
     /// The page size of a search that must give each hit: more than the tasks of each fixture.
     static let fullPageSize = 10
@@ -67,14 +67,17 @@ struct TaskSearchTests {
 
     /// One page of a response.
     struct Page: Decodable {
-        /// The hits, the best match first.
+        /// The hits, in the order of the search.
         let items: [Hit]
 
         /// The cursor of the next page, or `nil` on the last page.
         let nextCursor: String?
 
-        /// The metadata keys of the query that no task has.
+        /// The metadata keys of the query and of the filter that no task has.
         let unknownKeys: [String]
+
+        /// The count of the tasks that match, or `nil`.
+        let total: Int?
     }
 
     /// One hit of a response.
@@ -202,6 +205,37 @@ struct TaskSearchTests {
         #"query: "\#(word)""#
     }
 
+    /// Reads one page of a search of the board of a fixture.
+    ///
+    /// - Parameters:
+    ///   - arguments: The text of the arguments of `searchTasks`.
+    ///   - first: The page size.
+    ///   - fixture: The board that the call reads.
+    ///   - search: The task search of the call.
+    /// - Returns: The page.
+    /// - Throws: An error when the response is not the expected JSON, or when the field is `null`.
+    static func page(
+        searchingWith arguments: String,
+        first: Int = fullPageSize,
+        in fixture: QueryFixture,
+        using search: TaskSearch
+    ) async throws -> Page {
+        let document = document(searchingWith: arguments, first: first)
+        let response = try await fixture.respond(to: document, searchingWith: search)
+        return try #require(try page(of: response), "\(response)")
+    }
+
+    /// Gives the arguments of the page after a page.
+    ///
+    /// - Parameters:
+    ///   - arguments: The arguments of the search, with no `after`.
+    ///   - page: The page before, which must have a `nextCursor`.
+    /// - Returns: The arguments with `after`.
+    /// - Throws: An error when the page is the last page.
+    static func arguments(_ arguments: String, after page: Page) throws -> String {
+        #"\#(arguments), after: "\#(try #require(page.nextCursor))""#
+    }
+
     // MARK: - Ranking
 
     @Test("A search for a word in the title ranks that task first, with and with no embedder", arguments: [false, true])
@@ -221,6 +255,47 @@ struct TaskSearchTests {
     func commentWordFindsTask() async throws {
         let hits = try await Self.hits(searchingWith: Self.query(Self.commentWord))
         #expect(hits.map(\.task.id) == [Self.id(ofTask: ReadinessFixture.first)])
+    }
+
+    /// The `updated` time of each task of ``queryWithNoRankingWordGivesNewestFirst()``, in seconds: the second task is
+    /// the newest, then the third task, then the first task.
+    static let updateSeconds = [
+        (task: ReadinessFixture.first, seconds: 1),
+        (task: ReadinessFixture.second, seconds: 3),
+        (task: ReadinessFixture.third, seconds: 2),
+    ]
+
+    /// Makes the board of ``QueryFixture`` with the `updated` times of ``updateSeconds``.
+    ///
+    /// - Returns: The fixture.
+    /// - Throws: An error when the board has no task of the list.
+    static func fixtureWithUpdateTimes() throws -> QueryFixture {
+        var fixture = try QueryFixture()
+        for update in updateSeconds {
+            let ref = LocalRef.task(try DependencyMarkersTests.ulid(of: update.task))
+            var task = try LiveGraphApplyTests.task(ref, in: fixture.graph)
+            task.fields.updated = ReadinessFixture.time(atSecond: update.seconds)
+            fixture.graph.update(with: .task(task))
+        }
+        return fixture
+    }
+
+    @Test("A query with no plain word and no phrase gives the newest updated task first")
+    func queryWithNoRankingWordGivesNewestFirst() async throws {
+        let fixture = try Self.fixtureWithUpdateTimes()
+        let hits = try await Self.hits(
+            searchingWith: Self.query("type:task"), in: fixture, using: await fixture.makeSearch())
+        let expected = [ReadinessFixture.second, ReadinessFixture.third, ReadinessFixture.first]
+        #expect(hits.map(\.task.id) == expected.map(Self.id(ofTask:)))
+    }
+
+    @Test("The task that a word finds comes first, and the other tasks follow, the newest updated first")
+    func foundTaskComesBeforeNewerTasks() async throws {
+        let fixture = try Self.fixtureWithUpdateTimes()
+        let hits = try await Self.hits(
+            searchingWith: Self.query("\(Self.doneWord) || type:task"), in: fixture, using: await fixture.makeSearch())
+        let expected = [ReadinessFixture.third, ReadinessFixture.second, ReadinessFixture.first]
+        #expect(hits.map(\.task.id) == expected.map(Self.id(ofTask:)))
     }
 
     // MARK: - Selection
@@ -452,6 +527,66 @@ struct TaskSearchTests {
         let page = try #require(try Self.page(of: response))
         #expect(page.items.isEmpty)
         #expect(page.unknownKeys == ["project"])
+    }
+
+    @Test("unknownKeys of an empty first page has the keys of the query and of the filter, sorted")
+    func unknownKeysAreSorted() async throws {
+        let fixture = try QueryFixture()
+        let page = try await Self.page(
+            searchingWith: #"\#(Self.query("zeta:x omega:x")), filter: "alpha:x""#,
+            in: fixture,
+            using: await fixture.makeSearch()
+        )
+        #expect(page.items.isEmpty)
+        #expect(page.unknownKeys == ["alpha", "omega", "zeta"])
+    }
+
+    /// A query that gives the tasks with ``sharedWord`` and names a key that no task has.
+    static let sharedWordOrUnknownKey = query("\(sharedWord) || project:x")
+
+    @Test("A first page with tasks has no unknownKeys, also when the query names an unknown key")
+    func pageWithTasksHasNoUnknownKeys() async throws {
+        let fixture = try QueryFixture()
+        let page = try await Self.page(
+            searchingWith: Self.sharedWordOrUnknownKey, in: fixture, using: await fixture.makeSearch())
+        #expect(!page.items.isEmpty)
+        #expect(page.unknownKeys == [])
+    }
+
+    @Test("An empty page after the first page has no unknownKeys")
+    func emptyLaterPageHasNoUnknownKeys() async throws {
+        var fixture = try QueryFixture()
+        let search = await fixture.makeSearch()
+        let first = try await Self.page(
+            searchingWith: Self.sharedWordOrUnknownKey, first: Self.limitedHitCount, in: fixture, using: search)
+        let given = first.items.map(\.task.id)
+        // Each task that the first page did not give goes to the Trash, so the next page is empty.
+        for task in [ReadinessFixture.first, ReadinessFixture.second] where !given.contains(Self.id(ofTask: task)) {
+            try fixture.delete(nodeAt: .task(try DependencyMarkersTests.ulid(of: task)))
+        }
+        let next = try await Self.page(
+            searchingWith: try Self.arguments(Self.sharedWordOrUnknownKey, after: first), in: fixture, using: search)
+        #expect(next.items.isEmpty)
+        #expect(next.unknownKeys == [])
+    }
+
+    @Test("total is the count of all matches on the first page, and null on a later page")
+    func onlyFirstPageHasTotal() async throws {
+        let fixture = try QueryFixture()
+        let search = await fixture.makeSearch()
+        let query = Self.query(Self.sharedWord)
+        let all = try await Self.hits(searchingWith: query, in: fixture, using: search)
+        let first = try await Self.page(searchingWith: query, first: Self.limitedHitCount, in: fixture, using: search)
+        let next = try await Self.page(
+            searchingWith: try Self.arguments(query, after: first),
+            first: Self.limitedHitCount,
+            in: fixture,
+            using: search
+        )
+        #expect(all.count > Self.limitedHitCount)
+        #expect(first.total == all.count)
+        #expect(next.total == nil)
+        #expect(!next.items.isEmpty)
     }
 
     @Test("The nextCursor of a page is not a cursor of the same query with another filter")

@@ -120,10 +120,18 @@ extension SchemaDescription {
 
     /// The `Board.searchTasks` field.
     static let boardSearchTasks = """
-        One page of the live tasks that match the query, the best match first. A plain word ranks the tasks. It is \
-        not a test, as it is in the filter of tasks, so the two can give different tasks. The Trash is a list, not a \
-        search: a query or a filter that names trashed gives INVALID_QUERY. A cursor opens only the search of the \
-        board, the query, and the filter that made it.
+        One page of the live tasks that match the query. \(searchOrder) A plain word ranks the tasks. It is not a \
+        test, as it is in the filter of tasks, so the two can give different tasks. A key:value term of the query is \
+        a filter key too, so unknownKeys can name it. Only the first page gives total: it is null on a later page. \
+        The Trash is a list, not a search: a query or a filter that names trashed gives INVALID_QUERY. A cursor \
+        opens only the search of the board, the query, and the filter that made it.
+        """
+
+    /// The order of a search of tasks: the ranked tasks, then the others in the order of a list of the registry.
+    private static let searchOrder = """
+        The tasks that a plain word or a phrase of the query finds come first, the best match first. The other tasks \
+        follow, the newest updated first. So a query with no plain word and no phrase, for example #bug, gives the \
+        newest updated task first.
         """
 
     /// The `query` argument of `Board.searchTasks`.
@@ -354,7 +362,7 @@ extension SchemaDescription {
     // MARK: - Search
 
     /// The `TaskSearchPage` type.
-    static let taskSearchPage = "One page of a search of the tasks, the best match first."
+    static let taskSearchPage = "One page of a search of the tasks. \(searchOrder)"
 
     /// The `TaskHit` type.
     static let taskHit = "One task that a search found."
