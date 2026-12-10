@@ -1,3 +1,5 @@
+import FolderWatch
+import FolderWatchTestSupport
 import Foundation
 import Synchronization
 import Testing
@@ -50,7 +52,10 @@ struct ReplacedRepoTests {
 
     @Test("After a new repo replaces the repo of a path ref, the view gives the key and the tasks of the new repo")
     func viewReadsNewRepo() async throws {
-        let repo = try await PathRepo.make()
+        // The host has its own fake event service, so no watch of a different test changes the stream that gives the
+        // event of the replace. The first call starts the watch of the folder of the path ref before it returns
+        // (KanbanHost.board(ofFolderAt:)), so the event of the replace has a watch to reach.
+        let repo = try await PathRepo.make(givingEventsWith: GivenFolderEvents())
         _ = try await PathBoardKeyTests.addTask(inFolderAt: repo.folder, on: repo.session)
         let newKey = try await repo.replace()
         let response = try await KanbanGraphTests.execute(Self.boardQuery(ofBoardAt: repo.folder), on: repo.session)
@@ -209,17 +214,24 @@ struct PathRepo {
     /// The session view of the current repo.
     let session: KanbanGraph
 
+    /// The fake event service of the folder watcher of the host, or `nil` when the host uses the watcher that each
+    /// host of the tests shares (``FolderWatcher/testHosts``).
+    let events: GivenFolderEvents?
+
     /// Makes the repos, the host, and the session view.
     ///
+    /// - Parameter events: The fake event service of a folder watcher of the host only, or `nil` for the watcher that
+    ///   each host of the tests shares (``FolderWatcher/testHosts``). The default is `nil`.
     /// - Returns: The repo of the path ref.
     /// - Throws: An error when a folder, the host, or the view cannot be made.
-    static func make() async throws -> PathRepo {
+    static func make(givingEventsWith events: GivenFolderEvents? = nil) async throws -> PathRepo {
         let place = try ScanPlace.make()
         let outside = try TemporaryDirectory()
         let folder = try ScanPlace.makeRepoFolder(named: ScanCacheTests.newName, in: outside.url)
         let reader = ScanKeyReader()
         let recorder = ScanRecorder()
-        let host = ScanCacheTests.makeHost(reading: reader, recordedBy: recorder)
+        let watcher = events.map { events in FolderWatcher(events: events) } ?? .testHosts
+        let host = ScanCacheTests.makeHost(reading: reader, recordedBy: recorder, watchingWith: watcher)
         let session = try await host.session(workingDirectory: place.app, actor: KanbanHostTests.firstActor)
         return PathRepo(
             place: place,
@@ -229,7 +241,8 @@ struct PathRepo {
             reader: reader,
             recorder: recorder,
             host: host,
-            session: session
+            session: session,
+            events: events
         )
     }
 
@@ -239,13 +252,16 @@ struct PathRepo {
     }
 
     /// Moves the repo of the path ref into ``staging``, makes a new repo with a different key at the same path, and
-    /// waits until the host gives the new key for the folder. The wait has the time limit of ``FolderEventWait``.
+    /// waits until the host gives the new key for the folder. The wait has the time limit of ``FolderEventWait``. When
+    /// the host has its own fake event service (``events``), that service gives the event of the folder first.
     ///
     /// - Returns: The key of the new repo.
     /// - Throws: An error when a folder cannot change, or ``FolderEventTimeout`` when the host does not see the change
     ///   before the time limit.
     func replace() async throws -> String {
         let newKey = try moveAndMakeNewRepo()
+        // The wait gives the event to the shared fake (FolderEventWait.change); a host with its own fake gets it here.
+        events?.give(changeAt: folder)
         let change = "a scan change after which the host gives the key of the new repo"
         try await recorder.waitForChange(waitingFor: change, at: folder) { [host, folder] in
             try await host.board(ofFolderAt: folder).copy?.key.description == newKey
