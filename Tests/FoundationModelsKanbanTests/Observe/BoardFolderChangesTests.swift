@@ -568,8 +568,8 @@ struct BoardFolderChangesTests {
             for await _ in feed.changes {}
         }
         reading.cancel()
-        await reading.value
-        await feed.consumer.value
+        try await HostTasksTests.requireEnd(of: reading)
+        try await HostTasksTests.requireEnd(of: feed.consumer)
         #expect(await feed.watcher.isRunning == false)
         await host.close()
     }
@@ -579,9 +579,9 @@ struct BoardFolderChangesTests {
         let host = HostFixture.makeHost(watchingWith: FolderWatcher(events: QuietFolderEvents()))
         let changes = try await host.boardChanges(inFolder: directory.url)
         await host.close()
-        var received: [BoardFolderChange] = []
-        for await change in changes {
-            received.append(change)
+        let end = "the end of the stream after the close of the host"
+        let received = try await FolderEventWait.withinTimeLimit(waitingFor: end, at: directory.url.path) {
+            await changes.reduce(into: [BoardFolderChange]()) { received, change in received.append(change) }
         }
         #expect(received.isEmpty)
     }

@@ -33,12 +33,12 @@ struct PlaceRaceTests {
         let second = Task { try await host.session(workingDirectory: app, actor: KanbanHostTests.secondActor) }
         await probe.queuedStep.waitForArrival()
         start.block.release()
-        let view = try await second.value
+        let view = try await HostTasksTests.requireValue(of: second)
         let newKey = try CrossRepoFixture.keyText(of: ScanCacheTests.newOrigin)
         #expect(try await CrossRepoReadTests.board("path", of: newKey, on: view) == built.path)
-        _ = try await first.value
+        _ = try await HostTasksTests.requireValue(of: first)
         await host.release(board.hold)
-        await host.close()
+        try await HostTasksTests.requireClose(of: host)
     }
 
     @Test(
@@ -50,12 +50,12 @@ struct PlaceRaceTests {
         let host = PlaceUseTests.makeHost(watchingWith: watcher)
         let start = try await Self.holdScanStart(of: place, on: host, holdingWith: events)
         defer { start.stream.block.release() }
-        await host.release(start.user)
+        try await Self.requireRelease(of: start.user, on: host)
         start.stream.block.release()
-        _ = try await start.scan.value
+        _ = try await HostTasksTests.requireValue(of: start.scan)
         #expect(!PlaceUseTests.isWatched(place.directory.url, by: watcher))
         await host.release(start.board)
-        await host.close()
+        try await HostTasksTests.requireClose(of: host)
     }
 
     @Test(
@@ -70,7 +70,7 @@ struct PlaceRaceTests {
         let host = PlaceUseTests.makeHost(watchingWith: watcher, observingScansWith: probe)
         let start = try await Self.holdScanStart(of: place, on: host, holdingWith: events)
         defer { start.stream.block.release() }
-        await host.release(start.user)
+        try await Self.requireRelease(of: start.user, on: host)
         probe.holdLateEnds()
         start.stream.block.release()
         await probe.lateEnd.waitForArrival()
@@ -78,12 +78,12 @@ struct PlaceRaceTests {
         let using = Task { try await host.engine(ofSessionBoardAt: app) }
         await probe.queuedStep.waitForArrival()
         probe.lateEnd.release()
-        let used = try await using.value
-        _ = try await start.scan.value
+        let used = try await HostTasksTests.requireValue(of: using)
+        _ = try await HostTasksTests.requireValue(of: start.scan)
         #expect(PlaceUseTests.isWatched(place.directory.url, by: watcher))
         await host.release(used.hold)
         await host.release(start.board)
-        await host.close()
+        try await HostTasksTests.requireClose(of: host)
     }
 
     @Test("A scan place whose watch cannot start at the next use is checked again at each later use")
@@ -314,6 +314,18 @@ struct PlaceRaceTests {
         let scan = Task { try await host.currentScanIndex(around: app) }
         await stream.arrival.waitForArrival()
         return HeldScanStart(board: board.hold, user: user.hold, stream: stream, scan: scan)
+    }
+
+    /// Releases a hold of a host while the start of a watch is held, and requires that the release ends before the time
+    /// limit of ``HostTasksTests/ends(_:)``. Thus a release that waits for the held start fails the test, and does not
+    /// hang it.
+    ///
+    /// - Parameters:
+    ///   - hold: The hold.
+    ///   - host: The host of the hold.
+    /// - Throws: An error when the release did not end before the limit.
+    static func requireRelease(of hold: EngineHold, on host: KanbanHost) async throws {
+        try await HostTasksTests.requireEnd(of: Task { await host.release(hold) })
     }
 }
 

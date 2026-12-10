@@ -227,18 +227,12 @@ struct KanbanHostTests {
             directory: directory.url,
             consumer: consumer.makeTask()
         )
-        let isAdoptionDone = Mutex(false)
-        let adoption = Task {
-            let isAdopted = await engine.adopt(moved)
-            isAdoptionDone.withLock { isDone in isDone = true }
-            return isAdopted
-        }
-        // When `adopt` waits for the task of the moved watch, this wait never ends, because the test releases the
-        // task only after `adopt` returns.
-        try await EventLogTests.waitUntil { isAdoptionDone.withLock { isDone in isDone } }
+        let adoption = Task { await engine.adopt(moved) }
+        // When `adopt` waits for the task of the moved watch, it cannot end before the time limit of this wait, because
+        // the test releases the task only after `adopt` returns. Then the test fails.
+        let isAdopted = try await HostTasksTests.requireValue(of: adoption)
         consumer.release()
-        let isAdopted = await adoption.value
-        await moved.consumer.value
+        try await HostTasksTests.requireEnd(of: moved.consumer)
         #expect(!isAdopted)
         #expect(await !moved.watcher.isRunning)
         await host.close()
@@ -346,14 +340,14 @@ struct KanbanHostTests {
         let host = HostFixture.makeHost(observingLoadsWith: recorder, watchingWith: FolderWatcher(events: service))
         let root = directory.url
         let session = Task { try await host.session(workingDirectory: root, actor: Self.firstActor) }
-        await hold.waitForArrival()
-        // When the load waits for the start of the watcher, this wait never ends, because the test lets the start go
-        // only after the load started.
+        try await hold.requireArrival(of: "the held start of the file watcher", at: root.path)
+        // When the load waits for the start of the watcher, no load starts before the time limit of this wait, because
+        // the test lets the start go only after this wait. Then the wait records an issue, and the test fails.
         await recorder.waitForLoadStart()
         hold.release()
-        let view = try await session.value
+        let view = try await HostTasksTests.requireValue(of: session)
         #expect(try await KanbanGraphTests.execute(Self.countQuery, on: view) == Self.countResponse(of: 1))
-        await host.close()
+        try await HostTasksTests.requireClose(of: host)
     }
 
     // MARK: - Worktrees
@@ -421,11 +415,8 @@ struct KanbanHostTests {
         await host.close()
         // FolderWatch ends an old stream on its teardown queue, after the close returns (FolderWatch 1a44470), so the
         // test waits at the gate for the end of the last running stream, with the time limit of a wait of a test.
-        try await FolderEventWait.withinTimeLimit(
-            waitingFor: "the end of the last FSEvents stream after the close", at: boards[0].url.path
-        ) {
-            await allEnded.waitForArrival()
-        }
+        let end = "the end of the last FSEvents stream after the close"
+        try await allEnded.requireArrival(of: end, at: boards[0].url.path)
         #expect(events.runningCount == 0)
     }
 
@@ -470,15 +461,16 @@ struct KanbanHostTests {
         let host = HostFixture.makeHost(observingScansWith: recorder, watchingWith: FolderWatcher(events: events))
         await host.configure(locator: BoardLocator(searchRoots: [sharedRoot.url]), embedder: nil)
         let firstCall = Task { try await host.currentScanIndex(around: first.app) }
-        await gate.waitForArrival()
+        try await gate.requireArrival(of: "the held start of the watchers of the scan places", at: first.app.path)
         let secondCall = Task { try await host.currentScanIndex(around: second.app) }
         #expect(events.startCount == 1)
         gate.release()
-        _ = try await (firstCall.value, secondCall.value)
+        _ = try await HostTasksTests.requireValue(of: firstCall)
+        _ = try await HostTasksTests.requireValue(of: secondCall)
         _ = try await host.currentScanIndex(around: second.app)
         #expect(recorder.scanCount == 2)
         #expect(events.startCount == 2)
-        await host.close()
+        try await HostTasksTests.requireClose(of: host)
     }
 
     @Test("Two hosts that share one folder watcher hold one FSEvents stream")
@@ -801,7 +793,7 @@ final class LoadRecorder: BoardLoadObserver {
 
     /// Records an arrival at the start of each file load. The recorder never releases it: the gate gives only the
     /// arrival signal, and a load does not wait at it.
-    private let loadStart = TestGate()
+    private let loadStart = TestGate(named: "the start of a file load")
 
     /// Makes a recorder.
     ///
@@ -810,8 +802,8 @@ final class LoadRecorder: BoardLoadObserver {
         self.loadDelay = loadDelay
     }
 
-    /// Waits until a file load starts. When a load started before, the wait returns at once. The wait has no time
-    /// limit.
+    /// Waits until a file load starts. When a load started before, the wait returns at once. When no load starts before
+    /// the time limit of the gate (``TestGate/limit``), the wait records an issue that names the gate, and returns.
     func waitForLoadStart() async {
         await loadStart.waitForArrival()
     }

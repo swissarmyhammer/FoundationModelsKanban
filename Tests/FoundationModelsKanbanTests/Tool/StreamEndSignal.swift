@@ -7,9 +7,9 @@ import Foundation
 /// that its last running stream ends.
 ///
 /// FolderWatch ends an old stream on its teardown queue, after the close of the host returns (FolderWatch 1a44470).
-/// A test that must see each stream end waits at the gate for that arrival: the wait ends on the event, with no sleep
-/// and no limit. The service keeps only the entry of the gate, so a test that forgets the release gets the issue of
-/// the gate.
+/// A test that must see each stream end waits at the gate for that arrival: the wait ends on the event, or fails at
+/// its time limit (``FolderWatchTestSupport/TestGate/requireArrival(of:at:within:)``). The service keeps only the entry
+/// of the gate, so a test that forgets the release gets the issue of the gate.
 final class StreamEndSignal: FolderEventService {
     /// The service that makes the streams and counts them.
     let events: QuietFolderEvents

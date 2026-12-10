@@ -120,6 +120,29 @@ enum FolderEventWait {
     }
 }
 
+extension FolderWatchTestSupport.TestGate {
+    /// Waits until a call arrived at a gate of FolderWatch, at most a time limit. The wait of that gate has no time
+    /// limit of its own, and only a cancel ends it. Thus each test waits for an arrival with this call, so a call that
+    /// never arrives fails the test and does not hang it. At the limit, the gate also records its issue of the missing
+    /// arrival.
+    ///
+    /// - Parameters:
+    ///   - call: The held call that the test waits for. The failure message names it.
+    ///   - path: The file, the folder, or the object of the held call. The failure message names it.
+    ///   - limit: The time limit. The default is ``FolderEventWait/timeLimit``. Only the tests of the wait give a
+    ///     shorter limit.
+    /// - Throws: ``FolderEventTimeout`` when no call arrives before the time limit.
+    func requireArrival(
+        of call: String,
+        at path: String,
+        within limit: Duration = FolderEventWait.timeLimit
+    ) async throws {
+        try await FolderEventWait.withinTimeLimit(waitingFor: call, at: path, within: limit) {
+            await self.waitForArrival()
+        }
+    }
+}
+
 /// The error of a wait whose task group gave no result. The group of a wait has two child tasks, so this is a defect of
 /// the wait, not a lost file event.
 struct FolderEventWaitDefect: Error, CustomStringConvertible {

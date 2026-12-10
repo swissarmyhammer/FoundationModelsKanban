@@ -472,9 +472,7 @@ struct ReadmeExamplesTests {
             return Task.isCancelled
         }
         follower.cancel()
-        let ended = try await FolderEventWait.value(waitingFor: "the end of the loop", at: directory.url.path) {
-            await follower.value
-        }
+        let ended = try await HostTasksTests.requireValue(of: follower)
         #expect(ended)
         try Self.expectReadmeContains(Self.followerCancel)
     }

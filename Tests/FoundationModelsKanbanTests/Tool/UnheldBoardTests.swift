@@ -380,9 +380,10 @@ struct UnheldBoardTests {
         gate.start.release()
         let refused = FolderWatchError.streamNotStarted(path: EventLog(repositoryAt: root).directory.path)
         for hold in [first, second] {
+            try await HostTasksTests.requireEnd(of: hold)
             #expect(Self.watchError(of: await hold.result) == refused)
         }
-        await host.close()
+        try await HostTasksTests.requireClose(of: host)
     }
 
     @Test("A call that holds the board again while the close of its view lets go of it keeps a running watcher")
@@ -432,9 +433,9 @@ struct UnheldBoardTests {
         await probe.closeStart.waitForArrival()
         start.block.release()
         await #expect(throws: KanbanHostClosedError.self) {
-            try await start.task.value
+            try await HostTasksTests.requireValue(of: start.task)
         }
-        await closing.value
+        try await HostTasksTests.requireEnd(of: closing)
         #expect(await engine.activeWatch == nil)
     }
 
@@ -442,11 +443,12 @@ struct UnheldBoardTests {
     func retireDuringStartLeavesNoWatcher() async throws {
         let (host, engine, start) = try await Self.holdDuringHeldStart()
         defer { start.block.release() }
-        await host.retire(engine)
+        // The retire runs while the start is held, so a retire that waits for the start fails the test here.
+        try await HostTasksTests.requireEnd(of: Task { await host.retire(engine) })
         start.block.release()
-        _ = try? await start.task.value
+        try await HostTasksTests.requireEnd(of: start.task)
         #expect(await engine.activeWatch == nil)
-        await host.close()
+        try await HostTasksTests.requireClose(of: host)
     }
 
     /// Loads a board, releases its hold so that its watcher stops, waits until the stream of the folder watcher ended,

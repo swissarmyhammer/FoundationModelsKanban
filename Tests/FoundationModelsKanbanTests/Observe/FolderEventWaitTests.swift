@@ -1,3 +1,4 @@
+import FolderWatchTestSupport
 import Foundation
 import Synchronization
 import Testing
@@ -58,6 +59,20 @@ struct FolderEventWaitTests {
             await values.first { _ in true }
         }
         #expect([first, second] == [Self.firstValue, Self.secondValue])
+    }
+
+    @Test("A wait for a call that never arrives at a gate of FolderWatch fails at the time limit")
+    func missingArrivalAtFolderWatchGateFails() async {
+        let gate = FolderWatchTestSupport.TestGate()
+        // The cancel of the wait at the limit makes the gate of FolderWatch record an issue of its own.
+        await withKnownIssue {
+            let error = await #expect(throws: FolderEventTimeout.self) {
+                try await gate.requireArrival(of: Self.change, at: Self.path, within: Self.shortLimit)
+            }
+            #expect(error?.change == Self.change)
+        } matching: { issue in
+            issue.comments.contains { comment in comment.rawValue.contains("the call never arrived") }
+        }
     }
 
     @Test("A wait group that gives no result is a defect of the group, not a timeout, and the error names the wait")

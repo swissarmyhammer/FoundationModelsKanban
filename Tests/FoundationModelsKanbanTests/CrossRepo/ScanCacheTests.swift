@@ -387,7 +387,10 @@ struct HeldScanFixture {
         let first = IndexCall { try await host.currentScanIndex(around: app) }
         await hold.waitForArrival()
         let second = IndexCall { try await host.currentScanIndex(around: app) }
-        try await EventLogTests.waitUntil { recorder.scanWaitCount + recorder.scanCount > 1 }
+        let wait = "the wait or the scan of the second call"
+        try await FolderEventWait.withinTimeLimit(waitingFor: wait, at: app.path) {
+            try await EventLogTests.waitUntil { recorder.scanWaitCount + recorder.scanCount > 1 }
+        }
         return (first, second)
     }
 }
