@@ -19,8 +19,8 @@ comments:
     All 42 kanban mutations: personOnly false, parentOnly false (as main before 2026-12-09). Two FOR THE USER rows: emptyTrash (cannot be undone; wish: person only) and collectBoards (removes source `.kanban` folders in other repos; cannot be undone; wish: person only and parent only). Only the user closes a part of D100 (a). Test: ModelChangesTests on lane/table e4cb9ad1 (filtered run passed; merges with the next full run).
     modelChanges(of:) output (42 lines): addActor, addChecklistItem, addColumn, addComment, addTag, addTask, assignTask, collectBoards, completeTask, copyTask, emptyTrash, initBoard, moveColumn, moveTask, moveTasks, redoChange, rejectTask, removeChecklistItem, repairLinks, restoreActor, restoreColumn, restoreComment, restoreTag, restoreTask, restoreTasks, tagTask, trashActor, trashColumn, trashComment, trashTag, trashTask, trashTasks, unassignTask, undoChange, untagTask, updateActor, updateBoard, updateChecklistItem, updateColumn, updateComment, updateTag, updateTask — each "A model may change Mutation.<name> in the group kanban (...); a child run can too."
   timestamp: 2026-12-10T17:02:50.745932+00:00
-position_column: todo
-position_ordinal: 9f80
+position_column: done
+position_ordinal: ffff8680
 title: Extras safety-required break and the field-view check for the kanban group
 ---
 From Extras (2026-12-09):

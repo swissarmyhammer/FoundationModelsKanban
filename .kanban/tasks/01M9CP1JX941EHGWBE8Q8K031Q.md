@@ -153,8 +153,8 @@ comments:
     - Done here: strict pins (Extras 2ba803a0 etc.), FolderWatch 72392472, name hints, KeyedChangeLog decision (one log, Int.max, RESYNC_REQUIRED), SKILL include removed, review items 17/17. Full run 2109 tests in 186 suites passed (2 known issues = TestGate limit tests).
     - Left on other cards: the change-log bound (^w7qcgdy), FolderWatch 3yr7m0t replay pin (^qwdjnpg), working-directory (^x507zzs), schema-only group (^wnn4v6n).
   timestamp: 2026-12-10T14:43:49.233534+00:00
-position_column: review
-position_ordinal: '8180'
+position_column: done
+position_ordinal: ffff8780
 title: Pin Multitool 838ee7b9 and guard the release of a session view
 ---
 Multitool main 838ee7b9 (2026-12-08): the leaked GraphQL library types now hold only a WEAK reference to one owner of the composed resolvers, so a released or closed endpoint frees each group and its graph (the fix for ACPAgent's blocker aClosedSessionReleasesItsKanbanGraph; cause found by Kanban). Pin Multitool 838ee7b9 or later (check its Extras/registry needs) and commit Kanban's release tests (kept at /private/tmp/claude-501/-Users-wballard-github-swissarmyhammer-FoundationModelsKanban/09267410-32b0-43e5-aa62-e69d15a14871/scratchpad/SessionReleaseTests.swift): a view of an open host, its catalog group, and a ComposedGraphQLSchema of the group are each released. Leave OUT the plain buildSchema test (the library's own cycle; the report /tmp/sah-shared/graphql-schema-leak-report.md covers it). Can go with ^rvhax8p (the next pin lane).

@@ -48,6 +48,10 @@ comments:
   id: 01m9gd20pewctah6980mx1zcav
   text: 'Coordinator ruling (2026-12-10): the bound does NOT merge now. It is kept on branch lane/bound (6d4b0d1b, pushed). lane/extras379 was rebuilt without it. The `sequence` work was stopped before any code was written. Internal ordinal of 6d4b0d1b: LoggedChange.ordinal (Int), made in ChangeFeed.append from ChangeLogBound.nextOrdinal (1 for the first change of a log, +1 per appended change; the writes run one at a time through BoardEngine.writeLog); it counts the changes appended to the current log, including dropped ones; ChangeLogBound.reset() sets it back to 0 at ChangeFeed.restart() (a new log, new epoch); a new engine (new run) starts at 0 too.'
   timestamp: 2026-12-10T16:37:20.206742+00:00
+- actor: claude-code
+  id: 01m9ggs4trv0hh8vngd84f4hr0
+  text: 'KanbanViewKit ^4st1cwk is on kit main f890e10, 989b1df (board 0781cc5): on RESYNC_REQUIRED the board reads itself again with no banner and follows from the new cursor; a second one during the read gives one more read; a third shows the banner with Reload (no loop). End-to-end test on the real KanbanGraph. So the app-pin rule of this card can be met. The card still waits for Extras'' comparable-position design (the coordinator''s ruling).'
+  timestamp: 2026-12-10T17:42:23.832004+00:00
 position_column: todo
 position_ordinal: '9e80'
 title: Bound the change log by the oldest live subscriber's cursor (after an Extras trim API)
