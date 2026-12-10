@@ -1,3 +1,5 @@
+import FolderWatch
+import FolderWatchTestSupport
 import Foundation
 import Synchronization
 import Testing
@@ -294,13 +296,19 @@ struct UnreadableRelatedBoardTests {
     /// Makes a host that reads the worktree tops and the board keys from git, and that reports its loads to a
     /// recorder.
     ///
-    /// - Parameter recorder: The recorder of the loads.
+    /// - Parameters:
+    ///   - recorder: The recorder of the loads.
+    ///   - folderWatcher: The folder watcher of the host. The default is the watcher of the test hosts.
     /// - Returns: The host.
-    static func makeHost(recordedBy recorder: UnreadableBoardRecorder) -> KanbanHost {
+    static func makeHost(
+        recordedBy recorder: UnreadableBoardRecorder,
+        watchingWith folderWatcher: FolderWatcher = .testHosts
+    ) -> KanbanHost {
         HostFixture.makeHost(
             readingKeyWith: BoardKey.read(fromRepoAt:),
             findingTopWith: BoardKey.worktreeTop(of:),
-            observingLoadsWith: recorder
+            observingLoadsWith: recorder,
+            watchingWith: folderWatcher
         )
     }
 
@@ -340,11 +348,16 @@ struct UnreadableRelatedBoardTests {
         let dependency = try await Self.makeDependency()
         let broken = try breakage.apply(toTask: dependency.target, inRepoAt: dependency.repos.lib)
         let recorder = UnreadableBoardRecorder()
-        let host = Self.makeHost(recordedBy: recorder)
+        // The host has its own fake event service, so the test gives the event of the repair itself, and no event of
+        // fseventsd or of another test reaches the board. The host marks the board that could not load, and starts its
+        // watch, before the failed call returns (KanbanHost.relatedEngine), so the event has a watch to reach.
+        let events = GivenFolderEvents()
+        let host = Self.makeHost(recordedBy: recorder, watchingWith: FolderWatcher(events: events))
         let app = try await host.session(workingDirectory: dependency.repos.app, actor: KanbanHostTests.firstActor)
         let first = try await KanbanGraphTests.execute(KanbanGraphTests.nameQuery, on: app)
         try Self.expectUnreadableWarning(in: first, for: dependency.repos)
         try breakage.repair(broken)
+        events.give(changeAt: broken)
         let isRead = try await recorder.waitForChange(waitingFor: "a change of the repaired board", at: broken) {
             try Self.hasNoWarning(try await KanbanGraphTests.execute(KanbanGraphTests.nameQuery, on: app))
         }
