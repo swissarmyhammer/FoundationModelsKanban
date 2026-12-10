@@ -17,15 +17,12 @@ name: CI
 #   that package, after the unit job.
 # - MLX is in this dependency graph: `searchTasks` uses
 #   FoundationModelsMetadataRegistry, which depends on FoundationModelsExtras
-#   and mlx-swift. The integration package runs the real model
-#   `mlx-community/Qwen3.8-27B-mxfp4` through `PooledModel` of
-#   FoundationModelsExtras, and MLX needs its shader library for that model.
-#   Thus this workflow gives `integration-metallib-glob`, the same as the
-#   sibling packages: the shared workflow copies the `default.metallib` that
-#   SwiftPM puts in the Cmlx bundle beside each `.xctest` bundle before the
-#   run.
-#   `CIWorkflowTests` pins the delegation, the two inputs, the triggers and
-#   the one job from this side.
+#   and mlx-swift. The integration package runs no model, so it needs no MLX
+#   shader library. Thus this workflow does not give
+#   `integration-metallib-glob`.
+#
+# `CIWorkflowTests` pins the delegation, the one input, the triggers and the
+# one job from this side.
 
 on:
   push:
@@ -42,4 +39,3 @@ jobs:
     uses: swissarmyhammer/workflows/.github/workflows/swift-ci.yaml@main
     with:
       integration-package-path: IntegrationTests
-      integration-metallib-glob: "*Cmlx*/default.metallib"

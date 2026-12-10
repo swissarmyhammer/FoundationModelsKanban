@@ -4,21 +4,19 @@ import Testing
 /// Pins `.github/workflows/ci.yml` to the shared CI shape of the sibling packages.
 ///
 /// The workflow has one job. That job calls the shared `swift-ci.yaml` workflow of `swissarmyhammer/workflows` and
-/// gives it two inputs:
+/// gives it one input:
 ///
 /// - `integration-package-path` names the nested `IntegrationTests/` package. The root manifest does not name that
 ///   package, so the root build does not compile it. With this input, the unit job of the shared workflow builds the
 ///   package on each run, and the integration job runs it.
-/// - `integration-metallib-glob` finds the `default.metallib` that SwiftPM puts in the Cmlx bundle. The integration
-///   suite runs the real model `mlx-community/Qwen3.8-27B-mxfp4` through `PooledModel` of FoundationModelsExtras, and
-///   MLX needs that shader library beside each `.xctest` bundle.
 ///
-/// No other `integration-*` input is permitted. `integration-gate-env` is LEGACY: it selects a suite with an
-/// environment variable, and the shared workflow stops the run when it is given beside the package path.
+/// No other `integration-*` input is permitted. The integration suite runs no model, so it needs no
+/// `integration-metallib-glob`. `integration-gate-env` is LEGACY: it selects a suite with an environment variable,
+/// and the shared workflow stops the run when it is given beside the package path.
 ///
 /// The test reads the YAML as lines, the same as the sibling packages, and adds no package dependency. An edit that
-/// points `uses:` to a different workflow, removes or changes one of the two inputs, adds an input, changes the
-/// triggers, or adds a job makes this suite fail.
+/// points `uses:` to a different workflow, removes or changes the input, adds an input, changes the triggers, or adds
+/// a job makes this suite fail.
 @Suite("CI workflow")
 struct CIWorkflowTests {
     /// The workflow file, relative to the repository root.
@@ -27,17 +25,13 @@ struct CIWorkflowTests {
     /// The input that names the nested integration package, with the colon that ends the key.
     private static let integrationPackagePathKey = "integration-package-path:"
 
-    /// The input that finds the mlx-swift metallib, with the colon that ends the key.
-    private static let integrationMetallibGlobKey = "integration-metallib-glob:"
-
     /// The prefix of each input that controls the integration job of the shared workflow.
     private static let integrationInputPrefix = "integration-"
 
-    /// The lines that the workflow must hold, with no indent: the call to the shared workflow and its two inputs.
+    /// The lines that the workflow must hold, with no indent: the call to the shared workflow and its one input.
     private static let requiredLines = [
         "uses: swissarmyhammer/workflows/.github/workflows/swift-ci.yaml@main",
         "\(integrationPackagePathKey) IntegrationTests",
-        #"\#(integrationMetallibGlobKey) "*Cmlx*/default.metallib""#,
     ]
 
     /// The `on:` block, line by line with its indent: a push to `main`, each pull request, and a run by hand.
@@ -70,23 +64,22 @@ struct CIWorkflowTests {
         #expect(block == Self.triggerBlock, "ci.yml must have the \"on:\" block \(Self.triggerBlock); found \(block)")
     }
 
-    /// The workflow gives the shared workflow no `integration-*` input other than the two of `requiredLines`.
+    /// The workflow gives the shared workflow no `integration-*` input other than the package path.
     @Test("ci.yml gives the shared workflow no other integration-* input")
     func givesNoOtherIntegrationInput() throws {
-        let allowedKeys = [Self.integrationPackagePathKey, Self.integrationMetallibGlobKey]
         // GitHub Actions compares a `with:` key with the `inputs:` of the called workflow without case. Thus the
         // test compares in lowercase, so that `Integration-Gate-Env:` cannot pass.
         let otherInputs = try Self.workflowLines()
             .map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
             .filter { key in
-                key.hasPrefix(Self.integrationInputPrefix) && !allowedKeys.contains { key.hasPrefix($0) }
+                key.hasPrefix(Self.integrationInputPrefix) && !key.hasPrefix(Self.integrationPackagePathKey)
             }
 
         #expect(
             otherInputs.isEmpty,
             """
-            ci.yml must give \(allowedKeys) and no other integration-* input: no environment variable selects a \
-            suite; found: \(otherInputs)
+            ci.yml must give \(Self.integrationPackagePathKey) and no other integration-* input: the integration \
+            suite runs no model, and no environment variable selects a suite; found: \(otherInputs)
             """
         )
     }
