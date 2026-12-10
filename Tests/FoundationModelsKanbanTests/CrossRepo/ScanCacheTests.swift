@@ -587,7 +587,32 @@ final class ScanRecorder: BoardScanObserver {
         at path: URL,
         until isShown: @escaping @Sendable () async throws -> Bool
     ) async throws {
-        let isShownInTime = try await FolderEventWait.change(in: changes, waitingFor: change, at: path, until: isShown)
+        try await waitForChange(waitingFor: change, at: path, givenBy: .shared, until: isShown)
+    }
+
+    /// Gives the event of a changed path with a fake event service, and waits until the host saw a change and the
+    /// effect of the test action shows, as ``waitForChange(waitingFor:at:until:)`` does. A test whose host watches
+    /// with its own service (``OwnFolderEvents``) gives the event with that service. Call it one time for each
+    /// recorder.
+    ///
+    /// - Parameters:
+    ///   - change: The change that the test waits for. The failure message at the time limit names it.
+    ///   - path: The file or folder that the test changed. The service gives its event.
+    ///   - events: The fake event service of the folder watcher of the host.
+    ///   - isShown: Tells if the effect of the test action shows. The wait asks it after each change.
+    /// - Throws: ``FolderEventTimeout`` when the effect does not show before the time limit, an error when the
+    ///   changes end before the effect shows, or an error that `isShown` throws.
+    func waitForChange(
+        waitingFor change: String,
+        at path: URL,
+        givenBy events: GivenFolderEvents,
+        until isShown: @escaping @Sendable () async throws -> Bool
+    ) async throws {
+        events.give(changeAt: path)
+        let changes = changes
+        let isShownInTime = try await FolderEventWait.withinTimeLimit(waitingFor: change, at: path.path) {
+            try await changes.contains { _ in try await isShown() }
+        }
         try #require(isShownInTime, "The changes of the host ended before \(change) at \(path.path)")
     }
 }

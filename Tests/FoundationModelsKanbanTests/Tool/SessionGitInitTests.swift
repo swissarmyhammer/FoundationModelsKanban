@@ -57,23 +57,36 @@ struct SessionBareFolder {
 
     /// Makes the working directory, the host, and the session view, and reads the board ID key of the current board.
     /// Then the method runs `git init` in the working directory, and waits until the current board gives the git key
-    /// (``ScanRecorder/waitForChange(waitingFor:at:until:)``).
+    /// (``ScanRecorder/waitForChange(waitingFor:at:givenBy:until:)``).
+    ///
+    /// The host has its own fake event service (``OwnFolderEvents``). The method gives the event of the `git init`
+    /// only after the stream that watches the parent folder of the working directory started, so the event has a
+    /// stream to reach. The service is the method's own, so no host of a different test starts or stops its streams.
     ///
     /// - Returns: The working directory after the `git init`.
     /// - Throws: An error when a folder, the host, or the view cannot be made, when `git init` fails, or
-    ///   ``FolderEventTimeout`` when the current board does not give the git key before the time limit.
+    ///   ``FolderEventTimeout`` when the stream of the parent folder does not start, or the current board does not give
+    ///   the git key, before the time limit.
     static func make() async throws -> SessionBareFolder {
         let directory = try TemporaryDirectory()
         let folder = try GitSandbox.makeFolder(named: ScanCacheTests.newName, in: directory.url)
         let recorder = ScanRecorder()
-        let host = ScanCacheTests.makeHost(reading: ScanKeyReader(), recordedBy: recorder)
+        let folderEvents = OwnFolderEvents()
+        let reader = ScanKeyReader()
+        let host = HostFixture.makeHost(
+            readingKeyWith: reader.keyReader,
+            findingTopWith: reader.topReader,
+            observingScansWith: recorder,
+            watchingWith: folderEvents.watcher
+        )
         let session = try await host.session(workingDirectory: folder, actor: KanbanHostTests.firstActor)
         let bareKey = try #require(try await currentKey(on: session))
         #expect(ULID(boardKeyText: bareKey) != nil, "The key \(bareKey) of a folder outside git is not a board ID")
         let gitKey = try CrossRepoFixture.keyText(of: ScanCacheTests.newOrigin)
+        try #require(try await folderEvents.waitForStream(watching: folder.deletingLastPathComponent()))
         try await GitSandbox.initializeRepo(at: folder, withIdentity: false)
         let change = "a change after which the current board has the git key"
-        try await recorder.waitForChange(waitingFor: change, at: folder) {
+        try await recorder.waitForChange(waitingFor: change, at: folder, givenBy: folderEvents.service) {
             try await currentKey(on: session) == gitKey
         }
         return SessionBareFolder(
