@@ -242,6 +242,10 @@ public actor KanbanGraph: GraphQLEndpoint {
     /// The scope of the endpoint: ``endpointScope``.
     public nonisolated let scope = endpointScope
 
+    /// The name hints of the correction of a wrong name of the endpoint (`GraphQLEndpoint.nameHints`): none yet. The
+    /// hints of the group come in the next step (card ^syjgmhy).
+    public nonisolated let nameHints: [String: String] = [:]
+
     /// The public schema of the view in the GraphQL schema definition language (SDL).
     public nonisolated var schema: String {
         publicSchema.sdl
@@ -656,6 +660,7 @@ public actor KanbanGraph: GraphQLEndpoint {
                 to: query,
                 variables: variables,
                 operationName: operationName,
+                nameHints: nameHints,
                 formattedWith: .sortedKeys,
                 context: context
             )
@@ -697,6 +702,7 @@ public actor KanbanGraph: GraphQLEndpoint {
                 to: query,
                 variables: variables,
                 operationName: operationName,
+                nameHints: nameHints,
                 formattedWith: .sortedKeys,
                 context: context
             )

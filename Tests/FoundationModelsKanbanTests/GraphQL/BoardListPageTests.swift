@@ -321,6 +321,9 @@ struct BoardFieldEndpoint: GraphQLEndpoint {
     /// value of an argument of the field.
     var schema: String { graph.schema }
 
+    /// The name hints of the engine.
+    var nameHints: [String: String] { graph.nameHints }
+
     /// Runs a query. A query of the list field runs inside `board { }`.
     ///
     /// - Parameters:

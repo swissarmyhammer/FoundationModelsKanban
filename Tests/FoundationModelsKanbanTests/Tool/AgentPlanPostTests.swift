@@ -119,12 +119,15 @@ struct AgentPlanPostTests {
         var context: ToolContext {
             ToolContext(
                 sessionID: ULID(),
-                runPlane: RunPlane(),
+                runPlane: FormerDefaults.runPlane(),
                 sink: sink,
                 tool: AgentPlanPostTests.toolName,
                 op: AgentPlanPostTests.toolName,
                 completionToken: ToolContext.makeCompletionToken(),
-                isCancelled: { false }
+                isCancelled: { false },
+                inlineSettleGrace: FormerDefaults.inlineSettleGrace,
+                correctiveRetryCap: FormerDefaults.correctiveRetryCap,
+                personNoticeSink: DroppingPersonNoticeSink()
             )
         }
 

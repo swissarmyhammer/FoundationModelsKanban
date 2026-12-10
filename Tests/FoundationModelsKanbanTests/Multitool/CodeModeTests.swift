@@ -78,8 +78,10 @@ struct CodeModeTests {
     /// - Returns: The context, with a new session.
     static func toolContext(of tool: String, postingTo sink: RecordingSink) -> ToolContext {
         ToolContext(
-            sessionID: ULID(), runPlane: RunPlane(), sink: sink, tool: tool, op: tool,
-            completionToken: ToolContext.makeCompletionToken(), isCancelled: { false })
+            sessionID: ULID(), runPlane: FormerDefaults.runPlane(), sink: sink, tool: tool, op: tool,
+            completionToken: ToolContext.makeCompletionToken(), isCancelled: { false },
+            inlineSettleGrace: FormerDefaults.inlineSettleGrace, correctiveRetryCap: FormerDefaults.correctiveRetryCap,
+            personNoticeSink: DroppingPersonNoticeSink())
     }
 
     /// Runs one GraphQL document with the model tool `graphql`, as a model calls it in a session.

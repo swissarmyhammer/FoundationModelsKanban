@@ -90,7 +90,11 @@ extension KanbanGraph {
             group.derivedFieldMarks(
                 toolName: KanbanOperationTool.toolName,
                 descriptors: KanbanFieldOperations.descriptors,
-                operations: KanbanFieldOperations.operations(feeds: group.feeds.keys)))
+                operations: KanbanFieldOperations.operations(feeds: group.feeds.keys),
+                // As on main before 2026-12-09 (/tmp/sah-shared/model-change-rule.md): the board refused no mutation
+                // to a model or to a child run, so no field is person only or parent only (D83 (a), D100 (a)).
+                personOnly: [],
+                parentOnly: []))
     }
 
     /// The group of this endpoint, with the marks of the endpoint (``fieldMarks``).

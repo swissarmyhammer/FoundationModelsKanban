@@ -39,6 +39,7 @@ struct GraphQLEngineTests {
         let schema = try PublicSchema()
         let response = try await schema.respond(
             to: "{ board { name body created updated } }",
+            nameHints: [:],
             context: Self.makeContext()
         )
         #expect(
@@ -53,13 +54,14 @@ struct GraphQLEngineTests {
         let context = try Self.makeContext()
         let mutation = try await schema.respond(
             to: #"mutation { updateBoard(input: { name: "Port" }) { name body updated } }"#,
+            nameHints: [:],
             context: context
         )
         #expect(
             KanbanGraphTests.withoutTransaction(mutation)
                 == #"{"data":{"updateBoard":{"name":"Port","body":"","updated":"2026-10-07T08:30:00.001Z"}}}"#
         )
-        let query = try await schema.respond(to: "{ board { name } }", context: context)
+        let query = try await schema.respond(to: "{ board { name } }", nameHints: [:], context: context)
         #expect(KanbanGraphTests.withoutTransaction(query) == #"{"data":{"board":{"name":"Port"}}}"#)
     }
 
@@ -115,6 +117,7 @@ struct GraphQLEngineTests {
         let response = try await PatchSchema().respond(
             to: "mutation($p: PatchInput!) { patch(input: $p) }",
             variables: ["p": patch],
+            nameHints: [:],
             context: Self.makeContext()
         )
         #expect(
@@ -127,6 +130,7 @@ struct GraphQLEngineTests {
     func jsonRoundTripsFromALiteral() async throws {
         let response = try await PatchSchema().respond(
             to: #"mutation { patch(input: { node: "tag/bug", type: Tag, unset: ["color"], set: { name: "bug", rank: 2, list: [1, "two", null, true] }, delete: true }) }"#,
+            nameHints: [:],
             context: Self.makeContext()
         )
         #expect(
@@ -139,6 +143,7 @@ struct GraphQLEngineTests {
     func patchRefusesANodeThatIsNotALocalRef() async throws {
         let response = try await PatchSchema().respond(
             to: #"mutation { patch(input: { node: "task/01K6Z3", type: Task }) }"#,
+            nameHints: [:],
             context: Self.makeContext()
         )
         #expect(
@@ -167,6 +172,7 @@ struct GraphQLEngineTests {
     func publicSchemaRefusesPatch() async throws {
         let response = try await PublicSchema().respond(
             to: #"mutation { patch(input: { node: "tag/bug", type: Tag }) }"#,
+            nameHints: [:],
             context: Self.makeContext()
         )
         #expect(response.contains(#"Mutation has no field \"patch\"."#), "\(response)")

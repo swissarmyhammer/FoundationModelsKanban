@@ -428,6 +428,7 @@ struct CommitTests {
             let response = try await PatchSchema().respond(
                 to: Event.patchQuery,
                 variables: ["p": patch.map],
+                nameHints: [:],
                 context: Self.callContext(of: store)
             )
             #expect(!response.contains("errors"))

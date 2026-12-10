@@ -465,6 +465,7 @@ struct SubscriptionTests {
             to: Self.subscription(""),
             variables: [:],
             operationName: nil,
+            nameHints: [:],
             formattedWith: .sortedKeys,
             context: GraphQLEngineTests.makeContext()
         )

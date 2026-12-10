@@ -116,7 +116,7 @@ struct QueryFixture {
         extendedWith extend: SchemaExtension? = nil
     ) async throws -> String {
         try await PublicSchema(extendedWith: extend)
-            .respond(to: document, context: Self.context(reading: graph, searchingWith: search))
+            .respond(to: document, nameHints: [:], context: Self.context(reading: graph, searchingWith: search))
     }
 
     /// Makes a task search that indexes the live tasks of the board, and waits until the embeddings are done.

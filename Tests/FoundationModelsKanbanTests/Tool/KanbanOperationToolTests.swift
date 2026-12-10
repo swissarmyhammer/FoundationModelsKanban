@@ -48,8 +48,10 @@ struct KanbanOperationToolTests {
         }
         let budget = room.map { room in ModelTextBudget(tokensLeft: { room }, countTokens: { text in count(text) }) }
         let context = ToolContext(
-            sessionID: .init(), runPlane: RunPlane(), sink: sink ?? NoSink(), tool: "kanban", op: "kanban",
-            completionToken: "token", isCancelled: { false }, modelTextBudget: budget)
+            sessionID: .init(), runPlane: FormerDefaults.runPlane(), sink: sink ?? NoSink(), tool: "kanban",
+            op: "kanban", completionToken: "token", isCancelled: { false },
+            inlineSettleGrace: FormerDefaults.inlineSettleGrace, correctiveRetryCap: FormerDefaults.correctiveRetryCap,
+            personNoticeSink: DroppingPersonNoticeSink(), modelTextBudget: budget)
         return try await ToolContext.$current.withValue(context) {
             try await tool.perform(GeneratedContent(json: json))
         }

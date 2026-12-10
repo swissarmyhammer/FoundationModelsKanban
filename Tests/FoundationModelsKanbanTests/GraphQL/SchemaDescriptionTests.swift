@@ -58,6 +58,7 @@ struct SchemaDescriptionTests {
     static func introspectedDescriptions() async throws -> (task: [String: String], input: [String: String]) {
         let response = try await PublicSchema().respond(
             to: introspectionQuery,
+            nameHints: [:],
             context: GraphQLEngineTests.makeContext()
         )
         let task = try KanbanGraphTests.object(named: "task", in: response)

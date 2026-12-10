@@ -70,6 +70,7 @@ struct CrossRepoTransferTests {
     static func respondBeforeLoad(to field: String) async throws -> String {
         try await PublicSchema().respond(
             to: AddUpdateTaskTests.mutation(of: field),
+            nameHints: [:],
             context: GraphQLEngineTests.makeContext(reading: .loadable)
         )
     }
