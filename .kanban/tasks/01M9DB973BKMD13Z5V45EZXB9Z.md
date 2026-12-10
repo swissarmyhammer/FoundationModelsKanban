@@ -40,6 +40,13 @@ comments:
     - evidence: `SWIFT_BACKTRACE=enable=yes,interactive=no,threads=all SAH_REMOTE_HOST=m5u1.local /tmp/sah-build-remote swift test`, exit 0: "Test run with 2178 tests in 194 suites passed after 71.015 seconds with 4 known issues." (the 4 known issues are the expected ones of `withKnownIssue` tests: 3 in TestGateTests, 1 in the new test)
     - next: commit
   timestamp: 2026-12-10T23:37:08.527594+00:00
+- actor: claude-code
+  id: 01m9h52tvedg9hmmmfb9z6bxjk
+  text: |-
+    ### commit — changed
+    - evidence: b5a90ff2 on main (not pushed)
+    - next: review
+  timestamp: 2026-12-10T23:37:12.814734+00:00
 position_column: doing
 position_ordinal: '80'
 title: 'Test loadStartsWhileWatcherStartWaits: a second end for waitForLoadStart'
