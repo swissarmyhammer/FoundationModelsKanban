@@ -26,8 +26,8 @@ comments:
   timestamp: 2026-12-09T21:03:08.301667+00:00
 depends_on:
 - 01M9DQCPS3F9SP544CJ44Q6605
-position_column: review
-position_ordinal: '8280'
+position_column: done
+position_ordinal: ffff8180
 title: Declare the name hints of the kanban group (after Extras ^gqbkfyb lands)
 ---
 Extras card gqbkfyb adds `GraphQLCatalogGroup(..., nameHints: [String: String])`, default `[:]`. The key is "<TypeName>.<wrongName>" and the value is the real name. `Query` and `Mutation` mean the group's own root fields. A hint only adds the real name to the correction of a validation error. It never rewrites a document.

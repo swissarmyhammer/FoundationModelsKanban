@@ -27,6 +27,14 @@ comments:
   id: 01m9g2jf6fdd4j6wv4aqvfvxpq
   text: 'Coordinator (2026-12-10): FolderWatch 3yr7m0t changes the protocol: `FolderEventService.startStream(watching:from:groupingLatency:on:delivering:)` with `from: FolderStreamStart` (`.now` or `.after(FSEventStreamEventId)`), no default. Each Kanban type that implements FolderEventService breaks at that pin (UnheldBoardTests'' fake in lane/unload, StreamEndSignal in lane/strictpins, and each fake of this card). Write the seam for the new form when the pin moves.'
   timestamp: 2026-12-10T13:34:05.007811+00:00
+- actor: claude-code
+  id: 01m9g36xqzda6zbmvq8ydqj757
+  text: 'FolderWatch (folderwatch-5a): the open question is closed. On a remove-rebuild, each kept folder gets exactly one `.live` compare batch from the new stream (a new test on its branch stream-replay; it passed also on the code before the fix, so this is today''s behavior). So Kanban''s product is covered today. The fix (the rebuilt stream replays from the old stream''s last event; the fake replays as FSEvents) is in its full run; the main id follows.'
+  timestamp: 2026-12-10T13:45:15.263627+00:00
+- actor: claude-code
+  id: 01m9g4rnfdq977295d85hcf8sv
+  text: 'Coordinator: the same FolderWatch pin move (3yr7m0t, `startStream(from:)`) also adds a protocol requirement `func flush()` on `FolderEventStream` (the old stream is flushed before the new one starts after its last id). Each Kanban test type that implements a STREAM needs it: UnheldBoardTests.swift (on main and in the lanes) and StreamEndSignal.swift (lane/strictpins). Test code only; at the pin move.'
+  timestamp: 2026-12-10T14:12:25.197842+00:00
 position_column: todo
 position_ordinal: 9d80
 title: Unit tests lose real FSEvents events on the shared test watcher (3 timeouts in 3 lanes)

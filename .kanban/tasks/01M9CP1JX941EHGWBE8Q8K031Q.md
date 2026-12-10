@@ -139,6 +139,20 @@ comments:
     - not done: no push. No repeat run.
     - next: coordinator decides: apply the same pattern to BareFolderRepo.make (an OwnFolderEvents for the host, and a wait for the stream of the folder before the event), or leave it to card qwdjnpg.
   timestamp: 2026-12-10T14:32:37.399172+00:00
+- actor: claude-code
+  id: 01m9g6h5tj98b943arczzwy40z
+  text: |-
+    ### commit — changed
+    - evidence: lane/strictpins on origin/main b107abfa: 0260d6c7, f7a10cfb, f3373aa7, 7ff0c380, 3908a25e (8 review items + own fakes for watcherChangeIsAfterEarlierCursor and appearingBoardIsLoadedAndWatched), 9ada049e (BareFolderRepo.make: OwnFolderEvents, wait for the stream of the parent folder, then the event of git init; ScanCacheTests.makeHost watchingWith:; README drops the false example). Full remote run: "━ Test run with 2109 tests in 186 suites passed after 77.142 seconds with 2 known issues." (the 2 known issues are TestGateTests time-limit tests of main). Pushed with --force-with-lease.
+    - next: coordinator merges.
+  timestamp: 2026-12-10T14:43:16.946902+00:00
+- actor: claude-code
+  id: 01m9g6j5bh707yktkr7a4b2hs3
+  text: |-
+    ### merge — main (0260d6c7..9ada049e) on b107abfa
+    - Done here: strict pins (Extras 2ba803a0 etc.), FolderWatch 72392472, name hints, KeyedChangeLog decision (one log, Int.max, RESYNC_REQUIRED), SKILL include removed, review items 17/17. Full run 2109 tests in 186 suites passed (2 known issues = TestGate limit tests).
+    - Left on other cards: the change-log bound (^w7qcgdy), FolderWatch 3yr7m0t replay pin (^qwdjnpg), working-directory (^x507zzs), schema-only group (^wnn4v6n).
+  timestamp: 2026-12-10T14:43:49.233534+00:00
 position_column: review
 position_ordinal: '8180'
 title: Pin Multitool 838ee7b9 and guard the release of a session view
