@@ -115,6 +115,9 @@ struct KanbanGraphTests {
     ///   - batchObserver: Gets a call when the file watcher applies a batch, or `nil` for no calls.
     ///   - writer: The writer of the appends of each commit. The default writes the log files.
     ///   - extend: Adds test fields to the public schema. The default adds no field.
+    ///   - folderWatcher: The folder watcher of the host of the engine. The default is the watcher that the hosts of
+    ///     the tests share (``FolderWatcher/testHosts``). A test that gives the events of its writes itself gives its
+    ///     own `FolderWatcher(events: GivenFolderEvents())`.
     ///   - fileVersions: The store of the iCloud conflict versions of the board files. The default is a fake store with
     ///     no conflict version, so that no test reads the iCloud Drive store of the machine.
     ///   - deriveMarks: Builds the table of the field marks of the engine, one time in the init. The default is
@@ -132,6 +135,7 @@ struct KanbanGraphTests {
         observingBatchesWith batchObserver: (any LiveGraphObserver)? = nil,
         writingLogsWith writer: any EventLogWriter = FileEventLogWriter(),
         extendingSchemaWith extend: SchemaExtension? = nil,
+        watchingWith folderWatcher: FolderWatcher = .testHosts,
         readingVersionsWith fileVersions: any FileVersionSource = FakeFileVersionSource(conflicts: [:]),
         derivingMarksWith deriveMarks: @Sendable () -> GraphQLFieldMarks = KanbanGraph.derivedFieldMarks
     ) throws -> KanbanGraph {
@@ -147,7 +151,7 @@ struct KanbanGraphTests {
             observingBatchesWith: batchObserver,
             writingLogsWith: writer,
             extendingSchemaWith: extend,
-            watchingWith: .testHosts,
+            watchingWith: folderWatcher,
             readingVersionsWith: fileVersions,
             derivingMarksWith: deriveMarks
         )

@@ -187,7 +187,14 @@ struct BoardWatcherTests {
         let directory = try TemporaryDirectory()
         _ = try KanbanGraphTests.writeFixture(inRepoAt: directory.url)
         let recorder = BatchRecorder()
-        let graph = try KanbanGraphTests.makeGraph(at: directory.url, observingBatchesWith: recorder)
+        // The graph has its own fake events service, and the test gives the event of the merged lines itself, so the
+        // test proves the batch of the watcher, not the time of an event of the stream that the tests share.
+        let events = GivenFolderEvents()
+        let graph = try KanbanGraphTests.makeGraph(
+            at: directory.url,
+            observingBatchesWith: recorder,
+            watchingWith: FolderWatcher(events: events)
+        )
         _ = try await CommentTests.run(AddUpdateTaskTests.doneColumn, on: graph)
         let id = try await CrossRepoFixture.addTask(with: "", on: graph)
         let task = try AddUpdateTaskTests.firstTask(in: id)
@@ -203,6 +210,7 @@ struct BoardWatcherTests {
         let merged = #"{"data":{"board":{"task":\#(mergedTask)}}}"#
         let query = CommentTests.taskQuery(of: task, selecting: Self.titleAndColumnSelection)
         let file = log.fileURL(for: .task(task))
+        events.give(changeAt: file)
         #expect(try await Self.query(query, reaches: merged, on: graph, recordedBy: recorder, afterChangeAt: file))
         let expected = [(addTxn, UpdateKind.created), (titleTxn, .updated), (doneTxn, .updated)].map { txn, kind in
             let update = ChangeFilterTests.UpdateRow(type: NodeType.task.rawValue, kind: kind.rawValue, id: id)
