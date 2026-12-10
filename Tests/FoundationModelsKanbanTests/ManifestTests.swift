@@ -8,9 +8,10 @@ import Testing
 /// Swift module that imports a module with C++ interoperability must also build with C++ interoperability, so the mode
 /// on the library breaks each Swift-only consumer.
 ///
-/// The nested `IntegrationTests/` package links only the library. It takes no mode, so it is a Swift-only consumer, and
-/// the CI unit job builds it on each run. Its `Package.resolved` pins each package at the revision of the root
-/// `Package.resolved` (the README, "Run the tests").
+/// The nested `IntegrationTests/` package links the library, FolderWatch, and FoundationModelsExtras. It does not link
+/// FoundationModelsMultitool. It takes no mode, so it is a Swift-only consumer, and the CI unit job builds it on each
+/// run. Its `Package.resolved` pins each package at the revision of the root `Package.resolved` (the README, "Run the
+/// tests").
 @Suite("Manifest")
 struct ManifestTests {
     /// The root manifest, relative to the repository root.
