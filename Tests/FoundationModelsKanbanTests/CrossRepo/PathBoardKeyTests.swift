@@ -122,7 +122,7 @@ struct PathBoardKeyTests {
         let graph = try await host.session(workingDirectory: repos.app, actor: KanbanHostTests.firstActor)
         #expect(try await CrossRepoReadTests.board("path", of: outside.path, on: graph) == outside.path)
         await host.close()
-        #expect(try await !ScanCacheTests.hasBoard(of: Self.outsideKey(), on: graph))
+        #expect(try await host.pathCopy(namedBy: Self.outsideKey()) == nil)
     }
 
     /// Makes a host that reads the worktree tops and the board keys from git, and whose scans and watched changes a
