@@ -80,10 +80,35 @@ comments:
     - evidence: the commit on main with subject "fix(host): a close from inside host work never waits for an operation of the view (^jcjfgrf)". This record is in that commit, so it names no sha.
     - next: review. Not pushed. The card stays in doing.
   timestamp: 2026-12-10T22:27:45.926395+00:00
+- actor: claude-code
+  id: 01m9h19q1tehatvh3sstfkyy0p
+  text: |-
+    ### review — clean
+    - evidence: `review sha 06ad1ac1..aff42e85`: 0 findings, 1 refuted, 0 failed. The manual check found no new finding. No build ran on this Mac.
+    - manual scripts: function-length-swift, magic-numbers-swift, missing-docs-swift, disallowed-constructs-swift and idioms-swift ran on the 7 changed Swift files. Each one gave exit 0 and no output. No rule matches README.md or divergence.md, so they were read by hand. Periphery did not run, because it must build. A text search found a use for each new symbol, and no reference to a removed symbol.
+    - deadlock item, fixed: a close from inside host work waits only until `runningReleases` is 0. A release waits for no operation of the view. A watch step takes a serial gate only to start a watcher, and a watcher starts only when no caller has a completed hold on that board. Thus the work that holds the gate does not block the release. The new test `closeInsideCallDoesNotWaitForLaterCall` has the three events.
+    - the two signals: each change that can end a wait calls `endCloseWaitsIfReleased()` (the end of a release, and a call that opens the view again). The view ends a signal and removes it in one step of the actor. `ViewReleaseSignal` resumes each continuation one time, also at a cancel.
+    - README item, fixed: README and divergence.md §56 give the two conditions. They agree with the code and with the doc of `close()`.
+    - time-limit item, fixed: each wait for a close in `ViewCloseWaitTests` and in `UnheldBoardTests.closeDuringCall` has a time limit.
+    - swallowed-error item, fixed: `closeInsideCallDoesNotWait` uses `try` and compares the response.
+    - duplicate-probe item, fixed: `CallStartGate` is removed. The two files use `ViewCloseProbe`.
+    - also checked: `callWillTakeGate()` does nothing by default. `TestGate.waitForArrival(count:)` keeps its time limit.
+    - next: the card is done. The message to foundationmodelsacpagent-76 (from the card) has no record that it was sent.
+  timestamp: 2026-12-10T22:31:03.994573+00:00
+- actor: claude-code
+  id: 01m9h1a20karek94vg58cg6cn2
+  text: |-
+    ### finish iteration 2 — clean
+    - implement: changed — aff42e85 (all 5 review items)
+    - test: green — 2171 tests in 194 suites passed, 3 known issues (TestGate limit tests)
+    - commit: aff42e85
+    - review: clean — 06ad1ac1..aff42e85, 0 findings; card done
+    - next: push; send the main id to foundationmodelsacpagent-76
+  timestamp: 2026-12-10T22:31:15.219520+00:00
 depends_on:
 - 01M9GFNP7F3ZG25ZKJHXGNSY06
-position_column: doing
-position_ordinal: '80'
+position_column: done
+position_ordinal: ffff8980
 title: KanbanGraph.close() returns only after the view released its boards and their watches stopped
 ---
 From FoundationModelsACPAgent (its card h3netq2): after `await view.close()` returns at session close, `<folder>/.kanban` is sometimes still watched (its test theCloseOfASessionEndsTheWatchesOfItsBoard, intermittent, at Kanban ce938580).
