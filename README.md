@@ -132,7 +132,9 @@ let person = GraphQLViewer(clientId: "mac", actor: GraphQLActor(id: "local/sam",
 A model run has no viewer: the host runs its call in the task of the tool call,
 where the `ToolContext` of the call is bound. A call with no viewer and no bound
 `ToolContext` has no known caller. The gate refuses each mutation of that call
-with `UNKNOWN_CALLER`, and the call applies nothing. A query of that call runs.
+with `UNKNOWN_CALLER`, and the call applies nothing. A query of that call runs,
+and a subscription of that call starts: the gate of Extras refuses only a
+mutation of an unknown caller, because a query and a feed change nothing.
 
 This mutation of the person adds the actor `alice`, and a task with the tag
 `bug` that `alice` does. The title comes from a variable:
@@ -177,6 +179,14 @@ all the names of that position, for example
 `Task has no field "titl". Did you mean "title"? The fields of Task are: id, body, …`.
 A JSON array in one string for a list field is one item, not a list. See
 divergence.md §49.
+
+The gate of the door gives each error of a document that does not parse or
+validate, before any board loads (divergence.md §51). The error has no
+`locations`. When the error names no wrong name, for example a required
+`input` field that the document does not give, its `message` is "This request
+can’t be run.", and its `extensions.correction` has the text of the GraphQL
+engine. A refused document loads no board, so its response has no warning
+about a board.
 
 The mutation also made the board with its default columns. This query reads
 them:

@@ -1,6 +1,5 @@
 import Foundation
 import FoundationModelsExtras
-import Synchronization
 import Testing
 
 @testable import FoundationModelsKanban
@@ -31,25 +30,6 @@ struct DirectDoorGateTests {
     /// - Returns: The mutation document.
     static func addTask(titled title: String) -> String {
         #"mutation { addTask(input: { title: "\#(title)" }) { title } }"#
-    }
-
-    /// Counts the calls that start on a board, inside the serial gate: a call that the gate denies starts none.
-    final class CallCounter: KanbanCallObserver {
-        /// The number of the calls that started, behind a lock, because the calls run on different threads.
-        private let started = Mutex(0)
-
-        /// The number of the calls that started.
-        var count: Int {
-            started.withLock { count in count }
-        }
-
-        /// Counts one call.
-        func callDidStart() async {
-            started.withLock { count in count += 1 }
-        }
-
-        /// Does nothing: the count reads only the starts.
-        func callDidFinish() {}
     }
 
     /// Makes an engine on a new empty repo with a board that has one task, which a person added.
@@ -103,6 +83,20 @@ struct DirectDoorGateTests {
         try await graph.execute(query: addTask(titled: addedTitle), variables: [:], operationName: nil, viewer: nil)
     }
 
+    /// Expects a call that applied the mutation of the test: the response has no error, and a read of the board
+    /// finds the new task after the task that was there before. A write that the door drops fails the read. The
+    /// function closes the engine.
+    ///
+    /// - Parameters:
+    ///   - response: The response of the mutation.
+    ///   - graph: The engine.
+    static func expectAdded(_ response: String, on graph: KanbanGraph) async throws {
+        let titles = try await titles(on: graph)
+        await graph.close()
+        #expect(try codes(of: response).isEmpty, "\(response)")
+        #expect(titles == [keptTitle, addedTitle], "\(response)")
+    }
+
     // MARK: - The four origins
 
     @Test("A person with a viewer adds a task through the direct door")
@@ -111,8 +105,7 @@ struct DirectDoorGateTests {
         let graph = try await Self.makeBoard(in: directory)
         let response = try await graph.execute(
             query: Self.addTask(titled: Self.addedTitle), variables: [:], operationName: nil, viewer: TestCaller.person)
-        await graph.close()
-        #expect(try Self.codes(of: response).isEmpty, "\(response)")
+        try await Self.expectAdded(response, on: graph)
     }
 
     @Test("A root model run adds a task through the direct door")
@@ -122,8 +115,7 @@ struct DirectDoorGateTests {
         let response = try await ToolContext.$current.withValue(TestCaller.rootRun()) {
             try await Self.addTaskWithNoViewer(on: graph)
         }
-        await graph.close()
-        #expect(try Self.codes(of: response).isEmpty, "\(response)")
+        try await Self.expectAdded(response, on: graph)
     }
 
     @Test("A child run adds a task through the direct door")
@@ -134,8 +126,7 @@ struct DirectDoorGateTests {
         let response = try await ToolContext.$current.withValue(child) {
             try await Self.addTaskWithNoViewer(on: graph)
         }
-        await graph.close()
-        #expect(try Self.codes(of: response).isEmpty, "\(response)")
+        try await Self.expectAdded(response, on: graph)
     }
 
     @Test("An unknown caller gets UNKNOWN_CALLER from the direct door")
@@ -160,11 +151,11 @@ struct DirectDoorGateTests {
     @Test("A mutation that the gate denies starts no call on the board, so no resolver runs")
     func deniedMutationRunsNoResolver() async throws {
         let directory = try TemporaryDirectory()
-        let counter = CallCounter()
-        let graph = try await Self.makeBoard(in: directory, reportingTo: counter)
-        let before = counter.count
+        let recorder = CallRecorder(delayingFirstCallBy: .zero)
+        let graph = try await Self.makeBoard(in: directory, reportingTo: recorder)
+        let before = recorder.events
         _ = try await Self.addTaskWithNoViewer(on: graph)
-        let after = counter.count
+        let after = recorder.events
         await graph.close()
         #expect(after == before)
     }
