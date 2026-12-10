@@ -31,7 +31,7 @@ struct HostCloseWorkTests {
         }
         await closing.value
         #expect(order.events.last == CloseFixture.closeReturned, "\(order.events)")
-        #expect(host.tasks.runningCount == 0)
+        #expect(host.tasks.runningWork.isEmpty)
     }
 
     @Test("A step of the board watches that a view release queued before the close ends before the close returns")
@@ -51,7 +51,7 @@ struct HostCloseWorkTests {
         await closingView.value
         await closing.value
         #expect(order.events.last == CloseFixture.closeReturned, "\(order.events)")
-        #expect(host.tasks.runningCount == 0)
+        #expect(host.tasks.runningWork.isEmpty)
     }
 
     @Test("The embeddings of a retired engine that no one keeps have ended when the close returns")

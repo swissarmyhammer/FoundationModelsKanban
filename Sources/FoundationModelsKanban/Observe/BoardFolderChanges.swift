@@ -134,7 +134,7 @@ struct BoardFolderFeed: Sendable {
     ///   - tasks: The tasks of the host, where the task starts.
     private init(feeding watcher: BoardWatcher, to reader: BoardFolderReader, keepingTaskIn tasks: HostTasks) {
         let (changes, continuation) = AsyncStream<BoardFolderChange>.makeStream()
-        let consumer = tasks.start {
+        let consumer = tasks.start(.folderChangeStream) {
             var reader = reader
             for await batch in watcher.batches {
                 for change in await reader.changes(after: batch.paths) {

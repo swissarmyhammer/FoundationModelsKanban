@@ -119,6 +119,10 @@ public actor KanbanGraph: GraphQLEndpoint {
     /// each related board. The view releases each hold one time, so a release never lets go of a later hold.
     private var holds = ViewHolds()
 
+    /// The identity of the view as a user of the folders of its host: of each folder that a path ref of the view
+    /// named, and of each board that could not load for a call of the view (card ^xgnsy06).
+    private let useOwner = ViewUseOwner()
+
     /// The public schema in the GraphQL schema definition language (SDL), generated from the Graphiti schema.
     public static var schemaSDL: String {
         do {
@@ -555,6 +559,22 @@ public actor KanbanGraph: GraphQLEndpoint {
         await host.close()
     }
 
+    /// Lets go of the boards of a view that goes away with no ``close()`` (card ^xgnsy06): the subscriptions of the
+    /// view end at once, and a task of the host releases each hold of the view and each use of a folder
+    /// (``HostTasks/startUnlessRefused(_:_:)``). The task holds the host and the holds, not the view. Thus a view that
+    /// a caller drops stops the watches of its boards, as ``close()`` does, and ``KanbanHost/close()`` waits for that
+    /// task. ``close()`` stays the clean end of a session: it lets go at once, also while a call runs.
+    deinit {
+        feeds.finish()
+        let (host, released, owner) = (host, holds.all, useOwner)
+        host.tasks.startUnlessRefused(.droppedViewRelease) {
+            for hold in released {
+                await host.release(hold)
+            }
+            await host.releaseUses(of: owner)
+        }
+    }
+
     /// Waits until the close of the host that ``close()`` started from inside host work has ended. It returns at once
     /// when the view started no such close.
     func waitForHostClose() async {
@@ -577,6 +597,7 @@ public actor KanbanGraph: GraphQLEndpoint {
         for hold in released {
             await host.release(hold)
         }
+        await host.releaseUses(of: useOwner)
         if case .resolved = boardState {
             await host.register(self)
         }
@@ -765,7 +786,7 @@ public actor KanbanGraph: GraphQLEndpoint {
         let folder = URL(filePath: path, directoryHint: .isDirectory)
         let held: HeldEngine
         do {
-            held = try await host.relatedEngine(ofBoardAt: folder, knownKey: nil)
+            held = try await host.relatedEngine(ofBoardAt: folder, knownKey: nil, usedBy: useOwner)
         } catch let closed as KanbanHostClosedError {
             throw closed
         } catch {
@@ -1639,7 +1660,8 @@ public actor KanbanGraph: GraphQLEndpoint {
             return found
         }
         if let folder = BoardLocator.folder(namedBy: reference, currentRoot: current.directory),
-            let found = try await host.board(ofFolderAt: folder).resolution(currentRoot: current.directory)
+            let found = try await host.board(ofFolderAt: folder, usedBy: useOwner)
+                .resolution(currentRoot: current.directory)
         {
             return found
         }
@@ -1705,7 +1727,7 @@ public actor KanbanGraph: GraphQLEndpoint {
     private func loadRelatedBoard(_ copy: BoardCopy) async throws -> BoardResolution {
         let held: HeldEngine
         do {
-            held = try await host.relatedEngine(ofBoardAt: copy.directory, knownKey: copy.key)
+            held = try await host.relatedEngine(ofBoardAt: copy.directory, knownKey: copy.key, usedBy: useOwner)
         } catch {
             guard !Task.isCancelled, !(error is KanbanHostClosedError) else {
                 throw error

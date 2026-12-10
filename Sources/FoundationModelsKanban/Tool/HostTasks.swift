@@ -3,11 +3,14 @@ import Synchronization
 /// The tasks of one ``KanbanHost`` that run now: each task that the host, an engine of the host, or a change feed of
 /// an engine starts (card ^tz2k7k4). The task of each watch, each step of the watches, each load, each start of the
 /// watches of the scan places, each change stream of a folder, and each relay of a subscription starts through
-/// ``start(_:)``. Each call of the embedder of a search of the host runs through ``runUnlessRefused(_:)``.
+/// ``start(_:_:)``. Each call of the embedder of a search of the host runs through ``runUnlessRefused(_:_:)``, and
+/// the release of the boards of a session view that goes away with no close through ``startUnlessRefused(_:_:)``.
+/// Each task has the name of its work (``HostWork``), so that a wait that ends early can tell which work still runs.
 ///
 /// A task removes itself when it ends, so the registry holds only the tasks that run. ``KanbanHost/close()`` waits
-/// until the registry is empty (``waitUntilEmpty()``): it waits again for each task that a task started while the
-/// close waited.
+/// until the registry is empty (``waitUntilEmpty()``), also for each task that a task started while the close waited.
+/// The wait also ends at a cancel of the waiting task (card ^xgnsy06): a task of the host that never ends must not
+/// stop the close for ever.
 ///
 /// Each task runs as the work of its host (``runAsWork(_:)``): it has the task-local mark of the registry of
 /// its host (``isInsideWork``). A call of a session view and the board load of a new session run as work of the host
@@ -24,13 +27,17 @@ import Synchronization
 final class HostTasks: Sendable {
     /// The registry, behind a lock, because tasks start and end on different threads.
     private struct State {
-        /// The wait for the end of each task that runs, by the number of the task.
-        var running: [UInt64: @Sendable () async -> Void] = [:]
+        /// The work of each task that runs, by the number of the task.
+        var running: [UInt64: HostWork] = [:]
 
-        /// The number of the last task. Each task gets the next number.
+        /// The number of the last task, or of the last wait. Each task and each wait gets the next number.
         var lastNumber: UInt64 = 0
 
-        /// `true` after ``refuseGuardedWork()``: ``runUnlessRefused(_:)`` starts no new work.
+        /// Each wait of ``waitUntilEmpty()`` that the registry resumes when no task runs any more, by its number.
+        var emptyWaiters: [UInt64: CheckedContinuation<Void, Never>] = [:]
+
+        /// `true` after ``refuseGuardedWork()``: ``runUnlessRefused(_:_:)`` and ``startUnlessRefused(_:_:)`` start no
+        /// new work.
         var refusesGuardedWork = false
     }
 
@@ -46,15 +53,16 @@ final class HostTasks: Sendable {
     /// Makes an empty registry.
     init() {}
 
-    /// `true` while the task runs work of the host of this registry: a task of ``start(_:)``, a call of a session view,
-    /// the board load of a new session, or a task that one of these started with `Task` (not `Task.detached`).
+    /// `true` while the task runs work of the host of this registry: a task of ``start(_:_:)``, a call of a session
+    /// view, the board load of a new session, or a task that one of these started with `Task` (not `Task.detached`).
     var isInsideWork: Bool {
         Self.workingRegistries.contains { registry in registry === self }
     }
 
-    /// The number of the tasks of the registry that run now. A test reads it to prove that no task runs after a close.
-    var runningCount: Int {
-        state.withLock { state in state.running.count }
+    /// The work of each task of the registry that runs now, in the order of the names. A close that ends early
+    /// records it with swift-log, and a test reads it to prove that no task runs after a close.
+    var runningWork: [HostWork] {
+        state.withLock { state in Self.sorted(state.running.values) }
     }
 
     /// Runs an operation as work of the host of this registry: during the operation, ``isInsideWork`` is `true`. The
@@ -78,17 +86,20 @@ final class HostTasks: Sendable {
     /// The host runs each call of the embedder of a search this way (``BoardEmbedder``): the close waits for each
     /// embed that runs, and refuses each later embed, so that no embed runs after the close returns.
     ///
-    /// - Parameter operation: The operation.
+    /// - Parameters:
+    ///   - work: The name of the work.
+    ///   - operation: The operation.
     /// - Returns: The value of the operation, or `nil` when the registry refused the work.
     /// - Throws: The error of the operation.
     func runUnlessRefused<Success: Sendable>(
+        _ work: HostWork,
         _ operation: @escaping @Sendable () async throws -> Success
     ) async throws -> Success? {
         let task: Task<Success, any Error>? = state.withLock { state in
             guard !state.refusesGuardedWork else {
                 return nil
             }
-            return startTask(in: &state, running: operation)
+            return startTask(in: &state, doing: work, running: operation)
         }
         guard let task else {
             return nil
@@ -100,8 +111,28 @@ final class HostTasks: Sendable {
         }
     }
 
-    /// Makes ``runUnlessRefused(_:)`` refuse each later operation. The close of the host calls it at its start. Each
-    /// operation that runs already goes on, and ``waitUntilEmpty()`` waits for it.
+    /// Starts a task of the registry that runs an operation, unless the registry refuses new guarded work
+    /// (``refuseGuardedWork()``). A session view that goes away with no ``KanbanGraph/close()`` lets go of its boards
+    /// this way, from its `deinit` (card ^xgnsy06): after the start of the close of the host, the close lets go of
+    /// each board itself.
+    ///
+    /// - Parameters:
+    ///   - work: The name of the work.
+    ///   - operation: The work of the task.
+    /// - Returns: `true` when the task started.
+    @discardableResult
+    func startUnlessRefused(_ work: HostWork, _ operation: @escaping @Sendable () async -> Void) -> Bool {
+        state.withLock { state in
+            guard !state.refusesGuardedWork else {
+                return false
+            }
+            _ = startTask(in: &state, doing: work, running: operation)
+            return true
+        }
+    }
+
+    /// Makes ``runUnlessRefused(_:_:)`` and ``startUnlessRefused(_:_:)`` refuse each later operation. The close of
+    /// the host calls it at its start. Each operation that runs already goes on, and ``waitUntilEmpty()`` waits for it.
     func refuseGuardedWork() {
         state.withLock { state in state.refusesGuardedWork = true }
     }
@@ -111,34 +142,39 @@ final class HostTasks: Sendable {
     /// The task goes into the registry before it can run, and it removes itself after the operation, so the registry
     /// never misses a task that runs.
     ///
-    /// - Parameter operation: The work of the task.
+    /// - Parameters:
+    ///   - work: The name of the work.
+    ///   - operation: The work of the task.
     /// - Returns: The task.
     @discardableResult
     func start<Success: Sendable>(
+        _ work: HostWork,
         _ operation: @escaping @Sendable () async -> Success
     ) -> Task<Success, Never> {
         state.withLock { state in
             state.lastNumber += 1
             let number = state.lastNumber
-            let task = Task {
+            state.running[number] = work
+            return Task {
                 let value = await self.runAsWork { await operation() }
                 self.remove(number)
                 return value
             }
-            state.running[number] = { _ = await task.value }
-            return task
         }
     }
 
     /// Starts a task that runs an operation that can throw as host work, and keeps it in the registry until it ends.
     ///
-    /// - Parameter operation: The work of the task.
+    /// - Parameters:
+    ///   - work: The name of the work.
+    ///   - operation: The work of the task.
     /// - Returns: The task.
     func start<Success: Sendable>(
+        _ work: HostWork,
         throwing operation: @escaping @Sendable () async throws -> Success
     ) -> Task<Success, any Error> {
         state.withLock { state in
-            startTask(in: &state, running: operation)
+            startTask(in: &state, doing: work, running: operation)
         }
     }
 
@@ -147,37 +183,109 @@ final class HostTasks: Sendable {
     ///
     /// - Parameters:
     ///   - state: The registry.
+    ///   - work: The name of the work.
     ///   - operation: The work of the task.
     /// - Returns: The task.
     private func startTask<Success: Sendable>(
         in state: inout State,
+        doing work: HostWork,
         running operation: @escaping @Sendable () async throws -> Success
     ) -> Task<Success, any Error> {
         state.lastNumber += 1
         let number = state.lastNumber
-        let task = Task {
+        state.running[number] = work
+        return Task {
             defer { self.remove(number) }
             return try await self.runAsWork { try await operation() }
         }
-        state.running[number] = { _ = await task.result }
-        return task
     }
 
-    /// Waits until no task of the registry runs. A task that a task starts during the wait is waited for too.
-    func waitUntilEmpty() async {
-        while let waits = state.withLock({ state in state.running.isEmpty ? nil : Array(state.running.values) }) {
-            for wait in waits {
-                await wait()
-            }
+    /// Waits until no task of the registry runs, also for each task that a task starts during the wait. The wait also
+    /// ends at a cancel of the waiting task (card ^xgnsy06), and then it gives the work of each task that still runs.
+    ///
+    /// - Returns: The work of each task that still runs when the wait ends, in the order of the names. It is empty
+    ///   when no task runs.
+    func waitUntilEmpty() async -> [HostWork] {
+        let number = state.withLock { state in
+            state.lastNumber += 1
+            return state.lastNumber
         }
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { (waiter: CheckedContinuation<Void, Never>) in
+                let resumesNow = state.withLock { state in
+                    guard !state.running.isEmpty, !Task.isCancelled else {
+                        return true
+                    }
+                    state.emptyWaiters[number] = waiter
+                    return false
+                }
+                if resumesNow {
+                    waiter.resume()
+                }
+            }
+        } onCancel: {
+            state.withLock { state in state.emptyWaiters.removeValue(forKey: number) }?.resume()
+        }
+        return runningWork
     }
 
-    /// Removes a task that ended.
+    /// Removes a task that ended. When no task runs any more, each wait of ``waitUntilEmpty()`` ends.
     ///
     /// - Parameter number: The number of the task.
     private func remove(_ number: UInt64) {
-        state.withLock { state in
+        let waiters = state.withLock { state in
             state.running[number] = nil
+            guard state.running.isEmpty else {
+                return [CheckedContinuation<Void, Never>]()
+            }
+            defer { state.emptyWaiters = [:] }
+            return Array(state.emptyWaiters.values)
+        }
+        for waiter in waiters {
+            waiter.resume()
         }
     }
+
+    /// Gives some work in the order of the names.
+    ///
+    /// - Parameter work: The work.
+    /// - Returns: The work, sorted.
+    private static func sorted(_ work: some Sequence<HostWork>) -> [HostWork] {
+        work.sorted { lhs, rhs in lhs.name < rhs.name }
+    }
+}
+
+/// The name of the work of a task of the host (``HostTasks``): a close that ends early names the work that still runs.
+struct HostWork: Hashable, Sendable, CustomStringConvertible {
+    /// The name of the work.
+    let name: String
+
+    /// The name.
+    var description: String {
+        name
+    }
+
+    /// The task of a file watch: it gives each batch of a watcher to its receiver.
+    static let fileWatch = HostWork(name: "the task of a file watch")
+
+    /// A step of the chain of the file watches of a board.
+    static let watchStep = HostWork(name: "a step of the file watches of a board")
+
+    /// The load of a board.
+    static let boardLoad = HostWork(name: "the load of a board")
+
+    /// The start of the file watches of some scan places.
+    static let placeWatchStart = HostWork(name: "the start of the file watches of scan places")
+
+    /// The change stream of the board of a folder (``KanbanHost/boardChanges(inFolder:)``).
+    static let folderChangeStream = HostWork(name: "the change stream of a board folder")
+
+    /// The relay of the changes of a board to a subscriber.
+    static let subscriptionRelay = HostWork(name: "the relay of a subscription")
+
+    /// A call of the embedder of the search of a board.
+    static let embed = HostWork(name: "a call of the embedder of a search")
+
+    /// The release of the boards and the folders of a session view that went away with no close.
+    static let droppedViewRelease = HostWork(name: "the release of a session view that went away")
 }

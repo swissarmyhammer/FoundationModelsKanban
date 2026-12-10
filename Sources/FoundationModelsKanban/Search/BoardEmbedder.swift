@@ -2,7 +2,7 @@ import FoundationModelsExtras
 import Synchronization
 
 /// The embedder of the search of one board engine (card ^tz2k7k4): it gives each call to the embedder of the host,
-/// and runs each call in the tasks of the host (``HostTasks/runUnlessRefused(_:)``).
+/// and runs each call in the tasks of the host (``HostTasks/runUnlessRefused(_:_:)``).
 ///
 /// Thus the close of the host waits for each embed that runs, also of an engine that no one keeps any more, and
 /// refuses each later embed. A retired engine refuses each new embed too (``refuseNewWork()``): a search of a retired
@@ -76,7 +76,7 @@ final class BoardEmbedder: PooledEmbedding {
         guard !refusesWork.withLock({ refuses in refuses }) else {
             throw BoardEmbedRefusal.retiredBoard
         }
-        guard let value = try await tasks.runUnlessRefused(operation) else {
+        guard let value = try await tasks.runUnlessRefused(.embed, operation) else {
             throw BoardEmbedRefusal.closedHost
         }
         return value

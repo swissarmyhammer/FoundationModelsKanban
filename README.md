@@ -117,7 +117,14 @@ the related boards more search roots, or to give the search an embedder, call
 `await host.configure(locator:embedder:)` one time, before the
 first session. A session is ready before the embeddings of its
 board are done: until then, `searchTasks` ranks with the keyword index
-only. When a session ends, call `await graph.close()`.
+only. When a session ends, call `await graph.close()`. A view that you drop
+with no close lets go of its boards too, a moment later, but `close()` is the
+clean end: it ends the subscriptions of the session and lets go at once. When no
+session uses a folder any more, the host stops its watch and keeps what it
+knows of it: the boards, the scan of the folders around a board, and what git
+told about a folder that a path ref named. The next session that uses the
+folder starts its watch again first, and then checks the files that changed
+while no watch ran, before it reads what the host knows.
 
 At the exit of the process, call `await host.close()` before the other
 libraries of the process stop. From its start, a new session, each new call

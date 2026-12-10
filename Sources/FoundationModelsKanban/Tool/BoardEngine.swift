@@ -1075,7 +1075,7 @@ extension BoardWatch {
         sendingBatchesTo receive: @escaping @Sendable (Owner, [URL]) async -> Void
     ) {
         let batches = started.watcher.batches
-        let consumer = tasks.start { [weak owner] in
+        let consumer = tasks.start(.fileWatch) { [weak owner] in
             for await batch in batches {
                 guard let owner else {
                     continue

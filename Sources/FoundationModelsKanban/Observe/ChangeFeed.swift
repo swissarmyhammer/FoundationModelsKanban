@@ -661,7 +661,7 @@ private final class SubscriberRelay: Sendable {
             }
             state.lastRun += 1
             let run = state.lastRun
-            let task = tasks.start { [self] in
+            let task = tasks.start(.subscriptionRelay) { [self] in
                 await relay(entries, into: continuation, mapping: event, inRun: run)
             }
             state.relay = .running(task, run: run)
