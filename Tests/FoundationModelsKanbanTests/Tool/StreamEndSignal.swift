@@ -38,18 +38,20 @@ final class StreamEndSignal: FolderEventService {
     ///
     /// - Parameters:
     ///   - paths: The paths of the folders.
+    ///   - start: Where the stream starts in the events: now, or after an event id.
     ///   - groupingLatency: The time that FSEvents collects events before it gives a group.
     ///   - queue: The queue of the groups.
     ///   - deliver: Gets each group of events.
     /// - Returns: The stream, or `nil` when ``events`` gives none.
     func startStream(
         watching paths: [String],
+        from start: FolderStreamStart,
         groupingLatency: Duration,
         on queue: DispatchQueue,
         delivering deliver: @escaping @Sendable ([FolderEvent]) -> Void
     ) -> (any FolderEventStream)? {
         let stream = events.startStream(
-            watching: paths, groupingLatency: groupingLatency, on: queue, delivering: deliver)
+            watching: paths, from: start, groupingLatency: groupingLatency, on: queue, delivering: deliver)
         return stream.map { stream in SignallingStream(stream: stream, service: self) }
     }
 
@@ -87,6 +89,11 @@ private final class SignallingStream: FolderEventStream {
     init(stream: any FolderEventStream, service: StreamEndSignal) {
         self.stream = stream
         self.service = service
+    }
+
+    /// Gives each event of the stream that occurred before the call. The stream of ``QuietFolderEvents`` has none.
+    func flush() {
+        stream.flush()
     }
 
     /// Ends the stream, and then tells the service.

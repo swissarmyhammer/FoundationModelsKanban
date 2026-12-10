@@ -291,21 +291,13 @@ struct ChangeCursorTests {
     func watcherChangeIsAfterEarlierCursor() async throws {
         let directory = try TemporaryDirectory()
         var (task, ids) = try KanbanGraphTests.writeFixture(inRepoAt: directory.url)
-        // The engine has its own fake event service, and the test gives the event of its write only after the stream
-        // of the board folder started, so the event has a stream to reach.
-        let folderEvents = OwnFolderEvents()
-        let graph = try KanbanGraphTests.makeGraph(at: directory.url, watchingWith: folderEvents.watcher)
+        let graph = try KanbanGraphTests.makeGraph(at: directory.url)
         let cursor = try await Self.cursor(on: graph)
         let lineTxn = SubscriptionTests.nextTxn(of: ids)
         let log = EventLog(repositoryAt: directory.url)
-        #expect(try await folderEvents.waitForStream(watching: log.directory))
         try BoardWatcherTests.writeLaterTitle(to: task, mintingFrom: &ids, in: log)
         let stream = try await Self.subscribe(after: cursor, on: graph)
-        let file = log.fileURL(for: .task(task))
-        folderEvents.service.give(changeAt: file)
-        let events = try await FolderEventWait.withinTimeLimit(waitingFor: "1 event of the change feed", at: file.path) {
-            try await stream.prefix(1).reduce(into: [String]()) { events, event in events.append(event) }
-        }
+        let events = try await SubscriptionTests.events(1, of: stream, afterChangeAt: log.fileURL(for: .task(task)))
         #expect(try Self.text("txn", of: events[0]) == lineTxn)
         #expect(try Self.text("cursor", of: events[0]) != cursor)
         await graph.close()

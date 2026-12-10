@@ -749,12 +749,14 @@ final class HeldStartFolderEvents: FolderEventService {
     ///
     /// - Parameters:
     ///   - paths: The paths of the folders of the stream.
+    ///   - start: Where the stream starts in the events: now, or after an event id.
     ///   - groupingLatency: The grouping latency of the stream.
     ///   - queue: The queue of the events.
     ///   - deliver: Gets each group of events.
     /// - Returns: The stream, or `nil` when the quiet service refuses it.
     func startStream(
         watching paths: [String],
+        from start: FolderStreamStart,
         groupingLatency: Duration,
         on queue: DispatchQueue,
         delivering deliver: @escaping @Sendable ([FolderEvent]) -> Void
@@ -763,7 +765,8 @@ final class HeldStartFolderEvents: FolderEventService {
             held.arrival.recordArrival()
             held.entry.blockUntilReleased()
         }
-        let stream = quiet.startStream(watching: paths, groupingLatency: groupingLatency, on: queue, delivering: deliver)
+        let stream = quiet.startStream(
+            watching: paths, from: start, groupingLatency: groupingLatency, on: queue, delivering: deliver)
         return stream.map { stream in EndRecordingStream(stream, recordingEndAt: streamEnd) }
     }
 
@@ -793,6 +796,11 @@ private final class EndRecordingStream: FolderEventStream {
     init(_ stream: any FolderEventStream, recordingEndAt endGate: TestGate) {
         self.stream = stream
         self.endGate = endGate
+    }
+
+    /// Gives each event of the stream of the quiet service that occurred before the call. The quiet stream has none.
+    func flush() {
+        stream.flush()
     }
 
     /// Ends the stream of the quiet service, and records the end.

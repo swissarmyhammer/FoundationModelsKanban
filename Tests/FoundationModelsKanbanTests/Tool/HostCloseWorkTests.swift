@@ -1,3 +1,5 @@
+import FolderWatch
+import FolderWatchTestSupport
 import Foundation
 import Synchronization
 import Testing
@@ -195,22 +197,24 @@ struct HostCloseWorkTests {
     func owningViewClosedDuringChangeRoundClosesHost() async throws {
         let directory = try TemporaryDirectory()
         var ids = try KanbanGraphTests.writeFixture(inRepoAt: directory.url).ids
-        let folderEvents = OwnFolderEvents()
         let rounds = HeldRoundProbe()
         defer { rounds.round.release() }
         rounds.arm()
         let probe = CloseStartProbe()
+        // The host has a folder watcher of its own, so that no host of a different test has a watch in it at the
+        // check of the watched folders.
+        let events = GivenFolderEvents()
         let graph = try KanbanGraphTests.makeGraph(
             at: directory.url,
             reportingTo: rounds,
             observingLoadsWith: probe,
-            watchingWith: folderEvents.watcher
+            watchingWith: FolderWatcher(events: events)
         )
         _ = try await KanbanGraphTests.execute(KanbanGraphTests.nameQuery, on: graph)
         let log = EventLog(repositoryAt: directory.url)
-        try #require(try await folderEvents.waitForStream(watching: log.directory))
         let task = try KanbanGraphTests.writeTask(titled: KanbanGraphTests.laterTitle, mintingFrom: &ids, to: log)
-        folderEvents.service.give(changeAt: log.fileURL(for: .task(task)))
+        // The load started the watch of the board, so the event reaches it.
+        events.give(changeAt: log.fileURL(for: .task(task)))
         await rounds.round.waitForArrival()
         let closing = Task { await graph.close() }
         await probe.closeStart.waitForArrival()
