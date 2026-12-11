@@ -41,9 +41,15 @@ extension PriorityValue {
     ///   - map: The value from the variables, for example `.bool(true)` or `.number(1)`.
     ///   - coders: The coders of the schema. The scalar does not use them.
     /// - Returns: The text of the value, as a string.
+    /// - Throws: A `GraphQLError` when the value is a list or an object (divergence.md §49).
     @Sendable
-    static func parseValue(_ map: Map, coders _: Coders) -> Map {
-        .string(map.plainText)
+    static func parseValue(_ map: Map, coders _: Coders) throws -> Map {
+        switch map {
+        case .array, .dictionary:
+            throw refusal(of: map.description)
+        case .undefined, .null, .bool, .number, .string:
+            .string(map.plainText)
+        }
     }
 
     /// Gives a literal value of the document as its text.
@@ -51,43 +57,30 @@ extension PriorityValue {
     /// - Parameters:
     ///   - literal: The literal value in the document, for example `"high"`, `high`, `true`, or `5`.
     ///   - coders: The coders of the schema. The scalar does not use them.
-    /// - Returns: The text of the value, as a string. A list, an object, or `null` gives the compact JSON form of its
-    ///   value, for example `["high"]`.
-    /// - Throws: A `GraphQLError` when a number does not fit in `Int` (an integer literal) or is not a finite `Double`
-    ///   (a float literal), also in a list or an object literal (divergence.md §49).
+    /// - Returns: The text of the value, as a string.
+    /// - Throws: A `GraphQLError` when the literal is a list or an object: `GraphQLGate` would give a rule check the
+    ///   list, and the call would run its text (divergence.md §49).
     @Sendable
     static func parseLiteral(_ literal: GraphQL.Value, coders _: Coders) throws -> Map {
         let text = switch literal {
         case let value as StringValue: value.value
         case let value as EnumValue: value.value
-        case let value as IntValue: try checkedNumber(value.value, isReadable: Int(value.value) != nil)
-        case let value as FloatValue:
-            try checkedNumber(value.value, isReadable: Double(value.value)?.isFinite == true)
+        case let value as IntValue: value.value
+        case let value as FloatValue: value.value
         case let value as BooleanValue: String(value.value)
-        default: try valueFromASTUntyped(valueAST: literal).plainText
+        default: throw refusal(of: print(ast: literal))
         }
         return .string(text)
     }
 
-    /// Gives the text of a number literal that `GraphQLGate` can read too (divergence.md §49).
+    /// Gives the error of a value that is not a priority value.
     ///
-    /// The gate reads each literal as an `Int` or a `Double`, and puts the arguments of a field into JSON. For an
-    /// integer that does not fit in `Int`, it gives no denial to the whole document. For a float that is not finite,
-    /// it gives a check no arguments. Thus the scalar refuses such a number, and then no field of the document runs.
-    ///
-    /// - Parameters:
-    ///   - text: The text of the number literal.
-    ///   - isReadable: `true` when the gate can read the number.
-    /// - Returns: The text.
-    /// - Throws: A `GraphQLError` when the gate cannot read the number.
-    private static func checkedNumber(_ text: String, isReadable: Bool) throws(GraphQLError) -> String {
-        guard isReadable else {
-            throw GraphQLError(
-                message: "\(name) cannot read the number \(text), because it is too large. Give a word, for example "
-                    + "high, or a smaller number."
-            )
-        }
-        return text
+    /// - Parameter value: The text of the value.
+    /// - Returns: The error.
+    private static func refusal(of value: String) -> GraphQLError {
+        GraphQLError(
+            message: "\(name) cannot be \(value). Give a word, for example high, a string, a Boolean, or a number."
+        )
     }
 
     /// The move in its column that the value gives the task, by the fixed table.
@@ -119,7 +112,8 @@ extension PriorityValue {
 
 extension Map {
     /// The text of the value: the text of a string, a Boolean, or a number, or the JSON form of any other value. The
-    /// priority scalar reads a value from the variables with it, and `collectBoards` shows a field value with it.
+    /// priority scalar reads a string, a Boolean, or a number from the variables with it, and `collectBoards` shows a
+    /// field value with it.
     var plainText: String {
         switch self {
         case .string(let text): text

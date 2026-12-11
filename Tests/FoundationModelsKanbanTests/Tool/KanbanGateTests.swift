@@ -165,7 +165,7 @@ struct KanbanGateTests {
             addTask(input: { title: "t", priority: \(number) }) { id } }
             """
         let response = try await ColumnActorTests.respondWritingNothing(to: document, in: TemporaryDirectory())
-        #expect(try NameRewriteTests.errorCodes(of: response) == ["GRAPHQL_VALIDATION_FAILED"], "\(response)")
+        #expect(try NameRewriteTests.errorCodes(of: response) == [GateHole.uncheckable], "\(response)")
     }
 }
 
@@ -177,14 +177,22 @@ final class RecordingFieldCheck: GraphQLFieldCheck {
     /// The op string of the operation that the check denies, or `nil` to deny nothing.
     private let deniedOperation: String?
 
+    /// A text that the arguments of a field must have for the check to deny it, or `nil` for each field of the
+    /// operation.
+    private let deniedArgument: String?
+
     /// The recorded work, behind a lock, because the gate calls the check from its own task.
     private let recorded = Mutex<[GraphQLFieldWork]>([])
 
     /// Makes a check.
     ///
-    /// - Parameter deniedOperation: The op string of the operation to deny, or `nil` to deny nothing.
-    init(denying deniedOperation: String? = nil) {
+    /// - Parameters:
+    ///   - deniedOperation: The op string of the operation to deny, or `nil` to deny nothing.
+    ///   - deniedArgument: A text that the arguments of a field must have, for example the id of a task, or `nil` to
+    ///     deny each field of the operation.
+    init(denying deniedOperation: String? = nil, whenArgumentsContain deniedArgument: String? = nil) {
         self.deniedOperation = deniedOperation
+        self.deniedArgument = deniedArgument
     }
 
     /// The work of each field that the gate gave to the check, in order.
@@ -192,13 +200,15 @@ final class RecordingFieldCheck: GraphQLFieldCheck {
         recorded.withLock { works in works }
     }
 
-    /// Records the work, and denies it when it runs the denied operation.
+    /// Records the work, and denies it when it runs the denied operation with the denied argument.
     ///
     /// - Parameter work: The field, its operation, and its arguments.
     /// - Returns: The denial, or `nil`.
     func check(_ work: GraphQLFieldWork) async -> GraphQLFieldDenial? {
         recorded.withLock { works in works.append(work) }
-        guard work.operation.op == deniedOperation else {
+        guard work.operation.op == deniedOperation,
+            deniedArgument.map({ text in work.argumentsJSON.contains(text) }) ?? true
+        else {
             return nil
         }
         return GraphQLFieldDenial(code: Self.denialCode, message: "The test denies \(work.operation.op).")

@@ -275,14 +275,12 @@ struct PriorityInputTests {
 
     // MARK: - Other literals
 
-    @Test("A list literal makes no move, and the warning quotes the list in its compact JSON form")
-    func listLiteralMakesNoMove() async throws {
-        let directory = try TemporaryDirectory()
-        let tasks = try await Self.threeTasks(in: directory)
-        let update = AddUpdateTaskTests.updateTask(tasks.second, with: #"priority: ["high"]"#)
-        let response = try await CommentTests.run(update, on: tasks.graph)
-        try Self.expectPriorityWarning(in: response, forValue: #"["high"]"#, giving: .stay)
-        #expect(try await Self.boardOrder(on: tasks.graph) == [tasks.first, tasks.second, tasks.third])
+    @Test("A list literal and an object literal are refused", arguments: [#"priority: ["high"]"#, "priority: { a: 1 }"])
+    func compoundLiteralIsRefused(input: String) async throws {
+        let add = AddUpdateTaskTests.addTask(with: input)
+        let response = try await ColumnActorTests.respondWritingNothing(
+            to: AddUpdateTaskTests.mutation(of: add), in: TemporaryDirectory())
+        #expect(try NameRewriteTests.errorCodes(of: response) == [GateHole.invalid], "\(response)")
     }
 
     // MARK: - Variables
@@ -297,6 +295,17 @@ struct PriorityInputTests {
         try Self.expectPriorityWarning(in: response, forValue: "true", giving: .toTop)
         let added = try AddUpdateTaskTests.firstTask(in: response)
         #expect(try await Self.boardOrder(on: fixture.graph) == [added, fixture.task])
+    }
+
+    @Test("A list in the value of a variable is refused, and the call writes nothing")
+    func listVariableIsRefused() async throws {
+        let directory = try TemporaryDirectory()
+        let fixture = try ColumnActorTests.makeFixtureGraph(in: directory)
+        let document = "mutation ($input: AddTaskInput!) { addTask(input: $input) { id } }"
+        let input: Map = ["title": "x", "priority": ["high"]]
+        let response = try await KanbanGraphTests.execute(document, variables: ["input": input], on: fixture.graph)
+        #expect(try KanbanGraphTests.object(of: response)["errors"] != nil, "\(response)")
+        #expect(try await Self.boardOrder(on: fixture.graph) == [fixture.task])
     }
 
     @Test("A bare number in the value of a variable makes no move")

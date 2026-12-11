@@ -77,6 +77,7 @@ struct KanbanErrorTests {
         (.emptyChecklistItemText, "INVALID_ITEM_TEXT"),
         (.conflictingChecklistItemState(text: "- [x] a", checked: false), "CONFLICTING_ITEM_STATE"),
         (.reservedResponseKey(key: "_kanbanRoot0"), "RESERVED_RESPONSE_KEY"),
+        (.uncheckableDocument(reason: "Remove it."), "UNCHECKABLE_DOCUMENT"),
     ]
 
     /// The two checklist items of the `updateChecklistItem` error tests (divergence.md §30).

@@ -186,6 +186,11 @@ enum KanbanError: CodedError, Hashable {
     /// `RESERVED_RESPONSE_KEY`: the document uses a response key that the name rewrite keeps for itself, so the call
     /// ran no field (divergence.md §49). The key is the key as the call wrote it.
     case reservedResponseKey(key: String)
+
+    /// `UNCHECKABLE_DOCUMENT`: `GraphQLGate` cannot read the document as the engine runs it, so a rule check would
+    /// not see what runs, and the call ran no field (divergence.md §49). The reason tells what is wrong and what the
+    /// caller can do.
+    case uncheckableDocument(reason: String)
 }
 
 // MARK: - Code and message
@@ -237,6 +242,7 @@ extension KanbanError {
         case .conflictingChecklistItemState: "CONFLICTING_ITEM_STATE"
         case .conflictingChecklistPlacement: "CONFLICTING_PLACEMENT"
         case .reservedResponseKey: "RESERVED_RESPONSE_KEY"
+        case .uncheckableDocument: "UNCHECKABLE_DOCUMENT"
         }
     }
 
@@ -253,7 +259,7 @@ extension KanbanError {
             .conflictingPlacement, .conflictingColumnPlacement, .missingColumnPlacement, .staleWrite, .emptyComment,
             .noPreviousColumn, .boardBusy, .unreadableBoard, .checklistItemNotFound, .ambiguousChecklistItem,
             .emptyChecklistItemText, .multilineChecklistItemText, .conflictingChecklistItemState,
-            .conflictingChecklistPlacement, .reservedResponseKey:
+            .conflictingChecklistPlacement, .reservedResponseKey, .uncheckableDocument:
             nil
         }
     }
@@ -394,6 +400,8 @@ extension KanbanError {
         case .reservedResponseKey(let key):
             "The response key \"\(key)\" is reserved for the board, so the call ran no field. Give the field a "
                 + "different alias, and then send the call again."
+        case .uncheckableDocument(let reason):
+            "The rule checks cannot read the document as it runs, so the call ran no field. \(reason)"
         }
     }
 
@@ -463,7 +471,8 @@ extension KanbanError {
             .reservedTagName, .virtualTagName, .invalidSlug, .tagIDNotNameKey, .reservedSlug, .invalidOrdinal, .conflictingTagChange, .conflictingPlacement, .conflictingColumnPlacement, .missingColumnPlacement,
             .staleWrite, .emptyComment, .noPreviousColumn, .boardBusy, .unreadableBoard,
             .checklistItemNotFound, .ambiguousChecklistItem, .emptyChecklistItemText, .multilineChecklistItemText,
-            .conflictingChecklistItemState, .conflictingChecklistPlacement, .reservedResponseKey:
+            .conflictingChecklistItemState, .conflictingChecklistPlacement, .reservedResponseKey,
+            .uncheckableDocument:
             [:]
         }
     }

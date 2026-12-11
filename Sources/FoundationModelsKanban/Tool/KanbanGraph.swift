@@ -52,6 +52,12 @@ public actor KanbanGraph: GraphQLEndpoint {
     /// The public schema that each call runs against.
     private let publicSchema: PublicSchema
 
+    /// The schema that `GraphQLGate` builds from the SDL of the endpoint. ``refusal(of:variables:operationName:)``
+    /// reads each document with it, as the gate does. The first call builds it.
+    private lazy var gateSchema = Result {
+        try SchemaBuildGate.build { try buildSchema(source: publicSchema.sdl) }
+    }
+
     /// The operation marks of the root fields of the endpoint (divergence.md §45), from
     /// ``derivedFieldMarks()``.
     ///
@@ -257,7 +263,8 @@ public actor KanbanGraph: GraphQLEndpoint {
     /// Runs one GraphQL document against the board (plan.md §5.4).
     ///
     /// A document that uses a response key that starts with `_kanbanRoot` gives the one error
-    /// `RESERVED_RESPONSE_KEY`, and no field of it runs (divergence.md §49).
+    /// `RESERVED_RESPONSE_KEY`, and no field of it runs. A document that `GraphQLGate` cannot read as the engine runs
+    /// it gives the one error `UNCHECKABLE_DOCUMENT`, and no field of it runs (divergence.md §49).
     ///
     /// The call waits until each earlier call on its boards is done. A GraphQL error does not throw: the response has
     /// it in `errors`. When a log of the board changed before each commit attempt, the response has the one error
@@ -329,7 +336,7 @@ public actor KanbanGraph: GraphQLEndpoint {
         viewer: GraphQLViewer?,
         postingPlansTo context: ToolContext?
     ) async throws -> String {
-        if let refusal = try refusal(of: query) {
+        if let refusal = try refusal(of: query, variables: variables, operationName: operationName) {
             return refusal
         }
         let actor = writeActor(of: viewer)
@@ -351,7 +358,7 @@ public actor KanbanGraph: GraphQLEndpoint {
     /// The stream does not hold the gate. Each change goes to the stream as one GraphQL response: a commit of this
     /// process at once, also a commit of a different session, and a change of a log file when the file watcher of its
     /// board applies it. Each response reads the board as the engine read it through the gate. A document that does
-    /// not parse or validate, a document with a reserved response key (as for
+    /// not parse or validate, a document that the endpoint refuses (as for
     /// ``execute(query:variables:operationName:)``), and a subscription that cannot start, give a stream with one
     /// response with the errors, and the stream then ends. ``close()`` ends the stream.
     ///
@@ -393,7 +400,7 @@ public actor KanbanGraph: GraphQLEndpoint {
         operationName: String?,
         viewer: GraphQLViewer?
     ) async throws -> AsyncThrowingStream<String, Error> {
-        if let refusal = try refusal(of: query) {
+        if let refusal = try refusal(of: query, variables: variables, operationName: operationName) {
             return .single(refusal)
         }
         let actor = writeActor(of: viewer)
@@ -410,17 +417,26 @@ public actor KanbanGraph: GraphQLEndpoint {
         }
     }
 
-    /// Gives the response of a document that the endpoint does not run, because it uses a reserved response key
-    /// (``GraphQLNameRules/reservedResponseKey(in:of:)``). Each call and each start of a subscription asks this
-    /// before it reads a board, so no field of such a document runs.
+    /// Gives the response of a document that the endpoint does not run: it uses a reserved response key
+    /// (``GraphQLNameRules/reservedResponseKey(in:of:)``), or `GraphQLGate` cannot read it as the engine runs it
+    /// (``GateReading``). Each call and each start of a subscription asks this before it reads a board, so no field
+    /// of such a document runs.
     ///
-    /// - Parameter query: The GraphQL document.
-    /// - Returns: The response with the one error `RESERVED_RESPONSE_KEY` as JSON text, or `nil` when the document
-    ///   can run.
-    /// - Throws: An error from the schema when a type gives no fields, or from the JSON encoder.
-    private func refusal(of query: String) throws -> String? {
-        try nameRules.reservedResponseKey(in: query, of: publicSchema.schema.schema).map { key in
-            try KanbanError.reservedResponseKey(key: key).responseJSON()
+    /// - Parameters:
+    ///   - query: The GraphQL document.
+    ///   - variables: The values of the variables of the document.
+    ///   - operationName: The operation of the document to run, or `nil` when the document has one operation.
+    /// - Returns: The response with the one error `RESERVED_RESPONSE_KEY` or `UNCHECKABLE_DOCUMENT` as JSON text, or
+    ///   `nil` when the document can run.
+    /// - Throws: An error from the schema when it cannot be built or a type gives no fields, or from the JSON encoder.
+    private func refusal(of query: String, variables: [String: Map], operationName: String?) throws -> String? {
+        let schema = publicSchema.schema.schema
+        if let key = try nameRules.reservedResponseKey(in: query, of: schema) {
+            return try KanbanError.reservedResponseKey(key: key).responseJSON()
+        }
+        let reading = GateReading(engineSchema: schema, gateSchema: try gateSchema.get(), rules: nameRules)
+        return try reading.fault(in: query, variables: variables, operationName: operationName).map { reason in
+            try KanbanError.uncheckableDocument(reason: reason).responseJSON()
         }
     }
 
