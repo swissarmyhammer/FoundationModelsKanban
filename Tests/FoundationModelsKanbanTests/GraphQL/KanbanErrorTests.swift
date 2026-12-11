@@ -72,6 +72,7 @@ struct KanbanErrorTests {
         (.emptyComment, "EMPTY_COMMENT"),
         (.noPreviousColumn(task: "^aaaaaaa", column: firstColumn), "NO_PREVIOUS_COLUMN"),
         (.boardBusy(attempts: commitAttempts), "BOARD_BUSY"),
+        (.cancelled(mutationFieldsRan: 3), "CANCELLED"),
         (.incompatibleBoard(directory: rustBoardPath), "INCOMPATIBLE_BOARD"),
         (.unreadableBoard(reference: "x"), "BOARD_UNREADABLE"),
         (.ambiguousChecklistItem(task: "^aaaaaaa", item: "add", matches: checklistMatches), "AMBIGUOUS_ITEM"),
@@ -160,10 +161,15 @@ struct KanbanErrorTests {
         #expect(Self.queryError.extensionFields == Self.filterErrorSpan)
     }
 
+    @Test("CANCELLED gives the number of mutation fields that ran in extensions")
+    func cancelledGivesTheCount() {
+        #expect(KanbanError.cancelled(mutationFieldsRan: 3).extensionFields == ["mutationFieldsRan": .int(3)])
+    }
+
     @Test(
-        "An error with no filter error gives no extension field",
+        "An error with no filter error and no cancel gives no extension field",
         arguments: allCodes.map(\.0).filter { error in
-            !spanCodes.contains(error.code)
+            !spanCodes.contains(error.code) && !error.isCancel
         }
     )
     func errorWithNoSpanGivesNoExtensionField(error: KanbanError) {

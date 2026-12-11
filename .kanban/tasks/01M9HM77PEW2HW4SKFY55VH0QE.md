@@ -69,8 +69,24 @@ comments:
     - evidence: commit 7f72f81d. Fixed the 2 findings of 2026-12-11 09:33 in divergence.md (§29 "History replay", §16 Gap 4). §29 has a new point "A volume with a log UUID and no history" with the fault that FolderWatch confirmed; card ^424zgah takes the fix. Docs only: no build and no test run.
     - next: review. Not pushed.
   timestamp: 2026-12-11T15:34:30.608721+00:00
-position_column: review
-position_ordinal: '8380'
+- actor: claude-code
+  id: 01m9jvx3z2ftms0s4whd91fdy2
+  text: |-
+    ### review — clean
+
+    Range efcfe2c1..391de843, divergence.md §16 Gap 4 and §29. The two findings of 2026-12-11 09:33 are fixed. The new sentences have no false or unreadable sentence. Checked against FolderWatch 9690da13 (git show/grep), commit 3f839c2 (the kept proofs) and the probe record of ^wphkeqk. Review by reading only: no build, no test, no review engine.
+  timestamp: 2026-12-11T15:35:17.218264+00:00
+- actor: claude-code
+  id: 01m9jvxe52kmcah81a64y2frb0
+  text: |-
+    ### finish iteration 3 — clean
+    - implement: changed — the last doc findings
+    - test: green — "Test run with 2199 tests in 199 suites passed after 66.061 seconds with 4 known issues."; IntegrationTests 2 passed
+    - commit: pushed, main 391de843
+    - review: clean — card in done
+  timestamp: 2026-12-11T15:35:27.650269+00:00
+position_column: done
+position_ordinal: ffff9180
 title: 'pin FolderWatch 8b999c7b after the step 5 window: one marker and one rescan for each added folder'
 ---
 From FolderWatch (folderwatch-5a), 2026-12-10. Do NOT take it before the step 5 window closes: the round stays on FolderWatch 0a41fca1.

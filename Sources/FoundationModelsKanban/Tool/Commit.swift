@@ -58,7 +58,7 @@ struct EventStamp: Sendable {
     }
 
     /// Makes the event of one patch. The event has no `ops` and no `files` yet: the commit writes the `ops` of the full
-    /// call and the `files` of the transaction (``Event/recording(files:)``).
+    /// call and the `files` of the transaction (``Event/recording(sortedFiles:)``).
     ///
     /// - Parameters:
     ///   - patch: The patch.
@@ -1083,11 +1083,11 @@ private struct BoardWrite {
         changing keys: [String],
         touching touched: inout [TouchedLog]
     ) throws(EventLogError) -> [Event] {
-        let files = keptNodes
+        let files = keptNodes.mapValues(Event.sortedFiles)
         let recorded = work.kept.map { event in
             let envelope = envelope(of: event.txn, recording: operations, changing: keys)
             return event.recording(operations: envelope.operations, changing: envelope.keys, inBoard: key.description)
-                .recording(files: files[event.txn] ?? [])
+                .recording(sortedFiles: files[event.txn] ?? [])
         }
         let copies = work.merged.map { event in event.copied(by: work.stamp.txn) }
         let isPurgeLine = { (event: Event) in event.txn == work.purgeTransaction && event.patch.node == .board }

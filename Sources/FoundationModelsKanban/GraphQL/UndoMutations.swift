@@ -398,6 +398,7 @@ extension WorkingCopy {
         let ordered = inverses.filter { inverse in !inverse.makesColumnTombstone }
             + inverses.filter(\.makesColumnTombstone)
         for inverse in ordered {
+            try CallCancellation.checkPoint()
             if inverse.makesColumnTombstone {
                 try checkEmpty(column: inverse.node, inBoard: key)
             }
@@ -418,6 +419,7 @@ extension WorkingCopy {
     /// - Throws: ``KanbanError/dependencyCycle(path:)`` or ``KanbanError/tagRenameCycle(path:)``.
     private mutating func checkCycles(after inverses: [NodeInverse], inBoard key: String) throws(KanbanError) {
         for inverse in inverses {
+            try CallCancellation.checkPoint()
             let node = inverse.node
             if node.nodeType == .task, inverse.canCloseCycle {
                 try checkNoCycle(throughTask: node, inBoard: key)

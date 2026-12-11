@@ -342,6 +342,10 @@ public actor KanbanGraph: GraphQLEndpoint {
     /// it in `errors`. When a log of the board changed before each commit attempt, the response has the one error
     /// `BOARD_BUSY` and the warnings of the last run in `extensions.warnings`, and the call wrote nothing.
     ///
+    /// A cancel of the task of the call stops its work, and the call does not throw (divergence.md §58). Each field that
+    /// the cancel stopped has the error `CANCELLED` with `extensions.mutationFieldsRan`, and the call keeps the changes
+    /// of the mutation fields that ran. A call that is cancelled while it waits for its boards writes nothing.
+    ///
     /// The call has no viewer. So it is a known caller only in a bound ``ToolContext`` (a model run): the gate gives a
     /// mutation with no bound context `UNKNOWN_CALLER`, and the call applies nothing (divergence.md §51). A person
     /// or a client calls ``execute(query:variables:operationName:viewer:)`` with its viewer.
@@ -421,15 +425,19 @@ public actor KanbanGraph: GraphQLEndpoint {
             return refusal
         }
         let actor = writeActor(of: viewer)
-        return try await runningOnBoard(postingPlansTo: context) { board, held in
-            try await self.respond(
-                to: query,
-                variables: variables,
-                operationName: operationName,
-                on: board,
-                holding: held,
-                actingAs: actor
-            )
+        do {
+            return try await runningOnBoard(postingPlansTo: context) { board, held in
+                try await self.respond(
+                    to: query,
+                    variables: variables,
+                    operationName: operationName,
+                    on: board,
+                    holding: held,
+                    actingAs: actor
+                )
+            }
+        } catch is CancellationError {
+            return try Self.cancelledBeforeTheRun.responseJSON()
         }
     }
 
@@ -446,7 +454,8 @@ public actor KanbanGraph: GraphQLEndpoint {
     /// The subscriber reads the change log of its board inside the gate, so the stream gets each change that the log
     /// takes after the start, and with `after` first each change of the log after that cursor (KANBAN-7). A
     /// subscription that starts after ``close()`` gets the changes again: the view registers with the host again
-    /// before it takes the gate, so that the view logs the changes of its boards.
+    /// before it takes the gate, so that the view logs the changes of its boards. A start whose task is cancelled
+    /// while it waits for its boards gives a stream with one response with the error `CANCELLED` (divergence.md §58).
     ///
     /// - Parameters:
     ///   - query: The subscription document.
@@ -488,17 +497,25 @@ public actor KanbanGraph: GraphQLEndpoint {
         }
         let actor = writeActor(of: viewer)
         await host.register(self)
-        return try await runningOnBoard(postingPlansTo: nil) { board, held in
-            try await self.startSubscription(
-                to: query,
-                variables: variables,
-                operationName: operationName,
-                on: board,
-                holding: held,
-                actingAs: actor
-            )
+        do {
+            return try await runningOnBoard(postingPlansTo: nil) { board, held in
+                try await self.startSubscription(
+                    to: query,
+                    variables: variables,
+                    operationName: operationName,
+                    on: board,
+                    holding: held,
+                    actingAs: actor
+                )
+            }
+        } catch is CancellationError {
+            return .single(try Self.cancelledBeforeTheRun.responseJSON())
         }
     }
+
+    /// The error of a call that a cancel stopped before its run, for example while it waited for the gate of the board:
+    /// no mutation field ran.
+    private static let cancelledBeforeTheRun = KanbanError.cancelled(mutationFieldsRan: 0)
 
     /// Gives the response of the gate for a document that the gate denies at the direct door, or `nil` when the
     /// document can run (divergence.md §51).
@@ -1231,7 +1248,9 @@ public actor KanbanGraph: GraphQLEndpoint {
                     try await Self.checkUnreadableBoards(of: store, in: context)
                     await Self.addPlaceWarnings(of: store, subfolderBoard: subfolderBoard, in: context)
                     await Self.addOldNameWarnings(of: store, in: context)
-                    return try await call(context)
+                    return try await CallCancellation.$current.withValue(CallCancellation(reportingTo: observer)) {
+                        try await call(context)
+                    }
                 }
             )
             await engine.replaceSession(with: session)
@@ -2068,10 +2087,11 @@ actor LastRunWarnings {
 // MARK: - Serial gate
 
 /// Gets a call when each call of a ``KanbanGraph`` starts and ends, inside the serial gate, when a call starts before
-/// it takes that gate, when a change round of the view starts, and when a close of the view waits.
+/// it takes that gate, when a change round of the view starts, when a close of the view waits, and at each
+/// cancellation point of a run (``CallCancellation``).
 ///
-/// A test uses it to record the order of the calls, to hold a call or a change round, and to know that a call runs or
-/// that a close waits.
+/// A test uses it to record the order of the calls, to hold a call or a change round, to know that a call runs or
+/// that a close waits, and to cancel a call at one point.
 protocol KanbanCallObserver: Sendable {
     /// Tells that a call or a subscription start of the view started. It counts as an operation of the view now, and
     /// it did not take a serial gate yet.
@@ -2089,6 +2109,10 @@ protocol KanbanCallObserver: Sendable {
 
     /// Tells that a ``KanbanGraph/close()`` of the view is about to wait for the release of the view.
     func closeWillWait()
+
+    /// Tells that a run of a call came to a cancellation point (``CallCancellation/checkPoint()``). The run reads the
+    /// cancel of its task after this method returns.
+    func reachedCancellationPoint()
 }
 
 extension KanbanCallObserver {
@@ -2100,6 +2124,9 @@ extension KanbanCallObserver {
 
     /// Does nothing. An observer that follows only the work does not follow the waits of a close.
     func closeWillWait() {}
+
+    /// Does nothing. An observer that follows only the work does not follow the cancellation points.
+    func reachedCancellationPoint() {}
 }
 
 /// Gets a call when a file watcher of a board engine applies a batch to a live graph, inside the serial gate.
@@ -2126,7 +2153,20 @@ actor SerialGate {
     private var freeSlots: Int
 
     /// The operations that wait, in the order that they arrived.
-    private var waiters: [CheckedContinuation<Void, Never>] = []
+    private var waiters: [Waiter] = []
+
+    /// The number of the last wait that a cancel can end. Each such wait gets the next number, so that a cancel ends
+    /// only its own wait.
+    private var lastWaitNumber = 0
+
+    /// An operation that waits for a slot.
+    private struct Waiter {
+        /// The number of the wait, or `nil` for a wait that no cancel ends.
+        let number: Int?
+
+        /// Resumes the operation: `true` when it has a slot, `false` when a cancel ended its wait.
+        let continuation: CheckedContinuation<Bool, Never>
+    }
 
     /// Makes a gate.
     ///
@@ -2148,13 +2188,75 @@ actor SerialGate {
         return try await operation()
     }
 
+    /// Runs an operation as ``run(inSlot:)`` does, but a cancel of the task ends the wait for the slot: the operation
+    /// then leaves the queue and does not run. A cancel after the operation got its slot does not stop it here.
+    ///
+    /// - Parameter operation: The operation.
+    /// - Returns: The result of the operation.
+    /// - Throws: `CancellationError` when the task is cancelled before the operation gets a slot, also when a slot is
+    ///   free. The error of the operation.
+    func runUnlessCancelled<Value: Sendable>(inSlot operation: @Sendable () async throws -> Value) async throws -> Value {
+        try await enterUnlessCancelled()
+        defer { leave() }
+        return try await operation()
+    }
+
+    /// Takes one slot when a slot is free.
+    ///
+    /// - Returns: `true` when the caller has a slot now.
+    private func takeFreeSlot() -> Bool {
+        guard freeSlots > 0 else {
+            return false
+        }
+        freeSlots -= 1
+        return true
+    }
+
     /// Takes one free slot, or waits until a running operation gives its slot.
     private func enter() async {
-        guard freeSlots == 0 else {
-            freeSlots -= 1
+        guard !takeFreeSlot() else {
             return
         }
-        await withCheckedContinuation { waiter in waiters.append(waiter) }
+        _ = await withCheckedContinuation { continuation in
+            waiters.append(Waiter(number: nil, continuation: continuation))
+        }
+    }
+
+    /// Takes one free slot, or waits until a running operation gives its slot or the task is cancelled.
+    ///
+    /// - Throws: `CancellationError` when the task is cancelled before it has a slot.
+    private func enterUnlessCancelled() async throws {
+        try Task.checkCancellation()
+        guard !takeFreeSlot() else {
+            return
+        }
+        lastWaitNumber += 1
+        let number = lastWaitNumber
+        let hasSlot = await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                // The cancel can come before this point. Its handler then found no waiter, so the wait ends here.
+                guard !Task.isCancelled else {
+                    continuation.resume(returning: false)
+                    return
+                }
+                waiters.append(Waiter(number: number, continuation: continuation))
+            }
+        } onCancel: {
+            Task { await self.endWait(number) }
+        }
+        guard hasSlot else {
+            throw CancellationError()
+        }
+    }
+
+    /// Ends the wait of a cancelled operation, when it still waits.
+    ///
+    /// - Parameter number: The number of the wait.
+    private func endWait(_ number: Int) {
+        guard let index = waiters.firstIndex(where: { waiter in waiter.number == number }) else {
+            return
+        }
+        waiters.remove(at: index).continuation.resume(returning: false)
     }
 
     /// Gives the slot to the next operation that waits, or marks the slot free.
@@ -2163,6 +2265,6 @@ actor SerialGate {
             freeSlots += 1
             return
         }
-        waiters.removeFirst().resume()
+        waiters.removeFirst().continuation.resume(returning: true)
     }
 }

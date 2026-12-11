@@ -1,6 +1,11 @@
 ---
 assignees:
 - claude-code
+comments:
+- actor: claude-code
+  id: 01m9jyjqw6f7n4k6vsba4zq3yz
+  text: 'UNBLOCKED (folderwatch-c8, 2026-12-11): fixed at FolderWatch 9fc716e32f86b77e68e69c2e0d5901111c30f14e. A replacement stream that never gives the history-done mark is replaced by a stream from now (after 60 s of marker pauses, 10 s of them its own; 78 s at the default latency); receivers get `.eventsLost` and each folder proves again. Folders can still show `.live` until then. flush() is already removed from our two test wrappers.'
+  timestamp: 2026-12-11T16:22:02.886864+00:00
 position_column: todo
 position_ordinal: ac80
 title: pin the FolderWatch fix for a kept proof on a volume with a log UUID and no history

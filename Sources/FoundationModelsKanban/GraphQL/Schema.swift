@@ -174,7 +174,8 @@ actor BoardStore {
     func nodes(for references: [String]) throws(KanbanError) -> [any NodeObject] {
         let current = view
         return try references.map { reference throws(KanbanError) in
-            try node(for: reference, readingFirst: current)
+            try CallCancellation.checkPoint()
+            return try node(for: reference, readingFirst: current)
         }
         .compactMap(\.self)
     }
@@ -1010,15 +1011,15 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
             .addLinkCheckTypes()
             .addViewerTypes()
             .addQuery {
-                Field("board", at: KanbanResolver.board) {
+                Field("board", at: Self.cancellableField(KanbanResolver.board)) {
                     Argument("id", at: \.id).description(SchemaDescription.boardToRead)
                 }
                 .description(SchemaDescription.queryBoard)
-                Field("node", at: KanbanResolver.node) {
+                Field("node", at: Self.cancellableField(KanbanResolver.node)) {
                     Argument("id", at: \.id).description(SchemaDescription.nodeID)
                 }
                 .description(SchemaDescription.queryNode)
-                Field("nodes", at: KanbanResolver.nodes) {
+                Field("nodes", at: Self.cancellableField(KanbanResolver.nodes)) {
                     Argument("ids", at: \.ids).description(SchemaDescription.nodeIDs)
                 }
                 .description(SchemaDescription.queryNodes)
@@ -1034,7 +1035,7 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
                     description: SchemaDescription.checkLinks,
                     arguments: [Argument("boards", at: \.boards).description(SchemaDescription.boardsToCheck)]
                 )
-                Field("cursor", at: KanbanResolver.cursor) {
+                Field("cursor", at: Self.cancellableField(KanbanResolver.cursor)) {
                     Argument("board", at: \.board).description(SchemaDescription.cursorBoard)
                 }
                 .description(SchemaDescription.queryCursor)
@@ -1048,7 +1049,7 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
                         Argument("filter", at: \.filter).description(SchemaDescription.taskFilter),
                     ]
                 )
-                Field("task", at: KanbanResolver.task) {
+                Field("task", at: Self.cancellableField(KanbanResolver.task)) {
                     Argument("board", at: \.board).description(SchemaDescription.taskBoard)
                     Argument("id", at: \.id).description(SchemaDescription.nodeID)
                 }
@@ -1288,7 +1289,7 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
         at resolver: @escaping SyncResolve<BoardObject, KanbanContext, NodeArguments, Item?>,
         description: String
     ) -> FieldComponent<BoardObject, KanbanContext> {
-        Field(name, at: resolver) {
+        Field(name, at: cancellableField(resolver)) {
             Argument("id", at: \.id).description(SchemaDescription.nodeID)
         }
         .description(description)
@@ -1329,7 +1330,7 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
         description: String,
         arguments: [ArgumentComponent<Arguments>] = []
     ) -> FieldComponent<Object, KanbanContext> {
-        Field(name, at: resolver) {
+        Field(name, at: cancellableField(resolver)) {
             // The explicit `return` turns off the result builder, so the closure gives the array as it is.
             return arguments + [firstArgument(), afterArgument()]
         }

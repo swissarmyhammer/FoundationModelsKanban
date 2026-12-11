@@ -362,7 +362,10 @@ extension RefResolver {
     /// - Returns: The stored refs.
     /// - Throws: ``KanbanError/actorNotFound(reference:)`` when a ref names no live actor.
     fileprivate func actorRefs(for ids: [NodeID]) throws -> [StoredRef] {
-        try ids.map { id in .local(try actorRef(for: id)) }
+        try ids.map { id in
+            try CallCancellation.checkPoint()
+            return .local(try actorRef(for: id))
+        }
     }
 
     /// Changes the forgiving ref of one actor to the local ref of the actor.
@@ -394,7 +397,10 @@ extension RefResolver {
     /// - Throws: ``KanbanError/notFound(type:reference:)`` when a ref names no live task of this board.
     ///   ``KanbanError/ambiguousID(reference:matches:)`` when a ref is a prefix of more than one ULID.
     fileprivate func dependencyRefs(for ids: [NodeID]) throws -> [StoredRef] {
-        try ids.map { id in try storedRef(for: id.text, ofType: .task, acceptingRemote: true) }
+        try ids.map { id in
+            try CallCancellation.checkPoint()
+            return try storedRef(for: id.text, ofType: .task, acceptingRemote: true)
+        }
     }
 
     /// Changes the forgiving ref of one tag to the tag that it names (plan.md §6.1). A URI must name a tag of the
@@ -672,6 +678,7 @@ extension WorkingCopy {
         at time: DateTime
     ) throws -> [StoredRef] {
         try names.map { name in
+            try CallCancellation.checkPoint()
             switch try resolver.tag(named: name, includingTombstones: false) {
             case .node(let ref):
                 return .local(ref)

@@ -172,6 +172,16 @@ A read of a folder with no session (`host.readBoard(inFolder:)`,
 gives the response (`{data, errors}`) as JSON text with sorted keys. A GraphQL
 error does not throw: the response has it in `errors`.
 
+A cancel of the task that calls `execute` stops the work (divergence.md §58).
+The call does not throw. Each field that the cancel stopped is `null` and has
+the error `CANCELLED`, whose `extensions.mutationFieldsRan` tells how many
+mutation fields of the document ran before the cancel. The call keeps the
+changes of those fields, as it does when one field of a document has an error.
+A call that waits for the board is stopped too, and it writes nothing. Some
+work does not stop: the parse and the check of a document, the introspection
+fields (`__schema`, `__type`), and the commit of the fields that ran. A start
+of `subscribe` that is cancelled gives a stream with the one error `CANCELLED`.
+
 Each call states its caller. The direct door runs the gate of
 FoundationModelsExtras before any resolver runs (divergence.md §51). A person
 or a client gives a `GraphQLViewer`:
