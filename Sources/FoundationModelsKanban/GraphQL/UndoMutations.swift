@@ -212,7 +212,11 @@ extension BoardStore {
     /// - Throws: ``KanbanError/boardNotFound(reference:searchRoots:)`` when the scan finds no board for a ref. Each
     ///   other error of ``target(of:)``, unchanged.
     private func targets(namedBy references: [String]) throws(KanbanError) -> [MutationTarget]? {
-        try references.map { reference throws(KanbanError) in try target(of: .named(reference)) }.allValues()
+        try references.map { reference throws(KanbanError) in
+            try CallCancellation.checkPoint()
+            return try target(of: .named(reference))
+        }
+        .allValues()
     }
 
     /// Gives each board that a transaction changed: the board where the field found it, and each copy of a board that

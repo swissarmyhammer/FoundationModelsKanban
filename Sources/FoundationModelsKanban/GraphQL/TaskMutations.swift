@@ -137,13 +137,17 @@ enum TagChange {
         }
         var removedTags: Set<LocalRef> = []
         for name in removed {
+            try CallCancellation.checkPoint()
             // As `untagTask` reads the tags that it removes: a tombstone too.
             removedTags.insert(try tag(named: name, includingTombstones: true, resolvingWith: resolver))
         }
         var both: [String] = []
-        // As `tagRefs` reads the tags that it adds: no tombstone.
-        for name in added where removedTags.contains(try tag(named: name, includingTombstones: false, resolvingWith: resolver)) {
-            both.append(name)
+        for name in added {
+            try CallCancellation.checkPoint()
+            // As `tagRefs` reads the tags that it adds: no tombstone.
+            if removedTags.contains(try tag(named: name, includingTombstones: false, resolvingWith: resolver)) {
+                both.append(name)
+            }
         }
         guard both.isEmpty else {
             throw .conflictingTagChange(tags: both)

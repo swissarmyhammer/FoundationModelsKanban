@@ -4,9 +4,9 @@ import Synchronization
 /// §58, card ^d6y9p5z).
 ///
 /// The GraphQL engine does not read the cancel of a task. So the package reads it: at the start of each mutation field,
-/// of each root query field, and of each list field, and at each item of a loop whose length the call or the board
-/// sets. Each such place calls ``checkPoint()``. A point whose task is cancelled throws ``KanbanError/cancelled(mutationFieldsRan:)``,
-/// so the field stops, and a mutation field keeps none of its patches.
+/// of each root query field, of each page field, and of each single-item field of the board, and at each item of a loop
+/// over a list of the call. Each such place calls ``checkPoint()``. A point whose task is cancelled throws
+/// ``KanbanError/cancelled(mutationFieldsRan:)``, so the field stops, and a mutation field keeps none of its patches.
 ///
 /// The run binds one value to ``current``. A task local reaches each resolver and each loop with no parameter, also a
 /// child task of the engine.
@@ -43,6 +43,18 @@ final class CallCancellation: Sendable {
     /// ``current``, or with 0 outside a run.
     static var cancelError: KanbanError {
         .cancelled(mutationFieldsRan: current?.mutationFieldsRan ?? 0)
+    }
+
+    /// Tells whether an error is the error of a cancel of a task: of Swift (`CancellationError`), or of a read of git
+    /// or of a scan for boards (``BoardKeyError/cancelled``).
+    ///
+    /// - Parameter error: The error.
+    /// - Returns: `true` for the error of a cancel.
+    static func isCancel(_ error: any Error) -> Bool {
+        switch error {
+        case is CancellationError, BoardKeyError.cancelled: true
+        default: false
+        }
     }
 
     /// A cancellation point: stops the work here when the task is cancelled.

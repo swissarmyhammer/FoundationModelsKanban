@@ -37,13 +37,15 @@ struct CancelledDocumentTests {
     ///   - point: The number of the cancellation point that cancels the call, from 1.
     ///   - graph: The engine.
     ///   - probe: The observer of the engine.
+    ///   - atCancel: Runs at the point of the cancel, after the cancel. The default does nothing.
     /// - Returns: The response JSON text.
     static func run(
         _ query: String,
         variables: [String: Map] = [:],
         cancellingAtPoint point: Int,
         on graph: KanbanGraph,
-        observedBy probe: CancelAtPointProbe
+        observedBy probe: CancelAtPointProbe,
+        atCancel: @escaping @Sendable () -> Void = {}
     ) async throws -> String {
         let armed = TestGate(named: "the arm of the probe")
         let call = Task {
@@ -51,7 +53,10 @@ struct CancelledDocumentTests {
             return try await graph.execute(
                 query: query, variables: variables, operationName: nil, viewer: TestCaller.person)
         }
-        probe.arm(atPoint: point) { call.cancel() }
+        probe.arm(atPoint: point) {
+            call.cancel()
+            atCancel()
+        }
         armed.release()
         return try await call.value
     }
@@ -119,28 +124,101 @@ struct CancelledDocumentTests {
         let directory = try TemporaryDirectory()
         let probe = CancelAtPointProbe()
         let graph = try await DirectDoorGateTests.makeBoard(in: directory, reportingTo: probe)
-        let ids = try await Self.run(
-            "{ tasks { items { id } } }", cancellingAtPoint: .max, on: graph, observedBy: probe)
-        let page = try KanbanGraphTests.object(named: "tasks", in: ids)
-        let id = try #require((page["items"] as? [[String: Any]])?.first?["id"] as? String)
-        let document = "mutation($ids: [ID!]!) { moveTasks(input: { id: $ids, column: \"done\" }) { id } }"
-        let itemCount = 100
-        let stopAt = 10
+        _ = try await Self.run(Self.addTasks, cancellingAtPoint: .max, on: graph, observedBy: probe)
+        let ids = try await Self.taskIDs(on: graph, observedBy: probe)
+        let titles = try await DirectDoorGateTests.titles(on: graph)
+        // One point for the start of the field, then one point for each ref of the list that the field resolves, and
+        // then one for each task that the field moves to the Trash. So at this point the field made one patch.
+        let stopAt = 1 + ids.count + 2
         let response = try await Self.run(
-            document,
-            variables: ["ids": .array(Array(repeating: .string(id), count: itemCount))],
+            "mutation($ids: [ID!]!) { trashTasks(input: { ids: $ids }) { id } }",
+            variables: ["ids": Self.list(of: ids)],
             cancellingAtPoint: stopAt,
             on: graph,
             observedBy: probe
         )
 
         #expect(try Self.ranCounts(of: response) == [0])
-        // The point of the cancel is the last point: the loop reads no later item.
+        // The point of the cancel is the last point: the loop writes no later item.
         #expect(probe.pointCount == stopAt)
-        let done = try await Self.run(
-            "{ tasks(filter: \"column:done\") { total } }", cancellingAtPoint: .max, on: graph, observedBy: probe)
-        #expect(try KanbanGraphTests.object(named: "tasks", in: done)["total"] as? Int == 0)
+        // The task of the one patch is not in the Trash.
+        #expect(try await DirectDoorGateTests.titles(on: graph) == titles)
         await graph.close()
+    }
+
+    @Test(
+        "Each loop over a list of the call has one cancellation point for each item",
+        arguments: ListCall.allCases)
+    func eachItemOfAListHasAPoint(_ call: ListCall) async throws {
+        let one = try await Self.pointCount(of: call, listing: 1)
+        let two = try await Self.pointCount(of: call, listing: 2)
+
+        // One more item gives one more point for each loop over the list, in each run of the call.
+        #expect(two - one == call.loops * call.runs)
+    }
+
+    /// Counts the cancellation points of one call with a list of some length, on a new board.
+    ///
+    /// - Parameters:
+    ///   - call: The call.
+    ///   - count: The number of items of each list of the call.
+    /// - Returns: The number of the points.
+    static func pointCount(of call: ListCall, listing count: Int) async throws -> Int {
+        let directory = try TemporaryDirectory()
+        let probe = CancelAtPointProbe()
+        let graph = try await DirectDoorGateTests.makeBoard(in: directory, reportingTo: probe)
+        let task = try #require(try await taskIDs(on: graph, observedBy: probe).first)
+        if call.needsTrashedTask {
+            _ = try await run(
+                "mutation($ids: [ID!]!) { trashTasks(input: { ids: $ids }) { id } }",
+                variables: ["ids": list(of: [task])],
+                cancellingAtPoint: .max,
+                on: graph,
+                observedBy: probe)
+        }
+        let board = try await boardKey(on: graph, observedBy: probe)
+        let response = try await run(
+            call.document,
+            variables: call.variables(task: task, board: board, count: count),
+            cancellingAtPoint: .max,
+            on: graph,
+            observedBy: probe)
+        let points = probe.pointCount
+        try #require(try DirectDoorGateTests.codes(of: response).isEmpty, "\(response)")
+        await graph.close()
+        return points
+    }
+
+    /// Gives the id of each task of the board.
+    ///
+    /// - Parameters:
+    ///   - graph: The engine.
+    ///   - probe: The observer of the engine.
+    /// - Returns: The full URIs.
+    static func taskIDs(on graph: KanbanGraph, observedBy probe: CancelAtPointProbe) async throws -> [String] {
+        let response = try await run(
+            "{ tasks { items { id } } }", cancellingAtPoint: .max, on: graph, observedBy: probe)
+        let page = try KanbanGraphTests.object(named: "tasks", in: response)
+        return try #require(page["items"] as? [[String: Any]]).compactMap { item in item["id"] as? String }
+    }
+
+    /// Gives the key of the board.
+    ///
+    /// - Parameters:
+    ///   - graph: The engine.
+    ///   - probe: The observer of the engine.
+    /// - Returns: The key.
+    static func boardKey(on graph: KanbanGraph, observedBy probe: CancelAtPointProbe) async throws -> String {
+        let response = try await run("{ board { key } }", cancellingAtPoint: .max, on: graph, observedBy: probe)
+        return try #require(try KanbanGraphTests.object(named: "board", in: response)["key"] as? String)
+    }
+
+    /// Gives a list of texts as the value of a variable.
+    ///
+    /// - Parameter texts: The texts.
+    /// - Returns: The value.
+    static func list(of texts: [String]) -> Map {
+        .array(texts.map(Map.string))
     }
 
     // MARK: - Query fields
@@ -165,6 +243,19 @@ struct CancelledDocumentTests {
         await graph.close()
     }
 
+    @Test(
+        "A cancel at a root query field or a single-item field gives CANCELLED",
+        arguments: [("{ viewer { actor { id } } }", 1), ("{ board { nextTask { title } } }", 2)])
+    func cancelStopsAOneItemField(query: String, point: Int) async throws {
+        let directory = try TemporaryDirectory()
+        let probe = CancelAtPointProbe()
+        let graph = try await DirectDoorGateTests.makeBoard(in: directory, reportingTo: probe)
+        let response = try await Self.run(query, cancellingAtPoint: point, on: graph, observedBy: probe)
+
+        #expect(try DirectDoorGateTests.codes(of: response) == [Self.cancelledCode])
+        await graph.close()
+    }
+
     // MARK: - Waits and subscriptions
 
     @Test("A cancelled call that waits for the board gate returns while the call before it still holds the gate")
@@ -176,14 +267,20 @@ struct CancelledDocumentTests {
         let held = Task { try await KanbanGraphTests.execute(Self.addTasks, on: graph) }
         await probe.start.waitForArrival()
         let waiting = Task { try await KanbanGraphTests.execute(Self.addTasks, on: graph) }
+        let holding = try await graph.host.engine(ofBoardAt: root)
+        let gate = holding.engine.gate
+        // The cancel comes only when the second call is in the queue of the gate.
+        try await EventLogTests.waitUntil { await gate.waitingCancellableCount == 1 }
         waiting.cancel()
         let response = try await waiting.value
 
         // The first call is still at its start: the release comes only here.
         #expect(!probe.start.isReleased)
         #expect(try Self.ranCounts(of: response) == [0])
+        #expect(await gate.waitingCancellableCount == 0)
         probe.start.release()
         _ = try await held.value
+        await graph.host.release(holding.hold)
         await graph.close()
     }
 
@@ -223,8 +320,89 @@ struct CancelledDocumentTests {
     }
 }
 
+/// A document with lists of the call, and the number of loops of the engine over those lists.
+enum ListCall: CaseIterable, Sendable {
+    case untagTask, updateTaskTags, updateTaskRemovedTags, emptyTrash, undoChange, checkLinks, repairLinks,
+        collectBoards
+
+    /// The document of the call.
+    var document: String {
+        switch self {
+        case .untagTask:
+            "mutation($task: ID!, $names: [String!]!) { untagTask(input: { id: $task, tags: $names }) { title } }"
+        case .updateTaskTags:
+            "mutation($task: ID!, $names: [String!]!, $others: [String!]!) "
+                + "{ updateTask(input: { id: $task, addTags: $names, removeTags: $others }) { title } }"
+        case .updateTaskRemovedTags:
+            "mutation($task: ID!, $names: [String!]!) "
+                + "{ updateTask(input: { id: $task, removeTags: $names }) { title } }"
+        case .emptyTrash:
+            "mutation($tasks: [ID!]!) { emptyTrash(input: { ids: $tasks }) { count } }"
+        case .undoChange:
+            "mutation($boards: [String!]!) { undoChange(input: { boards: $boards }) { txn } }"
+        case .checkLinks:
+            "query($boards: [String!]!) { checkLinks(boards: $boards) { total } }"
+        case .repairLinks:
+            "mutation($boards: [String!]!) { repairLinks(input: { boards: $boards, dryRun: true }) { field } }"
+        case .collectBoards:
+            "mutation($boards: [String!]!) { collectBoards(input: { sources: $boards, dryRun: true }) { dryRun } }"
+        }
+    }
+
+    /// The number of loops over the lists of the call in one run.
+    var loops: Int {
+        switch self {
+        // The names that the field removes.
+        case .untagTask, .updateTaskRemovedTags: 1
+        // The check of the removed names and of the added names, the removal, and the add.
+        case .updateTaskTags: 4
+        // The refs that name no task, the lookup of the tasks, and the tasks that are live.
+        case .emptyTrash: 3
+        // The board refs.
+        case .undoChange, .checkLinks, .repairLinks, .collectBoards: 1
+        }
+    }
+
+    /// The number of runs of the call. `undoChange` and `collectBoards` ask for the boards in their first run, so the
+    /// engine discards that run and runs them again.
+    var runs: Int {
+        switch self {
+        case .undoChange, .collectBoards: 2
+        case .untagTask, .updateTaskTags, .updateTaskRemovedTags, .emptyTrash, .checkLinks, .repairLinks: 1
+        }
+    }
+
+    /// `true` when the call needs a task in the Trash.
+    var needsTrashedTask: Bool {
+        self == .emptyTrash
+    }
+
+    /// Gives the values of the variables of the document.
+    ///
+    /// - Parameters:
+    ///   - task: The full URI of the task of the board.
+    ///   - board: The key of the board.
+    ///   - count: The number of items of each list.
+    /// - Returns: The values.
+    func variables(task: String, board: String, count: Int) -> [String: Map] {
+        let names = CancelledDocumentTests.list(of: Array(repeating: "added", count: count))
+        let others = CancelledDocumentTests.list(of: Array(repeating: "removed", count: count))
+        let tasks = CancelledDocumentTests.list(of: Array(repeating: task, count: count))
+        let boards = CancelledDocumentTests.list(of: Array(repeating: board, count: count))
+        return switch self {
+        case .untagTask, .updateTaskRemovedTags: ["task": .string(task), "names": names]
+        case .updateTaskTags: ["task": .string(task), "names": names, "others": others]
+        case .emptyTrash: ["tasks": tasks]
+        case .undoChange, .checkLinks, .repairLinks, .collectBoards: ["boards": boards]
+        }
+    }
+}
+
 /// Counts the cancellation points of the calls of a view, and cancels a call at one of them.
 final class CancelAtPointProbe: KanbanCallObserver {
+    /// The point of a cancel at the start of a call, inside the gate of the board, before its first run.
+    static let callStart = 0
+
     /// The count of the points, and the cancel that the probe waits to run.
     private struct State {
         /// The number of points since the last ``CancelAtPointProbe/arm(atPoint:cancelling:)``.
@@ -248,7 +426,7 @@ final class CancelAtPointProbe: KanbanCallObserver {
     /// Sets the point at which the probe cancels a call, and starts the count of the points again.
     ///
     /// - Parameters:
-    ///   - point: The number of the point, from 1.
+    ///   - point: The number of the point, from 1, or ``callStart``.
     ///   - cancel: Cancels the task of the call.
     func arm(atPoint point: Int, cancelling cancel: @escaping @Sendable () -> Void) {
         state.withLock { state in
@@ -265,8 +443,13 @@ final class CancelAtPointProbe: KanbanCallObserver {
         cancel?()
     }
 
-    /// Does nothing: the probe does not hold a call at its start.
-    func callDidStart() async {}
+    /// Cancels the call when the point of the cancel is ``callStart``. It does not hold the call.
+    func callDidStart() async {
+        let cancel = state.withLock { state in
+            state.cancelPoint == Self.callStart ? state.cancel : nil
+        }
+        cancel?()
+    }
 
     /// Does nothing: the probe does not follow the ends of the calls.
     func callDidFinish() {}

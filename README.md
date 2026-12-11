@@ -173,14 +173,18 @@ gives the response (`{data, errors}`) as JSON text with sorted keys. A GraphQL
 error does not throw: the response has it in `errors`.
 
 A cancel of the task that calls `execute` stops the work (divergence.md §58).
-The call does not throw. Each field that the cancel stopped is `null` and has
-the error `CANCELLED`, whose `extensions.mutationFieldsRan` tells how many
-mutation fields of the document ran before the cancel. The call keeps the
-changes of those fields, as it does when one field of a document has an error.
-A call that waits for the board is stopped too, and it writes nothing. Some
-work does not stop: the parse and the check of a document, the introspection
-fields (`__schema`, `__type`), and the commit of the fields that ran. A start
-of `subscribe` that is cancelled gives a stream with the one error `CANCELLED`.
+The call does not throw for the cancel. Each field that the cancel stopped is
+`null` and has the error `CANCELLED`, whose `extensions.mutationFieldsRan` tells
+how many mutation fields of the document ran before the cancel. The call keeps
+the changes of those fields, as it does when one field of a document has an
+error. There is one exception. When the engine must run the document again after
+the cancel (a log of a board changed before the commit, or the run needs one
+more related board), each field of the new run stops: the count is 0, and the
+call writes nothing. A call that waits for the board or reads a board is stopped
+too, and it writes nothing. Some work does not stop: the parse and the check of
+a document, the introspection fields (`__schema`, `__type`), and the commit of
+the fields that ran. A start of `subscribe` that is cancelled gives a stream with
+the one error `CANCELLED`.
 
 Each call states its caller. The direct door runs the gate of
 FoundationModelsExtras before any resolver runs (divergence.md §51). A person

@@ -1,6 +1,7 @@
 import FoundationModelsExtras
 import Graphiti
 import GraphQL
+import OrderedCollections
 
 // MARK: - Names
 
@@ -537,7 +538,9 @@ extension WorkingCopy {
     ) throws {
         let targets = Set(
             try names.map { name in
-                try graph.tagRef(redirectedFrom: resolver.tag(named: name, includingTombstones: true).ref(in: graph))
+                try CallCancellation.checkPoint()
+                return try graph.tagRef(
+                    redirectedFrom: resolver.tag(named: name, includingTombstones: true).ref(in: graph))
             }
         )
         guard let task = graph.node(for: ref)?.state as? TaskNode else {
@@ -1010,9 +1013,7 @@ extension RefResolver {
                 : .nodesNotFound(type: .task, references: missing)
         }
         let refs = try resolved.map { result throws(KanbanError) in try result.get() }
-        return refs.enumerated()
-            .filter { entry in refs.firstIndex(of: entry.element) == entry.offset }
-            .map(\.element)
+        return OrderedSet(refs).elements
     }
 }
 

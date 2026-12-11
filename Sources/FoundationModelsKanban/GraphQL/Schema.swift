@@ -1039,7 +1039,8 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
                     Argument("board", at: \.board).description(SchemaDescription.cursorBoard)
                 }
                 .description(SchemaDescription.queryCursor)
-                Field("viewer", at: KanbanResolver.viewer).description(SchemaDescription.queryViewer)
+                Field("viewer", at: Self.cancellableField(KanbanResolver.viewer))
+                    .description(SchemaDescription.queryViewer)
                 Self.pageField(
                     "tasks",
                     at: KanbanResolver.tasks,
@@ -1096,7 +1097,7 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
                 Self.singleItemField("actor", at: BoardObject.actor, description: SchemaDescription.boardActor)
                 Self.singleItemField("tag", at: BoardObject.tag, description: SchemaDescription.boardTag)
                 Self.taskListField(at: BoardObject.tasks, description: SchemaDescription.boardTasks)
-                Field("nextTask", at: BoardObject.nextTask) {
+                Field("nextTask", at: Self.cancellableField(BoardObject.nextTask)) {
                     Argument("filter", at: \.filter).description(SchemaDescription.nextTaskFilter)
                 }
                 .description(SchemaDescription.nextTask)

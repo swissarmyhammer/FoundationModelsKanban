@@ -102,7 +102,8 @@ extension BoardStore {
     /// - Throws: The errors of ``target(of:)``.
     private func repairTargets(of input: RepairLinksInput) throws(KanbanError) -> [MutationTarget]? {
         let named = try Self.boardReferences(input.boards).map { reference throws(KanbanError) in
-            try target(of: .named(reference))
+            try CallCancellation.checkPoint()
+            return try target(of: .named(reference))
         }
         let reached = input.reach == true ? reachableTargets() : []
         guard let reached, let named = named.allValues() else {

@@ -342,9 +342,11 @@ public actor KanbanGraph: GraphQLEndpoint {
     /// it in `errors`. When a log of the board changed before each commit attempt, the response has the one error
     /// `BOARD_BUSY` and the warnings of the last run in `extensions.warnings`, and the call wrote nothing.
     ///
-    /// A cancel of the task of the call stops its work, and the call does not throw (divergence.md §58). Each field that
-    /// the cancel stopped has the error `CANCELLED` with `extensions.mutationFieldsRan`, and the call keeps the changes
-    /// of the mutation fields that ran. A call that is cancelled while it waits for its boards writes nothing.
+    /// A cancel of the task of the call stops its work, and the call does not throw for it (divergence.md §58). Each
+    /// field that the cancel stopped has the error `CANCELLED` with `extensions.mutationFieldsRan`, and the call keeps
+    /// the changes of the mutation fields that ran. When the engine discards the run after the cancel, for a changed log
+    /// or for a related board, each field of the new run stops, the count is 0, and the call writes nothing. A call that
+    /// is cancelled while it waits for its boards, or while it reads them, writes nothing.
     ///
     /// The call has no viewer. So it is a known caller only in a bound ``ToolContext`` (a model run): the gate gives a
     /// mutation with no bound context `UNKNOWN_CALLER`, and the call applies nothing (divergence.md §51). A person
@@ -436,8 +438,8 @@ public actor KanbanGraph: GraphQLEndpoint {
                     actingAs: actor
                 )
             }
-        } catch is CancellationError {
-            return try Self.cancelledBeforeTheRun.responseJSON()
+        } catch where CallCancellation.isCancel(error) {
+            return try Self.cancelledBeforeAnyCommit.responseJSON()
         }
     }
 
@@ -455,7 +457,8 @@ public actor KanbanGraph: GraphQLEndpoint {
     /// takes after the start, and with `after` first each change of the log after that cursor (KANBAN-7). A
     /// subscription that starts after ``close()`` gets the changes again: the view registers with the host again
     /// before it takes the gate, so that the view logs the changes of its boards. A start whose task is cancelled
-    /// while it waits for its boards gives a stream with one response with the error `CANCELLED` (divergence.md §58).
+    /// while it waits for its boards, or while it reads them, gives a stream with one response with the error
+    /// `CANCELLED` (divergence.md §58).
     ///
     /// - Parameters:
     ///   - query: The subscription document.
@@ -508,14 +511,14 @@ public actor KanbanGraph: GraphQLEndpoint {
                     actingAs: actor
                 )
             }
-        } catch is CancellationError {
-            return .single(try Self.cancelledBeforeTheRun.responseJSON())
+        } catch where CallCancellation.isCancel(error) {
+            return .single(try Self.cancelledBeforeAnyCommit.responseJSON())
         }
     }
 
-    /// The error of a call that a cancel stopped before its run, for example while it waited for the gate of the board:
-    /// no mutation field ran.
-    private static let cancelledBeforeTheRun = KanbanError.cancelled(mutationFieldsRan: 0)
+    /// The error of a call that a cancel stopped before a commit, for example while it waited for the gate of the board
+    /// or while it read a board. No step after a commit reads the cancel, so such a call wrote nothing.
+    private static let cancelledBeforeAnyCommit = KanbanError.cancelled(mutationFieldsRan: 0)
 
     /// Gives the response of the gate for a document that the gate denies at the direct door, or `nil` when the
     /// document can run (divergence.md §51).
@@ -1751,7 +1754,7 @@ public actor KanbanGraph: GraphQLEndpoint {
     /// - Parameter key: The key, with the host in lowercase.
     /// - Returns: The copies: ``BoardResolution/current`` for the board of the working directory, else the copy at the
     ///   root directory of its engine. A board that cannot load is ``BoardResolution/unreadable(_:)``.
-    /// - Throws: The error of a load when the task is cancelled.
+    /// - Throws: `CancellationError` when a load fails and the task is cancelled.
     private func loadedCopies(withKey key: String) async throws -> [BoardResolution] {
         try await host.loadedCopies(withKey: key).concurrentMap { copy in
             try await self.loadRelatedBoard(copy)
@@ -1839,7 +1842,7 @@ public actor KanbanGraph: GraphQLEndpoint {
     ///   - copy: The copy that the scan found.
     ///   - root: The top folder of the worktree of the current board.
     /// - Returns: The copy in the list. A copy whose board cannot load is ``BoardResolution/unreadable(_:)``.
-    /// - Throws: The error of the load when the task is cancelled.
+    /// - Throws: `CancellationError` when the load fails and the task is cancelled.
     private func listedCopy(of copy: BoardCopy, currentRoot root: URL) async throws -> ListedCopy {
         let resolution = BoardResolution(of: copy, currentRoot: root)
         guard case .copy(let related) = resolution else {
@@ -1864,16 +1867,17 @@ public actor KanbanGraph: GraphQLEndpoint {
     /// - Parameter copy: The copy of the related repo.
     /// - Returns: The board: the copy at the root directory of its engine, ``BoardResolution/current``, or
     ///   ``BoardResolution/unreadable(_:)`` when the board cannot load.
-    /// - Throws: The error of the load when the task is cancelled. ``KanbanHostClosedError`` when the host closed:
-    ///   then the call stops, and writes nothing.
+    /// - Throws: `CancellationError` when the load fails and the task is cancelled. ``KanbanHostClosedError`` when the
+    ///   host closed: then the call stops, and writes nothing.
     private func loadRelatedBoard(_ copy: BoardCopy) async throws -> BoardResolution {
         let held: HeldEngine
         do {
             held = try await host.relatedEngine(ofBoardAt: copy.directory, knownKey: copy.key, usedBy: holds.useOwner)
+        } catch let closed as KanbanHostClosedError {
+            throw closed
         } catch {
-            guard !Task.isCancelled, !(error is KanbanHostClosedError) else {
-                throw error
-            }
+            // A cancelled call does not record the board as unreadable: it stops here.
+            try Task.checkCancellation()
             let board = UnreadableBoard(
                 copy: copy,
                 reason: String(describing: error),
@@ -2166,6 +2170,12 @@ actor SerialGate {
 
         /// Resumes the operation: `true` when it has a slot, `false` when a cancel ended its wait.
         let continuation: CheckedContinuation<Bool, Never>
+    }
+
+    /// The number of operations that wait for a slot now and whose wait a cancel can end
+    /// (``runUnlessCancelled(inSlot:)``). A test reads it to prove that a call waits at the gate.
+    var waitingCancellableCount: Int {
+        waiters.count { waiter in waiter.number != nil }
     }
 
     /// Makes a gate.

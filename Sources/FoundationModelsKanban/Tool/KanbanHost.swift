@@ -1958,11 +1958,21 @@ public actor KanbanHost {
     /// its board changed, or when its derived fields can read a board that changed (``BoardEngine/readsOtherBoards``).
     /// The log of a board that did not change and that names no other board stays, so its cursors stay valid.
     ///
+    /// The round runs in a task of its own, which a cancel of the caller does not reach (divergence.md §58). The changes
+    /// are committed, so each view must log them, also when its round must read git or scan for boards.
+    ///
     /// - Parameter changed: The changes of each board that changed, by the canonical path of its repo directory.
     func publish(_ changed: [String: BoardChanges]) async {
         guard !changed.isEmpty, !isClosed else {
             return
         }
+        await Task { await self.runRound(of: changed) }.value
+    }
+
+    /// Runs one round of ``publish(_:)``.
+    ///
+    /// - Parameter changed: The changes of each board that changed, by the canonical path of its repo directory.
+    private func runRound(of changed: [String: BoardChanges]) async {
         let changedEngines = Set(changed.values.map(\.identity))
         var published: Set<ObjectIdentifier> = []
         var logged: Set<FolderIdentity> = []

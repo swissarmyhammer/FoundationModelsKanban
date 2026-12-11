@@ -270,17 +270,17 @@ struct CrossRepoReadTests {
         await host.close()
     }
 
-    @Test("A cancelled scan stores no index: the call throws, and the next call reads the key again")
+    @Test("A cancelled scan stores no index: the call gives CANCELLED, and the next call reads the key again")
     func cancelledScanStoresNoIndex() async throws {
         let sandbox = try GitSandbox()
         let repos = try await BoardLocatorTests.TwoCopies.make(in: sandbox)
         let reader = CountingKeyReader(blockingFirstReadOf: repos.firstCopy)
         let graph = try KanbanGraphTests.makeGraph(at: repos.current, readingKeyWith: reader.keyReader)
         let key = try CrossRepoFixture.keyText(of: BoardLocatorTests.libOrigin)
-        let cancelled = Task { try await Self.board("path", of: key, on: graph) }
+        let cancelled = Task { try await KanbanGraphTests.execute(#"{ board(id: "\#(key)") { path } }"#, on: graph) }
         await reader.waitForBlockedRead()
         cancelled.cancel()
-        await #expect(throws: BoardKeyError.self) { try await cancelled.value }
+        #expect(try DirectDoorGateTests.codes(of: try await cancelled.value) == [CancelledDocumentTests.cancelledCode])
         #expect(try await Self.board("path", of: key, on: graph) == repos.firstCopy.path)
         #expect(reader.readCount(ofRepoAt: repos.firstCopy) == Self.cancelledCopyReads)
     }

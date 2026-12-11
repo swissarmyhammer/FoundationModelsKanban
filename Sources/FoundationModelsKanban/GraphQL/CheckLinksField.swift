@@ -107,7 +107,8 @@ extension BoardStore {
     /// - Throws: ``KanbanError/boardNotFound(reference:searchRoots:)`` when the scan finds no board for a ref.
     func linkChecks(ofBoards references: [String]?) throws(KanbanError) -> (boards: [String], links: [LinkCheck])? {
         let views = try Self.boardReferences(references).map { reference throws(KanbanError) in
-            try view(ofBoard: reference)
+            try CallCancellation.checkPoint()
+            return try view(ofBoard: reference)
         }
         let boardViews = views.compactMap(\.self).firstByKey(\.boardKey)
         let checks = boardViews.map { view in checkedLinks(of: view) }

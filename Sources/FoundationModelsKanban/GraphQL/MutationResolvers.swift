@@ -681,9 +681,9 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
         }
     }
 
-    /// Makes the start of the resolver of a field a cancellation point (``CallCancellation/checkPoint()``). A
-    /// `CancellationError` of the work of the resolver, for example of the embedder of a search, gives `CANCELLED`
-    /// too.
+    /// Makes the start of the resolver of a field a cancellation point (``CallCancellation/checkPoint()``). The error
+    /// of a cancel of the work of the resolver (``CallCancellation/isCancel(_:)``), for example of the embedder of a
+    /// search, gives `CANCELLED` too.
     ///
     /// - Parameter resolver: The resolver of the field.
     /// - Returns: The resolver with the cancellation point.
@@ -696,7 +696,7 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
                 try CallCancellation.checkPoint()
                 do {
                     return try await resolve(context, arguments)
-                } catch is CancellationError {
+                } catch where CallCancellation.isCancel(error) {
                     throw CallCancellation.cancelError
                 }
             }

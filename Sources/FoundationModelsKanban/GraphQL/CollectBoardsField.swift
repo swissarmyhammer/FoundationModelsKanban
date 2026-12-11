@@ -196,7 +196,8 @@ extension BoardStore {
     private func collectedSources(named references: [String], besides root: URL) throws -> [CollectedSource]? {
         let currentRoot = view.source?.directory ?? root
         let found = try references.map { reference throws(KanbanError) in
-            try sourceBoard(named: reference, currentRoot: currentRoot)
+            try CallCancellation.checkPoint()
+            return try sourceBoard(named: reference, currentRoot: currentRoot)
         }
         guard let boards = found.allValues() else {
             return nil
