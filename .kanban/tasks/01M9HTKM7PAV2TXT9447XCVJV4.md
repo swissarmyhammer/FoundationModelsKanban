@@ -91,8 +91,15 @@ comments:
   id: 01m9jqgd268fs5961n6gj9a4ct
   text: Commit 995f8238 on main (local, not pushed) holds the fix of the two findings of 2026-12-11 08:10. The card stays in doing.
   timestamp: 2026-12-11T14:18:26.246845+00:00
-position_column: doing
-position_ordinal: '80'
+- actor: claude-code
+  id: 01m9jqnqffc58e9b67yw3pf706
+  text: |-
+    ### review — clean
+    - evidence: commit 653a3fdf (local, not pushed). The suite comment now says that the direct door runs its own gate, with no check of a host, for a root model run. This agree with `KanbanGraph.execute` (`gateRefusal`, `checks: []`, `refusesUnknownCaller: true`) and with `KanbanGraphTests.execute` (`TestCaller.asModelRun`). No other sentence of the file claims "no gate" or "no check". `✔ Test run with 3 tests in 1 suite passed after 0.110 seconds.` (m5u1, `--filter EarlyStopGateTests`; comment-only change). The reviewer asked only for this sentence; the implementer verified the diff against the finding.
+    - next: push (coordinator); Extras c2d9f075 is ^tg05zz5.
+  timestamp: 2026-12-11T14:21:20.751773+00:00
+position_column: done
+position_ordinal: ffff8e80
 title: 'security: on main too, a GraphQL validator early stop plus an unreadable number turns the gate off'
 ---
 Found by the security review of ^d75n0yn (2026-12-10) on the app line. By reading, `main` uses the same GraphQL library (4.4.0) and the same fail-open gate, so it has the same hole. It is NOT proved on `main` yet.
@@ -118,4 +125,4 @@ Security review by reading of 25329f6e..4231b895. No finding blocks the push. Bo
 ## Review Findings (2026-12-11 08:19)
 Review by reading of 4231b895..c8c890d3 (test commit 995f8238). The two findings of 08:10 are fixed. One new finding in the text that this commit added.
 
-- [ ] `Tests/FoundationModelsKanbanTests/Tool/EarlyStopGateTests.swift:41` (suite comment): "``doorRunsWithoutTheUnknownInputField()``: the direct door of the endpoint runs, with no gate and no check." The code does not do this. The test calls `ColumnActorTests.respond`, which calls `KanbanGraphTests.execute`, which calls `graph.execute` in `TestCaller.asModelRun`. `KanbanGraph.execute` runs `GraphQLGate.check` through `gateRefusal` before it runs the document, with `checks: []` and `refusesUnknownCaller: true` (divergence.md §51, "The doors" and "The call of the gate"). Thus the gate runs; only a check of a host is absent. Say that: the direct door runs its own gate, with no check of a host, for a root model run.
+- [x] `Tests/FoundationModelsKanbanTests/Tool/EarlyStopGateTests.swift:41` (suite comment): "``doorRunsWithoutTheUnknownInputField()``: the direct door of the endpoint runs, with no gate and no check." The code does not do this. The test calls `ColumnActorTests.respond`, which calls `KanbanGraphTests.execute`, which calls `graph.execute` in `TestCaller.asModelRun`. `KanbanGraph.execute` runs `GraphQLGate.check` through `gateRefusal` before it runs the document, with `checks: []` and `refusesUnknownCaller: true` (divergence.md §51, "The doors" and "The call of the gate"). Thus the gate runs; only a check of a host is absent. Say that: the direct door runs its own gate, with no check of a host, for a root model run.
