@@ -26,8 +26,11 @@ struct ViewCloseWaitTests {
         let closing = held.closeRecordingWatches()
         await held.probe.closeWait.waitForArrival()
         held.probe.rounds.round.release()
-        #expect(try await HostTasksTests.requireValue(of: closing).isEmpty)
-        try await HostTasksTests.requireClose(of: held.host)
+        let watches = try await HostTasksTests.requireValue(
+            of: closing, waitingFor: "the close of the view, until the held round ended")
+        #expect(watches.isEmpty)
+        try await HostTasksTests.requireClose(
+            of: held.host, waitingFor: "the close of the host, after the close of the view")
     }
 
     @Test("A cancel of the caller ends a close that waits for a change round")
@@ -37,9 +40,10 @@ struct ViewCloseWaitTests {
         let closing = held.closeRecordingWatches()
         await held.probe.closeWait.waitForArrival()
         closing.cancel()
-        #expect(await HostTasksTests.ends(closing))
+        try await HostTasksTests.requireEnd(of: closing, waitingFor: "the close of the view, after its cancel")
         held.probe.rounds.round.release()
-        try await HostTasksTests.requireClose(of: held.host)
+        try await HostTasksTests.requireClose(
+            of: held.host, waitingFor: "the close of the host, after the cancelled close")
     }
 
     @Test("After a cancel ended a close, the view still lets go of its board when its change round ends")
@@ -49,11 +53,14 @@ struct ViewCloseWaitTests {
         let closing = held.closeRecordingWatches()
         await held.probe.closeWait.waitForArrival()
         closing.cancel()
-        try #require(await HostTasksTests.ends(closing))
+        try await HostTasksTests.requireEnd(of: closing, waitingFor: "the close of the view, after its cancel")
         held.probe.rounds.round.release()
         // A second close waits for the release that the first close asked for.
-        #expect(try await HostTasksTests.requireValue(of: held.closeRecordingWatches()).isEmpty)
-        try await HostTasksTests.requireClose(of: held.host)
+        let watches = try await HostTasksTests.requireValue(
+            of: held.closeRecordingWatches(), waitingFor: "the second close of the view, after the cancelled close")
+        #expect(watches.isEmpty)
+        try await HostTasksTests.requireClose(
+            of: held.host, waitingFor: "the close of the host, after the second close of the view")
     }
 
     @Test("A call that starts while a close waits keeps the view open, and the close returns")
@@ -65,11 +72,12 @@ struct ViewCloseWaitTests {
         let view = held.view
         let calling = Task { try await KanbanGraphTests.execute(KanbanHostTests.countQuery, on: view) }
         // The call waits for the gate of the board, which the held round has. The close returns before that.
-        #expect(await HostTasksTests.ends(closing))
+        try await HostTasksTests.requireEnd(of: closing, waitingFor: "the close of the view, while a call waits")
         held.probe.rounds.round.release()
-        _ = try await HostTasksTests.requireValue(of: calling)
+        _ = try await HostTasksTests.requireValue(
+            of: calling, waitingFor: "the call that waits for the gate of the board")
         #expect(!held.host.watchedFolders.isEmpty)
-        try await HostTasksTests.requireClose(of: held.host)
+        try await HostTasksTests.requireClose(of: held.host, waitingFor: "the close of the host, after the call")
     }
 
     @Test("A second close that comes while the first close stops the watches returns only after they stopped")
@@ -87,9 +95,13 @@ struct ViewCloseWaitTests {
         let second = Self.close(view, of: host, reportingTo: probe)
         await probe.closeWait.waitForArrival()
         steps.stop.release()
-        #expect(try await HostTasksTests.requireValue(of: second).isEmpty)
-        try await HostTasksTests.requireEnd(of: first)
-        try await HostTasksTests.requireClose(of: host)
+        let watches = try await HostTasksTests.requireValue(
+            of: second, waitingFor: "the second close of the view, until the stop of the watches")
+        #expect(watches.isEmpty)
+        try await HostTasksTests.requireEnd(
+            of: first, waitingFor: "the first close of the view, until the stop of the watches")
+        try await HostTasksTests.requireClose(
+            of: host, waitingFor: "the close of the host, after the two closes of the view")
         withExtendedLifetime(directory) {}
     }
 
@@ -102,9 +114,12 @@ struct ViewCloseWaitTests {
         let view = try await UnheldBoardTests.makeProbedView(at: directory.url, on: host, reportingTo: probe)
         probe.closeInNextCall(view)
         let calling = Task { try await KanbanGraphTests.execute(KanbanHostTests.countQuery, on: view) }
-        #expect(try await HostTasksTests.requireValue(of: calling) == KanbanHostTests.countResponse(of: 1))
+        let response = try await HostTasksTests.requireValue(
+            of: calling, waitingFor: "the call that closes its view from inside")
+        #expect(response == KanbanHostTests.countResponse(of: 1))
         #expect(host.watchedFolders.isEmpty)
-        try await HostTasksTests.requireClose(of: host)
+        try await HostTasksTests.requireClose(
+            of: host, waitingFor: "the close of the host, after the close from inside a call")
         withExtendedLifetime(directory) {}
     }
 
@@ -118,9 +133,11 @@ struct ViewCloseWaitTests {
         // A close inside the round that waits for the round never returns. Then the second close would never return.
         try #require(probe.closeReturned.arrivalCount == 1)
         // A second close waits for the release that the close inside the round asked for.
-        try await HostTasksTests.requireClose(of: board.view)
+        try await HostTasksTests.requireClose(
+            of: board.view, waitingFor: "the second close of the view, after the close inside the round")
         #expect(board.host.watchedFolders.isEmpty)
-        try await HostTasksTests.requireClose(of: board.host)
+        try await HostTasksTests.requireClose(
+            of: board.host, waitingFor: "the close of the host, after the close inside the round")
     }
 
     @Test("A close from inside a call that holds a gate does not wait for a later call that needs that gate")
@@ -130,7 +147,7 @@ struct ViewCloseWaitTests {
         let host = HostFixture.makeGitHost(observingLoadsWith: steps, watchingWith: UnheldBoardTests.quietWatcher())
         let lib = try await host.session(workingDirectory: repos.lib, actor: UnheldBoardTests.actor)
         let target = try await CrossRepoFixture.addTask(with: "", on: lib)
-        try await HostTasksTests.requireClose(of: lib)
+        try await HostTasksTests.requireClose(of: lib, waitingFor: "the close of the lib view")
         // The closed view holds the boards of app and lib. The other view holds only the board of app. Thus the release
         // of the closed view stops only the watches of lib, and the test holds the release at that stop.
         let probe = ViewCloseProbe()
@@ -158,10 +175,14 @@ struct ViewCloseWaitTests {
 
         await inside.closeReturned.waitForArrival()
         try #require(inside.closeReturned.arrivalCount == 1)
-        _ = try await HostTasksTests.requireValue(of: holding)
-        _ = try await HostTasksTests.requireValue(of: queued)
-        try await HostTasksTests.requireEnd(of: second)
-        try await HostTasksTests.requireClose(of: host)
+        _ = try await HostTasksTests.requireValue(
+            of: holding, waitingFor: "the call of the other view that closes the view from inside")
+        _ = try await HostTasksTests.requireValue(
+            of: queued, waitingFor: "the call of the closed view that needs the gate of the board")
+        try await HostTasksTests.requireEnd(
+            of: second, waitingFor: "the second close of the view, until the stop of the watches")
+        try await HostTasksTests.requireClose(
+            of: host, waitingFor: "the close of the host, after the two closes of the view")
     }
 
     /// Closes a view in a new task. The task records an arrival at the gate of the wait of the close after the close

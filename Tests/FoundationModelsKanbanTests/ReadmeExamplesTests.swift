@@ -472,7 +472,8 @@ struct ReadmeExamplesTests {
             return Task.isCancelled
         }
         follower.cancel()
-        let ended = try await HostTasksTests.requireValue(of: follower)
+        let ended = try await HostTasksTests.requireValue(
+            of: follower, waitingFor: "the end of the loop over the change stream, after its cancel")
         #expect(ended)
         try Self.expectReadmeContains(Self.followerCancel)
     }

@@ -38,6 +38,33 @@ struct ChangeLogRestartTests {
         return (txn, events[0])
     }
 
+    /// Runs the rounds of one board: in each round, a new session view of the board writes after a cursor, and closes.
+    ///
+    /// - Parameters:
+    ///   - task: The ULID of a task of the board.
+    ///   - host: The host of the views.
+    ///   - root: The root directory of the repo of the board.
+    /// - Returns: The transaction of the write, and the first event after the cursor, of each round.
+    static func runRounds(
+        retitling task: ULID,
+        on host: KanbanHost,
+        inRepoAt root: URL
+    ) async throws -> [(txn: String, event: String)] {
+        var results: [(txn: String, event: String)] = []
+        for round in 0..<roundCount {
+            let graph = try await host.session(workingDirectory: root, actor: ChangeCursorTests.firstActor)
+            let written = try await writeAfterCursor(
+                retitling: task,
+                to: "Title of round \(round)",
+                on: graph,
+                inRepoAt: root
+            )
+            results.append(written)
+            await graph.close()
+        }
+        return results
+    }
+
     @Test("A write to a board does not restart the log of a loaded board with no view, and its cursor stays valid")
     func writeKeepsLogOfUnchangedBoard() async throws {
         let first = try TemporaryDirectory()
@@ -63,35 +90,21 @@ struct ChangeLogRestartTests {
         let directories = try (0..<Self.boardCount).map { _ in try TemporaryDirectory() }
         let tasks = try directories.map { directory in try KanbanGraphTests.writeFixture(inRepoAt: directory.url).task }
         let host = HostFixture.makeHost()
-        let roots = directories.map(\.url)
-        let wait = "the rounds of each board"
-        let results = try await FolderEventWait.withinTimeLimit(waitingFor: wait, at: directories[0].url.path) {
-            try await withThrowingTaskGroup(of: [(txn: String, event: String)].self) { group in
-                for (root, task) in zip(roots, tasks) {
-                    group.addTask {
-                        var results: [(txn: String, event: String)] = []
-                        for round in 0..<Self.roundCount {
-                            let graph = try await host.session(
-                                workingDirectory: root, actor: ChangeCursorTests.firstActor)
-                            let written = try await Self.writeAfterCursor(
-                                retitling: task,
-                                to: "Title of round \(round)",
-                                on: graph,
-                                inRepoAt: root
-                            )
-                            results.append(written)
-                            await graph.close()
-                        }
-                        return results
-                    }
-                }
-                return try await group.reduce(into: []) { results, result in results += result }
-            }
+        // Each board runs in a task of its own. A deadlock leaves a call at a gate of the engine, where a cancel cannot
+        // end it, so the test bounds each task with a wait that does not wait for the task after the limit.
+        let boards = zip(directories.map(\.url), tasks).enumerated().map { index, board in
+            (index: index, work: Task { try await Self.runRounds(retitling: board.1, on: host, inRepoAt: board.0) })
+        }
+        var results: [(txn: String, event: String)] = []
+        for board in boards {
+            results += try await HostTasksTests.requireValue(
+                of: board.work, waitingFor: "the rounds of board \(board.index)")
         }
         #expect(results.count == Self.boardCount * Self.roundCount)
         for result in results {
             #expect(try ChangeCursorTests.text("txn", of: result.event) == result.txn, "\(result.event)")
         }
         await host.close()
+        withExtendedLifetime(directories) {}
     }
 }

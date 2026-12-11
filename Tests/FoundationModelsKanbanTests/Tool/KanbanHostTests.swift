@@ -230,9 +230,11 @@ struct KanbanHostTests {
         let adoption = Task { await engine.adopt(moved) }
         // When `adopt` waits for the task of the moved watch, it cannot end before the time limit of this wait, because
         // the test releases the task only after `adopt` returns. Then the test fails.
-        let isAdopted = try await HostTasksTests.requireValue(of: adoption)
+        let isAdopted = try await HostTasksTests.requireValue(
+            of: adoption, waitingFor: "the adoption of the moved watch")
         consumer.release()
-        try await HostTasksTests.requireEnd(of: moved.consumer)
+        try await HostTasksTests.requireEnd(
+            of: moved.consumer, waitingFor: "the consumer of the moved watch, after its release")
         #expect(!isAdopted)
         #expect(await !moved.watcher.isRunning)
         await host.close()
@@ -347,9 +349,10 @@ struct KanbanHostTests {
         // the test lets the start go only after this wait. Then the wait records an issue, and the test fails.
         await recorder.waitForLoadStart()
         hold.release()
-        let view = try await HostTasksTests.requireValue(of: session)
+        let view = try await HostTasksTests.requireValue(
+            of: session, waitingFor: "the session open, until the held start of the watcher ended")
         #expect(try await KanbanGraphTests.execute(Self.countQuery, on: view) == Self.countResponse(of: 1))
-        try await HostTasksTests.requireClose(of: host)
+        try await HostTasksTests.requireClose(of: host, waitingFor: "the close of the host, after the held start")
     }
 
     // MARK: - Worktrees
@@ -467,12 +470,14 @@ struct KanbanHostTests {
         let secondCall = Task { try await host.currentScanIndex(around: second.app) }
         #expect(events.startCount == 1)
         gate.release()
-        _ = try await HostTasksTests.requireValue(of: firstCall)
-        _ = try await HostTasksTests.requireValue(of: secondCall)
+        _ = try await HostTasksTests.requireValue(
+            of: firstCall, waitingFor: "the first scan call, until the held start ended")
+        _ = try await HostTasksTests.requireValue(
+            of: secondCall, waitingFor: "the second scan call, until the held start ended")
         _ = try await host.currentScanIndex(around: second.app)
         #expect(recorder.scanCount == 2)
         #expect(events.startCount == 2)
-        try await HostTasksTests.requireClose(of: host)
+        try await HostTasksTests.requireClose(of: host, waitingFor: "the close of the host, after the two scan calls")
     }
 
     @Test("Two hosts that share one folder watcher hold one FSEvents stream")

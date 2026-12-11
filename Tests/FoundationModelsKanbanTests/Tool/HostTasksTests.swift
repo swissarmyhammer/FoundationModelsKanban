@@ -24,7 +24,9 @@ struct HostTasksTests {
             await tasks.waitUntilEmpty()
         }
         waiting.cancel()
-        #expect(try await Self.requireValue(of: waiting) == [Self.heldWork])
+        #expect(
+            try await Self.requireValue(of: waiting, waitingFor: "the wait for an empty registry, after its cancel")
+                == [Self.heldWork])
     }
 
     @Test("A close of the host ends at a cancel, while a task of the host still runs")
@@ -41,7 +43,7 @@ struct HostTasksTests {
         }
         await probe.closeStart.waitForArrival()
         closing.cancel()
-        #expect(await Self.ends(closing))
+        try await Self.requireEnd(of: closing, waitingFor: "the close of the host, after its cancel")
         #expect(host.tasks.runningWork == [Self.heldWork])
     }
 
@@ -74,7 +76,9 @@ struct HostTasksTests {
         await executor.runNextJobs()
         second.release()
         await executor.runNextJobs()
-        #expect(try await Self.requireValue(of: waiting) == [])
+        #expect(
+            try await Self.requireValue(of: waiting, waitingFor: "the wait for an empty registry, at the end")
+                == [])
     }
 
     @Test("A cancel of one caller of close does not end the close of a different caller")
@@ -96,10 +100,11 @@ struct HostTasksTests {
         }
         await probe.secondClose.waitForArrival()
         first.cancel()
-        try #require(await Self.ends(first))
+        try await Self.requireEnd(of: first, waitingFor: "the cancelled first close of the host")
         gate.release()
-        try #require(await Self.ends(second))
-        #expect(try await Self.requireValue(of: second) == [])
+        #expect(
+            try await Self.requireValue(of: second, waitingFor: "the second close of the host, after the first cancel")
+                == [])
     }
 
     @Test("A close of the host ends at a cancel, while a call of a session view still runs")
@@ -118,9 +123,9 @@ struct HostTasksTests {
         }
         await probe.closeStart.waitForArrival()
         closing.cancel()
-        #expect(await Self.ends(closing))
+        try await Self.requireEnd(of: closing, waitingFor: "the close of the host, after its cancel, during a call")
         calls.start.release()
-        try await Self.requireEnd(of: calling)
+        try await Self.requireEnd(of: calling, waitingFor: "the call that the close did not wait for")
         withExtendedLifetime(directory) {}
     }
 
@@ -139,9 +144,9 @@ struct HostTasksTests {
         }
         await probe.closeStart.waitForArrival()
         closing.cancel()
-        #expect(await Self.ends(closing))
+        try await Self.requireEnd(of: closing, waitingFor: "the close of the host, after its cancel, during a load")
         probe.held.release()
-        try await Self.requireEnd(of: opening)
+        try await Self.requireEnd(of: opening, waitingFor: "the session open that the close did not wait for")
         withExtendedLifetime(directory) {}
     }
 
@@ -160,7 +165,7 @@ struct HostTasksTests {
         }
         await probe.closeStart.waitForArrival()
         closing.cancel()
-        #expect(await Self.ends(closing))
+        try await Self.requireEnd(of: closing, waitingFor: "the close of the host, after its cancel, during an embed")
         embedder.release()
         withExtendedLifetime(directory) {}
     }
@@ -187,36 +192,64 @@ struct HostTasksTests {
     /// Requires that a task ends before the time limit of ``ends(_:)``, so that a task that never ends makes the test
     /// fail, not hang.
     ///
-    /// - Parameter task: The task.
-    /// - Throws: An error when the task did not end before the limit.
-    static func requireEnd<Value: Sendable, Failure: Error>(of task: Task<Value, Failure>) async throws {
-        try #require(await ends(task))
+    /// - Parameters:
+    ///   - task: The task.
+    ///   - wait: What the test waits for, for example "the close of the host". The failure message names it.
+    /// - Throws: ``TaskEndTimeout`` when the task did not end before the limit.
+    static func requireEnd<Value: Sendable, Failure: Error>(
+        of task: Task<Value, Failure>,
+        waitingFor wait: String
+    ) async throws {
+        guard await ends(task) else {
+            throw TaskEndTimeout(wait: wait)
+        }
     }
 
     /// Gives the value of a task that ends before the time limit of ``ends(_:)``.
     ///
-    /// - Parameter task: The task.
+    /// - Parameters:
+    ///   - task: The task.
+    ///   - wait: What the test waits for, for example "the call of the first reader". The failure message names it.
     /// - Returns: The value of the task.
-    /// - Throws: The error of the task, or an error when the task did not end before the limit.
-    static func requireValue<Value: Sendable, Failure: Error>(of task: Task<Value, Failure>) async throws -> Value {
-        try await requireEnd(of: task)
+    /// - Throws: The error of the task, or ``TaskEndTimeout`` when the task did not end before the limit.
+    static func requireValue<Value: Sendable, Failure: Error>(
+        of task: Task<Value, Failure>,
+        waitingFor wait: String
+    ) async throws -> Value {
+        try await requireEnd(of: task, waitingFor: wait)
         return try await task.value
     }
 
     /// Closes a session view, and requires that the close ends before the time limit of ``ends(_:)``.
     ///
-    /// - Parameter view: The view.
-    /// - Throws: An error when the close did not end before the limit.
-    static func requireClose(of view: KanbanGraph) async throws {
-        try await requireEnd(of: Task { await view.close() })
+    /// - Parameters:
+    ///   - view: The view.
+    ///   - wait: What the test waits for, for example "the close of the view of the first board". The failure message
+    ///     names it.
+    /// - Throws: ``TaskEndTimeout`` when the close did not end before the limit.
+    static func requireClose(of view: KanbanGraph, waitingFor wait: String) async throws {
+        try await requireEnd(of: Task { await view.close() }, waitingFor: wait)
     }
 
     /// Closes a host, and requires that the close ends before the time limit of ``ends(_:)``.
     ///
-    /// - Parameter host: The host.
-    /// - Throws: An error when the close did not end before the limit.
-    static func requireClose(of host: KanbanHost) async throws {
-        try await requireEnd(of: Task { await host.close() })
+    /// - Parameters:
+    ///   - host: The host.
+    ///   - wait: What the test waits for, for example "the close of the host". The failure message names it.
+    /// - Throws: ``TaskEndTimeout`` when the close did not end before the limit.
+    static func requireClose(of host: KanbanHost, waitingFor wait: String) async throws {
+        try await requireEnd(of: Task { await host.close() }, waitingFor: wait)
+    }
+}
+
+/// The error of a task that did not end before the time limit ``FolderEventWait/timeLimit``.
+struct TaskEndTimeout: Error, CustomStringConvertible {
+    /// What the test waited for.
+    let wait: String
+
+    /// The message of the test failure.
+    var description: String {
+        "The task did not end before the time limit (\(FolderEventWait.timeLimit)). The test waited for \(wait)."
     }
 }
 

@@ -58,7 +58,7 @@ struct CancelledDocumentTests {
             atCancel()
         }
         armed.release()
-        return try await HostTasksTests.requireValue(of: call)
+        return try await HostTasksTests.requireValue(of: call, waitingFor: "the cancelled call at point \(point)")
     }
 
     /// Gives the number of mutation fields that ran, as each `CANCELLED` error of a response states it.
@@ -281,14 +281,15 @@ struct CancelledDocumentTests {
             await gate.waitingCancellableCount == 1
         }
         waiting.cancel()
-        let response = try await HostTasksTests.requireValue(of: waiting)
+        let response = try await HostTasksTests.requireValue(
+            of: waiting, waitingFor: "the call that waits at the gate, after its cancel")
 
         // The first call is still at its start: the release comes only here.
         #expect(!probe.start.isReleased)
         #expect(try Self.ranCounts(of: response) == [0])
         #expect(await gate.waitingCancellableCount == 0)
         probe.start.release()
-        _ = try await HostTasksTests.requireValue(of: held)
+        _ = try await HostTasksTests.requireValue(of: held, waitingFor: "the first call, after its release")
         await graph.host.release(holding.hold)
         await graph.close()
     }

@@ -91,7 +91,7 @@ struct TestGateTests {
         let waiting = Task { await gate.waitForArrival(count: Self.twoArrivals) }
         gate.recordArrival()
         gate.recordArrival()
-        try await HostTasksTests.requireEnd(of: waiting)
+        try await HostTasksTests.requireEnd(of: waiting, waitingFor: "the wait for two arrivals")
         #expect(gate.arrivalCount == Self.twoArrivals)
     }
 
@@ -100,7 +100,7 @@ struct TestGateTests {
         let gate = TestGate()
         let waiter = Task { try await gate.waitUntilReleased() }
         gate.release()
-        try await HostTasksTests.requireValue(of: waiter)
+        try await HostTasksTests.requireValue(of: waiter, waitingFor: "the wait for the release of the gate")
         #expect(gate.isReleased)
     }
 
@@ -109,7 +109,9 @@ struct TestGateTests {
         let gate = TestGate()
         let waiter = Task { try await gate.waitUntilReleased() }
         waiter.cancel()
-        await #expect(throws: CancellationError.self) { try await HostTasksTests.requireValue(of: waiter) }
+        await #expect(throws: CancellationError.self) {
+            try await HostTasksTests.requireValue(of: waiter, waitingFor: "the cancelled wait for the release")
+        }
         #expect(!gate.isReleased)
     }
 }

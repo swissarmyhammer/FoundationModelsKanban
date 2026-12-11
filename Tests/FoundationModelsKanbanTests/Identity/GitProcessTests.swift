@@ -117,7 +117,8 @@ struct GitProcessTests {
             Self.recordedPID(in: pidFile) != nil
         }
         git.cancel()
-        let outcome = try await HostTasksTests.requireValue(of: git)
+        let outcome = try await HostTasksTests.requireValue(
+            of: git, waitingFor: "the end of the git process, after the cancel")
         #expect(start.duration(to: clock.now) < Self.cancelledCommandDuration)
         #expect(throws: GitProcessError.cancelled(arguments: arguments)) { try outcome.get() }
         let pid = try #require(Self.recordedPID(in: pidFile))

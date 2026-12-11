@@ -46,6 +46,11 @@ enum FolderEventWait {
     /// file event: ``value(waitingFor:at:within:of:)`` gives the event of a changed path, and then calls it. A test
     /// whose wait reads no file event, for example a read of a stream of the change feed, calls it directly.
     ///
+    /// The limit ends only a wait that a cancel ends, for example a read of a stream. The group waits for each child
+    /// task, so a child that a cancel does not end, for example a call at a gate of the engine, keeps the group, and the
+    /// limit does not fire. A test of such a wait runs it in a `Task`, and bounds the task with
+    /// ``HostTasksTests/requireValue(of:waitingFor:)``.
+    ///
     /// - Parameters:
     ///   - change: The effect that the test waits for. The failure message names it.
     ///   - path: The file, the folder, or the object of the effect. The failure message names it.

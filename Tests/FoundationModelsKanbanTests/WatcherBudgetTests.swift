@@ -45,23 +45,25 @@ struct WatcherBudgetTests {
     func slotsLimitTheOperations() async throws {
         let budget = SerialGate(slots: Self.limitSlots)
         let meter = Meter()
-        let wait = "the end of each operation of the budget"
-        let finished = try await FolderEventWait.withinTimeLimit(waitingFor: wait, at: "the serial gate") {
-            await withTaskGroup(of: Int.self) { group in
-                for index in 0..<Self.limitOperations {
-                    group.addTask {
-                        await budget.run {
-                            await meter.begin()
-                            for _ in 0..<Self.yieldsPerOperation {
-                                await Task.yield()
-                            }
-                            await meter.end()
-                            return index
-                        }
+        // Each operation runs in a task of its own. A lost slot leaves an operation at the gate, where a cancel cannot
+        // end it, so the test bounds each operation with a wait that does not wait for the operation after the limit.
+        let operations = (0..<Self.limitOperations).map { index in
+            Task {
+                await budget.run {
+                    await meter.begin()
+                    for _ in 0..<Self.yieldsPerOperation {
+                        await Task.yield()
                     }
+                    await meter.end()
+                    return index
                 }
-                return await group.reduce(into: Set<Int>()) { $0.insert($1) }
             }
+        }
+        var finished = Set<Int>()
+        for (index, operation) in operations.enumerated() {
+            finished.insert(
+                try await HostTasksTests.requireValue(
+                    of: operation, waitingFor: "the end of operation \(index) of the budget"))
         }
         #expect(finished == Set(0..<Self.limitOperations))
         #expect(await meter.peak <= Self.limitSlots)

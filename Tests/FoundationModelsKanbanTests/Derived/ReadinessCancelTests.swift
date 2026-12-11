@@ -119,7 +119,8 @@ struct ReadinessCancelTests {
         }
         probe.arm(atDerivationPoint: point) { call.cancel() }
         armed.release()
-        return try await HostTasksTests.requireValue(of: call)
+        return try await HostTasksTests.requireValue(
+            of: call, waitingFor: "the derivation that is cancelled at point \(point)")
     }
 
     /// Computes the readiness of a graph from nothing.

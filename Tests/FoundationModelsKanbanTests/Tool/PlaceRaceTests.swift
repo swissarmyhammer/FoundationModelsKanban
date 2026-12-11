@@ -33,12 +33,14 @@ struct PlaceRaceTests {
         let second = Task { try await host.session(workingDirectory: app, actor: KanbanHostTests.secondActor) }
         await probe.queuedStep.waitForArrival()
         start.block.release()
-        let view = try await HostTasksTests.requireValue(of: second)
+        let view = try await HostTasksTests.requireValue(
+            of: second, waitingFor: "the second session, until the held start went on")
         let newKey = try CrossRepoFixture.keyText(of: ScanCacheTests.newOrigin)
         #expect(try await CrossRepoReadTests.board("path", of: newKey, on: view) == built.path)
-        _ = try await HostTasksTests.requireValue(of: first)
+        _ = try await HostTasksTests.requireValue(
+            of: first, waitingFor: "the first session, until the held start went on")
         await host.release(board.hold)
-        try await HostTasksTests.requireClose(of: host)
+        try await HostTasksTests.requireClose(of: host, waitingFor: "the close of the host, after the second session")
     }
 
     @Test(
@@ -52,10 +54,11 @@ struct PlaceRaceTests {
         defer { start.stream.block.release() }
         try await Self.requireRelease(of: start.user, on: host)
         start.stream.block.release()
-        _ = try await HostTasksTests.requireValue(of: start.scan)
+        _ = try await HostTasksTests.requireValue(
+            of: start.scan, waitingFor: "the scan, after the late start of the watch")
         #expect(!PlaceUseTests.isWatched(place.directory.url, by: watcher))
         await host.release(start.board)
-        try await HostTasksTests.requireClose(of: host)
+        try await HostTasksTests.requireClose(of: host, waitingFor: "the close of the host, after the late start")
     }
 
     @Test(
@@ -78,12 +81,14 @@ struct PlaceRaceTests {
         let using = Task { try await host.engine(ofSessionBoardAt: app) }
         await probe.queuedStep.waitForArrival()
         probe.lateEnd.release()
-        let used = try await HostTasksTests.requireValue(of: using)
-        _ = try await HostTasksTests.requireValue(of: start.scan)
+        let used = try await HostTasksTests.requireValue(
+            of: using, waitingFor: "the use of the scan place during the end of the late watch")
+        _ = try await HostTasksTests.requireValue(
+            of: start.scan, waitingFor: "the scan, until the late watch ended")
         #expect(PlaceUseTests.isWatched(place.directory.url, by: watcher))
         await host.release(used.hold)
         await host.release(start.board)
-        try await HostTasksTests.requireClose(of: host)
+        try await HostTasksTests.requireClose(of: host, waitingFor: "the close of the host, after the use of the place")
     }
 
     @Test("A scan place whose watch cannot start at the next use is checked again at each later use")
@@ -124,7 +129,7 @@ struct PlaceRaceTests {
         await gate.stop.waitForArrival()
         #expect(try await CrossRepoReadTests.board("path", of: folder.path, on: view) == folder.path)
         gate.stop.release()
-        try await HostTasksTests.requireEnd(of: closing)
+        try await HostTasksTests.requireEnd(of: closing, waitingFor: "the close of the view, until the held stop ended")
         #expect(PlaceUseTests.isWatched(outside.url, by: watcher))
         await host.close()
     }
@@ -143,7 +148,8 @@ struct PlaceRaceTests {
         await hold.waitForArrival()
         await host.releaseUses(of: owner)
         hold.release()
-        _ = try await HostTasksTests.requireValue(of: naming)
+        _ = try await HostTasksTests.requireValue(
+            of: naming, waitingFor: "the board of the folder, until the held key read ended")
         #expect(!PlaceUseTests.isWatched(outside.url, by: watcher))
         await host.close()
     }
@@ -164,7 +170,8 @@ struct PlaceRaceTests {
         await host.releaseUses(of: owner)
         probe.held.release()
         await #expect(throws: (any Error).self) {
-            try await HostTasksTests.requireValue(of: loading)
+            try await HostTasksTests.requireValue(
+                of: loading, waitingFor: "the load of the related board, until the held load ended")
         }
         #expect(watcher.states.isEmpty, "\(watcher.states.keys)")
         await host.close()
@@ -213,7 +220,7 @@ struct PlaceRaceTests {
         let second = try #require(folders.first { named in named.outside.url.canonicalPath != stopped })
         _ = try await host.board(ofFolderAt: second.repo, usedBy: ViewUseOwner())
         probe.unusedStop.release()
-        try await HostTasksTests.requireEnd(of: releasing)
+        try await HostTasksTests.requireEnd(of: releasing, waitingFor: "the release of the uses, until the stop ended")
         #expect(PlaceUseTests.isWatched(second.outside.url, by: watcher))
         await host.close()
     }
@@ -251,7 +258,7 @@ struct PlaceRaceTests {
                 ofBoardAt: dependencies[index].repos.lib, knownKey: nil, usedBy: ViewUseOwner())
         }
         probe.unusedStop.release()
-        try await HostTasksTests.requireEnd(of: releasing)
+        try await HostTasksTests.requireEnd(of: releasing, waitingFor: "the release of the uses, until the stop ended")
         #expect(PlaceUseTests.isWatched(boards[index], by: watcher))
         await host.close()
     }
@@ -325,7 +332,8 @@ struct PlaceRaceTests {
     ///   - host: The host of the hold.
     /// - Throws: An error when the release did not end before the limit.
     static func requireRelease(of hold: EngineHold, on host: KanbanHost) async throws {
-        try await HostTasksTests.requireEnd(of: Task { await host.release(hold) })
+        try await HostTasksTests.requireEnd(
+            of: Task { await host.release(hold) }, waitingFor: "the release of a hold, while a start is held")
     }
 }
 

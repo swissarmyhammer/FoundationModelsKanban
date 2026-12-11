@@ -24,7 +24,8 @@ struct WatcherChangeStopTests {
         defer { move.gate.oldWatcherStop.release() }
         let watched = try await move.watchedAfter { await move.view.close() }
         #expect(!watched.contains(move.boardDirectory))
-        try await HostTasksTests.requireClose(of: move.host)
+        try await HostTasksTests.requireClose(
+            of: move.host, waitingFor: "the close of the host, after the close of the view during a move")
         withExtendedLifetime(directory) {}
     }
 
@@ -36,7 +37,8 @@ struct WatcherChangeStopTests {
         let held = try await move.host.engine(ofBoardAt: move.root)
         let watched = try await move.watchedAfter { await move.host.retire(held.engine) }
         #expect(!watched.contains(move.boardDirectory))
-        try await HostTasksTests.requireClose(of: move.host)
+        try await HostTasksTests.requireClose(
+            of: move.host, waitingFor: "the close of the host, after the retire during a move")
         withExtendedLifetime(directory) {}
     }
 
@@ -49,8 +51,10 @@ struct WatcherChangeStopTests {
             start.block.release()
         }
         #expect(!watched.contains(EventLog(repositoryAt: engine.root).directory.canonicalPath))
-        try await HostTasksTests.requireEnd(of: start.task)
-        try await HostTasksTests.requireClose(of: host)
+        try await HostTasksTests.requireEnd(
+            of: start.task, waitingFor: "the hold of the board, after the close of the engine")
+        try await HostTasksTests.requireClose(
+            of: host, waitingFor: "the close of the host, after the close of the engine")
     }
 }
 
@@ -144,7 +148,8 @@ private final class WatcherChangeGate: BoardLoadObserver {
         }
         await stopAtWaitOrReturn.waitForArrival()
         letGo()
-        return try await HostTasksTests.requireValue(of: closing)
+        return try await HostTasksTests.requireValue(
+            of: closing, waitingFor: "the stop of the watcher, until the held change ended")
     }
 
     /// Does nothing: the gate does not hold a load.

@@ -69,7 +69,10 @@ struct HostCloseTests {
         }
         await probe.closeStart.waitForArrival()
         embedder.release()
-        #expect(try await HostTasksTests.requireValue(of: finishedAtReturn) == embedder.startCount)
+        #expect(
+            try await HostTasksTests.requireValue(
+                of: finishedAtReturn, waitingFor: "the close of the host, until its embeds ended")
+                == embedder.startCount)
     }
 
     @Test("A close from inside a call of the host is refused at once, with the error that tells why")
@@ -78,7 +81,9 @@ struct HostCloseTests {
         let host = HostFixture.makeHost()
         let probe = InsideCloseProbe(host: host)
         let view = try await UnheldBoardTests.makeProbedView(at: directory.url, on: host, reportingTo: probe)
-        _ = try await CrossRepoFixture.addTask(with: "", on: view)
+        let calling = Task { try await CrossRepoFixture.addTask(with: "", on: view) }
+        _ = try await HostTasksTests.requireValue(
+            of: calling, waitingFor: "the call whose observer closes the host from inside the call")
         #expect(probe.refusals == [.insideHostWork])
         await host.close()
     }
@@ -101,9 +106,10 @@ struct HostCloseTests {
         await probe.closeStart.waitForArrival()
         calls.start.release()
         await #expect(throws: KanbanHostClosedError.self) {
-            try await HostTasksTests.requireValue(of: calling)
+            try await HostTasksTests.requireValue(
+                of: calling, waitingFor: "the call that started before the close, and loads a board after it")
         }
-        try await HostTasksTests.requireEnd(of: closing)
+        try await HostTasksTests.requireEnd(of: closing, waitingFor: "the close of the host, until the call ended")
         #expect(try Design.PortabilityTests.logTexts(inRepoAt: repos.app) == before)
     }
 
@@ -197,9 +203,9 @@ struct HostCloseTests {
             await closeStart.secondClose.waitForArrival()
         }
         probe.start.release()
-        _ = try await HostTasksTests.requireValue(of: calling)
+        _ = try await HostTasksTests.requireValue(of: calling, waitingFor: "the held call, after its release")
         for close in closing {
-            try await HostTasksTests.requireEnd(of: close)
+            try await HostTasksTests.requireEnd(of: close, waitingFor: "a close of the host, until the held call ended")
         }
         withExtendedLifetime(directory) {}
         return order.events
@@ -349,7 +355,7 @@ struct CloseFixture {
         }
         await closeProbe.closeStart.waitForArrival()
         held.release()
-        try await HostTasksTests.requireEnd(of: closing)
+        try await HostTasksTests.requireEnd(of: closing, waitingFor: "the close of the host, until the check ended")
         return (order.events, appliedAtHold)
     }
 }
@@ -543,6 +549,8 @@ final class InsideCloseProbe: KanbanCallObserver {
     private static func closeInTask(_ host: KanbanHost) async -> Result<Void, KanbanHostCloseError>? {
         let closing = Task { await Self.close(host) }
         guard await HostTasksTests.ends(closing) else {
+            Issue.record(
+                "The close of the host in a Task did not end before the time limit (\(FolderEventWait.timeLimit)).")
             return nil
         }
         return await closing.value

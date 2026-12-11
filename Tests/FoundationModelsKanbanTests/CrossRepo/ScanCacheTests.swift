@@ -113,8 +113,10 @@ struct ScanCacheTests {
         defer { fixture.hold.release() }
         let calls = try await fixture.startTwoCalls()
         fixture.hold.release()
-        let firstIndex = try await HostTasksTests.requireValue(of: calls.first)
-        let secondIndex = try await HostTasksTests.requireValue(of: calls.second)
+        let firstIndex = try await HostTasksTests.requireValue(
+            of: calls.first, waitingFor: "the first call that needs the index")
+        let secondIndex = try await HostTasksTests.requireValue(
+            of: calls.second, waitingFor: "the second call that needs the index")
         #expect(Self.copyPaths(of: secondIndex) == Self.copyPaths(of: firstIndex))
         #expect(Self.copyPaths(of: firstIndex) == fixture.foundPaths)
         #expect(fixture.recorder.scanCount == 1)
@@ -130,9 +132,12 @@ struct ScanCacheTests {
         defer { fixture.hold.release() }
         let calls = try await fixture.startTwoCalls()
         calls.second.cancel()
-        await #expect(throws: BoardKeyError.self) { try await HostTasksTests.requireValue(of: calls.second) }
+        await #expect(throws: BoardKeyError.self) {
+            try await HostTasksTests.requireValue(of: calls.second, waitingFor: "the cancelled second call")
+        }
         fixture.hold.release()
-        let index = try await HostTasksTests.requireValue(of: calls.first)
+        let index = try await HostTasksTests.requireValue(
+            of: calls.first, waitingFor: "the first call, after the cancel of the second")
         #expect(Self.copyPaths(of: index) == fixture.foundPaths)
         #expect(fixture.recorder.scanCount == 1)
         await fixture.host.close()
@@ -144,9 +149,12 @@ struct ScanCacheTests {
         defer { fixture.hold.release() }
         let calls = try await fixture.startTwoCalls()
         calls.first.cancel()
-        await #expect(throws: BoardKeyError.self) { try await HostTasksTests.requireValue(of: calls.first) }
+        await #expect(throws: BoardKeyError.self) {
+            try await HostTasksTests.requireValue(of: calls.first, waitingFor: "the cancelled first call")
+        }
         fixture.hold.release()
-        let index = try await HostTasksTests.requireValue(of: calls.second)
+        let index = try await HostTasksTests.requireValue(
+            of: calls.second, waitingFor: "the second call, after the cancel of the first")
         #expect(Self.copyPaths(of: index) == fixture.foundPaths)
         #expect(fixture.recorder.scanWaitCount == 1)
         #expect(fixture.recorder.scanCount == 2)

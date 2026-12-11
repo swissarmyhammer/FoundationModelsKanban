@@ -353,8 +353,9 @@ struct UnheldBoardTests {
         let opening = Task { try await host.session(workingDirectory: folder, actor: Self.secondActor) }
         await gate.queuedHold.waitForArrival()
         gate.stop.release()
-        try await HostTasksTests.requireEnd(of: closing)
-        let second = try await HostTasksTests.requireValue(of: opening)
+        try await HostTasksTests.requireEnd(of: closing, waitingFor: "the close of the view, until the held stop ended")
+        let second = try await HostTasksTests.requireValue(
+            of: opening, waitingFor: "the second session, until the held stop ended")
         #expect(await second.activeWatch != nil)
         await host.close()
         withExtendedLifetime(sandbox) {}
@@ -380,10 +381,11 @@ struct UnheldBoardTests {
         gate.start.release()
         let refused = FolderWatchError.streamNotStarted(path: EventLog(repositoryAt: root).directory.path)
         for hold in [first, second] {
-            try await HostTasksTests.requireEnd(of: hold)
+            try await HostTasksTests.requireEnd(
+                of: hold, waitingFor: "a session open whose start of the watch is refused")
             #expect(Self.watchError(of: await hold.result) == refused)
         }
-        try await HostTasksTests.requireClose(of: host)
+        try await HostTasksTests.requireClose(of: host, waitingFor: "the close of the host, after the refused starts")
     }
 
     @Test("A call that holds the board again while the close of its view lets go of it keeps a running watcher")
@@ -418,8 +420,8 @@ struct UnheldBoardTests {
         let calling = Task { try await KanbanGraphTests.execute(KanbanHostTests.countQuery, on: view) }
         await gate.queuedHold.waitForArrival()
         gate.stop.release()
-        try await HostTasksTests.requireEnd(of: closing)
-        _ = try await HostTasksTests.requireValue(of: calling)
+        try await HostTasksTests.requireEnd(of: closing, waitingFor: "the close of the view, until the held stop ended")
+        _ = try await HostTasksTests.requireValue(of: calling, waitingFor: "the call during the close of the view")
         withExtendedLifetime(directory) {}
         return (host, view)
     }
@@ -433,9 +435,11 @@ struct UnheldBoardTests {
         await probe.closeStart.waitForArrival()
         start.block.release()
         await #expect(throws: KanbanHostClosedError.self) {
-            try await HostTasksTests.requireValue(of: start.task)
+            try await HostTasksTests.requireValue(
+                of: start.task, waitingFor: "the hold of the board, until the close of the host refused it")
         }
-        try await HostTasksTests.requireEnd(of: closing)
+        try await HostTasksTests.requireEnd(
+            of: closing, waitingFor: "the close of the host, until the held start ended")
         #expect(await engine.activeWatch == nil)
     }
 
@@ -444,11 +448,12 @@ struct UnheldBoardTests {
         let (host, engine, start) = try await Self.holdDuringHeldStart()
         defer { start.block.release() }
         // The retire runs while the start is held, so a retire that waits for the start fails the test here.
-        try await HostTasksTests.requireEnd(of: Task { await host.retire(engine) })
+        try await HostTasksTests.requireEnd(
+            of: Task { await host.retire(engine) }, waitingFor: "the retire of the engine, while a start is held")
         start.block.release()
-        try await HostTasksTests.requireEnd(of: start.task)
+        try await HostTasksTests.requireEnd(of: start.task, waitingFor: "the hold of the board, after the retire")
         #expect(await engine.activeWatch == nil)
-        try await HostTasksTests.requireClose(of: host)
+        try await HostTasksTests.requireClose(of: host, waitingFor: "the close of the host, after the retire")
     }
 
     /// Loads a board, releases its hold so that its watcher stops, waits until the stream of the folder watcher ended,
@@ -531,14 +536,14 @@ struct UnheldBoardTests {
     func closeDuringCallWaitsForCall() async throws {
         let (host, counts) = try await Self.closeDuringCall()
         #expect(counts.duringCall == 1)
-        try await HostTasksTests.requireClose(of: host)
+        try await HostTasksTests.requireClose(of: host, waitingFor: "the close of the host, until the held call ended")
     }
 
     @Test("The view that closes during its own call stops the watcher of its board when the call ends")
     func closeDuringCallStopsAtEnd() async throws {
         let (host, counts) = try await Self.closeDuringCall()
         #expect(counts.afterCall == 0)
-        try await HostTasksTests.requireClose(of: host)
+        try await HostTasksTests.requireClose(of: host, waitingFor: "the close of the host, until the held call ended")
     }
 
     /// Runs a call of a view, closes the view while the call is held at its start inside the serial gate, waits until
@@ -559,8 +564,8 @@ struct UnheldBoardTests {
         await probe.closeWait.waitForArrival()
         let duringCall = await host.runningWatcherCount
         probe.start.release()
-        _ = try await HostTasksTests.requireValue(of: calling)
-        try await HostTasksTests.requireEnd(of: closing)
+        _ = try await HostTasksTests.requireValue(of: calling, waitingFor: "the call, until its release")
+        try await HostTasksTests.requireEnd(of: closing, waitingFor: "the close of the view, until the call ended")
         let afterCall = await host.runningWatcherCount
         withExtendedLifetime(directory) {}
         return (host, (duringCall, afterCall))

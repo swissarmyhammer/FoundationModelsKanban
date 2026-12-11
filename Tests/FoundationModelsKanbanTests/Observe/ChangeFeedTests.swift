@@ -55,7 +55,7 @@ struct ChangeFeedTests {
     }
 
     /// Reads a stream until it ends, and counts its events. The read has no limit of its own: the test that calls it
-    /// in a task that it cancels bounds the task with ``HostTasksTests/requireValue(of:)``.
+    /// in a task that it cancels bounds the task with ``HostTasksTests/requireValue(of:waitingFor:)``.
     ///
     /// - Parameter stream: The stream.
     /// - Returns: The number of events.
@@ -234,7 +234,8 @@ struct ChangeFeedTests {
         await old.moveSubscribers(ownedBy: Self.movedOwner, to: new)
         let reader = Task { try await Self.eventCountWithoutLimit(of: stream) }
         reader.cancel()
-        _ = try await HostTasksTests.requireValue(of: reader)
+        _ = try await HostTasksTests.requireValue(
+            of: reader, waitingFor: "the read of the moved stream, after the cancel")
         #expect(!new.hasSubscribers(ownedBy: Self.movedOwner))
     }
 

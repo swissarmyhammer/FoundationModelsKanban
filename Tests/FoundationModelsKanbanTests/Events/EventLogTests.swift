@@ -541,7 +541,7 @@ struct EventLogTests {
         try await Self.waitUntil(waitingFor: "the second lock to get the lock", at: log.lockFileURL.path) {
             records.withLock { list in list.contains(Self.acquiredRecord) }
         }
-        try await HostTasksTests.requireValue(of: waiter)
+        try await HostTasksTests.requireValue(of: waiter, waitingFor: "the end of the wait for the second lock")
         #expect(records.withLock { list in list } == [Self.releasedRecord, Self.acquiredRecord])
     }
 

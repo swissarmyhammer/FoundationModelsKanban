@@ -568,8 +568,8 @@ struct BoardFolderChangesTests {
             for await _ in feed.changes {}
         }
         reading.cancel()
-        try await HostTasksTests.requireEnd(of: reading)
-        try await HostTasksTests.requireEnd(of: feed.consumer)
+        try await HostTasksTests.requireEnd(of: reading, waitingFor: "the loop over the changes, after its cancel")
+        try await HostTasksTests.requireEnd(of: feed.consumer, waitingFor: "the consumer of the feed, after the cancel")
         #expect(await feed.watcher.isRunning == false)
         await host.close()
     }
