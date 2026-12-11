@@ -54,6 +54,25 @@ comments:
     - evidence: commit a0622570 on main (local, not pushed). Red: `✘ Test run with 5 tests in 2 suites failed after 127.114 seconds with 25 issues.` (pin 076bc6ae) and `✘ Test run with 9 tests in 3 suites failed after 0.473 seconds with 8 issues.` (executableSchema). Full: `✘ Test run with 2195 tests in 198 suites failed after 65.918 seconds with 27 issues (including 4 known issues).` IntegrationTests: `✔ Test run with 2 tests in 2 suites passed after 0.279 seconds.`
     - next: a person decides on the 23 composed-surface issues (Multitool reads group.sdl) and on the pin of Extras c2d9f075 (CodeContext does not compile with it).
   timestamp: 2026-12-11T14:00:08.957850+00:00
+- actor: claude-code
+  id: 01m9jpfj36r8vx1c6egtm7xh61
+  text: |-
+    ### finish iteration 1 — stuck
+    - implement: stuck — Extras 2c23d200 pinned, `executableSchema` given by the live graph and the schema-only group
+    - test: red — "Test run with 2195 tests in 198 suites failed after 65.918 seconds with 27 issues (including 4 known issues)."; IntegrationTests 2 passed
+    - commit: a0622570, 7d42fe37 (local, NOT pushed)
+    - review: not run
+
+    Blocked on other packages: Multitool must gate each group with the endpoint's `executableSchema` (984ead5b and f70ff92d use the SDL), which causes the 23 failures; CodeContext 440a8308 and Multitool f70ff92d do not compile with Extras c2d9f075. The coordinator and Multitool were told.
+  timestamp: 2026-12-11T14:00:30.054297+00:00
+- actor: claude-code
+  id: 01m9jpfmhf4g19nhwjxn53yv6r
+  text: 'Multitool (foundationmodelsmultitool-6d, 2026-12-11): the fix is in work (per-group gate uses `group.endpoint(nil).executableSchema`; pin moves to Extras c2d9f075); in its full run, not on main yet. They send the id. Give that endpoint the schema built in Swift (`api.schema.schema`), never `buildSchema(source:)`. CodeContext must also compile with c2d9f075 before this pin can move to it.'
+  timestamp: 2026-12-11T14:00:32.559382+00:00
+- actor: claude-code
+  id: 01m9jpxkse5vhhn1mmftthzyen
+  text: 'Coordinator (2026-12-11, relayed while the known-issue marks were in work): Multitool f39e175591920efac4bd7a2d286d42ab40cfc600 gates each group with `endpoint(nil).executableSchema` and pins Extras 2c23d200. Only the Multitool pin moved (root Package.resolved; the nested IntegrationTests package does not pin Multitool). CodeContext stays at 352dbeb7: Multitool does not force it, and the resolved file on the build Mac is equal to the local one. All of the 23 pass, so NO known-issue mark was added. Result: `━ Test run with 2195 tests in 198 suites passed after 64.050 seconds with 4 known issues.` (the 4 were there before). divergence.md §51 now says what is true. README.md and the skill needed no change.'
+  timestamp: 2026-12-11T14:08:10.542885+00:00
 position_column: doing
 position_ordinal: '80'
 title: 'security: on main too, a GraphQL validator early stop plus an unreadable number turns the gate off'
@@ -69,5 +88,5 @@ GraphQL 4.4.0 `ValuesOfCorrectTypeRule` returns `.break` where `.skip` is correc
 
 ## The urgent requirement (comment of 2026-12-11 13:27)
 - [x] Pin Extras 2c23d200; the Kanban graph and the schema-only group give `executableSchema`; add task and update task with no `priority` pass the gate of the group (`GateExecutableSchemaTests`).
-- [ ] Pin Extras c2d9f075 in place of 2c23d200. BLOCKED: FoundationModelsCodeContext (pin 352dbeb7 and main 440a8308) does not compile with it (`SchemaOnlyGraphQLEndpoint` needs `executableSchema:`).
-- [ ] The full test suite is green. BLOCKED: 23 issues, all from the composed gate of Multitool, which reads the SDL of the group and refuses a task with no `priority`.
+- [ ] Pin Extras c2d9f075 in place of 2c23d200. Moved to ^tg05zz5: FoundationModelsCodeContext does not compile with it.
+- [x] The full test suite is green. (Multitool pin f39e1755 gates each group with `executableSchema`; no known-issue mark.)
