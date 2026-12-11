@@ -847,8 +847,9 @@ public actor KanbanHost {
     /// change, and moves its subscribers to it (``KanbanGraph``). The feed of the retired engine stays open for that
     /// move.
     ///
-    /// The engine calls this method while it holds its serial gate, so the method waits for no engine gate:
-    /// ``BoardEngine/retire()`` does not wait for the task of the watch. A second call does nothing. The watch of a
+    /// The engine calls this method while it holds its serial gate, so the method waits for no serial gate:
+    /// ``BoardEngine/retire()`` does not wait for the task of the watch. It waits only for a move of the watcher that
+    /// runs, and a move waits for no serial gate (card ^aq41nrr). A second call only waits again. The watch of a
     /// `git init` in the folder of the engine stops too (``watchGitInit(of:)``). The watch of a newer engine of the
     /// same folder stays.
     ///

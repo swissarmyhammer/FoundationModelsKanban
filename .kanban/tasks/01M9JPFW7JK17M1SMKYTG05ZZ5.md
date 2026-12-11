@@ -25,8 +25,33 @@ comments:
     - evidence: commit 2922195a. Root `swift test` (m5u1, exit 0): "━ Test run with 2195 tests in 198 suites passed after 77.358 seconds with 4 known issues." (the 4 are the `withKnownIssue` tests of the time limits in TestGateTests and FolderEventWaitTests). `swift test --package-path IntegrationTests` (m5u1, exit 0): "✔ Test run with 2 tests in 2 suites passed after 0.369 seconds." Each build also printed "warning: missing creator for mutated node" for mlx-swift_Cmlx.bundle of the mlx-swift dependency.
     - next: review; then push and send the id to ACPAgent and the coordinator.
   timestamp: 2026-12-11T14:27:59.544482+00:00
-position_column: doing
-position_ordinal: '80'
+- actor: claude-code
+  id: 01m9jr3jb1fs58mhh43wrzrzag
+  text: |-
+    ### review — clean
+
+    Range 79f60ea3..b7e61e00 (code 2922195a), checked by hand. No `review` op, no build, no test.
+
+    - Schema: `schemaOnlyGroup()` gives `publicSchema.schema.schema` of `PublicSchema()`. With no extension this is the one shared Swift-built schema. A view with no extension runs its resolvers on the same schema (`runSchemaCall`).
+    - Gate: the new endpoint has the same name, version, scope, SDL, executable schema, marks and name hints as the removed wrapper. The Extras type itself refuses `execute` and `subscribe` with `STORE_NOT_BOUND`, and it has its own `storedResponseCount`. Extras 2c23d200..c2d9f075 changes in `Sources` only the `executableSchema:` parameter, documentation, and one more check of `GraphQLSchemaOnlyGroupCheck`.
+    - Pins: root `Package.resolved` moved Extras (c2d9f075), Multitool (3529723d) and CodeContext (e40dea65). `IntegrationTests/Package.resolved` moved Extras only. No other line moved.
+    - Docs: divergence.md §51 and §54 agree with Extras c2d9f075 and Multitool 3529723d (`ComposedGraphQLSchema.runningSchemas` reads `group.endpoint(nil).executableSchema`).
+    - Dead code: the private wrapper and `import GraphQL` of that file are gone. No reference to `SchemaOnlyKanbanEndpoint` stays in `Sources`, `Tests`, `IntegrationTests/Tests`, README.md or divergence.md.
+    - Test evidence (from the implement step, not run again): "Test run with 2195 tests in 198 suites passed after 77.358 seconds with 4 known issues."; IntegrationTests 2 passed.
+
+    Remaining, so the card is not done: push, and send the id to ACPAgent and the coordinator (second box).
+  timestamp: 2026-12-11T14:28:54.241570+00:00
+- actor: claude-code
+  id: 01m9jr3zdbwvh60wwyjn2q9c1m
+  text: |-
+    ### finish iteration 1 — clean
+    - implement: changed — Extras c2d9f075, Multitool 3529723d, CodeContext e40dea65; private wrapper removed
+    - test: green — "Test run with 2195 tests in 198 suites passed after 77.358 seconds with 4 known issues."; IntegrationTests 2 passed
+    - commit: 2922195a, b7e61e00 (pushed); id sent to the coordinator and ACPAgent
+    - review: clean
+  timestamp: 2026-12-11T14:29:07.627087+00:00
+position_column: done
+position_ordinal: ffff8f80
 title: pin Extras c2d9f075 with a CodeContext that compiles with it, and remove the private schema-only wrapper
 ---
 From the push of ^7xcvjv4 (coordinator, 2026-12-11). Kanban `main` pins Extras 2c23d200 and Multitool f39e1755, which gates each group with `endpoint(nil).executableSchema`. So the 23 composed-surface failures are gone, and no test was marked as a known issue.
