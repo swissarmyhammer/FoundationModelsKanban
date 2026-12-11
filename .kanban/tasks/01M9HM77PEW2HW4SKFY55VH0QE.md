@@ -62,8 +62,15 @@ comments:
     - commit: 34dd32b7, 8032e0eb, 34bf8a53, efcfe2c1 (local)
     - review: findings — divergence.md:1329 (unreadable sentence) and :991 (the measurement lost its condition)
   timestamp: 2026-12-11T15:33:43.855641+00:00
-position_column: doing
-position_ordinal: '80'
+- actor: claude-code
+  id: 01m9jvvpegwt7j5621z0eej1nq
+  text: |-
+    ### implement — changed
+    - evidence: commit 7f72f81d. Fixed the 2 findings of 2026-12-11 09:33 in divergence.md (§29 "History replay", §16 Gap 4). §29 has a new point "A volume with a log UUID and no history" with the fault that FolderWatch confirmed; card ^424zgah takes the fix. Docs only: no build and no test run.
+    - next: review. Not pushed.
+  timestamp: 2026-12-11T15:34:30.608721+00:00
+position_column: review
+position_ordinal: '8380'
 title: 'pin FolderWatch 8b999c7b after the step 5 window: one marker and one rescan for each added folder'
 ---
 From FolderWatch (folderwatch-5a), 2026-12-10. Do NOT take it before the step 5 window closes: the round stays on FolderWatch 0a41fca1.
