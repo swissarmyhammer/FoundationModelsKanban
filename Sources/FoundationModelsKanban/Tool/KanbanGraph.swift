@@ -17,9 +17,11 @@ import GraphQL
 ///
 /// Each call runs on a working copy of the live graph of its board. A call that keeps patches commits them at the end
 /// of the call, under the lock of the board, and the working copy then becomes the live graph (plan.md §5.4, write
-/// through). Each call holds the serial gate of each board that it can write, so a call never sees a half-applied
-/// batch of a file watcher, and two calls never write one board at the same time (plan.md §7.2). A call that writes
-/// many boards takes their gates in a fixed order, so two sessions cannot wait for each other.
+/// through). Each mutation, and each start of a subscription, holds the serial gate of each board that it can write,
+/// so it never sees a half-applied batch of a file watcher, and two of them never write one board at the same time
+/// (plan.md §7.2). A call that writes many boards takes their gates in a fixed order, so two sessions cannot wait for
+/// each other. A query holds no gate: it runs on a snapshot of the board, which is never half of a commit
+/// (divergence.md §59).
 ///
 /// The view also reads the related boards: the boards of the other repos that the ``BoardLocator`` finds (plan.md
 /// §6.6). A call loads a related board when it names the board (`Query.board(id:)`, `Query.boards`, `node(id:)` with
@@ -93,7 +95,7 @@ public actor KanbanGraph: GraphQLEndpoint {
     }
 
     /// The number of operations of the view that run now: the calls and the subscription starts
-    /// (``runningOnBoard(postingPlansTo:_:)``), and the change rounds (``publish(_:skipping:)``). A ``close()``
+    /// (``runningOnBoard(postingPlansTo:access:_:)``), and the change rounds (``publish(_:skipping:)``). A ``close()``
     /// during an operation lets go of the boards when the last operation ends (card ^r5v2k7m), so that the watches of
     /// no board stop under a write of the view.
     private var runningOperations = 0
@@ -122,7 +124,7 @@ public actor KanbanGraph: GraphQLEndpoint {
     private var closeSignals: [CloseWait: ViewReleaseSignal] = [:]
 
     /// `true` when a view that owns its host closed during one of its own calls. The close of the host waits for each
-    /// running call, so the view closes its host after its last running call (``runningOnBoard(postingPlansTo:_:)``),
+    /// running call, so the view closes its host after its last running call (``runningOnBoard(postingPlansTo:access:_:)``),
     /// not inside that call.
     private var closesHostAfterCalls = false
 
@@ -130,7 +132,7 @@ public actor KanbanGraph: GraphQLEndpoint {
     /// (``close()``), or `nil` when the view started no such close. A test awaits it (``waitForHostClose()``).
     private var hostClosing: Task<Void, Never>?
 
-    /// The number of calls and subscription starts of the view that run now (``runningOnBoard(postingPlansTo:_:)``).
+    /// The number of calls and subscription starts of the view that run now (``runningOnBoard(postingPlansTo:access:_:)``).
     /// A change round is not a call: ``runningOperations`` counts both.
     private var runningCalls = 0
 
@@ -338,9 +340,12 @@ public actor KanbanGraph: GraphQLEndpoint {
 
     /// Runs one GraphQL document against the board (plan.md §5.4).
     ///
-    /// The call waits until each earlier call on its boards is done. A GraphQL error does not throw: the response has
-    /// it in `errors`. When a log of the board changed before each commit attempt, the response has the one error
-    /// `BOARD_BUSY` and the warnings of the last run in `extensions.warnings`, and the call wrote nothing.
+    /// A mutation waits until each earlier mutation and subscription start on its boards is done. A query waits for no
+    /// call: the call reads the board as it was when the query started, with its cursor, and it holds no gate
+    /// (divergence.md §59). The call tells a query from a mutation by the selected operation of the document. A GraphQL
+    /// error does not throw: the response has it in `errors`. When a log of the board changed before each commit
+    /// attempt, the response has the one error `BOARD_BUSY` and the warnings of the last run in `extensions.warnings`,
+    /// and the call wrote nothing.
     ///
     /// A cancel of the task of the call stops its work, and the call does not throw for it (divergence.md §58). Each
     /// field that the cancel stopped has the error `CANCELLED` with `extensions.mutationFieldsRan`, and the call keeps
@@ -427,20 +432,80 @@ public actor KanbanGraph: GraphQLEndpoint {
             return refusal
         }
         let actor = writeActor(of: viewer)
+        let access = Self.access(ofDocument: query, operationName: operationName)
         do {
-            return try await runningOnBoard(postingPlansTo: context) { board, held in
-                try await self.respond(
-                    to: query,
-                    variables: variables,
-                    operationName: operationName,
-                    on: board,
-                    holding: held,
-                    actingAs: actor
-                )
+            do {
+                return try await runDocument(
+                    query, variables: variables, operationName: operationName, actingAs: actor,
+                    postingPlansTo: context, access: access)
+            } catch is QueryWrote {
+                return try await runDocument(
+                    query, variables: variables, operationName: operationName, actingAs: actor,
+                    postingPlansTo: context, access: .serial)
             }
         } catch where CallCancellation.isCancel(error) {
             return try Self.cancelledBeforeAnyCommit.responseJSON()
         }
+    }
+
+    /// Runs one document on the board with one kind of access, and gives its response.
+    ///
+    /// - Parameters:
+    ///   - query: The GraphQL document.
+    ///   - variables: The values of the variables of the document.
+    ///   - operationName: The operation of the document to run, or `nil`.
+    ///   - actor: The write actor of the call, or the error of a person whose id gives no actor ref.
+    ///   - context: The context of the tool call that gets the plans, or `nil` for no post.
+    ///   - access: How the call reads the board.
+    /// - Returns: The response as JSON text with sorted keys.
+    /// - Throws: The errors of ``execute(query:variables:operationName:viewer:postingPlansTo:)``. ``QueryWrote`` when a
+    ///   run with ``BoardAccess/snapshot`` kept a patch: the caller runs the document again with ``BoardAccess/serial``.
+    private func runDocument(
+        _ query: String,
+        variables: [String: Map],
+        operationName: String?,
+        actingAs actor: Result<SessionActor, KanbanError>,
+        postingPlansTo context: ToolContext?,
+        access: BoardAccess
+    ) async throws -> String {
+        try await runningOnBoard(postingPlansTo: context, access: access) { board, held in
+            try await self.respond(
+                to: query,
+                variables: variables,
+                operationName: operationName,
+                on: board,
+                holding: held,
+                access: access,
+                actingAs: actor
+            )
+        }
+    }
+
+    /// Tells how a call reads the board, from the operation that the document selects (divergence.md §59).
+    ///
+    /// The function parses the document, and selects the operation as the gate of Extras does: the operation that
+    /// `operationName` names, or the one operation of a document with no name. It reads the kind of that operation,
+    /// and no text of the document. Only a selected query takes ``BoardAccess/snapshot``. A document that does not
+    /// parse, that has no selected operation, a mutation, and a subscription take ``BoardAccess/serial``: the gate
+    /// refuses or answers each of them as before. The document is one that the gate already admitted, so the parse is
+    /// within its ceilings.
+    ///
+    /// - Parameters:
+    ///   - query: The GraphQL document.
+    ///   - operationName: The operation of the document to run, or `nil`.
+    /// - Returns: The kind of access.
+    private static func access(ofDocument query: String, operationName: String?) -> BoardAccess {
+        guard let document = try? parse(source: Source(body: query), noLocation: true) else {
+            return .serial
+        }
+        let operations = document.definitions.compactMap { definition in definition as? OperationDefinition }
+        let selected =
+            if let operationName {
+                operations.first { operation in operation.name?.value == operationName }
+            } else {
+                operations.count == 1 ? operations.first : nil
+            }
+        return selected?.operation == .query ? .snapshot : .serial
     }
 
     /// Starts one GraphQL subscription against the board (plan.md §6.7, §7.2).
@@ -501,7 +566,7 @@ public actor KanbanGraph: GraphQLEndpoint {
         let actor = writeActor(of: viewer)
         await host.register(self)
         do {
-            return try await runningOnBoard(postingPlansTo: nil) { board, held in
+            return try await runningOnBoard(postingPlansTo: nil, access: .serial) { board, held in
                 try await self.startSubscription(
                     to: query,
                     variables: variables,
@@ -982,16 +1047,18 @@ public actor KanbanGraph: GraphQLEndpoint {
     // MARK: - Calls
 
     /// Runs an operation on the board of the working directory: the view follows each moved board
-    /// (``followingMovedBoards(_:)``), holds the serial gate of each board that the operation can write
+    /// (``followingMovedBoards(_:)``), and then the operation reads the board as its access tells. An operation with
+    /// ``BoardAccess/serial`` holds the serial gate of each board that it can write
     /// (``holdingGates(startingWith:_:)``), and sends the changes of those boards after the operation
-    /// (``publishingChanges(of:postingPlansTo:_:)``). Each call of the view and each start of a subscription goes
-    /// through this order of steps. The view holds its boards while the operation runs, also after a ``close()``
-    /// during the operation.
+    /// (``publishingChanges(of:postingPlansTo:_:)``). An operation with ``BoardAccess/snapshot`` holds no gate, and has
+    /// no change to send. Each call of the view and each start of a subscription goes through this order of steps. The
+    /// view holds its boards while the operation runs, also after a ``close()`` during the operation.
     ///
     /// - Parameters:
     ///   - context: The context of the tool call that gets the plans, or `nil` for no post.
+    ///   - access: How the operation reads the board.
     ///   - operation: The operation. It gets the board of the working directory, or the error that stops each call,
-    ///     and the gates that it holds.
+    ///     and the gates that it holds: none for a snapshot.
     /// - Returns: The value of the result of the operation.
     /// The host counts the call from its start until the view let go of the holds of the call
     /// (``KanbanHost/callDidStart()``), so that ``KanbanHost/close()`` returns only after the call ended.
@@ -1000,6 +1067,7 @@ public actor KanbanGraph: GraphQLEndpoint {
     ///   after the start of ``KanbanHost/close()``: then the operation does not run.
     private func runningOnBoard<Value: Sendable>(
         postingPlansTo context: ToolContext?,
+        access: BoardAccess,
         _ operation: @Sendable (Result<BoardEngine, any Error>, HeldGates) async throws -> CallResult<Value>
     ) async throws -> Value {
         try await host.callDidStart()
@@ -1007,7 +1075,7 @@ public actor KanbanGraph: GraphQLEndpoint {
         observer?.callWillTakeGate()
         runningCalls += 1
         let result = await host.tasks.runAsWork {
-            await self.callResult(postingPlansTo: context, operation)
+            await self.callResult(postingPlansTo: context, access: access, operation)
         }
         runningCalls -= 1
         await operationDidFinish()
@@ -1019,22 +1087,29 @@ public actor KanbanGraph: GraphQLEndpoint {
         return try result.get()
     }
 
-    /// Runs the steps of a call of ``runningOnBoard(postingPlansTo:_:)`` as host work, and gives their result.
+    /// Runs the steps of a call of ``runningOnBoard(postingPlansTo:access:_:)`` as host work, and gives their result.
     ///
     /// - Parameters:
     ///   - context: The context of the tool call that gets the plans, or `nil` for no post.
+    ///   - access: How the operation reads the board.
     ///   - operation: The operation.
     /// - Returns: The value of the operation, or its error.
     private func callResult<Value: Sendable>(
         postingPlansTo context: ToolContext?,
+        access: BoardAccess,
         _ operation: @Sendable (Result<BoardEngine, any Error>, HeldGates) async throws -> CallResult<Value>
     ) async -> Result<Value, any Error> {
         do {
             return .success(
                 try await followingMovedBoards { board in
-                    try await holdingGates(startingWith: board) { held in
-                        try await self.publishingChanges(of: held, postingPlansTo: context) {
-                            try await operation(board, held)
+                    switch access {
+                    case .snapshot:
+                        try await operation(board, HeldGates(of: [])).value
+                    case .serial:
+                        try await holdingGates(startingWith: board) { held in
+                            try await self.publishingChanges(of: held, postingPlansTo: context) {
+                                try await operation(board, held)
+                            }
                         }
                     }
                 }
@@ -1084,22 +1159,25 @@ public actor KanbanGraph: GraphQLEndpoint {
     ///   - operationName: The operation of the document to run, or `nil`.
     ///   - board: The board of the working directory, or the error that stops each call.
     ///   - held: The gates that the call holds.
+    ///   - access: How the call reads the board.
     ///   - actor: The write actor of the call, or the error of a person whose id gives no actor ref.
     /// - Returns: The result of the call. Its value is the response as JSON text with sorted keys.
     /// - Throws: A ``BoardKeyError``, a ``FolderWatchError``, or an ``EventLogError`` when a board cannot load or a
-    ///   commit cannot write. ``GateShortfall`` when the call needs one more gate.
+    ///   commit cannot write. ``GateShortfall`` when the call needs one more gate. ``QueryWrote`` when a run with
+    ///   ``BoardAccess/snapshot`` kept a patch.
     private func respond(
         to query: String,
         variables: [String: Map],
         operationName: String?,
         on board: Result<BoardEngine, any Error>,
         holding held: HeldGates,
+        access: BoardAccess,
         actingAs actor: Result<SessionActor, KanbanError>
     ) async throws -> CallResult<String> {
         let answer: (KanbanError, [ResponseWarning]) throws -> String = { failure, warnings in
             try failure.responseJSON(warnings: warnings)
         }
-        let run = SchemaRun(board: board, held: held, actor: actor)
+        let run = SchemaRun(board: board, held: held, access: access, actor: actor)
         return try await runSchemaCall(run, answeringFailureWith: answer) { schema, context in
             try await schema.respond(
                 to: query,
@@ -1141,7 +1219,7 @@ public actor KanbanGraph: GraphQLEndpoint {
                 continuation.finish()
             }
         }
-        let run = SchemaRun(board: board, held: held, actor: actor)
+        let run = SchemaRun(board: board, held: held, access: .serial, actor: actor)
         return try await runSchemaCall(run, answeringFailureWith: answer) { schema, context in
             try await schema.subscribe(
                 to: query,
@@ -1189,16 +1267,16 @@ public actor KanbanGraph: GraphQLEndpoint {
         }
     }
 
-    /// Runs one call on a copy of the session of the board of the working directory, and commits the patches that its
-    /// mutation fields kept (plan.md §5.4). The call loads the related boards that it asks for. A related board that
-    /// cannot be read gives one warning in the response (divergence.md Q7). A related board of the old Rust kanban that
-    /// the call names stops the call with `INCOMPATIBLE_BOARD`, and one that only the list of `Query.boards` reaches
-    /// gives one warning (divergence.md Q6). The new session goes
-    /// back to the engine while the call holds the gate, also when the call fails, because a commit check can apply
-    /// the changed files of a different process before the call fails.
+    /// Runs one call on a copy of the session of the board of the working directory (plan.md §5.4). A call with
+    /// ``BoardAccess/serial`` commits the patches that its mutation fields kept, inside the gate. A call with
+    /// ``BoardAccess/snapshot`` commits nothing, and holds no gate. The call loads the related boards that it asks
+    /// for. A related board that cannot be read gives one warning in the response (divergence.md Q7). A related board
+    /// of the old Rust kanban that the call names stops the call with `INCOMPATIBLE_BOARD`, and one that only the list
+    /// of `Query.boards` reaches gives one warning (divergence.md Q6).
     ///
     /// - Parameters:
-    ///   - run: The board of the working directory, the gates that the call holds, and the write actor of the call.
+    ///   - run: The board of the working directory, the gates that the call holds, how it reads the board, and the
+    ///     write actor of the call.
     ///   - lastRun: Gets the warnings collector of each run when the run starts, so that it holds the collector of the
     ///     last run when the call fails as a whole.
     ///   - call: Runs the document against the context of one run, and gives the response.
@@ -1206,23 +1284,72 @@ public actor KanbanGraph: GraphQLEndpoint {
     /// - Throws: The error of `board`. ``GateShortfall`` when the call does not hold the gate of a board that it
     ///   commits. A ``BoardKeyError``, a ``FolderWatchError``, or an ``EventLogError`` when a board cannot load or a
     ///   commit cannot write. A ``KanbanError`` of the commit, for example ``KanbanError/boardBusy(attempts:)``.
+    ///   ``QueryWrote`` when a run on a snapshot kept a patch.
     private func runCall<Response: Sendable>(
         _ run: SchemaRun,
         recordingWarningsIn lastRun: LastRunWarnings,
         _ call: @Sendable (KanbanContext) async throws -> Response
     ) async throws -> Response {
-        let held = run.held
         let engine = try run.board.get()
         let actor = try run.actor.get()
-        guard held.holds(engine) else {
+        if run.access == .serial, !run.held.holds(engine) {
             throw GateShortfall(engines: [engine])
         }
         await observer?.callDidStart()
         defer { observer?.callDidFinish() }
+        switch run.access {
+        case .serial:
+            return try await runInsideGate(run, on: engine, actingAs: actor, recordingWarningsIn: lastRun, call)
+        case .snapshot:
+            return try await runOnSnapshot(run, on: engine, actingAs: actor, recordingWarningsIn: lastRun, call)
+        }
+    }
+
+    /// Reads what one run of a call needs from the view, so that the run needs no hop to the view.
+    ///
+    /// - Parameters:
+    ///   - session: The session that the run reads.
+    ///   - lastRun: Gets the warnings collector of each run.
+    /// - Returns: The surroundings of the run.
+    private func callSurroundings(
+        of session: CommitSession,
+        recordingWarningsIn lastRun: LastRunWarnings
+    ) -> CallSurroundings {
+        CallSurroundings(
+            clock: host.configuration.clock,
+            search: session.source.search,
+            feeds: feeds,
+            subfolderBoard: subfolderBoard,
+            observer: observer,
+            lastRun: lastRun
+        )
+    }
+
+    /// Runs one call on a copy of the newest session of a board whose gate the call holds, and commits the patches that
+    /// its mutation fields kept (plan.md §5.4). The new session goes back to the engine while the call holds the gate,
+    /// also when the call fails, because a commit check can apply the changed files of a different process before the
+    /// call fails.
+    ///
+    /// - Parameters:
+    ///   - run: The board of the working directory, the gates that the call holds, how it reads the board, and the
+    ///     write actor of the call.
+    ///   - engine: The engine of the board of the working directory.
+    ///   - actor: The write actor of the call.
+    ///   - lastRun: Gets the warnings collector of each run.
+    ///   - call: Runs the document against the context of one run, and gives the response.
+    /// - Returns: The response of the run that committed, or of the run that kept no patch.
+    /// - Throws: The errors of ``runCall(_:recordingWarningsIn:_:)``, except ``QueryWrote``.
+    private func runInsideGate<Response: Sendable>(
+        _ run: SchemaRun,
+        on engine: BoardEngine,
+        actingAs actor: SessionActor,
+        recordingWarningsIn lastRun: LastRunWarnings,
+        _ call: @Sendable (KanbanContext) async throws -> Response
+    ) async throws -> Response {
+        let held = run.held
         var session = await engine.readSessionHoldingGate()
         let copy = session.copy(at: engine.root)
-        let (clock, search, feeds) = (host.configuration.clock, session.source.search, feeds)
-        let subfolderBoard = subfolderBoard
+        let surroundings = callSurroundings(of: session, recordingWarningsIn: lastRun)
         do {
             let response = try await session.run(
                 actingAs: actor,
@@ -1240,21 +1367,7 @@ public actor KanbanGraph: GraphQLEndpoint {
                 admittingCommitsWith: { paths in
                     try await self.admit(paths, holding: held, current: engine)
                 },
-                { store in
-                    let context = KanbanContext(
-                        store: store,
-                        clock: clock,
-                        search: search,
-                        feed: feeds
-                    )
-                    await lastRun.record(context.warnings)
-                    try await Self.checkUnreadableBoards(of: store, in: context)
-                    await Self.addPlaceWarnings(of: store, subfolderBoard: subfolderBoard, in: context)
-                    await Self.addOldNameWarnings(of: store, in: context)
-                    return try await CallCancellation.$current.withValue(CallCancellation(reportingTo: observer)) {
-                        try await call(context)
-                    }
-                }
+                { store in try await surroundings.run(store, call) }
             )
             await engine.replaceSession(with: session)
             return response
@@ -1262,6 +1375,45 @@ public actor KanbanGraph: GraphQLEndpoint {
             await engine.replaceSession(with: session)
             throw error
         }
+    }
+
+    /// Runs one call on a snapshot of a board, with no gate (divergence.md §59). The snapshot is the session that the
+    /// change log of the board holds, with the cursor of the log (``BoardEngine/readSession()``). The run commits
+    /// nothing, and it gives nothing back to the engine: a snapshot can be older than the session of the engine.
+    ///
+    /// - Parameters:
+    ///   - run: The board of the working directory, the gates that the call holds (none), how it reads the board, and
+    ///     the write actor of the call.
+    ///   - engine: The engine of the board of the working directory.
+    ///   - actor: The write actor of the call.
+    ///   - lastRun: Gets the warnings collector of each run.
+    ///   - call: Runs the document against the context of one run, and gives the response.
+    /// - Returns: The response of the run.
+    /// - Throws: The errors of ``runCall(_:recordingWarningsIn:_:)``, except ``GateShortfall``.
+    ///   ``QueryWrote`` when the run kept a patch.
+    private func runOnSnapshot<Response: Sendable>(
+        _ run: SchemaRun,
+        on engine: BoardEngine,
+        actingAs actor: SessionActor,
+        recordingWarningsIn lastRun: LastRunWarnings,
+        _ call: @Sendable (KanbanContext) async throws -> Response
+    ) async throws -> Response {
+        let held = run.held
+        var session = await engine.readSession()
+        let copy = session.copy(at: engine.root)
+        let surroundings = callSurroundings(of: session, recordingWarningsIn: lastRun)
+        return try await session.runQuery(
+            actingAs: actor,
+            readingRelatedBoardsWith: { related, requests in
+                try await self.relatedBoards(
+                    updating: related,
+                    toAnswer: requests,
+                    current: copy,
+                    holding: held
+                )
+            },
+            { store in try await surroundings.run(store, call) }
+        )
     }
 
     /// Checks the related boards that a run reached and that cannot be read (divergence.md Q7). A board that stops each
@@ -1274,7 +1426,7 @@ public actor KanbanGraph: GraphQLEndpoint {
     ///   - context: The context of the run, whose warnings become `extensions.warnings` of the response.
     /// - Throws: The ``UnreadableBoard/callFailure`` of the first board in the sort order of the path that has one,
     ///   for example ``KanbanError/incompatibleBoard(directory:)``.
-    private static func checkUnreadableBoards(
+    fileprivate static func checkUnreadableBoards(
         of store: BoardStore,
         in context: KanbanContext
     ) async throws(KanbanError) {
@@ -1293,7 +1445,7 @@ public actor KanbanGraph: GraphQLEndpoint {
     ///   - store: The store of the run. Its related boards hold the shared board IDs.
     ///   - subfolderBoard: The board in a subfolder of the repo of the view, or `nil` when there is none.
     ///   - context: The context of the run, whose warnings become `extensions.warnings` of the response.
-    private static func addPlaceWarnings(
+    fileprivate static func addPlaceWarnings(
         of store: BoardStore,
         subfolderBoard: SubfolderBoard?,
         in context: KanbanContext
@@ -1308,7 +1460,7 @@ public actor KanbanGraph: GraphQLEndpoint {
     /// - Parameters:
     ///   - store: The store of the run. Its related boards hold the resolved board refs.
     ///   - context: The context of the run, whose warnings become `extensions.warnings` of the response.
-    private static func addOldNameWarnings(of store: BoardStore, in context: KanbanContext) async {
+    fileprivate static func addOldNameWarnings(of store: BoardStore, in context: KanbanContext) async {
         await addWarnings(for: store.oldBoardNames, in: context)
     }
 
@@ -2028,17 +2180,75 @@ extension Dictionary where Key: Sendable, Value: Sendable {
 
 // MARK: - Schema run
 
-/// The inputs of one run of the public schema inside the serial gates: the board of the working directory, the
-/// gates that the call holds, and the write actor of the call.
+/// How a call reads the boards (divergence.md §59).
+private enum BoardAccess: Sendable {
+    /// The call holds the serial gate of each board that it can write, reads the newest session of these boards, and
+    /// commits its patches. Each mutation, each subscription start, and each document that is not a selected query.
+    case serial
+
+    /// The call holds no gate. It reads the session that the change log of each board holds, with the cursor of the
+    /// log, and it commits nothing. A document whose selected operation is a query.
+    case snapshot
+}
+
+/// The inputs of one run of the public schema: the board of the working directory, the gates that the call holds, how
+/// it reads the board, and the write actor of the call.
 private struct SchemaRun: Sendable {
     /// The board of the working directory, or the error that stops each call.
     let board: Result<BoardEngine, any Error>
 
-    /// The gates that the call holds.
+    /// The gates that the call holds. A call with ``BoardAccess/snapshot`` holds none.
     let held: HeldGates
+
+    /// How the call reads the board.
+    let access: BoardAccess
 
     /// The write actor of the call, or the error of a person whose id gives no actor ref (divergence.md §26).
     let actor: Result<SessionActor, KanbanError>
+}
+
+/// What one run of a call reads from its view, before the run starts: it makes the context of the run from the store
+/// of the run. A run reads the view only through this value, so the work of the run needs no hop to the view.
+private struct CallSurroundings: Sendable {
+    /// The clock of the host.
+    let clock: @Sendable () -> DateTime
+
+    /// The ranked search of the board of the run.
+    let search: TaskSearch
+
+    /// The change feed of each board that the view loaded.
+    let feeds: SessionFeeds
+
+    /// The board in a subfolder of the repo of the view, or `nil`.
+    let subfolderBoard: SubfolderBoard?
+
+    /// Gets the cancellation points of the run, or `nil`.
+    let observer: (any KanbanCallObserver)?
+
+    /// Gets the warnings collector of each run.
+    let lastRun: LastRunWarnings
+
+    /// Runs the call of one run against its store: it makes the context of the run, adds the warnings of the board
+    /// places, and binds the cancellation points of the run.
+    ///
+    /// - Parameters:
+    ///   - store: The store of the run.
+    ///   - call: Runs the document against the context of the run, and gives the response.
+    /// - Returns: The response.
+    /// - Throws: The error of the unreadable boards check, or of the call.
+    func run<Response: Sendable>(
+        _ store: BoardStore,
+        _ call: @Sendable (KanbanContext) async throws -> Response
+    ) async throws -> Response {
+        let context = KanbanContext(store: store, clock: clock, search: search, feed: feeds)
+        await lastRun.record(context.warnings)
+        try await KanbanGraph.checkUnreadableBoards(of: store, in: context)
+        await KanbanGraph.addPlaceWarnings(of: store, subfolderBoard: subfolderBoard, in: context)
+        await KanbanGraph.addOldNameWarnings(of: store, in: context)
+        return try await CallCancellation.$current.withValue(CallCancellation(reportingTo: observer)) {
+            try await call(context)
+        }
+    }
 }
 
 // MARK: - Call result
@@ -2090,9 +2300,9 @@ actor LastRunWarnings {
 
 // MARK: - Serial gate
 
-/// Gets a call when each call of a ``KanbanGraph`` starts and ends, inside the serial gate, when a call starts before
-/// it takes that gate, when a change round of the view starts, when a close of the view waits, and at each
-/// cancellation point of a run (``CallCancellation``).
+/// Gets a call when each call of a ``KanbanGraph`` starts and ends, inside the serial gate of a mutation (a query holds
+/// no gate), when a call starts before it takes that gate, when a change round of the view starts, when a close of the
+/// view waits, and at each cancellation point of a run (``CallCancellation``).
 ///
 /// A test uses it to record the order of the calls, to hold a call or a change round, to know that a call runs or
 /// that a close waits, and to cancel a call at one point.
@@ -2180,6 +2390,12 @@ actor SerialGate {
 
         /// Resumes the operation: `true` when it has a slot, `false` when a cancel ended its wait.
         let continuation: CheckedContinuation<Bool, Never>
+    }
+
+    /// The number of operations that wait for a slot now, whatever way they wait. A test reads it to prove that the
+    /// operations of a gate wait in its queue.
+    var waitingCount: Int {
+        waiters.count
     }
 
     /// The number of operations that wait for a slot now and whose wait a cancel can end

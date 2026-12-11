@@ -460,16 +460,16 @@ struct KanbanGraphTests {
         #expect(!FileManager.default.fileExists(atPath: EventLog(repositoryAt: directory.url).directory.path))
     }
 
-    @Test("Two concurrent execute calls on one KanbanGraph run one at a time")
+    @Test("Two concurrent mutations on one KanbanGraph run one at a time")
     func concurrentCallsRunOneAtATime() async throws {
         let directory = try TemporaryDirectory()
         _ = try Self.writeFixture(inRepoAt: directory.url)
         let recorder = CallRecorder(delayingFirstCallBy: Self.firstCallDelay)
         let graph = try Self.makeGraph(at: directory.url, reportingTo: recorder)
-        async let first = Self.execute(Self.nameQuery, on: graph)
-        async let second = Self.execute(Self.nameQuery, on: graph)
+        async let first = Self.execute(DirectDoorGateTests.addTask(titled: "First"), on: graph)
+        async let second = Self.execute(DirectDoorGateTests.addTask(titled: "Second"), on: graph)
         let responses = try await [first, second]
-        #expect(responses == [Self.nameResponse, Self.nameResponse])
+        #expect(try responses.flatMap { response in try DirectDoorGateTests.codes(of: response) }.isEmpty)
         #expect(recorder.events == [.start, .finish, .start, .finish])
     }
 

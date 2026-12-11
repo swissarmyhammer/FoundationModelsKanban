@@ -84,3 +84,7 @@ struct MovedBoards: Error {
     /// The root directory of each board of the commit whose folder moved away from it.
     let roots: [URL]
 }
+
+/// A run of a query document kept a patch. No field of a query writes, so the run was not a query: the caller runs the
+/// document again with the serial gate, which commits the patch (divergence.md §59). The run wrote nothing.
+struct QueryWrote: Error {}

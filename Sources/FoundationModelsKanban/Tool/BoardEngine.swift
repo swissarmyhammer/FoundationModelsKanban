@@ -180,8 +180,8 @@ actor BoardEngine {
     /// path does not change when the folder is removed, so the stored value stays correct.
     nonisolated let canonicalRoot: String
 
-    /// The gate that lets one operation of the board run at a time: a call of a session view, or a batch of the
-    /// watcher.
+    /// The gate that lets one operation of the board run at a time: a mutation or the start of a subscription of a
+    /// session view, or a batch of the watcher. A query holds no gate (divergence.md §59).
     nonisolated let gate = SerialGate()
 
     /// The change log of the board and its subscribers (plan.md §6.7, KANBAN-7): one log for the engine, which each
@@ -410,7 +410,9 @@ actor BoardEngine {
     }
 
     /// Gives the session of the board for a read that does not hold ``gate``, with the cursor of the change log at the
-    /// same point (KANBAN-7): the session that the log holds, and the cursor of the newest change of the log.
+    /// same point (KANBAN-7): the session that the log holds, and the cursor of the newest change of the log. A query
+    /// document reads its board with this call (divergence.md §59), and a call reads each related board whose gate it
+    /// does not hold with it.
     ///
     /// The engine keeps the two as one value, and the read takes it with no wait, so no change goes into the log
     /// between the read of the session and the read of the cursor. While an operation of the board puts its changes

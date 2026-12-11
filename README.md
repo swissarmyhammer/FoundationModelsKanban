@@ -187,6 +187,17 @@ a document, the introspection fields (`__schema`, `__type`), and the commit of
 the fields that ran. A start of `subscribe` that is cancelled gives a stream with
 the one error `CANCELLED`.
 
+A query holds no gate (divergence.md §59). `execute` reads the selected
+operation of the document: a `query` runs on a snapshot of the board, and a
+mutation or a subscription holds the serial gate of its board, as before. So a
+person's write does not wait for a slow query, and a query does not wait for a
+mutation. A query reads one state of each board, never a part of a commit: the
+state of the board when the query started, with the `cursor` of that state
+(`{ cursor }`, `Board.cursor`). A write that commits while the query runs is not
+in its answer, and `changes(after:)` with the cursor of the query gives it. A
+query that starts after a write call returned sees the write. A mutation
+document still holds the gate while it runs.
+
 Each call states its caller. The direct door runs the gate of
 FoundationModelsExtras before any resolver runs (divergence.md §51). A person
 or a client gives a `GraphQLViewer`:

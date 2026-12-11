@@ -39,6 +39,10 @@ comments:
     - Before the gate (m800 for 11 s, b1000 for 2.7 s): see the comment on ^240awrz. A person's write on another view also waits then.
     - In case a, the 1 s timer of the test woke after 4.0 s. This is probably the full cooperative pool, so unrelated tasks can start late (not proved).
   timestamp: 2026-12-11T14:54:43.527994+00:00
+- actor: claude-code
+  id: 01m9kdm79fazcmjdjn6g79gbfg
+  text: 'The user''s decision (relayed by the coordinator, 2026-12-11): no fixed time limit on a document; the answer is the cancel fix (^d6y9p5z). This card stays open for the app line only for the unreachable parts (Extras). Not worked further here.'
+  timestamp: 2026-12-11T20:45:00.079229+00:00
 position_column: todo
 position_ordinal: a880
 title: 'app line: a large variable that many fields read takes 13 s inside the family limit (rewrite-gate-app)'

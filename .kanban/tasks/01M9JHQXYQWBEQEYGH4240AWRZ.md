@@ -34,6 +34,10 @@ comments:
 
     So a refused document of 65 bytes plus variables can stop each person's write on the board for 2 minutes (debug).
   timestamp: 2026-12-11T14:54:49.027910+00:00
+- actor: claude-code
+  id: 01m9kdm86jra4kn9jbsx0zrrbp
+  text: 'The user''s decision (relayed by the coordinator, 2026-12-11): no fixed time limit on a document; the answer is the cancel fix (^d6y9p5z). The name-rewrite time is Extras'' card. Not worked further here.'
+  timestamp: 2026-12-11T20:45:01.010997+00:00
 position_column: todo
 position_ordinal: a980
 title: 'app line: many wrong names take up to 20 s in the Extras name rewrite (rewrite-gate-app)'

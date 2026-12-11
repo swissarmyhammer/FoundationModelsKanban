@@ -18,6 +18,10 @@ comments:
     - A refused document on the same view took 2.0 s (it needs only the actor; cause of the delay not checked).
     - A log file changed on disk: applied only after the slow call ends (6.7 s after the write).
   timestamp: 2026-12-11T14:54:51.838442+00:00
+- actor: claude-code
+  id: 01m9kdm8ze3fcx75tfxtn32t47
+  text: 'The user''s decision (relayed by the coordinator, 2026-12-11): no fixed time limit on a document; the answer is the cancel fix (^d6y9p5z); introspection fields are Extras'' next card. Not worked further here.'
+  timestamp: 2026-12-11T20:45:01.806497+00:00
 position_column: todo
 position_ordinal: aa80
 title: 'app line: many aliased introspection reads have no limit (rewrite-gate-app)'

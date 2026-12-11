@@ -17,6 +17,11 @@ struct TaskSearch: Sendable {
     /// The searcher over the catalog of the live tasks.
     private let searcher: MetadataSearcher<NodeSearchItem>
 
+    /// The gate of the steps of this search: a catalog update, and the update and the search of one call
+    /// (``page(for:filteredBy:in:first:after:)``). A step runs while it holds the gate, so a search never finds the
+    /// catalog of a different state of the board (divergence.md §59). A test reads it to prove the waits.
+    let exclusion = SerialGate()
+
     /// Makes a search with an empty catalog. The search embeds nothing until the first update.
     ///
     /// The searcher gets the plural `tasks`, so the registry refuses a search whose query or filter asks for the
@@ -36,11 +41,14 @@ struct TaskSearch: Sendable {
     /// Replaces the catalog with the live tasks of a board. A task in the Trash is not in the index.
     ///
     /// Each search that starts after the call returns uses the new catalog. The embeddings of the tasks that changed
-    /// are done in the background (``waitForEmbeddings()``).
+    /// are done in the background (``waitForEmbeddings()``). The update waits for the step of a search that runs now
+    /// (``exclusion``), and it is not stopped by a cancel, because the commit that calls it already wrote.
     ///
     /// - Parameter view: The read view of the board.
     func update(from view: BoardView) async {
-        await searcher.update(items: view.liveTasks.map(NodeSearchItem.init(of:)))
+        await exclusion.run(inSlot: {
+            await searcher.update(items: view.liveTasks.map(NodeSearchItem.init(of:)))
+        })
     }
 
     /// Waits until the embeddings of the newest catalog are done. A search with no embedder returns at once. Only a
@@ -82,6 +90,33 @@ struct TaskSearch: Sendable {
         first: Int,
         after: String?
     ) async throws -> SearchRowPage<TaskHit> {
+        do {
+            return try await exclusion.runUnlessCancelled(inSlot: {
+                try await searchStep(for: query, filteredBy: filter, in: view, first: first, after: after)
+            })
+        } catch is CancellationError {
+            throw CallCancellation.cancelError
+        }
+    }
+
+    /// Does the update and the search of ``page(for:filteredBy:in:first:after:)``, while the caller holds
+    /// ``exclusion``.
+    ///
+    /// - Parameters:
+    ///   - query: The query of the call.
+    ///   - filter: The filter of the call, or `nil` for no filter.
+    ///   - view: The read view of the board.
+    ///   - first: The largest number of tasks of the page, 1 or more.
+    ///   - after: The `nextCursor` of the page before, or `nil` for the first page.
+    /// - Returns: The page.
+    /// - Throws: The errors of ``page(for:filteredBy:in:first:after:)``.
+    private func searchStep(
+        for query: BoardQuery,
+        filteredBy filter: BoardQuery?,
+        in view: BoardView,
+        first: Int,
+        after: String?
+    ) async throws -> SearchRowPage<TaskHit> {
         // The same as ``update(from:)``, with a cancellation point for each task. The update of the search after a
         // commit has no point.
         let items = try view.liveTasks.map { task throws(KanbanError) in
@@ -98,8 +133,8 @@ struct TaskSearch: Sendable {
                 after: after,
                 list: Self.list(of: view),
                 snippet: nil,
-                // A concurrent call can give the catalog the tasks of another view, so the search sees only the tasks
-                // of this view.
+                // No other step of this search runs while this step runs, so the catalog holds the tasks of this view.
+                // The test hides each task that the view does not show.
                 visible: { id in tasks[id] != nil }
             )
             let hits = page.map { hit in

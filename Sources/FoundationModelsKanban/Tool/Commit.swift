@@ -711,6 +711,35 @@ struct CommitSession: Sendable {
         throw KanbanError.boardBusy(attempts: Self.maximumRuns)
     }
 
+    /// Runs one query on a working copy of this session, and commits nothing (divergence.md §59). The session is a
+    /// snapshot of the board that the engine gave for a read that holds no gate (``BoardEngine/readSession()``), so
+    /// the run neither locks a log nor writes a file, and the caller does not give the session back to the engine.
+    ///
+    /// The related boards load as for a run of a mutation: before the run for the cross-board dependencies of the
+    /// snapshot, and again for each request that the run adds. Each load reads the session that the change log of its
+    /// board holds, so the call holds the gate of no board.
+    ///
+    /// - Parameters:
+    ///   - actor: The session actor of the call.
+    ///   - load: Loads the related boards of some requests, and gives the new related boards of the run.
+    ///   - call: Runs the query against the store of the working copy, and gives the response.
+    /// - Returns: The response of the run.
+    /// - Throws: ``QueryWrote`` when the run kept a patch: no field of a query writes, and the caller must run the
+    ///   document again with the gate. An error of the loader. The error of the call.
+    mutating func runQuery<Response: Sendable>(
+        actingAs actor: SessionActor,
+        readingRelatedBoardsWith load: RelatedBoardLoad,
+        _ call: @Sendable (BoardStore) async throws -> Response
+    ) async throws -> Response {
+        let initialRequests = RelatedBoards.loadable.crossBoardRequests(of: live.graph, inBoard: key.description)
+        var related = try await load(.loadable, initialRequests)
+        let (response, work, relatedWork) = try await runReading(&related, actingAs: actor, loadingWith: load, call)
+        guard !work.writes(along: relatedWork) else {
+            throw QueryWrote()
+        }
+        return response
+    }
+
     /// Runs one call on a new working copy, and runs it again while the run asks for related boards that the
     /// related boards of the run do not answer.
     ///
