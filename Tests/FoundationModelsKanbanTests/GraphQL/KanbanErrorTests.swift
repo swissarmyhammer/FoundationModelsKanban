@@ -78,10 +78,6 @@ struct KanbanErrorTests {
         (.emptyChecklistItemText, "INVALID_ITEM_TEXT"),
         (.conflictingChecklistItemState(text: "- [x] a", checked: false), "CONFLICTING_ITEM_STATE"),
         (.reservedResponseKey(key: "_kanbanRoot0"), "RESERVED_RESPONSE_KEY"),
-        (.uncheckableDocument(reason: "Remove it."), "UNCHECKABLE_DOCUMENT"),
-        (.documentTooLarge(.tokens), "DOCUMENT_TOO_LARGE"),
-        (.fragmentCycle(name: "A"), "GRAPHQL_VALIDATION_FAILED"),
-        (.unfinishedEscape, "GRAPHQL_PARSE_FAILED"),
     ]
 
     /// The two checklist items of the `updateChecklistItem` error tests (divergence.md §30).
@@ -131,17 +127,9 @@ struct KanbanErrorTests {
         (.conflictingColumnPlacement(after: firstColumn, before: lastColumn), "CONFLICTING_PLACEMENT"),
     ]
 
-    /// The errors of the definitions of a document (divergence.md §49). They share the code of the fragment cycle in
-    /// ``codes``, so the test of distinct codes does not read them.
-    static let definitionCodes: [(KanbanError, String)] = [
-        (.definitionNotExecutable, "GRAPHQL_VALIDATION_FAILED"),
-        (.anonymousOperationNotAlone, "GRAPHQL_VALIDATION_FAILED"),
-        (.repeatedOperationName(name: "q"), "GRAPHQL_VALIDATION_FAILED"),
-    ]
-
     /// Each case of each code table.
     static let allCodes =
-        codes + reservedSlugCodes + columnPlacementCodes + checklistItemCodes + definitionCodes
+        codes + reservedSlugCodes + columnPlacementCodes + checklistItemCodes
 
     /// The slug of the terminal column in the `CONFLICTING_PLACEMENT` test of `moveColumn`.
     static let lastColumn = "done"

@@ -47,8 +47,8 @@ struct KanbanGateTests {
         "subscription { ...Taken } fragment Taken on Subscription { _kanbanRoot0: changes { txn } }",
     ]
 
-    /// Number literals that the gate cannot read: an integer that does not fit in `Int`, for which the gate gives no
-    /// denial to the whole document, and a float that is not finite, for which the gate gives a check no arguments.
+    /// Number literals that no number type holds: an integer that does not fit in `Int`, and a float that is not
+    /// finite. The scalar `Priority` keeps the text of a number, so a check gets the text.
     static let unreadableNumbers = ["99999999999999999999999", "1e999"]
 
     /// Runs the gate of a host on a document of the agent of the session.
@@ -93,7 +93,7 @@ struct KanbanGateTests {
         await graph.close()
         #expect(try KanbanGraphTests.object(of: response)["errors"] == nil, "The engine runs the document: \(response)")
         #expect(denial == nil)
-        #expect(check.works.map(\.argumentsJSON) == [#"{"column":"todo","id":"\#(id)"}"#])
+        #expect(check.works.map(\.fieldArgumentsJSON) == [#"{"column":"todo","id":"\#(id)"}"#])
     }
 
     @Test("A rule check gets the operation of a mutation that a Kanban verb names")
@@ -111,6 +111,20 @@ struct KanbanGateTests {
         #expect(check.works.map(\.operation.op) == ["complete task"])
     }
 
+    @Test("The gate takes a call that leaves out the optional priority, as the endpoint runs it")
+    func gateTakesCallWithNoPriority() async throws {
+        let directory = try TemporaryDirectory()
+        let graph = try ColumnActorTests.makeFixtureGraph(in: directory).graph
+        let document = #"mutation { addTask(input: { title: "no priority" }) { id } }"#
+        let check = RecordingFieldCheck()
+        let denial = await Self.gate(document, on: graph, checkedBy: check)
+        let response = try await KanbanGraphTests.execute(document, on: graph)
+        await graph.close()
+        #expect(denial == nil, "\(denial?.code ?? "") \(denial?.message ?? "")")
+        #expect(check.works.map(\.operation.op) == ["add task"])
+        #expect(try KanbanGraphTests.object(of: response)["errors"] == nil, "\(response)")
+    }
+
     // MARK: - Reserved response keys
 
     @Test("A document with a reserved response key is refused, also when the gate lets it run", arguments: reservedKeyReads)
@@ -120,7 +134,9 @@ struct KanbanGateTests {
         let denial = await Self.gate(document, on: graph, checkedBy: RecordingFieldCheck())
         let response = try await KanbanGraphTests.execute(document, on: graph)
         await graph.close()
-        #expect(denial == nil)
+        // The gate can refuse some of these documents itself: Extras refuses two different fields under one response
+        // key, and a field that the schema does not have.
+        #expect([nil, GateHole.invalid].contains(denial?.code), "\(denial?.code ?? "") \(denial?.message ?? "")")
         #expect(try NameRewriteTests.errorCodes(of: response) == [Self.reservedKeyCode], "\(response)")
         #expect(try KanbanGraphTests.object(of: response)["data"] == nil, "\(response)")
     }
@@ -156,16 +172,22 @@ struct KanbanGateTests {
         #expect(try KanbanGraphTests.object(of: response)["errors"] == nil, "\(response)")
     }
 
-    // MARK: - Literals that the gate cannot read
+    // MARK: - Literals that the gate cannot hold as a number
 
-    @Test("A priority number that the gate cannot read is refused, so no field of the document runs", arguments: unreadableNumbers)
-    func unreadableNumberIsRefused(number: String) async throws {
+    @Test("A priority number that a Double cannot hold reaches a check as its text", arguments: unreadableNumbers)
+    func hugePriorityReachesCheckAsText(number: String) async throws {
+        let directory = try TemporaryDirectory()
+        let graph = try ColumnActorTests.makeFixtureGraph(in: directory).graph
         let document = """
             mutation { addColumn(input: { name: "Review" }) { id } \
             addTask(input: { title: "t", priority: \(number) }) { id } }
             """
-        let response = try await ColumnActorTests.respondWritingNothing(to: document, in: TemporaryDirectory())
-        #expect(try NameRewriteTests.errorCodes(of: response) == [GateHole.uncheckable], "\(response)")
+        let check = RecordingFieldCheck()
+        let denial = await Self.gate(document, on: graph, checkedBy: check)
+        await graph.close()
+        #expect(denial == nil, "\(denial?.code ?? "") \(denial?.message ?? "")")
+        #expect(check.works.map(\.operation.op) == ["add column", "add task"])
+        #expect(check.works.last?.fieldArgumentsJSON == #"{"priority":"\#(number)","title":"t"}"#)
     }
 }
 
@@ -207,10 +229,17 @@ final class RecordingFieldCheck: GraphQLFieldCheck {
     func check(_ work: GraphQLFieldWork) async -> GraphQLFieldDenial? {
         recorded.withLock { works in works.append(work) }
         guard work.operation.op == deniedOperation,
-            deniedArgument.map({ text in work.argumentsJSON.contains(text) }) ?? true
+            deniedArgument.map({ text in work.fieldArgumentsJSON.contains(text) }) ?? true
         else {
             return nil
         }
         return GraphQLFieldDenial(code: Self.denialCode, message: "The test denies \(work.operation.op).")
+    }
+}
+
+extension GraphQLFieldWork {
+    /// The operation and the arguments of the field that the check got, as `<op> <arguments as JSON>`.
+    var text: String {
+        "\(operation.op) \(fieldArgumentsJSON)"
     }
 }

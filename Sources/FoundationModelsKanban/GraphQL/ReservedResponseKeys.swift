@@ -15,8 +15,8 @@ extension GraphQLNameRules {
     /// case-sensitive, so the compare is case-sensitive too. It does not follow a spread, so it reads each field one
     /// time.
     ///
-    /// - Parameter document: The document as the caller wrote it, within each ``DocumentCeiling``, which bounds how
-    ///   deep the function calls itself.
+    /// - Parameter document: The document as the caller wrote it, which the name rewrite of Extras took through its
+    ///   ceilings (``GraphQLDocumentRefusal``): they bound how deep the function calls itself.
     /// - Returns: The key, or `nil` when the rules have no root container, or when the document has no reserved key.
     /// - Throws: ``KanbanError/cancelled(mutationFieldsRan:)`` when the task is cancelled. Each definition and each
     ///   selection is a cancellation point.

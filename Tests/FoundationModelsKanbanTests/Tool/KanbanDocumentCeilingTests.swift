@@ -17,10 +17,11 @@ struct OversizedCall: Sendable, CustomTestStringConvertible {
     var variables: [String: Map] = [:]
 }
 
-/// Tests that a caller's document cannot hang or crash the endpoint `kanban` (divergence.md §49): the endpoint
-/// refuses a document past a ceiling before it walks it, and its own walks read each part of a document one time.
+/// Tests that a caller's document cannot hang or crash the endpoint `kanban` (divergence.md §49): the ceilings of
+/// Extras (`GraphQLDocumentCeiling`) refuse a document that is past one before the engine walks it, with the code
+/// `DOCUMENT_TOO_LARGE`.
 ///
-/// No test measures a time. A walk that reads a part two times gives a larger count.
+/// No test measures a time. Each case is a little past a ceiling.
 @Suite("The endpoint kanban reads a caller's document in a time that its size bounds", .watcherBudget)
 struct KanbanDocumentCeilingTests {
     /// The code of a document that is past a ceiling of size.
@@ -102,11 +103,6 @@ struct KanbanDocumentCeilingTests {
         return "query(\(definitions)) { \(reads.joined(separator: " ")) }"
     }
 
-    /// Gives the one operation of a document.
-    static func operation(of document: Document) throws -> OperationDefinition {
-        try #require(document.definitions.compactMap { definition in definition as? OperationDefinition }.first)
-    }
-
     /// Runs a call that must write nothing, and expects the one error of a document that is too large.
     static func expectTooLarge(_ call: OversizedCall) async throws {
         let directory = try TemporaryDirectory()
@@ -151,31 +147,36 @@ struct KanbanDocumentCeilingTests {
         #expect(try responses.flatMap(NameRewriteTests.errorCodes(of:)) == [Self.tooLarge], "\(responses)")
     }
 
-    // MARK: - One read of each part
-
-    @Test("The depth walk reads each selection one time, also below many spreads")
-    func shapeReadsEachSelectionOneTime() throws {
-        let shape = try DocumentShape(reading: parse(source: Self.nestedSpreads(levels: 12)))
-        // 4 selections of the operation, 2 fields and 2 spreads in each of 12 fragments, 1 field in the last one.
-        #expect(shape.selectionsRead == 4 + 12 * 4 + 1)
+    /// Gives a subscription that selects the field `txn` some times.
+    static func subscription(selecting count: Int) -> String {
+        "subscription { changes { " + Array(repeating: "txn", count: count).joined(separator: " ") + " } }"
     }
 
-    @Test("The gate walk reads each field one time, also below many spreads")
-    func gateReadsEachFieldOneTime() throws {
-        let document = try parse(source: Self.nestedSpreads(levels: 12))
-        let reads = try GateFieldReads(of: try Self.operation(of: document), in: document, values: [:])
-        // 3 fields of the operation, 2 in each of 12 fragments, 1 in the last one.
-        #expect(reads.fieldCount == 3 + 12 * 2 + 1)
+    @Test("A subscription whose fields times its bytes are past 1,048,576 gives one response with the error")
+    func subscriptionOfTooManyFieldsForItsSize() async throws {
+        let directory = try TemporaryDirectory()
+        let graph = try ColumnActorTests.makeFixtureGraph(in: directory).graph
+        let stream = try await graph.subscribe(
+            query: Self.subscription(selecting: 2_500), variables: [:], operationName: nil)
+        await graph.close()
+        var responses: [String] = []
+        for try await response in stream {
+            responses.append(response)
+        }
+        #expect(try responses.flatMap(NameRewriteTests.errorCodes(of:)) == [Self.tooLarge], "\(responses)")
     }
 
-    @Test("The gate walk finds each variable of the field arguments in one read of the document")
-    func gateFindsVariablesInOneRead() throws {
-        let count = 700
-        let definitions = (0..<count).map { index in "$v\(index): ID = \"x\"" }.joined(separator: " ")
-        let fields = (0..<count).map { index in "a\(index): task(id: $v\(index)) { title }" }.joined(separator: " ")
-        let document = try parse(source: "query(\(definitions)) { \(fields) }")
-        let reads = try GateFieldReads(of: try Self.operation(of: document), in: document, values: [:])
-        #expect(reads.fieldCount == 2 * count)
-        #expect(reads.variables.count == count)
+    @Test("A subscription of the same fields at a smaller size starts")
+    func subscriptionBelowTheLimitStarts() async throws {
+        let directory = try TemporaryDirectory()
+        let graph = try ColumnActorTests.makeFixtureGraph(in: directory).graph
+        let stream = try await graph.subscribe(
+            query: Self.subscription(selecting: 100), variables: [:], operationName: nil)
+        await graph.close()
+        var responses: [String] = []
+        for try await response in stream {
+            responses.append(response)
+        }
+        #expect(try responses.flatMap(CancelBoard.codes(of:)).isEmpty, "\(responses)")
     }
 }

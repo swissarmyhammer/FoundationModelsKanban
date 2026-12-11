@@ -1,6 +1,5 @@
 import Foundation
 import GraphQL
-import OrderedCollections
 import Testing
 
 @testable import FoundationModelsKanban
@@ -34,9 +33,14 @@ struct RefusalCall: Sendable {
 }
 
 /// Tests that each loop of the checks that the endpoint makes before it runs a field has a cancellation point
-/// (divergence.md §50, card ^d6y9p5z): the text scan, the ceilings, the reads of the document and of its variables, and
-/// the read of the gate. These points are reported apart from the points of the run, so that the number of the points
-/// of a run does not depend on the size of its document.
+/// (divergence.md §50, card ^d6y9p5z): the steps around the reads of Extras, and the read of the response keys. These
+/// points are reported apart from the points of the run, so that the number of the points of a run does not depend on
+/// the size of its document.
+///
+/// The text scan, the ceilings, the shape walk, the definitions, the variable sizes, the wrong names, the read of the
+/// gate, and the rule of the wrong names and of the literals that walked the document were copies of Extras (card
+/// ^62hee9s). Extras does the same checks now, with no point inside: their points are lost (divergence.md §50). A cancel
+/// in them is seen at the next point of the checks, so the call ends as a refusal and never as a run.
 ///
 /// As in ``CancelledDocumentTests``, no test reads a clock. A loop test counts the points of one call two times: with
 /// some items, and with one more item. A loop with no point adds nothing.
@@ -45,8 +49,8 @@ struct CancelledRefusalTests {
     /// The mutation that adds one task. A cancel in the checks must leave the board as it was.
     static let addsATask = #"mutation { addTask(input: { title: "added" }) { id } }"#
 
-    /// The functions of the two rules that walk a document node by node.
-    static let walkRules = ["rule(context:)", "wholeDocumentRule(context:)"]
+    /// The function of the rule that walks a document node by node.
+    static let walkRules = ["rule(context:)"]
 
     // MARK: - Documents
 
@@ -55,106 +59,20 @@ struct CancelledRefusalTests {
         Array(repeating: word, count: count).joined(separator: " ")
     }
 
-    /// Gives a document with fields `a0`, `a1`, and so on, each with an argument.
-    static func fieldsWithArguments(_ count: Int) -> String {
-        "{ " + (0..<count).map { index in #"a\#(index): node(id: "x") { id }"# }.joined(separator: " ") + " }"
-    }
-
-    /// Gives a document with a variable, a default, and a field for each of some names.
-    static func variablesAndFields(_ count: Int) -> RefusalCall {
-        let definitions = (0..<count).map { index in #"$v\#(index): ID = "x""# }.joined(separator: " ")
-        let fields = (0..<count).map { index in "a\(index): node(id: $v\(index)) { id }" }.joined(separator: " ")
-        let values = (0..<count).map { index in ("v\(index)", Map.string("x")) }
-        return RefusalCall(
-            query: "query(\(definitions)) { \(fields) }", variables: Dictionary(uniqueKeysWithValues: values))
-    }
-
-    /// Gives an `AddTaskInput` object with some of its fields.
-    static func taskInput(_ count: Int) -> Map {
-        let fields: [(String, Map)] = [("title", .string("t")), ("body", .string("b"))]
-        return .dictionary(OrderedDictionary(uniqueKeysWithValues: fields.prefix(count)))
-    }
-
     /// The loops of the checks, each with the call that an item changes.
     static let loops: [RefusalLoop] = [
         RefusalLoop(
-            testDescription: "the tokens of the text, and the fields of a selection set",
-            pointsOfAnItem: [
-                "addToken()": 1, "measure(_:at:)": 2, "reservedKey(in:prefix:)": 1, "init(of:in:values:)": 1,
-                "rule(context:)": 2, "wholeDocumentRule(context:)": 2,
-            ],
+            testDescription: "the fields of a selection set",
+            pointsOfAnItem: ["reservedKey(in:prefix:)": 1, "rule(context:)": 2],
             call: { count in RefusalCall(query: "{ board { \(repeated("name", count)) } }") }),
         RefusalLoop(
-            testDescription: "the values of a variable",
-            pointsOfAnItem: [
-                "nests(_:atMost:)": 1, "size(of:after:)": 1, "unknownKeys(in:of:)": 1, "numberFault(in:)": 1,
-            ],
-            call: { count in
-                RefusalCall(
-                    query: "query($ids: [ID!]!) { nodes(ids: $ids) { id } }",
-                    variables: ["ids": .array(Array(repeating: .string("x"), count: count))])
-            }),
-        RefusalLoop(
-            testDescription: "the keys of an object in a variable",
-            pointsOfAnItem: [
-                "nests(_:atMost:)": 1, "size(of:after:)": 1, "unknownKeys(in:of:)": 1, "numberFault(in:)": 1,
-            ],
-            call: { count in
-                RefusalCall(
-                    query: "mutation($input: AddTaskInput!) { addTask(input: $input) { id } }",
-                    variables: ["input": taskInput(count)])
-            }),
-        RefusalLoop(
             testDescription: "the definitions of a document, and the spreads of its fragments",
-            pointsOfAnItem: [
-                "check(_:)": 1, "operation(of:named:)": 3, "init(reading:levels:variableSizes:)": 2,
-                "reservedResponseKey(in:)": 1, "init(of:in:values:)": 3,
-            ],
+            pointsOfAnItem: ["reservedResponseKey(in:)": 1, "reservedKey(in:prefix:)": 2, "rule(context:)": 9],
             call: { count in
                 let spreads = (0..<count).map { index in "...F\(index)" }.joined(separator: " ")
                 let fragments = (0..<count).map { index in "fragment F\(index) on Board { name }" }
                 return RefusalCall(query: (["{ board { \(spreads) } }"] + fragments).joined(separator: " "))
             }),
-        RefusalLoop(
-            testDescription: "the operations of a document",
-            firstSize: 2,
-            pointsOfAnItem: ["check(_:)": 2, "operation(of:named:)": 3],
-            call: { count in
-                let operations = (0..<count).map { index in "query O\(index) { board { name } }" }
-                return RefusalCall(query: operations.joined(separator: " "), operationName: "O\(count - 1)")
-            }),
-        RefusalLoop(
-            testDescription: "the arguments and the values of a field",
-            pointsOfAnItem: ["size(of:)": 4, "read(_:)": 1],
-            call: { count in RefusalCall(query: fieldsWithArguments(count)) }),
-        RefusalLoop(
-            testDescription: "the items of a list literal",
-            pointsOfAnItem: ["size(of:)": 2, "read(_:)": 1, "addToken()": 1],
-            call: { count in
-                let items = (0..<count).map { _ in #""x""# }.joined(separator: " ")
-                return RefusalCall(query: "{ nodes(ids: [\(items)]) { id } }")
-            }),
-        RefusalLoop(
-            testDescription: "the fields of an object literal",
-            pointsOfAnItem: ["size(of:)": 2, "read(_:)": 1],
-            call: { count in
-                let fields = [#"title: "t""#, #"body: "b""#].prefix(count).joined(separator: " ")
-                return RefusalCall(query: "mutation { addTask(input: { \(fields) }) { id } }")
-            }),
-        RefusalLoop(
-            testDescription: "the directives of a field",
-            pointsOfAnItem: ["size(of:)": 6],
-            call: { count in
-                RefusalCall(query: "{ board { name \(repeated("@include(if: true)", count)) } }")
-            }),
-        RefusalLoop(
-            testDescription: "the variables of an operation",
-            pointsOfAnItem: [
-                "check(_:variables:operationName:schema:)": 1, "faultOfGateRead(of:variables:named:)": 1,
-                "init(of:in:values:)": 3, "size(of:after:)": 1, "nests(_:atMost:)": 1, "numberFault(in:)": 1,
-                "unknownKeys(in:of:)": 1,
-            ],
-            call: { count in variablesAndFields(count) }),
     ]
 
     // MARK: - Helpers

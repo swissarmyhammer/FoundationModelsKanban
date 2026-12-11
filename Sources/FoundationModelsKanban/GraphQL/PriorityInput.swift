@@ -58,8 +58,8 @@ extension PriorityValue {
     ///   - literal: The literal value in the document, for example `"high"`, `high`, `true`, or `5`.
     ///   - coders: The coders of the schema. The scalar does not use them.
     /// - Returns: The text of the value, as a string.
-    /// - Throws: A `GraphQLError` when the literal is a list or an object: `GraphQLGate` would give a rule check the
-    ///   list, and the call would run its text (divergence.md §49).
+    /// - Throws: A `GraphQLError` when the literal is a list or an object: it is no priority value, and the call
+    ///   would run its printed text (divergence.md §49).
     @Sendable
     static func parseLiteral(_ literal: GraphQL.Value, coders _: Coders) throws -> Map {
         let text = switch literal {

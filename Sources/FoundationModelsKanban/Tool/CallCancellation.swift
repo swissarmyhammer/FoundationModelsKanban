@@ -29,8 +29,8 @@ final class CallCancellation: Sendable {
         /// The run of the fields of the document, inside the board gate.
         case run
 
-        /// The checks of the document before the run (``KanbanGraph``): the text scan, the ceilings, and the read of
-        /// the gate. No board is read, and no field runs.
+        /// The checks of the document before the run (``KanbanGraph``): the steps around the reads of Extras, and the
+        /// read of the response keys. No board is read, and no field runs.
         case refusal
     }
 

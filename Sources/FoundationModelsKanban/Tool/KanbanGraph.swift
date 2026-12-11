@@ -52,12 +52,6 @@ public actor KanbanGraph: GraphQLEndpoint {
     /// The public schema that each call runs against.
     private let publicSchema: PublicSchema
 
-    /// The schema that `GraphQLGate` builds from the SDL of the endpoint. ``refusal(of:variables:operationName:)``
-    /// reads each document with it, as the gate does. The first call builds it.
-    private lazy var gateSchema = Result {
-        try SchemaBuildGate.build { try buildSchema(source: publicSchema.sdl) }
-    }
-
     /// The operation marks of the root fields of the endpoint (divergence.md §45), from
     /// ``derivedFieldMarks()``.
     ///
@@ -258,13 +252,22 @@ public actor KanbanGraph: GraphQLEndpoint {
     /// `GraphQLGate` reads them here, so that the gate checks the document that the engine runs (divergence.md §49).
     public nonisolated let nameRules = GraphQLNameRules.kanban
 
+    /// The schema that runs the documents of the endpoint, built in Swift by Graphiti. `GraphQLGate` reads it, so that
+    /// a check gets the arguments that the resolver gets: the SDL has not each default of this schema, and it has not
+    /// the code of the scalars (divergence.md §49). With no schema, the gate refuses `addTask` and `updateTask` with
+    /// no `priority`.
+    public nonisolated var executableSchema: GraphQLSchema? {
+        publicSchema.schema.schema
+    }
+
     // MARK: - Public API
 
     /// Runs one GraphQL document against the board (plan.md §5.4).
     ///
     /// A document that uses a response key that starts with `_kanbanRoot` gives the one error
-    /// `RESERVED_RESPONSE_KEY`, and no field of it runs. A document that `GraphQLGate` cannot read as the engine runs
-    /// it gives the one error `UNCHECKABLE_DOCUMENT`, and no field of it runs (divergence.md §49).
+    /// `RESERVED_RESPONSE_KEY`, and no field of it runs. A document that is past a ceiling of Extras, or that the
+    /// engine cannot take, gives the one error of ``GraphQLDocumentRefusal`` (`DOCUMENT_TOO_LARGE`,
+    /// `GRAPHQL_PARSE_FAILED`, or `GRAPHQL_VALIDATION_FAILED`), and no field of it runs (divergence.md §49).
     ///
     /// The call waits until each earlier call on its boards is done. A GraphQL error does not throw: the response has
     /// it in `errors`. When a log of the board changed before each commit attempt, the response has the one error
@@ -437,29 +440,32 @@ public actor KanbanGraph: GraphQLEndpoint {
     /// or while it read a board. No step after a commit reads the cancel, so such a call wrote nothing.
     private static let cancelledBeforeAnyCommit = KanbanError.cancelled(mutationFieldsRan: 0)
 
-    /// Gives the response of a document that the endpoint does not run: it is past a ``DocumentCeiling``, it has a
-    /// cycle of fragments, a definition or an operation name that the engine cannot take
-    /// (``DocumentDefinitions``), or a text that ends inside an escape, it uses a reserved response key
-    /// (``GraphQLNameRules/reservedResponseKey(in:)``), it does not validate with more errors than a response gives
-    /// (``EngineDocument/responseWithFirstErrors(schema:)``), or `GraphQLGate` cannot read it as the engine runs it
-    /// (``GateReading``). Each call and each start of a subscription asks this before it reads a board, so no field of
-    /// such a document runs.
+    /// Gives the response of a document that the endpoint does not run: it is past a ceiling of Extras or has a part
+    /// that the engine cannot take (``GraphQLDocumentRefusal``), it uses a reserved response key
+    /// (``GraphQLNameRules/reservedResponseKey(in:)``), or a directive of it has an argument that it does not have
+    /// (``UnknownDirectiveArguments``). Each call and each start of a subscription asks this before it
+    /// reads a board, so no field of such a document runs, and the refusal does not wait for the gate of a board.
     ///
-    /// The order is the guard: no `validate` reads a document before the checks that protect it.
+    /// Extras makes each other refusal of a document when it runs the document, and `GraphQLGate` of a host reads the
+    /// same document with the same ceilings and fails closed (divergence.md §49). So this function makes only the
+    /// refusals that the run of Extras does not make: the refusal at the door, the reserved key, and an argument that a
+    /// directive does not have.
     ///
-    /// Each loop of the checks over the items of the document has a cancellation point, and so has each step between
-    /// two reads of the library (divergence.md §50). A cancel gives the one error `CANCELLED` with no mutation field
-    /// ran. The reads of the library (the name rewrite, the parse, and `validate`) have no point inside.
+    /// The order is the guard: the read of the text of the caller by Extras comes first, because it refuses the text
+    /// that a later parse of this function could not read.
+    ///
+    /// Each step has a cancellation point, and so has each loop of the read of the response keys and each node of the
+    /// rule of the directive arguments (divergence.md §50).
+    /// A cancel gives the one error `CANCELLED` with no mutation field ran. The reads of the library (the name rewrite
+    /// and the parse) have no point inside.
     ///
     /// - Parameters:
     ///   - query: The GraphQL document.
     ///   - variables: The values of the variables of the document.
     ///   - operationName: The operation of the document to run, or `nil` when the document has one operation.
-    /// - Returns: The response with the one error `DOCUMENT_TOO_LARGE`, `GRAPHQL_PARSE_FAILED`, `CANCELLED`,
-    ///   `GRAPHQL_VALIDATION_FAILED`, `RESERVED_RESPONSE_KEY`, or `UNCHECKABLE_DOCUMENT`, or with the first errors of
-    ///   a document that does not validate, as JSON text, or `nil` when the document can run, or when it does not
-    ///   parse.
-    /// - Throws: An error from the schema when it cannot be built or a type gives no fields, or from the JSON encoder.
+    /// - Returns: The response with the one error of the refusal, as JSON text, or `nil` when the document can run, or
+    ///   when it does not parse: then no field of it can run, and the run gives the parse error.
+    /// - Throws: An error from the schema when a type gives no fields, or from the JSON encoder.
     private func refusal(of query: String, variables: [String: Map], operationName: String?) throws -> String? {
         do {
             return try CallCancellation.$current.withValue(CallCancellation(reportingTo: observer, in: .refusal)) {
@@ -485,38 +491,54 @@ public actor KanbanGraph: GraphQLEndpoint {
     ) throws -> String? {
         try CallCancellation.checkPoint()
         let schema = publicSchema.schema.schema
-        guard let document = try DocumentCeiling.admittedDocument(from: query, variables: variables, schema: schema)
-        else {
+        let rewritten: RewrittenDocument
+        let written: Document
+        let engine: Document
+        do {
+            // The name rewrite of Extras reads the text of the caller through each ceiling first, and it has no point
+            // inside. Only a text that it took can be parsed below.
+            rewritten = try DocumentRewriter(for: schema, rules: nameRules).rewrittenDocument(
+                from: query, variables: variables, operationName: operationName)
+            try CallCancellation.checkPoint()
+            written = try writtenDocument(of: query, schema: schema)
+            engine = try parse(source: rewritten.text, noLocation: true)
+        } catch let refusal as GraphQLDocumentRefusal {
+            return try refusal.responseJSON()
+        } catch is GraphQLError {
             return nil
         }
-        if let key = try nameRules.reservedResponseKey(in: document) {
+        if let key = try nameRules.reservedResponseKey(in: written) {
             throw KanbanError.reservedResponseKey(key: key)
         }
-        // The next read of the library is the name rewrite of Extras, which has no point inside.
-        try CallCancellation.checkPoint()
-        guard
-            let engineDocument = try EngineDocument(
-                of: query,
-                variables: variables,
-                operationName: operationName,
-                schema: schema,
-                rules: nameRules
-            )
-        else {
+        // The engine gives the error of a tie of names itself.
+        guard rewritten.ties.isEmpty else {
             return nil
         }
-        try CallCancellation.checkPoint()
-        try engineDocument.requireWithinCeilings(operationName: operationName, schema: schema)
-        // The next read of the library is `validate`, which has no point inside.
-        try CallCancellation.checkPoint()
-        if let response = try engineDocument.responseWithFirstErrors(schema: schema) {
-            return response
+        return try UnknownDirectiveArguments.first(in: engine, schema: schema).map { fault in
+            try GraphQLToolkitError.graphQLValidationFailed(detail: fault).responseJSON()
         }
-        try CallCancellation.checkPoint()
-        let reading = GateReading(engineSchema: schema, gateSchema: try gateSchema.get(), rules: nameRules)
-        return try reading.fault(in: query, variables: variables, operationName: operationName).map { reason in
-            try KanbanError.uncheckableDocument(reason: reason).responseJSON()
+    }
+
+    /// Parses a caller's document as it is written, with no locations.
+    ///
+    /// A text with a raw line break in a quoted string does not parse as it is. For such a text, the name rewrite with
+    /// the standard rules repairs it first, as the rewrite of the engine does; the standard rules keep each selection
+    /// and each response key of the caller.
+    ///
+    /// - Parameters:
+    ///   - query: The document, as the caller wrote it, which the name rewrite of Extras took.
+    ///   - schema: The schema of the document.
+    /// - Returns: The parsed document.
+    /// - Throws: ``GraphQLDocumentRefusal`` when the text is a ceiling of the standard rewrite, a `GraphQLError` when
+    ///   the text does not parse, or an error from the schema when a type gives no fields.
+    private func writtenDocument(of query: String, schema: GraphQLSchema) throws -> Document {
+        do {
+            return try parse(source: query, noLocation: true)
+        } catch is GraphQLError {
+            // The repair of the rewrite can make the text one that parses.
         }
+        let repaired = try DocumentRewriter(for: schema, rules: .standard).rewrittenDocument(from: query)
+        return try parse(source: repaired.text, noLocation: true)
     }
 
     /// Ends each subscription of this session view that runs now, and takes the view out of the host until its next

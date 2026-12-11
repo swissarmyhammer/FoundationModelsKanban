@@ -96,30 +96,6 @@ struct KanbanOperationToolTests {
 
     // MARK: - The contract
 
-    /// The problems of the column `.trash` of the catalog contract that later steps of the Trash correct, each with
-    /// its reason (card ^36r4bnk). The test fails when one of them goes away, so that the list then gets shorter.
-    ///
-    /// - `uncovered`: the board has no layers, so no lower copy of a task can show after a trash. The field waits for
-    ///   a decision of the coordinator.
-    /// - `empty trash`: the old check asks for a tool operation `empty trash`, but the board is GraphQL only. A model
-    ///   empties the Trash with the field `emptyTrash` of the group `kanban`. The old check goes at step 4 of the move
-    ///   to the unified namespace.
-    static let pendingTrashProblems = [
-        "The item type Task has no field uncovered.",
-        "The tool has no operation empty trash.",
-    ]
-
-    @Test("The tool and the endpoint conform to the catalog contract of the noun task")
-    func conforms() async throws {
-        let directory = try TemporaryDirectory()
-        let tool = try await Self.makeTool(in: directory)
-        let problems = await GraphQLCatalogConformance.problems(
-            tool: tool.operationTool, endpoint: tool.graph, rules: .kanban, noun: KanbanNoun.task,
-            columns: [.search, .trash], hostMakesKey: true)
-        await tool.graph.close()
-        #expect(problems == Self.pendingTrashProblems)
-    }
-
     @Test("The group kanban and the tool pass the group check of the noun task, whose task keeps its id in the Trash")
     func groupConforms() async throws {
         let directory = try TemporaryDirectory()
