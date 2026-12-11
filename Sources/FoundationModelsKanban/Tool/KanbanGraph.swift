@@ -326,6 +326,14 @@ public actor KanbanGraph: GraphQLEndpoint {
         publicSchema.sdl
     }
 
+    /// The schema that runs the documents of the endpoint (`GraphQLEndpoint.executableSchema`). A gate reads it, so
+    /// that a check gets the arguments that the resolver gets (divergence.md §51). ``schema`` cannot say that an
+    /// input of a custom scalar has no default: a gate that is made from the SDL alone refuses a call that leaves out
+    /// `priority` of `addTask` or of `updateTask`.
+    public nonisolated var executableSchema: GraphQLSchema? {
+        publicSchema.schema.schema
+    }
+
     // MARK: - Public API
 
     /// Runs one GraphQL document against the board (plan.md §5.4).

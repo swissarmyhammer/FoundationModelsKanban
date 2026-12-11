@@ -22,8 +22,33 @@ comments:
   id: 01m9jk72xkqs8exfs7zwdxkddv
   text: 'Coordinator (swissarmyhammer-4e, 2026-12-11): pin Extras 2c23d2006987e871c00cb588a2efa89b07745b4a on main now (security). It refuses at the door repeated operations and duplicate operation or fragment names. Source break: GraphQLDocumentRefusal has three new public cases (an exhaustive switch must add them). In the same move, bring the gate fixes of f2111393 to main where they are not there. Run, push, send the coordinator the id.'
   timestamp: 2026-12-11T13:03:26.643585+00:00
-position_column: todo
-position_ordinal: a780
+- actor: claude-code
+  id: 01m9jmjxhykm13d67yw0ybffwy
+  text: 'Coordinator (swissarmyhammer-4e, 2026-12-11): URGENT, before the measurements. On the one endpoint `sah`, the new Extras gate refuses kanban add task and update task when an optional custom-scalar input is left out (ACPAgent, lane/step5, 3 of 937 security tests): the gate reads defaults from SDL alone unless the group gives an executable schema. In the pin move to Extras 2c23d200, the Kanban graph gives `executableSchema` (as Agents a53507ae and CodeContext 440a8308 `CodeContextGraph.executableSchema`), with a test that add task and update task with each optional custom-scalar input left out pass the gate. Send the main id to ACPAgent (foundationmodelsacpagent-24) and the coordinator.'
+  timestamp: 2026-12-11T13:27:22.942475+00:00
+- actor: claude-code
+  id: 01m9jnndape0wshxe4q8bkmzn2
+  text: 'Extras (2026-12-11): pin main c2d9f075c203922c78cb608a37266e8e04229e5a (newer than 2c23d200). BREAKING: `SchemaOnlyGraphQLEndpoint.init` requires `executableSchema:`: the schema that the resolvers run on, built in Swift (`api.schema.schema`), never `buildSchema(source:)`. The live endpoint gives the same one.'
+  timestamp: 2026-12-11T13:46:13.207001+00:00
+- actor: claude-code
+  id: 01m9jpef3tcmytsctpba2fkxvj
+  text: |-
+    Work of 2026-12-11 on main.
+
+    Red on pin 076bc6ae (EarlyStopGateTests + DirectDoorFaultTests): `✘ Test run with 5 tests in 2 suites failed after 127.114 seconds with 25 issues.` Faults that main had: {a}×10 and a named query ×200 (SIGTRAP), a text that ends in \u (SIGTRAP), schema definition and extension (SIGABRT), 70 fragments (SIGILL), through execute and subscribe; no limit for nested spreads, introspection, a large variable, wrong names, wrong variable keys; a check got no or other arguments for 1e999, a variable that is not finite, and a variable default. The huge-integer cases were already denied at 076bc6ae.
+
+    With Extras 2c23d200 alone all of these are green: no GateReading code was copied. The rewrite faults and the reserved keys do not exist on main. Main has no door without the gate (execute and subscribe run GraphQLGate.check first). Still open (Extras): validate stops early, so an unknown input field after it is dropped and a wrong literal is null (the check sees what runs); slow cases on m5u1 debug: 100 fields × 10,000 ids 12.7 s, 100 fields × one 1 MB string 21.5 s, 400 aliased introspection reads 8.3 s and 10.7 MB.
+
+    executableSchema: red `✘ Test run with 9 tests in 3 suites failed after 0.473 seconds with 8 issues.` Now on KanbanGraph and on the schema-only endpoint (a private wrapper, because SchemaOnlyGraphQLEndpoint at 2c23d200 has no such parameter).
+
+    Did not work: pin Extras c2d9f075 (coordinator). Build error in CodeContext `CodeContextGraph+Group.swift:369: missing argument for parameter 'executableSchema' in call`. When CodeContext (and Multitool, which has the same call on f70ff92d) move, replace SchemaOnlyKanbanEndpoint with `SchemaOnlyGraphQLEndpoint(..., executableSchema:)`.
+
+    Blocker: Multitool (984ead5b and f70ff92d) builds each group's gate schema from group.sdl, so Kanban's executableSchema does not reach the `graphql` tool or `sah`. 23 issues in KanbanSkillTests (19), CodeModeTests (3), ReadmeExamplesTests (1). Decision needed: wait for Multitool + CodeContext, or mark those as known issues. (An SDL change `priority: Priority = null` was not tried: it changes the public SDL and Extras gives no SDL for a null input default.)
+
+    One changed behaviour in a test: a wrong key in an input variable now gets GATE_CANNOT_CHECK from the gate, with no list of fields (NameWithNoMatchTests).
+  timestamp: 2026-12-11T13:59:54.234261+00:00
+position_column: doing
+position_ordinal: '80'
 title: 'security: on main too, a GraphQL validator early stop plus an unreadable number turns the gate off'
 ---
 Found by the security review of ^d75n0yn (2026-12-10) on the app line. By reading, `main` uses the same GraphQL library (4.4.0) and the same fail-open gate, so it has the same hole. It is NOT proved on `main` yet.
@@ -31,6 +56,11 @@ Found by the security review of ^d75n0yn (2026-12-10) on the app line. By readin
 GraphQL 4.4.0 `ValuesOfCorrectTypeRule` returns `.break` where `.skip` is correct, so after a list or object literal for a custom scalar (`priority: []`), or an unknown directive argument on a fragment (`... @include(if: true, x: {})`), it checks no later literal. Then an integer too large for `Int` makes `GraphQLGate.check` return nil (allow), and `1e999` gives a rule check no arguments.
 
 ## Wanted
-- [ ] Red tests on `main` with a denying `GraphQLFieldCheck`.
-- [ ] Bring the endpoint fix of ^d75n0yn (branch `rewrite-gate-app`) to `main`, without the parts that exist only for the name rewrite.
-- [ ] If Extras closes this in the gate first, say which parts Kanban still needs.
+- [x] Red tests on `main` with a denying `GraphQLFieldCheck`. (`EarlyStopGateTests`, red on pin 076bc6ae; green on 2c23d200.)
+- [x] Bring the endpoint fix of ^d75n0yn (branch `rewrite-gate-app`) to `main`, without the parts that exist only for the name rewrite. (Each finding was tested on `main`: Extras 2c23d200 closes each fault that `main` had, so no endpoint code was copied. Slow cases stay open, see the comments.)
+- [x] If Extras closes this in the gate first, say which parts Kanban still needs. (Only `executableSchema`, see the comments.)
+
+## The urgent requirement (comment of 2026-12-11 13:27)
+- [x] Pin Extras 2c23d200; the Kanban graph and the schema-only group give `executableSchema`; add task and update task with no `priority` pass the gate of the group (`GateExecutableSchemaTests`).
+- [ ] Pin Extras c2d9f075 in place of 2c23d200. BLOCKED: FoundationModelsCodeContext (pin 352dbeb7 and main 440a8308) does not compile with it (`SchemaOnlyGraphQLEndpoint` needs `executableSchema:`).
+- [ ] The full test suite is green. BLOCKED: 23 issues, all from the composed gate of Multitool, which reads the SDL of the group and refuses a task with no `priority`.

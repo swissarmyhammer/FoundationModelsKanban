@@ -100,8 +100,29 @@ comments:
     - evidence: commit 3ab674633837b824a124ec7627216a27c47c3b3b (local, not pushed). m5u1, swift test: "━ Test run with 2185 tests in 195 suites passed after 81.958 seconds with 4 known issues."
     - next: review.
   timestamp: 2026-12-11T13:05:10.153378+00:00
-position_column: doing
-position_ordinal: '80'
+- actor: claude-code
+  id: 01m9jkchx2qnz86g7efmer3q4y
+  text: |-
+    ### review — clean
+    Range e2d1b42b..25329f6e. The code commit is 3ab67463. The review was done by reading. The `sah` review op was not called. No build and no test were run in this review.
+
+    - Finding 1 (rule of the watched directory): fixed. `BoardWatcher.watchedDirectory(ofBoardAt:)` holds the rule. `BoardWatcher.started(onBoardAt:in:)` and `KanbanHost.makeUnloadableWatch` call it. A search of `Sources` finds no other copy of `?? root` for this rule. `BoardEngine.movedWatch` and the other callers of `existingBoardDirectory` ask only whether `.kanban/` is there.
+    - Finding 2 (test setup): fixed. The two tests call `OutsideRepoHost.make(reading:)`, which calls `OutsideRepo.make()`. The key reader is a parameter. The third test of the file uses a different setup.
+    - Finding 3 (doc comment of `makeFolderWatch`): fixed. The comment agrees with the code. The callers of `makeFolderWatch` are `makeUnloadableWatch` and `makeParentWatch` (path ref and `git init`). A call starts each of these. The scan place watches start in `.placeWatchStep`. The engine watches start in `.boardLoad`, in `.watchStep`, or in the batch task of the watch when the watch moves.
+    - New code and comments: no finding.
+    - Test evidence from the implement step (not run again): "Test run with 2185 tests in 195 suites passed after 81.958 seconds with 4 known issues."
+  timestamp: 2026-12-11T13:06:25.826734+00:00
+- actor: claude-code
+  id: 01m9jkct1mrnv51fp74cf3a8a1
+  text: |-
+    ### finish iteration 3 — clean
+    - implement: changed — the 3 findings of 23:22 fixed
+    - test: green — "Test run with 2185 tests in 195 suites passed after 81.958 seconds with 4 known issues."
+    - commit: 3ab67463, 25329f6e (pushed)
+    - review: clean — by reading; card in done
+  timestamp: 2026-12-11T13:06:34.164534+00:00
+position_column: done
+position_ordinal: ffff8d80
 title: 'step 5 id round: pin main to the ids of the round and give the coordinator one id'
 ---
 From the coordinator, 2026-12-10. Read /tmp/sah-shared/step5-id-round.md (this package is number 11; it has no step 5 branch, so the id is the newest `main`, which must contain 9b15f314). Multitool (number 12) waits on this line.

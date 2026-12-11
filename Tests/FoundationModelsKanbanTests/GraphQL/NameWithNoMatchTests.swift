@@ -381,14 +381,16 @@ struct NameWithNoMatchTests {
         }
     }
 
-    @Test("A key with no match in the value of a variable fails, and the error lists all the fields of the type")
-    func variableKeyWithNoMatchListsTheFields() async throws {
+    @Test("A key with no match in the value of a variable is refused by the gate, and the correction names the key")
+    func variableKeyWithNoMatchIsRefused() async throws {
         try await Self.withFixture { graph in
-            let names = try await Self.canonicalNames(of: "AddTaskInput", on: graph)
             let document = "mutation ($input: AddTaskInput!) { addTask(input: $input) { id } }"
             let input: Map = ["title": "x", "zzz": 1]
             let response = try await KanbanGraphTests.execute(document, variables: ["input": input], on: graph)
-            try Self.expectNoMatchError(in: response, naming: "zzz", listing: Self.addTaskInputLead, of: names)
+            let errors = try NameRewriteTests.errors(of: response)
+            let extensions = try #require(errors.first?["extensions"] as? [String: Any], "\(response)")
+            #expect(extensions["code"] as? String == GraphQLFieldDenial.cannotCheckCode, "\(response)")
+            #expect((extensions["correction"] as? String)?.contains("\"zzz\"") == true, "\(response)")
         }
     }
 }

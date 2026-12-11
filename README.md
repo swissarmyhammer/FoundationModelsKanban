@@ -234,6 +234,23 @@ wrong names that are far in spelling, for example `description` → `body`,
 direct call of `execute` gives no such hint. A JSON array in one string for a
 list field is one item, not a list. See divergence.md §49.
 
+A wrong key in the value of a variable is different: the gate refuses it with
+`GATE_CANNOT_CHECK`, and the correction names the key and lists no field
+(divergence.md §51).
+
+One case is different. A list or object literal for `priority`, or an unknown
+argument of a directive on a fragment, stops the check of the values for the
+rest of the document (GraphQL 4.4.0). After that point, an `input` field that
+no input has is dropped, and a wrong value is `null` (divergence.md §51).
+
+The door also refuses a document that is too large or that would stop the
+process, with `DOCUMENT_TOO_LARGE`, `GRAPHQL_VALIDATION_FAILED`, or
+`GRAPHQL_PARSE_FAILED`, before the engine reads it. For example: more than
+15,000 tokens, more than 30 selection sets one in the other, more than 100
+names that the schema does not have, or two operations with one name. The
+limits are those of FoundationModelsExtras. Some calls inside the limits are
+slow. See divergence.md §51.
+
 The gate of the door gives each error of a document that does not parse or
 validate, before any board loads (divergence.md §51). The error has no
 `locations`. When the error names no wrong name, for example a required
@@ -388,8 +405,8 @@ change:
   takes `KanbanGraph.schemaOnlyGroup()`: the same group (the schema text, the
   field marks, the fields, the feeds, and the name hints) with no board. It
   loads no board, starts no watch and no task, and reads no file. Its endpoint
-  (`SchemaOnlyGraphQLEndpoint` of Extras) refuses each call with
-  `STORE_NOT_BOUND`, so the host binds the engine of a session at the call
+  gives the schema that runs the documents (`executableSchema`) and refuses each
+  call with `STORE_NOT_BOUND`, so the host binds the engine of a session at the call
   (`GraphQLCatalogGroup.with(endpoint:)`). `KanbanGraph.derivedFieldMarks()`
   and `KanbanGraph.group(marks:sdl:endpoint:)` are public too. See
   divergence.md §54.
