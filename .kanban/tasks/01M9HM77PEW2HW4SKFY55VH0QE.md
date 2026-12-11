@@ -45,8 +45,8 @@ comments:
     - evidence: commit 34dd32b7. `swift test --filter BoardFolderProofTests` on m5u1: "Test run with 6 tests in 1 suite passed after 0.055 seconds." The build printed one warning of the build system, "missing creator for mutated node" for the mlx-swift_Cmlx bundle.
     - next: review. Not pushed.
   timestamp: 2026-12-11T15:16:28.893343+00:00
-position_column: doing
-position_ordinal: '80'
+position_column: review
+position_ordinal: '8380'
 title: 'pin FolderWatch 8b999c7b after the step 5 window: one marker and one rescan for each added folder'
 ---
 From FolderWatch (folderwatch-5a), 2026-12-10. Do NOT take it before the step 5 window closes: the round stays on FolderWatch 0a41fca1.
@@ -63,3 +63,6 @@ FolderWatch main 8b999c7b8f44b381cda6d56de6dc8a1cde474f5b: adding a folder write
 - [x] `divergence.md:997` — §16 still says "The compare batch after a change of the stream stays, so a change loses no event of a folder that the old stream watched." under "The rule now:". At 9690da13 a folder that keeps its proof gets no compare batch, and §57 ("What this package gives up") names the cases that lose a change. The note on line 998 replaces only "the last sentence" of line 998, and the §57 header names only §29 for the compare of each folder. Mark line 997 as replaced by §57.
 - [x] `divergence.md:1748` — §57 says "Before this change, each add made each watched folder write a marker and compare its files." An add of a folder that the running stream watched (a folder in a watched folder) made no new stream, so the other folders wrote no marker (§16, and FolderWatcher "The changes of the stream"). Say that this occurred for each add that started a new stream.
 - [x] `Tests/FoundationModelsKanbanTests/Observe/BoardFolderProofTests.swift:151-152` — The comment says "after a stop of a watch a new stream keeps no proof." At 9690da13 only the stream that the stop itself starts (`StartReason.remove`) keeps no proof; a later add after a stop keeps the proofs. The reason to hold `firstChanges` is that the release of the stream stops the watch of the first folder, so that folder is then not watched. Correct the comment.
+
+## Review Findings (2026-12-11 09:17)
+- [x] `Sources/FoundationModelsKanban/Observe/BoardWatcher.swift:18-19` — The doc comment says "A proved directory that keeps its proof then gets no marker and no proof batch. It does not keep its proof, and it gets a marker and a compare as at its first proof, when:". "It" refers to the subject of the sentence before, "A proved directory that keeps its proof", so the text says that a directory that keeps its proof does not keep its proof. Name the subject, for example "A proved directory does not keep its proof, and it gets a marker and a compare as at its first proof, when:".

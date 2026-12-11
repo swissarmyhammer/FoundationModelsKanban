@@ -16,7 +16,8 @@ import Foundation
 /// itself as its last path, and each receiver compares each file of the directory for that path.
 ///
 /// A watch of a different folder can start a new stream. A proved directory that keeps its proof then gets no marker
-/// and no proof batch. It does not keep its proof, and it gets a marker and a compare as at its first proof, when:
+/// and no proof batch. A proved directory does not keep its proof, and it gets a marker and a compare as at its first
+/// proof, when:
 /// - a different folder is at its path, or the disk has the directory at a different path;
 /// - its volume, or a volume that is mounted inside it, has no event log, or the system cannot list the mounted
 ///   volumes;
