@@ -45,6 +45,14 @@ comments:
     - evidence: commit 34dd32b7. `swift test --filter BoardFolderProofTests` on m5u1: "Test run with 6 tests in 1 suite passed after 0.055 seconds." The build printed one warning of the build system, "missing creator for mutated node" for the mlx-swift_Cmlx bundle.
     - next: review. Not pushed.
   timestamp: 2026-12-11T15:16:28.893343+00:00
+- actor: claude-code
+  id: 01m9jvqnvf6egwhneaeq5r1xgv
+  text: |-
+    ### implement — changed
+    - evidence: commit 34bf8a53. Fixed the finding of 2026-12-11 09:17 (BoardWatcher.swift). divergence.md at FolderWatch 9690da13: §16 Gap 4 and two points of "The rule now" (a remove can make a new stream; the shared start has no `FolderStreams`), §29 "History replay", §34 "the stream still starts at now", §57 "What the kept proof rests on" (an old stream from "now" with no event does not give its start id: the new stream starts at the lookback limit). `SAH_REMOTE_HOST=m5u1.local /tmp/sah-build-remote swift build --build-tests`: "Build complete!", exit 0, with the one build-system warning "missing creator for mutated node" (mlx-swift_Cmlx), which the earlier step record also shows. Docs and comments only; no test run.
+    - note: `FSEventsCopyUUIDForDevice` gives a UUID also for a volume with no history (§29, ^4p9q125), and FolderWatch `SystemFolderEvents.hasEventLog` uses that call.
+    - next: review. Not pushed.
+  timestamp: 2026-12-11T15:32:18.927926+00:00
 position_column: review
 position_ordinal: '8380'
 title: 'pin FolderWatch 8b999c7b after the step 5 window: one marker and one rescan for each added folder'
