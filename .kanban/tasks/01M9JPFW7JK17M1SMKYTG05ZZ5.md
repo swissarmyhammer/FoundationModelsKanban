@@ -10,6 +10,10 @@ comments:
   id: 01m9jq82a84z11vyc670af16fm
   text: 'CodeContext (2026-12-11): main e40dea65d0d529e5ee46bc12d3a44edf54b9aaf9 (code 639b7b3) works with Extras c2d9f075. Still needed: the Multitool id that compiles with c2d9f075 (foundationmodelsmultitool-6d sends it).'
   timestamp: 2026-12-11T14:13:53.096653+00:00
+- actor: claude-code
+  id: 01m9jqktpnfn0dgjtbv4rhpz91
+  text: 'UNBLOCKED (2026-12-11): Multitool main 3529723d1308238ae1fdb595744b19d4a5041edf takes Extras c2d9f075 and CodeContext e40dea65 (their full run: 5740 passed, 1 known).'
+  timestamp: 2026-12-11T14:20:18.517615+00:00
 position_column: todo
 position_ordinal: ab80
 title: pin Extras c2d9f075 with a CodeContext that compiles with it, and remove the private schema-only wrapper

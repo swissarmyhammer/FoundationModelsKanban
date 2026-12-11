@@ -38,7 +38,8 @@ struct EarlyStopCall: Sendable, CustomTestStringConvertible {
 /// - ``deniedFieldStopsCall(call:)``: the gate runs with a check of a host that denies the operation of one field,
 ///   and gives the denial of that check.
 /// - ``checkGetsTheArgumentsThatRun()``: the gate runs with a check that denies nothing and records the arguments.
-/// - ``doorRunsWithoutTheUnknownInputField()``: the direct door of the endpoint runs, with no gate and no check.
+/// - ``doorRunsWithoutTheUnknownInputField()``: the direct door of the endpoint runs its own gate, with no check of
+///   a host, for a root model run.
 ///
 /// Each test uses the fixture repo of ``KanbanGraphTests``: one board, one terminal column, and one task.
 @Suite("The gate of the endpoint kanban gives each field to the checks of a host", .watcherBudget)
