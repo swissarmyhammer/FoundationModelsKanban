@@ -289,6 +289,19 @@ struct KanbanGateReadTests {
         #expect(try KanbanGraphTests.object(of: response)["errors"] == nil, "\(response)")
     }
 
+    @Test("A rule check gets a literal as the caller wrote it, not as the engine coerces it")
+    func checkGetsWrittenLiteral() async throws {
+        let directory = try TemporaryDirectory()
+        let graph = try ColumnActorTests.makeFixtureGraph(in: directory).graph
+        let document = """
+            mutation { trashColumn(input: { id: 5 }) { id } addTask(input: { title: "t", tags: "one" }) { id } }
+            """
+        let check = RecordingFieldCheck()
+        _ = await KanbanGateTests.gate(document, on: graph, checkedBy: check)
+        await graph.close()
+        #expect(check.works.map(\.argumentsJSON) == [#"{"id":5}"#, #"{"tags":"one","title":"t"}"#])
+    }
+
     @Test("A subscription that the gate cannot read gives one response with the error", arguments: refusedSubscriptions)
     func unreadableSubscriptionDoesNotStart(document: String) async throws {
         let directory = try TemporaryDirectory()

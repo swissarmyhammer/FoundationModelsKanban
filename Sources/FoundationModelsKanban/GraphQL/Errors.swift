@@ -191,6 +191,14 @@ enum KanbanError: CodedError, Hashable {
     /// not see what runs, and the call ran no field (divergence.md §49). The reason tells what is wrong and what the
     /// caller can do.
     case uncheckableDocument(reason: String)
+
+    /// `DOCUMENT_TOO_LARGE`: the document or a variable is past a ceiling, so the call ran no field (divergence.md
+    /// §49).
+    case documentTooLarge(DocumentCeiling)
+
+    /// `GRAPHQL_VALIDATION_FAILED`: fragments of the document spread each other in a cycle, so the call ran no field
+    /// (divergence.md §49). The name is the name of one of them.
+    case fragmentCycle(name: String)
 }
 
 // MARK: - Code and message
@@ -243,6 +251,8 @@ extension KanbanError {
         case .conflictingChecklistPlacement: "CONFLICTING_PLACEMENT"
         case .reservedResponseKey: "RESERVED_RESPONSE_KEY"
         case .uncheckableDocument: "UNCHECKABLE_DOCUMENT"
+        case .documentTooLarge: "DOCUMENT_TOO_LARGE"
+        case .fragmentCycle: "GRAPHQL_VALIDATION_FAILED"
         }
     }
 
@@ -259,7 +269,8 @@ extension KanbanError {
             .conflictingPlacement, .conflictingColumnPlacement, .missingColumnPlacement, .staleWrite, .emptyComment,
             .noPreviousColumn, .boardBusy, .unreadableBoard, .checklistItemNotFound, .ambiguousChecklistItem,
             .emptyChecklistItemText, .multilineChecklistItemText, .conflictingChecklistItemState,
-            .conflictingChecklistPlacement, .reservedResponseKey, .uncheckableDocument:
+            .conflictingChecklistPlacement, .reservedResponseKey, .uncheckableDocument, .documentTooLarge,
+            .fragmentCycle:
             nil
         }
     }
@@ -402,6 +413,11 @@ extension KanbanError {
                 + "different alias, and then send the call again."
         case .uncheckableDocument(let reason):
             "The rule checks cannot read the document as it runs, so the call ran no field. \(reason)"
+        case .documentTooLarge(let ceiling):
+            "The document is too large to run, so the call ran no field. \(ceiling.reason)"
+        case .fragmentCycle(let name):
+            "The fragment \"\(name)\" spreads itself, directly or through other fragments, so the call ran no field. "
+                + "Remove the cycle, and then send the call again."
         }
     }
 
@@ -472,7 +488,7 @@ extension KanbanError {
             .staleWrite, .emptyComment, .noPreviousColumn, .boardBusy, .unreadableBoard,
             .checklistItemNotFound, .ambiguousChecklistItem, .emptyChecklistItemText, .multilineChecklistItemText,
             .conflictingChecklistItemState, .conflictingChecklistPlacement, .reservedResponseKey,
-            .uncheckableDocument:
+            .uncheckableDocument, .documentTooLarge, .fragmentCycle:
             [:]
         }
     }

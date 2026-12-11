@@ -1,7 +1,5 @@
-import Foundation
 import FoundationModelsExtras
 import GraphQL
-import OrderedCollections
 
 /// The test that the endpoint makes of a document before it runs it (divergence.md §49): `GraphQLGate` of a host must
 /// read each field of the document, and give a check the arguments of the field as the engine runs them.
@@ -12,6 +10,9 @@ import OrderedCollections
 ///
 /// A document that the engine refuses by itself (it does not parse, two names of it are one name, it does not
 /// validate, or the call names no operation of it) runs no field, so this test gives it no fault.
+///
+/// The test gets only a document that is within each ``DocumentCeiling``, and each of its walks reads each part of the
+/// document one time.
 struct GateReading {
     /// The schema that the engine runs.
     let engineSchema: GraphQLSchema
@@ -41,13 +42,7 @@ struct GateReading {
         } catch is GraphQLError {
             return nil
         }
-        let operations = document.definitions.compactMap { definition in definition as? OperationDefinition }
-        let selected =
-            operationName.map { name in operations.first { operation in operation.name?.value == name } }
-            ?? (operations.count == 1 ? operations.first : nil)
-        // The gate reads a document before the validation, and its walk has no end for some fragment cycles. So the
-        // read of the gate below gets only a document that validates.
-        guard let operation = selected, rewritten.ties.isEmpty,
+        guard Self.operation(of: document, named: operationName) != nil, rewritten.ties.isEmpty,
             validate(schema: engineSchema, ast: document).isEmpty
         else {
             return nil
@@ -56,7 +51,22 @@ struct GateReading {
             ?? variables.sorted { lhs, rhs in lhs.key < rhs.key }.lazy
                 .compactMap { _, value in Self.numberFault(in: value) }
                 .first
-            ?? faultOfGateRead(of: query, variables: variables, operation: operation, named: operationName)
+            ?? faultOfGateRead(of: query, variables: variables, named: operationName)
+    }
+
+    /// Gives the operation of a document that a call runs.
+    ///
+    /// - Parameters:
+    ///   - document: The document.
+    ///   - name: The name of the operation in the call, or `nil`.
+    /// - Returns: The operation with the name, or the one operation of the document when the call has no name, or
+    ///   `nil`.
+    private static func operation(of document: Document, named name: String?) -> OperationDefinition? {
+        let operations = document.definitions.compactMap { definition in definition as? OperationDefinition }
+        guard let name else {
+            return operations.count == 1 ? operations.first : nil
+        }
+        return operations.first { operation in operation.name?.value == name }
     }
 
     // MARK: - Names and literals of the document
@@ -118,9 +128,8 @@ struct GateReading {
         guard let type, !(value is Variable) else {
             return nil
         }
-        let wrongType = "The value \(print(ast: value)) is not a value of the type \(type). Give a value of that type."
         if value is NullValue {
-            return type is GraphQLNonNull ? wrongType : nil
+            return type is GraphQLNonNull ? wrongType(value, type) : nil
         }
         let nullable: any GraphQLType = (type as? GraphQLNonNull)?.ofType ?? type
         if let list = nullable as? GraphQLList {
@@ -130,7 +139,7 @@ struct GateReading {
         let named = getNamedType(type: nullable)
         if let inputObject = named as? GraphQLInputObjectType {
             guard let literal = value as? ObjectValue, let fields = try? inputObject.fields() else {
-                return wrongType
+                return wrongType(value, type)
             }
             let written = Set(literal.fields.map(\.name.value))
             let missing = fields.first { name, field in
@@ -141,9 +150,22 @@ struct GateReading {
         guard !(value is ListValue), !(value is ObjectValue), let leaf = named as? any GraphQLLeafType,
             let parsed = try? leaf.parseLiteral(valueAST: value), parsed != .undefined
         else {
-            return wrongType
+            return wrongType(value, type)
         }
         return nil
+    }
+
+    /// Gives the fault of a literal that does not have the type of its place.
+    ///
+    /// Call it only for such a literal: the printer of the engine takes a time that doubles with each level of the
+    /// value.
+    ///
+    /// - Parameters:
+    ///   - value: The literal.
+    ///   - type: The type of the place.
+    /// - Returns: The fault.
+    private static func wrongType(_ value: any GraphQL.Value, _ type: any GraphQLInputType) -> String {
+        "The value \(print(ast: value)) is not a value of the type \(type). Give a value of that type."
     }
 
     // MARK: - Numbers
@@ -204,53 +226,42 @@ struct GateReading {
 
     /// Reads a document as the gate does, and tells why the checks would not see what runs.
     ///
-    /// The read must not fail. The gate does not read the default of a variable, so a variable with a default and no
-    /// value must not give an argument that the gate reads. And the arguments of each field must have a JSON form,
-    /// because the gate gives a check no arguments when they have none.
+    /// The rewrite and the parse are those of the read of the gate (`GraphQLRootFields.select`), and must not fail.
+    /// The gate does not read the default of a variable, so a variable with a default and no value must not give an
+    /// argument that the gate reads. And the arguments of each field must have a JSON form, because the gate gives a
+    /// check no arguments when they have none.
+    ///
+    /// The function does not call `select`: that reads a fragment again at each place of its spread
+    /// (``GateFieldReads``).
     ///
     /// - Parameters:
     ///   - query: The document, as the caller wrote it.
     ///   - variables: The values of the variables.
-    ///   - operation: The operation that runs.
     ///   - operationName: The name of the operation in the call, or `nil`.
     /// - Returns: The fault, or `nil`.
-    private func faultOfGateRead(
-        of query: String,
-        variables: [String: Map],
-        operation: OperationDefinition,
-        named operationName: String?
-    ) -> String? {
-        let read = { (values: [String: Map]) in
-            try GraphQLRootFields.select(
-                query: query, variables: values, operationName: operationName, schema: gateSchema, rules: rules)
-        }
+    private func faultOfGateRead(of query: String, variables: [String: Map], named operationName: String?) -> String? {
+        let unreadable = "The rule checks cannot read the document"
         do {
-            let fields = try read(variables)
-            // A null in place of no value changes the read only when the gate reads the variable.
-            let defaulted = try operation.variableDefinitions
+            let read = try DocumentRewriter(for: gateSchema, rules: rules).rewrittenDocument(
+                from: query, variables: variables, operationName: operationName)
+            let document = try parse(source: read.text)
+            guard read.ties.isEmpty, let operation = Self.operation(of: document, named: operationName) else {
+                return "\(unreadable)."
+            }
+            let reads = GateFieldReads(of: operation, in: document, values: read.variables)
+            let defaulted = operation.variableDefinitions.lazy
                 .filter { definition in definition.defaultValue != nil }
                 .map(\.variable.name.value)
-                .filter { name in (variables[name] ?? .undefined) == .undefined }
-                .first { name in try read(variables.merging([name: .null]) { _, null in null }) != fields }
+                .first { name in reads.variables.contains(name) && read.variables[name]?.isUndefined ?? true }
             if let defaulted {
                 return "The rule checks do not read the default value of the variable $\(defaulted). Give its value "
                     + "in variables."
             }
-            let arguments = fields.flatMap { field in [field.parameters()] + field.nestedFields.map(\.arguments) }
-            return arguments.allSatisfy(Self.hasJSONForm)
+            return reads.argumentsHaveJSONForm
                 ? nil
                 : "The rule checks cannot read the arguments of a field. Give each variable a value in variables."
         } catch {
-            return "The rule checks cannot read the document: \(error)"
+            return "\(unreadable): \(error)"
         }
-    }
-
-    /// Tells if the arguments of a field have a JSON form: a list with a variable that has no value has none.
-    ///
-    /// - Parameter arguments: The arguments, by name.
-    /// - Returns: `true` when the JSON encoder can write them.
-    private static func hasJSONForm(_ arguments: [String: Map]) -> Bool {
-        let object = Map.dictionary(OrderedDictionary(uniqueKeysWithValues: arguments.map { ($0.key, $0.value) }))
-        return (try? JSONEncoder().encode(object)) != nil
     }
 }
