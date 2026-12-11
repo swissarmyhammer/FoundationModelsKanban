@@ -18,6 +18,13 @@ comments:
   id: 01m9jr1mvgr55374mbdv29vsgt
   text: 'Implementation (2026-12-11): pins Extras c2d9f075, Multitool 3529723d, CodeContext e40dea65 (root); Extras c2d9f075 (IntegrationTests). No other pin moved; FolderWatch stays 0a41fca1. `schemaOnlyGroup()` now makes a `SchemaOnlyGraphQLEndpoint` with `executableSchema: publicSchema.schema.schema` (built in Swift); the private `SchemaOnlyKanbanEndpoint` and `import GraphQL` of that file are gone. Extras 2c23d200..c2d9f075 changes only: the `executableSchema:` parameter (no default), the documentation of that rule, and a new check in `GraphQLSchemaOnlyGroupCheck` (the SDL of the executable schema must be the SDL of the group), which `SchemaOnlyGroupTests` runs and passes. divergence.md §51 and §54 are corrected. No known-issue mark names ^tg05zz5. No new test: a refactor with no change of behaviour, covered by `SchemaOnlyGroupTests` and `GateExecutableSchemaTests`. Remaining: push and send the id (second box), not done by this step.'
   timestamp: 2026-12-11T14:27:51.280411+00:00
+- actor: claude-code
+  id: 01m9jr1wxrtwpaxjxrjn7fk222
+  text: |-
+    ### implement — changed
+    - evidence: commit 2922195a. Root `swift test` (m5u1, exit 0): "━ Test run with 2195 tests in 198 suites passed after 77.358 seconds with 4 known issues." (the 4 are the `withKnownIssue` tests of the time limits in TestGateTests and FolderEventWaitTests). `swift test --package-path IntegrationTests` (m5u1, exit 0): "✔ Test run with 2 tests in 2 suites passed after 0.369 seconds." Each build also printed "warning: missing creator for mutated node" for mlx-swift_Cmlx.bundle of the mlx-swift dependency.
+    - next: review; then push and send the id to ACPAgent and the coordinator.
+  timestamp: 2026-12-11T14:27:59.544482+00:00
 position_column: doing
 position_ordinal: '80'
 title: pin Extras c2d9f075 with a CodeContext that compiles with it, and remove the private schema-only wrapper
