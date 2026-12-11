@@ -931,8 +931,8 @@ public actor KanbanHost {
         unloadableBoards[identity] = UnloadableBoard(error: error, watch: watch)
     }
 
-    /// Makes the watch of a board that could not load: a file watcher on its `.kanban/` directory, or on its repo
-    /// directory when `.kanban/` is not there, and a task that gives each batch to
+    /// Makes the watch of a board that could not load: a file watcher on the watched directory of the board
+    /// (``BoardWatcher/watchedDirectory(ofBoardAt:)``), and a task that gives each batch to
     /// ``unloadableBoardDidChange(_:at:)``. The task holds the host weakly.
     ///
     /// - Parameters:
@@ -944,8 +944,7 @@ public actor KanbanHost {
         of root: URL,
         _ identity: FolderIdentity
     ) async throws(FolderWatchError) -> BoardWatch {
-        let directory = BoardWatcher.existingBoardDirectory(ofBoardAt: root) ?? root
-        return try await makeFolderWatch(of: directory) { host, _ in
+        try await makeFolderWatch(of: BoardWatcher.watchedDirectory(ofBoardAt: root)) { host, _ in
             await host.unloadableBoardDidChange(identity, at: root)
         }
     }
@@ -1872,10 +1871,15 @@ public actor KanbanHost {
     /// Starts a file watcher on one folder, and makes its watch with
     /// ``BoardWatch/init(of:heldWeaklyBy:keepingTaskIn:sendingBatchesTo:)``. The watch holds the host weakly.
     ///
-    /// Each watch that a call starts and that the host keeps comes from here: of a board that could not load, of a
-    /// folder that a path ref named, and of the folder of a board outside git. The start runs in a task of the host.
-    /// A cancel of a call ends a wait of a watch (``FolderWatchError/cancelled``), but the host keeps the watch after
-    /// the call, so the cancel must not end its start.
+    /// These watches come from here: of a board that could not load, of a folder that a path ref named, and of the
+    /// folder of a board outside git (for a `git init`). A call starts each of them, and the host keeps it after the
+    /// call. A cancel of a call ends a wait of a watch (``FolderWatchError/cancelled``), so the start runs in a task
+    /// of the host: the cancel must not end it.
+    ///
+    /// The other watches that the host keeps do not come from here. They also start in their own tasks of the host:
+    /// the watch of a scan place in a step of the scan places (``queuePlaceStep(of:)``), and the watch of an engine in
+    /// the load of its board, in a step of the watches of the engine (``queueStep(of:after:)``), or in its watch task
+    /// when the watch moves (``BoardEngine``).
     ///
     /// - Parameters:
     ///   - folder: The folder to watch.

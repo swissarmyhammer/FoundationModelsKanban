@@ -15,10 +15,9 @@ import Testing
 struct CancelledCallWatchTests {
     @Test("A cancel of the call that names a folder by a path keeps the board of the folder for its key")
     func cancelledPathRefIsRecorded() async throws {
-        let outside = try TemporaryDirectory()
-        let folder = try ScanPlace.makeRepoFolder(named: ScanCacheTests.newName, in: outside.url)
-        let watcher = FolderWatcher(events: QuietFolderEvents())
-        let host = ScanCacheTests.makeHost(reading: ScanKeyReader(), recordedBy: ScanRecorder(), watchingWith: watcher)
+        let fixture = try OutsideRepoHost.make(reading: ScanKeyReader())
+        let host = fixture.host
+        let folder = fixture.outside.repo
         _ = try await CancelledCall.run { try await host.board(ofFolderAt: folder) }
         let key = try CrossRepoFixture.keyText(of: ScanCacheTests.newOrigin)
         let copy = try await host.pathCopy(namedBy: key)
@@ -28,11 +27,10 @@ struct CancelledCallWatchTests {
 
     @Test("A cancel of the call that names a folder again, after its watch stopped, runs no git")
     func cancelledPathRefResumesRecord() async throws {
-        let outside = try TemporaryDirectory()
-        let folder = try ScanPlace.makeRepoFolder(named: ScanCacheTests.newName, in: outside.url)
         let reader = ScanKeyReader()
-        let watcher = FolderWatcher(events: QuietFolderEvents())
-        let host = ScanCacheTests.makeHost(reading: reader, recordedBy: ScanRecorder(), watchingWith: watcher)
+        let fixture = try OutsideRepoHost.make(reading: reader)
+        let host = fixture.host
+        let folder = fixture.outside.repo
         let owner = ViewUseOwner()
         _ = try await host.board(ofFolderAt: folder, usedBy: owner)
         await host.releaseUses(of: owner)
@@ -57,6 +55,32 @@ struct CancelledCallWatchTests {
         }
         #expect(recorder.loadCount(ofBoardAt: lib) == 1)
         await host.close()
+    }
+}
+
+// MARK: - Fixture
+
+/// A repo outside each scan place, and a host that can name it by a path. The folder watcher of the host gets no event.
+private struct OutsideRepoHost {
+    /// The repo, and the temporary directory that holds it.
+    let outside: OutsideRepo
+
+    /// The host.
+    let host: KanbanHost
+
+    /// Makes the repo and the host.
+    ///
+    /// - Parameter reader: Gives the key and the worktree top of each repo, and counts each read.
+    /// - Returns: The fixture.
+    /// - Throws: An error when a folder cannot be made.
+    static func make(reading reader: ScanKeyReader) throws -> OutsideRepoHost {
+        let outside = try OutsideRepo.make()
+        let host = ScanCacheTests.makeHost(
+            reading: reader,
+            recordedBy: ScanRecorder(),
+            watchingWith: FolderWatcher(events: QuietFolderEvents())
+        )
+        return OutsideRepoHost(outside: outside, host: host)
     }
 }
 

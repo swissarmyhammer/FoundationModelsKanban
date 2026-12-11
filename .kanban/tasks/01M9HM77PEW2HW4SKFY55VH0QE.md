@@ -1,6 +1,11 @@
 ---
 assignees:
 - claude-code
+comments:
+- actor: claude-code
+  id: 01m9jg4kjcpnb2bqbp16p6fkr6
+  text: 'FolderWatch (folderwatch-c8, 2026-12-11): FolderWatch main 2564112539e1998a01d10ad3b968a33a6cdee66b REMOVES the protocol requirement `FolderEventStream.flush()`. Two forwarding test wrappers call it: Tests/FoundationModelsKanbanTests/Tool/StreamEndSignal.swift:96 and Tool/UnheldBoardTests.swift:787. At this pin, delete the call and the wrapper''s flush() method. Take it together with 8b999c7b, after the step 5 window.'
+  timestamp: 2026-12-11T12:09:39.660058+00:00
 position_column: todo
 position_ordinal: a680
 title: 'pin FolderWatch 8b999c7b after the step 5 window: one marker and one rescan for each added folder'

@@ -992,8 +992,7 @@ extension StartedWatcher {
 }
 
 extension BoardWatcher {
-    /// Starts a file watcher on a board: on its `.kanban/` directory, or on the repo directory when `.kanban/` is not
-    /// there.
+    /// Starts a file watcher on a board, on its watched directory (``watchedDirectory(ofBoardAt:)``).
     ///
     /// - Parameters:
     ///   - root: The root directory of the repo of the board.
@@ -1004,7 +1003,16 @@ extension BoardWatcher {
         onBoardAt root: URL,
         in folderWatcher: FolderWatcher
     ) async throws(FolderWatchError) -> StartedWatcher {
-        try await StartedWatcher(watching: existingBoardDirectory(ofBoardAt: root) ?? root, in: folderWatcher)
+        try await StartedWatcher(watching: watchedDirectory(ofBoardAt: root), in: folderWatcher)
+    }
+
+    /// Gives the directory that the watcher of a board watches: its `.kanban/` directory, or the repo directory when
+    /// `.kanban/` is not there.
+    ///
+    /// - Parameter root: The root directory of the repo of the board.
+    /// - Returns: The directory to watch.
+    static func watchedDirectory(ofBoardAt root: URL) -> URL {
+        existingBoardDirectory(ofBoardAt: root) ?? root
     }
 
     /// Gives the `.kanban/` directory of a board when it is there.

@@ -74,6 +74,23 @@ comments:
     - evidence: commit 496f268006c7162438758a38825dfa9d1ac72502 (local, not pushed). m5u1: "Test run with 2185 tests in 195 suites passed after 76.944 seconds with 4 known issues." IntegrationTests: "Test run with 2 tests in 2 suites passed after 0.510 seconds."
     - next: review by reading, push, the table line in /tmp/sah-shared/step5-id-round.md, tell the coordinator.
   timestamp: 2026-12-11T05:20:11.610920+00:00
+- actor: claude-code
+  id: 01m9hrwdg80cds43e3vxqzf9fh
+  text: |-
+    ### finish iteration 2 — findings
+    - implement: changed — the 3 findings of 22:42 fixed, registry pin 571be00c
+    - test: green — "Test run with 2185 tests in 195 suites passed after 76.944 seconds with 4 known issues."
+    - commit: 496f2680, e2d1b42b — PUSHED, and given to the coordinator as the step 5 id (line appended to step5-id-round.md)
+    - review: findings — Tool/KanbanHost.swift:947 (rule copied from BoardEngine.swift:1007), Tool/KanbanHost.swift:1875 (doc comment claims too much), Tests/.../CancelledCallWatchTests.swift:18-32 (duplicate setup). They wait for the security card ^d75n0yn, which goes first.
+  timestamp: 2026-12-11T05:23:14.056837+00:00
+- actor: claude-code
+  id: 01m9jk5t2v1y8pykfhzvt15eq1
+  text: |-
+    Research (implement, round 3, findings of 23:22):
+    - The rule `.kanban/ or else the repo directory` had two copies: BoardWatcher.started(onBoardAt:in:) and KanbanHost.makeUnloadableWatch. The other callers of existingBoardDirectory only ask if the directory is there.
+    - Watches that the host keeps: makeFolderWatch serves three kinds (unloadable board, path ref folder, git init). Scan place watches start in a .placeWatchStep task. Engine watches start in .boardLoad, .watchStep, or the watch task (a move).
+    - A refactor, a test helper and a doc comment. No behaviour change, so no new test.
+  timestamp: 2026-12-11T13:02:44.827806+00:00
 position_column: doing
 position_ordinal: '80'
 title: 'step 5 id round: pin main to the ids of the round and give the coordinator one id'
@@ -84,10 +101,15 @@ From the coordinator, 2026-12-10. Read /tmp/sah-shared/step5-id-round.md (this p
 - [x] Package.resolved of `main` pins: FoundationModelsExtras=076bc6ae1217830d949593232675f2408560ee67, FolderWatch=0a41fca1cf1fe3766da83d92f6bca88db7461ec1, FoundationModelsMetadataRegistry=ea43b79654a34cd6a7184ff86f31f2fbf6cb7f9f, FoundationModelsRanker=0bb616b4591d52ad50bcb810a824bd71135b9d50, mlx-swift=6ba624b30bf0f555660fb08c0e35912f38d9d485, mlx-swift-lm=fe79df96933450714fbb41b4b191e81406cc19de; Router=47f2703f109bb8786fe81b2eb87566531744f930 and CodeContext as the table says when they resolve with `main`. A family package that is not in the table keeps the id of the last green run.
 - [x] The code compiles against these pins (FolderWatch has the new case `FolderWatchError.cancelled`).
 - [x] One full test run on the remote Mac, green.
-- [ ] Review by reading (no `sah` review op, note 95), then push.
-- [ ] One line appended to the table "ids given", and the coordinator told.
+- [x] Review by reading (no `sah` review op, note 95), then push.
+- [x] One line appended to the table "ids given", and the coordinator told.
 
 ## Review Findings (2026-12-10 22:42)
 - [x] `Sources/FoundationModelsKanban/Tool/KanbanHost.swift:1596` (`recordBoard`), `:1531` (`resumedKnownFolder`), `:924` (`markUnloadable`): the cause that the change corrects for the `git init` watch is still here. These three sites start a folder watch in the task of the caller. With FolderWatch 0a41fca1, a cancel of that task ends the start with `FolderWatchError.cancelled`. `recordBoard` then logs the warning "The host cannot watch a folder that a path ref named" and records nothing; a replaced record is already removed from `knownFolders`. Thus `board(ofFolderAt:)` returns a board that the host did not record, so a later ref by its key does not find the path copy (divergence.md X4), and the next path ref reads git again. `markUnloadable` logs a warning and does not mark the board. Start each of these watches in a task of the host (or give the cancel its own correct handling), and add a test that is red before the change.
 - [x] `Tests/FoundationModelsKanbanTests/Tool/SessionGitInitTests.swift:40-52` (`cancelledOpenKeepsGitInitWatch`): duplication. The new test copies the block of `SessionBareFolder.make()` in the same file (temporary directory, `makeFolder`, `ScanRecorder`, `makeHost`, `gitKey`, `initializeRepo`, the same `change` text, `waitForChange`). Extract one helper for the shared steps, with the difference (how the key is read, how the board is opened) as a parameter.
 - [x] `Documentation/kanban/SKILL.md:361` and `README.md:784-786`: the text does not say what the registry does. "The end of a query is no error" is not always true: `#bug )` (the new test `invalidQuery` asserts the error), a wrong date at the end, and a query of only `||` still give `INVALID_QUERY`. The text also omits two ignored ends that divergence.md §41 and `QUERY.md` give: a key of the syntax with no value (`#bug after:` is `#bug`), and a `(` with nothing after it (it is ignored, not closed).
+
+## Review Findings (2026-12-10 23:22)
+- [x] `Sources/FoundationModelsKanban/Tool/KanbanHost.swift:947` (`makeUnloadableWatch`): duplication and reuse. The new line `BoardWatcher.existingBoardDirectory(ofBoardAt: root) ?? root` copies the rule "which directory does the watcher of a board watch" from `BoardWatcher.started(onBoardAt:in:)` (`Sources/FoundationModelsKanban/Tool/BoardEngine.swift:1007`). Before this change, `makeUnloadableWatch` called that function. Put the rule in one function (for example `BoardWatcher.watchedDirectory(ofBoardAt:)`), and call it from the two sites.
+- [x] `Tests/FoundationModelsKanbanTests/Tool/CancelledCallWatchTests.swift:18-19` and `:31-32` (`cancelledPathRefIsRecorded`, `cancelledPathRefResumesRecord`): reuse and duplication. Each new test makes a `TemporaryDirectory` and then `ScanPlace.makeRepoFolder(named: ScanCacheTests.newName, in: outside.url)`. `OutsideRepo.make()` (`Tests/FoundationModelsKanbanTests/Tool/PlaceRaceTests.swift:360`) does exactly these steps. The two tests also copy the next lines from each other (the `FolderWatcher(events: QuietFolderEvents())` and the `ScanCacheTests.makeHost` with it). Call `OutsideRepo.make()`, and extract one helper for the shared setup, with the key reader as a parameter.
+- [x] `Sources/FoundationModelsKanban/Tool/KanbanHost.swift:1875-1876` (doc comment of `makeFolderWatch`): the sentence "Each watch that a call starts and that the host keeps comes from here" is not true. A call also starts the watches of the scan places, and the host keeps them (`scanPlaces`); they come from `makePlaceWatches`, in a `.placeWatchStep` task. The watch of an engine comes from `BoardEngine`. Say which watches come from here, and that the other kept watches start in their own tasks of the host.
