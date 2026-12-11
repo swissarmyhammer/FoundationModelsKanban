@@ -78,7 +78,7 @@ struct Event: Codable, Hashable, Sendable {
     ///   - boards: The keys of the other boards that the transaction changes, or `nil` for this board only.
     ///   - undoes: The transaction that this transaction reverses, or `nil`.
     ///   - files: The local refs of the log files of this board that the transaction writes, in any order. The commit
-    ///     records the full list before the write (``recording(files:)``).
+    ///     records the full list before the write (``recording(sortedFiles:)``).
     ///   - patch: The patch.
     init(
         id: ULID,
@@ -151,13 +151,14 @@ extension Event {
     }
 
     /// Gives this event with the local refs of the log files of this board that its transaction writes (divergence.md
-    /// Q23).
+    /// Q23). The caller sorts the refs one time for all events of the transaction (``sortedFiles(_:)``): a sort for
+    /// each event of a large transaction costs more than the writes of its lines.
     ///
-    /// - Parameter refs: The local refs of the nodes of the log files, in any order.
-    /// - Returns: The event with the sorted refs, and the same other values.
-    func recording(files refs: some Sequence<LocalRef>) -> Event {
+    /// - Parameter refs: The list of ``sortedFiles(_:)``: the local refs of the nodes of the log files.
+    /// - Returns: The event with the refs, and the same other values.
+    func recording(sortedFiles refs: [LocalRef]) -> Event {
         var event = self
-        event.files = Self.sortedFiles(refs)
+        event.files = refs
         return event
     }
 

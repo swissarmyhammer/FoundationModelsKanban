@@ -137,13 +137,17 @@ enum TagChange {
         }
         var removedTags: Set<LocalRef> = []
         for name in removed {
+            try CallCancellation.checkPoint()
             // As `untagTask` reads the tags that it removes: a tombstone too.
             removedTags.insert(try tag(named: name, includingTombstones: true, resolvingWith: resolver))
         }
         var both: [String] = []
-        // As `tagRefs` reads the tags that it adds: no tombstone.
-        for name in added where removedTags.contains(try tag(named: name, includingTombstones: false, resolvingWith: resolver)) {
-            both.append(name)
+        for name in added {
+            try CallCancellation.checkPoint()
+            // As `tagRefs` reads the tags that it adds: no tombstone.
+            if removedTags.contains(try tag(named: name, includingTombstones: false, resolvingWith: resolver)) {
+                both.append(name)
+            }
         }
         guard both.isEmpty else {
             throw .conflictingTagChange(tags: both)
@@ -362,7 +366,10 @@ extension RefResolver {
     /// - Returns: The stored refs.
     /// - Throws: ``KanbanError/actorNotFound(reference:)`` when a ref names no live actor.
     fileprivate func actorRefs(for ids: [NodeID]) throws -> [StoredRef] {
-        try ids.map { id in .local(try actorRef(for: id)) }
+        try ids.map { id in
+            try CallCancellation.checkPoint()
+            return .local(try actorRef(for: id))
+        }
     }
 
     /// Changes the forgiving ref of one actor to the local ref of the actor.
@@ -394,7 +401,10 @@ extension RefResolver {
     /// - Throws: ``KanbanError/notFound(type:reference:)`` when a ref names no live task of this board.
     ///   ``KanbanError/ambiguousID(reference:matches:)`` when a ref is a prefix of more than one ULID.
     fileprivate func dependencyRefs(for ids: [NodeID]) throws -> [StoredRef] {
-        try ids.map { id in try storedRef(for: id.text, ofType: .task, acceptingRemote: true) }
+        try ids.map { id in
+            try CallCancellation.checkPoint()
+            return try storedRef(for: id.text, ofType: .task, acceptingRemote: true)
+        }
     }
 
     /// Changes the forgiving ref of one tag to the tag that it names (plan.md §6.1). A URI must name a tag of the
@@ -562,18 +572,19 @@ extension WorkingCopy {
         let task = graph.node(for: ref)?.state as? TaskNode
         let oldBody = task?.fields.body ?? ""
         let edges = otherBoards.storedEdges(change.edges, inBoard: key)
-        let removedTargets = task.map { task in
-            removedDependencies(of: task, keeping: edges, inBoard: key)
+        let removedTargets = try task.map { task in
+            try removedDependencies(of: task, keeping: edges, inBoard: key)
         } ?? []
-        let newBody = removedTargets.reduce(change.body.newBody ?? oldBody) { body, target in
-            DependencyMarkers.removing(markersOf: target, from: body)
+        let newBody = try removedTargets.reduce(change.body.newBody ?? oldBody) { body, target in
+            try CallCancellation.checkPoint()
+            return DependencyMarkers.removing(markersOf: target, from: body)
         }
         try addMarkerTags(in: newBody, after: oldBody, at: time)
         let patch = try PatchInput(
             changing: ref,
             updating: change.values,
             adding: edges,
-            removing: task.map { task in removedEdges(of: task, keeping: edges) } ?? [:],
+            removing: try task.map { task in try removedEdges(of: task, keeping: edges) } ?? [:],
             body: newBody == oldBody ? .unchanged : .changed(newBody),
             from: oldBody
         )
@@ -581,7 +592,7 @@ extension WorkingCopy {
         if edges[PropertyName.dependsOn] != nil || newBody != oldBody {
             try checkNoCycle(throughTask: ref, inBoard: key)
         }
-        return DependencyWarnings.warnings(
+        return try DependencyWarnings.warnings(
             forDependsOn: edges[PropertyName.dependsOn],
             body: change.body.newBody,
             inBoard: key,
@@ -595,18 +606,26 @@ extension WorkingCopy {
     ///   - task: The current task.
     ///   - edges: The new list of each edge property that the field changes.
     /// - Returns: The refs to remove, for each property of `edges`.
-    private func removedEdges(of task: TaskNode, keeping edges: [String: [StoredRef]]) -> [String: [StoredRef]] {
+    /// - Throws: ``CallCancellation/cancelError`` when the task of the call is cancelled.
+    private func removedEdges(
+        of task: TaskNode,
+        keeping edges: [String: [StoredRef]]
+    ) throws(KanbanError) -> [String: [StoredRef]] {
         let current = [
             PropertyName.assignees: task.assignees,
             PropertyName.tags: task.tags,
             PropertyName.dependsOn: task.dependsOn,
         ]
-        return Dictionary(
-            uniqueKeysWithValues: edges.map { name, list in
-                let stored = current[name, default: []].compactMap(graph.storedRef(of:))
-                return (name, stored.filter { ref in !list.contains(ref) })
+        let removed = try edges.map { name, list throws(KanbanError) in
+            let stored = current[name, default: []].compactMap(graph.storedRef(of:))
+            let listed = Set(list)
+            let gone = try stored.filter { ref throws(KanbanError) in
+                try CallCancellation.checkPoint()
+                return !listed.contains(ref)
             }
-        )
+            return (name, gone)
+        }
+        return Dictionary(uniqueKeysWithValues: removed)
     }
 
     /// Gives the URIs of the current dependencies of a task, edges and markers, that a new `dependsOn` list does not
@@ -617,17 +636,22 @@ extension WorkingCopy {
     ///   - edges: The new list of each edge property that the field changes.
     ///   - key: The current key of the board.
     /// - Returns: The URIs, or no URI when the field does not change `dependsOn`.
+    /// - Throws: ``CallCancellation/cancelError`` when the task of the call is cancelled.
     private func removedDependencies(
         of task: TaskNode,
         keeping edges: [String: [StoredRef]],
         inBoard key: String
-    ) -> [NodeURI] {
+    ) throws(KanbanError) -> [NodeURI] {
         guard let kept = edges[PropertyName.dependsOn] else {
             return []
         }
-        return graph.dependencies(of: task, inBoard: key)
+        let keptTargets = Set(kept)
+        return try graph.dependencies(of: task, inBoard: key)
             .compactMap(graph.storedRef(of:))
-            .filter { target in !kept.contains(target) }
+            .filter { target throws(KanbanError) in
+                try CallCancellation.checkPoint()
+                return !keptTargets.contains(target)
+            }
             .map { target in target.uri(inBoard: key) }
     }
 
@@ -672,6 +696,7 @@ extension WorkingCopy {
         at time: DateTime
     ) throws -> [StoredRef] {
         try names.map { name in
+            try CallCancellation.checkPoint()
             switch try resolver.tag(named: name, includingTombstones: false) {
             case .node(let ref):
                 return .local(ref)
@@ -697,6 +722,7 @@ extension WorkingCopy {
         let oldKeys = Set(TagMarkers.keys(in: oldBody))
         let newKeys = TagMarkers.keys(in: newBody).filter { key in !oldKeys.contains(key) }
         for key in newKeys where VirtualTag(named: key) == nil {
+            try CallCancellation.checkPoint()
             _ = try addTag(TagName(key: key), at: time)
         }
     }

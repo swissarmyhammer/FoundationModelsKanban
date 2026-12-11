@@ -81,14 +81,19 @@ extension CollectedSource {
     /// - Returns: The source.
     /// - Throws: ``EventLogError/incompatibleBoard(directory:)`` when the `.kanban/` folder is a board of the old Rust
     ///   kanban. ``EventLogError/fileSystem(path:detail:)`` when a directory or a file cannot be read.
-    static func read(fromBoardAt root: URL, currentKey key: String?) throws(EventLogError) -> CollectedSource {
+    ///   Also ``CallCancellation/cancelError`` when the task of the call is cancelled.
+    static func read(fromBoardAt root: URL, currentKey key: String?) throws -> CollectedSource {
         let log = EventLog(repositoryAt: root)
         try log.checkCompatibility()
         let signatures = try log.nodeFileSignatures()
         let boardLog = try log.readLog(of: .board)
         let board = boardLog.node?.state as? BoardNode
         let refs = signatures.keys.filter { ref in ref != .board }.sorted()
-        let events = Array(try refs.map { ref throws(EventLogError) in try log.readLog(of: ref).events }.joined())
+        var events: [Event] = []
+        for ref in refs {
+            try CallCancellation.checkPoint()
+            events += try log.readLog(of: ref).events
+        }
         let transactions = Set(events.map(\.txn))
         let boardIDs = board?.ids.map(\.ulidString) ?? []
         let recorded = [key].compactMap(\.self) + boardIDs + [board?.gitKey].compactMap(\.self)
@@ -185,8 +190,16 @@ struct CollectMerge {
     }
 
     /// Each field that two or more boards give different values, by node in the order of ``sharedNodes``.
+    /// - Throws: ``CallCancellation/cancelError`` when the task of the call is cancelled.
     var conflicts: [Conflict] {
-        sharedNodes.flatMap { shared in conflicts(of: shared.node) }
+        get throws(KanbanError) {
+            var conflicts: [Conflict] = []
+            for shared in sharedNodes {
+                try CallCancellation.checkPoint()
+                conflicts += self.conflicts(of: shared.node)
+            }
+            return conflicts
+        }
     }
 
     /// Gives the fields of one node that two or more boards give different values.
@@ -237,11 +250,13 @@ extension WorkingCopy {
     ///   - sources: The source boards.
     ///   - time: The time of the change.
     /// - Throws: An ``EventError`` when a patch breaks a rule of the log.
-    mutating func addCollected(_ sources: [CollectedSource], at time: DateTime) throws(EventError) {
+    ///   Also ``CallCancellation/cancelError`` when the task of the call is cancelled.
+    mutating func addCollected(_ sources: [CollectedSource], at time: DateTime) throws {
         let own = graph.boardNode
-        merge(sources.flatMap(\.boardEvents))
+        try merge(sources.flatMap(\.boardEvents))
         try keepBoardNames(of: own, at: time)
         for source in sources {
+            try CallCancellation.checkPoint()
             let patch = try PatchInput(
                 node: .board,
                 set: [CollectedSource.collectedProperty: .json(source.record)],

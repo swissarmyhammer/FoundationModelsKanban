@@ -31,7 +31,9 @@ struct GateReading {
     ///   - operationName: The operation to run, or `nil` when the document has one operation.
     /// - Returns: One sentence or more that tell what is wrong and what the caller can do, or `nil` when the document
     ///   can run, or when the engine refuses it by itself.
-    /// - Throws: An error from the schema when a type gives no fields.
+    /// - Throws: ``KanbanError/cancelled(mutationFieldsRan:)`` when the task is cancelled, or an error from the schema
+    ///   when a type gives no fields. A cancellation point follows each read of a library, and each loop over the
+    ///   items of the document, of the variables, and of the nodes has one.
     func fault(in query: String, variables: [String: Map], operationName: String?) throws -> String? {
         let rewritten: RewrittenDocument
         let document: Document
@@ -42,16 +44,23 @@ struct GateReading {
         } catch is GraphQLError {
             return nil
         }
-        guard Self.operation(of: document, named: operationName) != nil, rewritten.ties.isEmpty,
+        try CallCancellation.checkPoint()
+        guard try Self.operation(of: document, named: operationName) != nil, rewritten.ties.isEmpty,
             validate(schema: engineSchema, ast: document).isEmpty
         else {
             return nil
         }
-        return validate(schema: engineSchema, ast: document, rules: [Self.wholeDocumentRule]).first?.message
-            ?? variables.sorted { lhs, rhs in lhs.key < rhs.key }.lazy
-                .compactMap { _, value in Self.numberFault(in: value) }
-                .first
-            ?? faultOfGateRead(of: query, variables: variables, named: operationName)
+        try CallCancellation.checkPoint()
+        let wholeDocument = validate(schema: engineSchema, ast: document, rules: [Self.wholeDocumentRule])
+        try CallCancellation.checkPoint()
+        if let fault = wholeDocument.first?.message {
+            return fault
+        }
+        if let fault = try Self.numberFault(inEachOf: variables) {
+            return fault
+        }
+        try CallCancellation.checkPoint()
+        return try faultOfGateRead(of: query, variables: variables, named: operationName)
     }
 
     /// Gives the operation of a document that a call runs.
@@ -61,12 +70,21 @@ struct GateReading {
     ///   - name: The name of the operation in the call, or `nil`.
     /// - Returns: The operation with the name, or the one operation of the document when the call has no name, or
     ///   `nil`.
-    static func operation(of document: Document, named name: String?) -> OperationDefinition? {
-        let operations = document.definitions.compactMap { definition in definition as? OperationDefinition }
-        guard let name else {
-            return operations.count == 1 ? operations.first : nil
+    /// - Throws: ``KanbanError/cancelled(mutationFieldsRan:)`` when the task is cancelled. Each definition is a
+    ///   cancellation point.
+    static func operation(of document: Document, named name: String?) throws -> OperationDefinition? {
+        var operations: [OperationDefinition] = []
+        for definition in document.definitions {
+            try CallCancellation.checkPoint()
+            guard let operation = definition as? OperationDefinition else {
+                continue
+            }
+            if let name, operation.name?.value == name {
+                return operation
+            }
+            operations.append(operation)
         }
-        return operations.first { operation in operation.name?.value == name }
+        return name == nil && operations.count == 1 ? operations.first : nil
     }
 
     // MARK: - Names and literals of the document
@@ -79,6 +97,10 @@ struct GateReading {
     @Sendable
     private static func wholeDocumentRule(context: ValidationContext) -> Visitor {
         Visitor(enter: { node, _, _, _, _ in
+            // A cancel ends the walk of this one rule. The check after `validate` then throws.
+            if CallCancellation.walkIsCancelled() {
+                return .break
+            }
             if let fault = fault(of: node, in: context) {
                 context.report(error: GraphQLError(message: fault))
             }
@@ -189,7 +211,8 @@ struct GateReading {
     ///
     /// - Parameter value: The value.
     /// - Returns: The fault of the first number that the gate cannot hold, or `nil`.
-    private static func numberFault(in value: Map) -> String? {
+    private static func numberFault(in value: Map) throws -> String? {
+        try CallCancellation.checkPoint()
         switch value {
         case .number(let number):
             let text = number.stringValue
@@ -197,12 +220,37 @@ struct GateReading {
             let isHeld = Int(text) == nil ? number.storageType != .int : isExact(text)
             return number.doubleValue.isFinite && isHeld ? nil : unreadableNumber(text)
         case .array(let items):
-            return items.lazy.compactMap(numberFault(in:)).first
+            for item in items {
+                if let fault = try numberFault(in: item) {
+                    return fault
+                }
+            }
+            return nil
         case .dictionary(let fields):
-            return fields.values.lazy.compactMap(numberFault(in:)).first
+            for field in fields.values {
+                if let fault = try numberFault(in: field) {
+                    return fault
+                }
+            }
+            return nil
         case .undefined, .null, .bool, .string:
             return nil
         }
+    }
+
+    /// Gives the first fault of the numbers of some variables, in the order of the names of the variables.
+    ///
+    /// - Parameter variables: The values of the variables.
+    /// - Returns: The text of the fault, or `nil` when each number can be held exactly.
+    /// - Throws: ``KanbanError/cancelled(mutationFieldsRan:)`` when the task is cancelled. Each value is a cancellation
+    ///   point.
+    private static func numberFault(inEachOf variables: [String: Map]) throws -> String? {
+        for (_, value) in variables.sorted(by: { lhs, rhs in lhs.key < rhs.key }) {
+            if let fault = try numberFault(in: value) {
+                return fault
+            }
+        }
+        return nil
     }
 
     /// Tells if the gate can hold an integer: it reads the text as an `Int`, and gives a check the number as a
@@ -239,20 +287,30 @@ struct GateReading {
     ///   - variables: The values of the variables.
     ///   - operationName: The name of the operation in the call, or `nil`.
     /// - Returns: The fault, or `nil`.
-    private func faultOfGateRead(of query: String, variables: [String: Map], named operationName: String?) -> String? {
+    private func faultOfGateRead(
+        of query: String,
+        variables: [String: Map],
+        named operationName: String?
+    ) throws -> String? {
         let unreadable = "The rule checks cannot read the document"
         do {
             let read = try DocumentRewriter(for: gateSchema, rules: rules).rewrittenDocument(
                 from: query, variables: variables, operationName: operationName)
             let document = try parse(source: read.text)
-            guard read.ties.isEmpty, let operation = Self.operation(of: document, named: operationName) else {
+            try CallCancellation.checkPoint()
+            guard read.ties.isEmpty, let operation = try Self.operation(of: document, named: operationName) else {
                 return "\(unreadable)."
             }
-            let reads = GateFieldReads(of: operation, in: document, values: read.variables)
-            let defaulted = operation.variableDefinitions.lazy
-                .filter { definition in definition.defaultValue != nil }
-                .map(\.variable.name.value)
-                .first { name in reads.variables.contains(name) && read.variables[name]?.isUndefined ?? true }
+            let reads = try GateFieldReads(of: operation, in: document, values: read.variables)
+            var defaulted: String?
+            for definition in operation.variableDefinitions where definition.defaultValue != nil {
+                try CallCancellation.checkPoint()
+                let name = definition.variable.name.value
+                if reads.variables.contains(name) && read.variables[name]?.isUndefined ?? true {
+                    defaulted = name
+                    break
+                }
+            }
             if let defaulted {
                 return "The rule checks do not read the default value of the variable $\(defaulted). Give its value "
                     + "in variables."
@@ -260,6 +318,9 @@ struct GateReading {
             return reads.argumentsHaveJSONForm
                 ? nil
                 : "The rule checks cannot read the arguments of a field. Give each variable a value in variables."
+        } catch let cancelled as KanbanError {
+            // Only a cancellation point of this function throws a `KanbanError`: the cancel is no fault of the read.
+            throw cancelled
         } catch {
             return "\(unreadable): \(error)"
         }

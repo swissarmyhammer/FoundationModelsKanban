@@ -16,18 +16,25 @@ enum DocumentDefinitions {
     /// Refuses a document with a definition that a call cannot run, or with operations whose names are not valid.
     ///
     /// - Parameter document: The parsed document.
-    /// - Throws: ``KanbanError/definitionNotExecutable``, ``KanbanError/anonymousOperationNotAlone``, or
-    ///   ``KanbanError/repeatedOperationName(name:)``.
+    /// - Throws: ``KanbanError/definitionNotExecutable``, ``KanbanError/anonymousOperationNotAlone``,
+    ///   ``KanbanError/repeatedOperationName(name:)``, or ``KanbanError/cancelled(mutationFieldsRan:)`` when the task is
+    ///   cancelled. Each definition is a cancellation point.
     static func check(_ document: Document) throws {
-        guard document.definitions.allSatisfy({ $0 is OperationDefinition || $0 is FragmentDefinition }) else {
-            throw KanbanError.definitionNotExecutable
+        var operations: [OperationDefinition] = []
+        for definition in document.definitions {
+            try CallCancellation.checkPoint()
+            switch definition {
+            case let operation as OperationDefinition: operations.append(operation)
+            case is FragmentDefinition: continue
+            default: throw KanbanError.definitionNotExecutable
+            }
         }
-        let operations = document.definitions.compactMap { definition in definition as? OperationDefinition }
         guard operations.count > 1 else {
             return
         }
         var names: Set<String> = []
         for operation in operations {
+            try CallCancellation.checkPoint()
             guard let name = operation.name?.value else {
                 throw KanbanError.anonymousOperationNotAlone
             }

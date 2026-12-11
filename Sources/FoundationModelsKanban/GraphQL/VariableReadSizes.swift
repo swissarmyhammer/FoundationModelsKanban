@@ -15,23 +15,39 @@ enum VariableReadSizes {
     /// - Parameter variables: The values of the variables, within the ceiling of the value depth, as the engine runs
     ///   them: after the name rewrite, which writes a JSON-array string out as a list.
     /// - Returns: The size of each variable, by name.
-    /// - Throws: ``KanbanError/documentTooLarge(_:)``.
+    /// - Throws: ``KanbanError/documentTooLarge(_:)``, or ``KanbanError/cancelled(mutationFieldsRan:)`` when the task is
+    ///   cancelled. Each value is a cancellation point.
     static func sizes(of variables: [String: Map]) throws -> [String: Int] {
-        let sizes = variables.mapValues { value in size(of: value, after: 0) }
+        var sizes: [String: Int] = [:]
+        for (name, value) in variables {
+            sizes[name] = try size(of: value, after: 0)
+        }
         guard sizes.values.reduce(0, +) <= DocumentCeiling.variableReads.limit else {
             throw KanbanError.documentTooLarge(.variableReads)
         }
         return sizes
     }
 
-    /// Adds the size of a value to a count. The sum stops one past the ceiling, so that it never overflows.
-    private static func size(of value: Map, after count: Int) -> Int {
+    /// Adds the size of a value to a count. The sum stops one past the ceiling, so that it never overflows. Each value
+    /// is a cancellation point.
+    ///
+    /// - Throws: ``KanbanError/cancelled(mutationFieldsRan:)`` when the task is cancelled.
+    private static func size(of value: Map, after count: Int) throws -> Int {
+        try CallCancellation.checkPoint()
         let own: Int
         switch value {
         case .array(let items):
-            own = items.reduce(1) { total, item in size(of: item, after: total) }
+            var total = 1
+            for item in items {
+                total = try size(of: item, after: total)
+            }
+            own = total
         case .dictionary(let fields):
-            own = fields.values.reduce(1) { total, field in size(of: field, after: total) } * objectReads
+            var total = 1
+            for field in fields.values {
+                total = try size(of: field, after: total)
+            }
+            own = total * objectReads
         case .undefined, .null, .bool, .number, .string:
             own = 1
         }

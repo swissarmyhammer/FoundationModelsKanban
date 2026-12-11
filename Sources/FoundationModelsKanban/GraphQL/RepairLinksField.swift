@@ -80,8 +80,9 @@ extension BoardStore {
         guard let targets = try repairTargets(of: input) else {
             return nil
         }
-        let found = targets.map { target in
-            checkedLinks(of: view(of: target)).map { links in
+        let found = try targets.map { target throws(KanbanError) in
+            try CallCancellation.checkPoint()
+            return try checkedLinks(of: view(of: target)).map { links in
                 BoardRepairs(target: target, repairs: links.compactMap(LinkRepair.init(of:checked:)))
             }
         }
@@ -102,9 +103,10 @@ extension BoardStore {
     /// - Throws: The errors of ``target(of:)``.
     private func repairTargets(of input: RepairLinksInput) throws(KanbanError) -> [MutationTarget]? {
         let named = try Self.boardReferences(input.boards).map { reference throws(KanbanError) in
-            try target(of: .named(reference))
+            try CallCancellation.checkPoint()
+            return try target(of: .named(reference))
         }
-        let reached = input.reach == true ? reachableTargets() : []
+        let reached = input.reach == true ? try reachableTargets() : []
         guard let reached, let named = named.allValues() else {
             return nil
         }
@@ -123,6 +125,7 @@ extension BoardStore {
         let actor = sessionActor
         try runAtomically {
             for board in boards where board.repairs.contains(where: { repair in repair.newURI != nil }) {
+                try CallCancellation.checkPoint()
                 _ = try runField(as: operation, in: board.target) { work, key in
                     try work.applyMutationRules(actingAs: actor, inBoard: key, at: time) { work in
                         try work.rewrite(board.repairs, inBoard: key, at: time)
@@ -143,12 +146,14 @@ extension WorkingCopy {
     ///   - key: The current key of this board.
     ///   - time: The time of the change.
     /// - Throws: An ``EventError`` when a patch breaks a rule of the log.
+    ///   Also ``CallCancellation/cancelError`` when the task of the call is cancelled.
     mutating func rewrite(
         _ repairs: [LinkRepair],
         inBoard key: String,
         at time: DateTime
-    ) throws(EventError) {
+    ) throws {
         for (task, links) in OrderedDictionary(grouping: repairs, by: \.link.holder) {
+            try CallCancellation.checkPoint()
             try rewrite(links, ofTask: task, inBoard: key, at: time)
         }
     }
@@ -162,12 +167,13 @@ extension WorkingCopy {
     ///   - key: The current key of this board.
     ///   - time: The time of the change.
     /// - Throws: An ``EventError`` when the patch breaks a rule of the log.
+    ///   Also ``CallCancellation/cancelError`` when the task of the call is cancelled.
     private mutating func rewrite(
         _ repairs: [LinkRepair],
         ofTask task: LocalRef,
         inBoard key: String,
         at time: DateTime
-    ) throws(EventError) {
+    ) throws {
         let rewrites = repairs.compactMap { repair in repair.newURI.map { new in (link: repair.link, new: new) } }
         let edges = Dictionary(
             grouping: rewrites.compactMap { rewrite in
@@ -176,8 +182,9 @@ extension WorkingCopy {
             by: \.property
         )
         let oldBody = graph.body(of: task)
-        let newBody = rewrites.reduce(oldBody) { body, rewrite in
-            rewrite.link.field.rewriting(body, from: rewrite.link.target, to: rewrite.new)
+        let newBody = try rewrites.reduce(oldBody) { body, rewrite in
+            try CallCancellation.checkPoint()
+            return rewrite.link.field.rewriting(body, from: rewrite.link.target, to: rewrite.new)
         }
         let patch = try PatchInput(
             changing: task,

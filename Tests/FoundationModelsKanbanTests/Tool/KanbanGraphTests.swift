@@ -119,6 +119,7 @@ struct KanbanGraphTests {
     ///     no conflict version, so that no test reads the iCloud Drive store of the machine.
     ///   - deriveMarks: Builds the table of the field marks of the engine, one time in the init. The default is
     ///     ``KanbanGraph/derivedFieldMarks()``.
+    ///   - folderWatcher: The folder watcher of the host of the engine. The default is ``FolderWatcher/testHosts``.
     /// - Returns: The engine.
     static func makeGraph(
         at root: URL,
@@ -133,7 +134,8 @@ struct KanbanGraphTests {
         writingLogsWith writer: any EventLogWriter = FileEventLogWriter(),
         extendingSchemaWith extend: SchemaExtension? = nil,
         readingVersionsWith fileVersions: any FileVersionSource = FakeFileVersionSource(conflicts: [:]),
-        derivingMarksWith deriveMarks: @Sendable () -> GraphQLFieldMarks = KanbanGraph.derivedFieldMarks
+        derivingMarksWith deriveMarks: @Sendable () -> GraphQLFieldMarks = KanbanGraph.derivedFieldMarks,
+        watchingWith folderWatcher: FolderWatcher = .testHosts
     ) throws -> KanbanGraph {
         try KanbanGraph(
             root: root,
@@ -147,7 +149,7 @@ struct KanbanGraphTests {
             observingBatchesWith: batchObserver,
             writingLogsWith: writer,
             extendingSchemaWith: extend,
-            watchingWith: .testHosts,
+            watchingWith: folderWatcher,
             readingVersionsWith: fileVersions,
             derivingMarksWith: deriveMarks
         )

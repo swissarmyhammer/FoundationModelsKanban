@@ -139,15 +139,18 @@ enum DocumentCeiling: Sendable, CaseIterable {
     ///   - schema: The schema of the document.
     /// - Returns: The parsed document, or `nil` when it does not parse: then no field of it can run, and the engine
     ///   gives the parse error.
-    /// - Throws: A ``KanbanError`` of a refusal, or an error from the schema when a type gives no fields.
+    /// - Throws: A ``KanbanError`` of a refusal, also ``KanbanError/cancelled(mutationFieldsRan:)`` when the task is
+    ///   cancelled, or an error from the schema when a type gives no fields.
     static func admittedDocument(
         from query: String,
         variables: [String: Map],
         schema: GraphQLSchema
     ) throws -> Document? {
         try DocumentTextScan.check(query)
-        guard variables.values.allSatisfy({ value in nests(value, atMost: valueDepth.limit) }) else {
-            throw KanbanError.documentTooLarge(.valueDepth)
+        for value in variables.values {
+            guard try nests(value, atMost: valueDepth.limit) else {
+                throw KanbanError.documentTooLarge(.valueDepth)
+            }
         }
         guard let document = try writtenDocument(of: query, schema: schema) else {
             return nil
@@ -184,19 +187,29 @@ enum DocumentCeiling: Sendable, CaseIterable {
     }
 
     /// Tells if a value of a variable nests at most some levels of lists and objects. It calls itself no deeper than
-    /// that.
+    /// that. Each value is a cancellation point.
     ///
     /// - Parameters:
     ///   - value: The value.
     ///   - levels: The levels.
     /// - Returns: `true` when the value is within the levels.
-    private static func nests(_ value: Map, atMost levels: Int) -> Bool {
+    /// - Throws: ``KanbanError/cancelled(mutationFieldsRan:)`` when the task is cancelled.
+    private static func nests(_ value: Map, atMost levels: Int) throws -> Bool {
+        try CallCancellation.checkPoint()
         let held: [Map]
         switch value {
         case .array(let items): held = items
         case .dictionary(let fields): held = Array(fields.values)
         case .undefined, .null, .bool, .number, .string: return true
         }
-        return levels > 0 && held.allSatisfy { item in nests(item, atMost: levels - 1) }
+        guard levels > 0 else {
+            return false
+        }
+        for item in held {
+            guard try nests(item, atMost: levels - 1) else {
+                return false
+            }
+        }
+        return true
     }
 }

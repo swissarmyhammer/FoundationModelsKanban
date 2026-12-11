@@ -636,6 +636,8 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
     /// required (plan.md §4.2, EXTRAS-9 rule 7). The field and the argument have a description, because the agent
     /// learns the schema with introspection (EXTRAS-9 rule 11).
     ///
+    /// The field is a mutation field of a document that a cancel can stop (``cancellableMutation(_:)``).
+    ///
     /// - Parameters:
     ///   - name: The name of the mutation, from ``MutationName``.
     ///   - resolver: The resolver of the mutation.
@@ -646,10 +648,59 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
         at resolver: @escaping AsyncResolve<KanbanResolver, KanbanContext, InputArguments<Input>, Value>,
         description: String
     ) -> FieldComponent<KanbanResolver, KanbanContext> {
-        Field(name, at: resolver) {
+        Field(name, at: cancellableMutation(resolver)) {
             Argument("input", at: \InputArguments<Input>.input).description(SchemaDescription.mutationInput)
         }
         .description(description)
+    }
+
+    /// Makes the resolver of a mutation field stop at a cancel of its call (divergence.md §50): the start of the field
+    /// is a cancellation point, and a field that comes to its end counts as a field that ran
+    /// (``CallCancellation/mutationFieldsRan``). A field that a cancel stops, at its start or in a loop, keeps none
+    /// of its patches and does not count.
+    ///
+    /// - Parameter resolver: The resolver of the mutation.
+    /// - Returns: The resolver with the cancellation point and the count.
+    private static func cancellableMutation<Arguments: Decodable & Sendable, Value: Sendable>(
+        _ resolver: @escaping AsyncResolve<KanbanResolver, KanbanContext, Arguments, Value>
+    ) -> AsyncResolve<KanbanResolver, KanbanContext, Arguments, Value> {
+        let cancellable = cancellableField(resolver)
+        return { root in
+            { context, arguments in
+                do {
+                    let value = try await cancellable(root)(context, arguments)
+                    CallCancellation.current?.recordMutationField()
+                    return value
+                } catch let error as KanbanError where error.isCancel {
+                    throw error
+                } catch {
+                    CallCancellation.current?.recordMutationField()
+                    throw error
+                }
+            }
+        }
+    }
+
+    /// Makes the start of the resolver of a field a cancellation point (``CallCancellation/checkPoint()``). The error
+    /// of a cancel of the work of the resolver (``CallCancellation/isCancel(_:)``), for example of the embedder of a
+    /// search, gives `CANCELLED` too.
+    ///
+    /// - Parameter resolver: The resolver of the field.
+    /// - Returns: The resolver with the cancellation point.
+    static func cancellableField<Object, Arguments: Decodable & Sendable, Value: Sendable>(
+        _ resolver: @escaping AsyncResolve<Object, KanbanContext, Arguments, Value>
+    ) -> AsyncResolve<Object, KanbanContext, Arguments, Value> {
+        { object in
+            let resolve = resolver(object)
+            return { context, arguments in
+                try CallCancellation.checkPoint()
+                do {
+                    return try await resolve(context, arguments)
+                } catch where CallCancellation.isCancel(error) {
+                    throw CallCancellation.cancelError
+                }
+            }
+        }
     }
 
     /// Gives the `board` input field of an `input` type that names the board to change, so that the field has one

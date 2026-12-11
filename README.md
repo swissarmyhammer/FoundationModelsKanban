@@ -104,6 +104,24 @@ only. When a session ends, call `await graph.close()`.
 the response (`{data, errors}`) as JSON text with sorted keys. A GraphQL error
 does not throw: the response has it in `errors`.
 
+A cancel of the task that calls `execute` stops the work (divergence.md §50).
+The call does not throw for the cancel. Each field that the cancel stopped is
+`null` and has the error `CANCELLED`, whose `extensions.mutationFieldsRan` tells
+how many mutation fields of the document ran before the cancel. The call keeps
+the changes of those fields, as it does when one field of a document has an
+error. A field that the cancel stops in the middle of its work keeps none of its
+patches: a field keeps all of its patches or none. There is one exception. When
+the engine must run the document again after the cancel (a log of a board
+changed before the commit, or the run needs one more related board), each field
+of the new run stops: the count is 0, and the call writes nothing. A call that
+waits for the board or reads a board is stopped too, and it writes nothing. A
+cancel in the checks of the document before its run gives one `CANCELLED` error
+and the count 0, and no field runs. Some work does not stop: the name rewrite,
+the parse, and the validation of a document (they are code of other packages),
+the introspection fields (`__schema`, `__type`), and the commit of the fields
+that ran. A start of `subscribe` that is cancelled gives a stream with the one
+error `CANCELLED`.
+
 This mutation adds the actor `alice`, and a task with the tag `bug` that
 `alice` does. The title comes from a variable:
 

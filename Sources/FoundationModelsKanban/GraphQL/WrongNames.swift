@@ -17,7 +17,9 @@ enum WrongNames {
     ///   - variables: The values of the variables, as the engine runs them.
     ///   - operationName: The operation of the document to run, or `nil` when the document has one operation.
     ///   - schema: The schema that the engine runs.
-    /// - Throws: ``KanbanError/documentTooLarge(_:)``, or an error from the schema when a type gives no fields.
+    /// - Throws: ``KanbanError/documentTooLarge(_:)``, ``KanbanError/cancelled(mutationFieldsRan:)`` when the task is
+    ///   cancelled, or an error from the schema when a type gives no fields. Each variable definition, each value of a
+    ///   variable, and each node of the walk of the rule is a cancellation point.
     static func check(
         _ document: Document,
         variables: [String: Map],
@@ -26,8 +28,10 @@ enum WrongNames {
     ) throws {
         // The rule of this type is the only rule, so each error holds one wrong name.
         var names = validate(schema: schema, ast: document, rules: [rule]).map(\.message)
-        let operation = GateReading.operation(of: document, named: operationName)
+        try CallCancellation.checkPoint()
+        let operation = try GateReading.operation(of: document, named: operationName)
         for definition in operation?.variableDefinitions ?? [] {
+            try CallCancellation.checkPoint()
             if let value = variables[definition.variable.name.value],
                 let type = namedType(of: definition.type, in: schema)
             {
@@ -51,6 +55,10 @@ enum WrongNames {
     @Sendable
     private static func rule(context: ValidationContext) -> Visitor {
         Visitor(enter: { node, _, _, _, _ in
+            // A cancel ends the walk of this one rule. The check after `validate` then throws.
+            if CallCancellation.walkIsCancelled() {
+                return .break
+            }
             if let name = wrongName(of: node, in: context) {
                 context.report(error: GraphQLError(message: name))
             }
@@ -105,22 +113,31 @@ enum WrongNames {
     ///   - value: The value of a variable, or a value in it.
     ///   - type: The named type of the value.
     /// - Returns: The keys.
-    /// - Throws: An error from the schema when an `input` type gives no fields.
+    /// - Throws: ``KanbanError/cancelled(mutationFieldsRan:)`` when the task is cancelled, or an error from the schema
+    ///   when an `input` type gives no fields. Each value is a cancellation point.
     private static func unknownKeys(in value: Map, of type: any GraphQLNamedType) throws -> [String] {
+        try CallCancellation.checkPoint()
         switch value {
         case .array(let items):
-            return try items.flatMap { item in try unknownKeys(in: item, of: type) }
+            var unknown: [String] = []
+            for item in items {
+                unknown += try unknownKeys(in: item, of: type)
+            }
+            return unknown
         case .dictionary(let given):
             guard let input = type as? GraphQLInputObjectType else {
                 return []
             }
             let fields = try input.fields()
-            return try given.flatMap { key, item -> [String] in
+            var unknown: [String] = []
+            for (key, item) in given {
                 guard let field = fields[key], let named = getNamedType(type: field.type) else {
-                    return [key]
+                    unknown.append(key)
+                    continue
                 }
-                return try unknownKeys(in: item, of: named)
+                unknown += try unknownKeys(in: item, of: named)
             }
+            return unknown
         case .undefined, .null, .bool, .number, .string:
             return []
         }

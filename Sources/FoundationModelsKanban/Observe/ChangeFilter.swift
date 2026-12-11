@@ -35,15 +35,39 @@ struct ChangeFilter: Sendable {
     /// - Parameters:
     ///   - changes: The changes, each of one transaction.
     ///   - view: The read view of the graph whose nodes the filter tests.
+    ///   - point: Runs before each change, and before the test of each update and each purged node. A call gives a
+    ///     cancellation point here. The change feed gives a closure that does nothing: a cancel does not stop it.
     /// - Returns: Each change with the updates and the purged nodes that the filter keeps, in the order of `changes`.
     ///   A change with no update and no purged node after the filter is not in the list.
-    func applied(to changes: some Sequence<Change>, readingNodesOf view: BoardView) -> [Change] {
+    /// - Throws: The error of `point`.
+    func applied<Failure: Error>(
+        to changes: some Sequence<Change>,
+        readingNodesOf view: BoardView,
+        beforeEachItem point: () throws(Failure) -> Void
+    ) throws(Failure) -> [Change] {
         let keeps = test(over: view)
-        return changes.compactMap { change in
-            let updates = change.nodeUpdates.filter(keeps)
-            let purged = change.purged.filter(keeps(purged:))
-            return updates.isEmpty && purged.isEmpty ? nil : change.keeping(nodeUpdates: updates, purged: purged)
+        var kept: [Change] = []
+        for change in changes {
+            try point()
+            var updates: [NodeUpdate] = []
+            for update in change.nodeUpdates {
+                try point()
+                if keeps(update) {
+                    updates.append(update)
+                }
+            }
+            var purged: [NodeID] = []
+            for id in change.purged {
+                try point()
+                if self.keeps(purged: id) {
+                    purged.append(id)
+                }
+            }
+            if !updates.isEmpty || !purged.isEmpty {
+                kept.append(change.keeping(nodeUpdates: updates, purged: purged))
+            }
         }
+        return kept
     }
 
     /// Gives the metadata keys that the filter names and that no node of some changes has: the `unknownKeys` of an
@@ -54,13 +78,27 @@ struct ChangeFilter: Sendable {
     ///   - changes: The changes before the filter.
     ///   - view: The read view of the graph whose nodes the filter tests.
     /// - Returns: The keys, in the order of the filter, or no key when there is no filter.
-    func unknownKeys(of changes: some Sequence<Change>, readingNodesOf view: BoardView) -> [String] {
+    /// - Throws: ``CallCancellation/cancelError`` when the task of the call is cancelled.
+    func unknownKeys(
+        of changes: some Sequence<Change>,
+        readingNodesOf view: BoardView
+    ) throws(KanbanError) -> [String] {
         guard let query else {
             return []
         }
-        let items = changes.flatMap { change in
-            change.nodeUpdates.compactMap { update in item(of: update, in: view) }
-                + change.purged.map(NodeSearchItem.init(purged:))
+        var items: [NodeSearchItem] = []
+        for change in changes {
+            try CallCancellation.checkPoint()
+            for update in change.nodeUpdates {
+                try CallCancellation.checkPoint()
+                if let found = item(of: update, in: view) {
+                    items.append(found)
+                }
+            }
+            for id in change.purged {
+                try CallCancellation.checkPoint()
+                items.append(NodeSearchItem(purged: id))
+            }
         }
         return query.query.unknownKeys(in: items)
     }

@@ -54,7 +54,8 @@ struct EngineDocument {
     /// - Parameters:
     ///   - operationName: The operation of the document to run, or `nil` when the document has one operation.
     ///   - schema: The schema that the engine runs.
-    /// - Throws: ``KanbanError/documentTooLarge(_:)``, or an error from the schema when a type gives no fields.
+    /// - Throws: ``KanbanError/documentTooLarge(_:)``, ``KanbanError/cancelled(mutationFieldsRan:)`` when the task is
+    ///   cancelled, or an error from the schema when a type gives no fields.
     func requireWithinCeilings(operationName: String?, schema: GraphQLSchema) throws {
         let levels = DocumentCeiling.selectionDepth.limit + Self.rootContainerLevels
         _ = try DocumentShape(reading: document, levels: levels)

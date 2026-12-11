@@ -36,22 +36,33 @@ struct GateFieldReads {
     ///   - operation: The operation.
     ///   - document: The document of the operation, for its fragment definitions.
     ///   - values: The values of the variables.
-    init(of operation: OperationDefinition, in document: Document, values: [String: Map]) {
+    /// - Throws: ``KanbanError/cancelled(mutationFieldsRan:)`` when the task is cancelled. Each variable, definition,
+    ///   selection, argument, and value is a cancellation point.
+    init(of operation: OperationDefinition, in document: Document, values: [String: Map]) throws {
         self.values = values
-        valuesWithNoJSONForm = Set(
-            values.filter { _, value in !value.isUndefined && (try? JSONEncoder().encode(value)) == nil }.keys)
-        let fragments = Dictionary(
-            document.definitions
-                .compactMap { definition in definition as? FragmentDefinition }
-                .map { fragment in (fragment.name.value, fragment) }
-        ) { first, _ in first }
+        var unencodable: Set<String> = []
+        for (name, value) in values {
+            try CallCancellation.checkPoint()
+            if !value.isUndefined && (try? JSONEncoder().encode(value)) == nil {
+                unencodable.insert(name)
+            }
+        }
+        valuesWithNoJSONForm = unencodable
+        var fragments: [String: FragmentDefinition] = [:]
+        for definition in document.definitions {
+            try CallCancellation.checkPoint()
+            if let fragment = definition as? FragmentDefinition, fragments[fragment.name.value] == nil {
+                fragments[fragment.name.value] = fragment
+            }
+        }
         var unread = [operation.selectionSet]
         var spreadNames: Set<String> = []
         while let selectionSet = unread.popLast() {
             for selection in selectionSet.selections {
+                try CallCancellation.checkPoint()
                 switch selection {
                 case let field as GraphQL.Field where !field.name.value.hasPrefix(Self.introspectionPrefix):
-                    read(field)
+                    try read(field)
                     if let below = field.selectionSet {
                         unread.append(below)
                     }
@@ -69,16 +80,17 @@ struct GateFieldReads {
     }
 
     /// Reads the arguments of one field.
-    private mutating func read(_ field: GraphQL.Field) {
+    private mutating func read(_ field: GraphQL.Field) throws {
         fieldCount += 1
         for argument in field.arguments {
-            read(argument.value)
+            try read(argument.value)
         }
     }
 
     /// Reads a value of an argument: a variable, each item of a list, and each field of an `input` object. The text
     /// scan of the document bounds the depth of a value.
-    private mutating func read(_ value: any GraphQL.Value) {
+    private mutating func read(_ value: any GraphQL.Value) throws {
+        try CallCancellation.checkPoint()
         switch value {
         case let variable as Variable:
             let name = variable.name.value
@@ -91,11 +103,11 @@ struct GateFieldReads {
                 if let variable = item as? Variable, values[variable.name.value]?.isUndefined ?? true {
                     argumentsHaveJSONForm = false
                 }
-                read(item)
+                try read(item)
             }
         case let object as ObjectValue:
             for field in object.fields {
-                read(field.value)
+                try read(field.value)
             }
         default:
             return

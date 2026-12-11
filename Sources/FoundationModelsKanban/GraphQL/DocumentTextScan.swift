@@ -137,8 +137,10 @@ struct DocumentTextScan {
         }
     }
 
-    /// Counts one token.
+    /// Counts one token. It is the cancellation point of the scan: one for each token and for each line of a block
+    /// string. The loops over the bytes of one token read one text, which the byte ceiling bounds.
     private mutating func addToken() throws {
+        try CallCancellation.checkPoint()
         tokenCount += 1
         guard tokenCount <= DocumentCeiling.tokens.limit else {
             throw KanbanError.documentTooLarge(.tokens)

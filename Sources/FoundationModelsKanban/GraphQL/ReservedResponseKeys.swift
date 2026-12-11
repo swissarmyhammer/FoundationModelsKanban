@@ -18,34 +18,55 @@ extension GraphQLNameRules {
     /// - Parameter document: The document as the caller wrote it, within each ``DocumentCeiling``, which bounds how
     ///   deep the function calls itself.
     /// - Returns: The key, or `nil` when the rules have no root container, or when the document has no reserved key.
-    func reservedResponseKey(in document: Document) -> String? {
+    /// - Throws: ``KanbanError/cancelled(mutationFieldsRan:)`` when the task is cancelled. Each definition and each
+    ///   selection is a cancellation point.
+    func reservedResponseKey(in document: Document) throws -> String? {
         guard let prefix = rootContainer?.responseKeyPrefix else {
             return nil
         }
-        return document.definitions.lazy
-            .compactMap { definition in
-                (definition as? OperationDefinition)?.selectionSet
+        for definition in document.definitions {
+            try CallCancellation.checkPoint()
+            guard
+                let selectionSet = (definition as? OperationDefinition)?.selectionSet
                     ?? (definition as? FragmentDefinition)?.selectionSet
+            else {
+                continue
             }
-            .flatMap(Self.responseKeys(of:))
-            .first { key in key.hasPrefix(prefix) }
-    }
-
-    /// Gives each response key of a selection set, at all depths, also in its inline fragments. A fragment spread
-    /// gives none: its keys are in its fragment definition.
-    ///
-    /// - Parameter selectionSet: The selection set.
-    /// - Returns: The response keys, in the order of the document.
-    private static func responseKeys(of selectionSet: SelectionSet) -> [String] {
-        selectionSet.selections.flatMap { selection -> [String] in
-            switch selection {
-            case let field as Field:
-                [field.alias?.value ?? field.name.value] + (field.selectionSet.map(responseKeys(of:)) ?? [])
-            case let fragment as InlineFragment:
-                responseKeys(of: fragment.selectionSet)
-            default:
-                []
+            if let key = try Self.reservedKey(in: selectionSet, prefix: prefix) {
+                return key
             }
         }
+        return nil
+    }
+
+    /// Gives the first response key of a selection set that starts with a prefix, at all depths, also in its inline
+    /// fragments. A fragment spread gives none: its keys are in its fragment definition.
+    ///
+    /// - Parameters:
+    ///   - selectionSet: The selection set.
+    ///   - prefix: The prefix of the reserved keys.
+    /// - Returns: The key, in the order of the document, or `nil`.
+    /// - Throws: ``KanbanError/cancelled(mutationFieldsRan:)`` when the task is cancelled.
+    private static func reservedKey(in selectionSet: SelectionSet, prefix: String) throws -> String? {
+        for selection in selectionSet.selections {
+            try CallCancellation.checkPoint()
+            switch selection {
+            case let field as Field:
+                let key = field.alias?.value ?? field.name.value
+                if key.hasPrefix(prefix) {
+                    return key
+                }
+                if let below = field.selectionSet, let found = try reservedKey(in: below, prefix: prefix) {
+                    return found
+                }
+            case let fragment as InlineFragment:
+                if let found = try reservedKey(in: fragment.selectionSet, prefix: prefix) {
+                    return found
+                }
+            default:
+                continue
+            }
+        }
+        return nil
     }
 }

@@ -65,7 +65,8 @@ struct DocumentShape {
     ///     size of a variable at each place that reads it.
     /// - Throws: ``KanbanError/documentTooLarge(_:)`` for a document that nests too deep, nests too many lists of the
     ///   introspection, or has too many fields or reads too many values with each spread written out, or
-    ///   ``KanbanError/fragmentCycle(name:)``.
+    ///   ``KanbanError/fragmentCycle(name:)``, or ``KanbanError/cancelled(mutationFieldsRan:)`` when the task is
+    ///   cancelled. Each fragment, operation, selection, argument, directive, and value is a cancellation point.
     init(
         reading document: Document,
         levels: Int = DocumentCeiling.selectionDepth.limit,
@@ -82,10 +83,12 @@ struct DocumentShape {
         fragments = Dictionary(grouping: definitions) { fragment in fragment.name.value }
         // Each fragment, also one that nothing spreads: `validate` walks each chain of fragments.
         for fragment in definitions {
+            try CallCancellation.checkPoint()
             _ = try measure(fragmentNamed: fragment.name.value, at: 1)
         }
         var size = 0
         for case let operation as OperationDefinition in document.definitions {
+            try CallCancellation.checkPoint()
             size = sum(size, try measure(operation.selectionSet, at: 1).size)
         }
         guard size <= sizeLimit else {
@@ -117,6 +120,7 @@ struct DocumentShape {
         try require(level: level)
         var parts = Measure()
         for selection in selectionSet.selections {
+            try CallCancellation.checkPoint()
             selectionsRead += 1
             add(try measure(selection, at: level), to: &parts)
         }
@@ -132,11 +136,11 @@ struct DocumentShape {
             return try measure(field, at: level)
         case let inline as InlineFragment:
             var result = try measure(inline.selectionSet, at: level + 1)
-            result.size = sum(result.size, size(of: inline.directives))
+            result.size = sum(result.size, try size(of: inline.directives))
             return result
         case let spread as FragmentSpread:
             var result = try measure(fragmentNamed: spread.name.value, at: level + 1)
-            result.size = sum(result.size, size(of: spread.directives))
+            result.size = sum(result.size, try size(of: spread.directives))
             return result
         default:
             return Measure()
@@ -153,7 +157,7 @@ struct DocumentShape {
         if Self.introspectionListFields.contains(name) {
             result.lists += 1
         }
-        let written = sum(size(of: field.arguments), size(of: field.directives))
+        let written = sum(try size(of: field.arguments), try size(of: field.directives))
         result.size = sum(result.size, sum(written, 1))
         return result
     }
@@ -170,6 +174,7 @@ struct DocumentShape {
         }
         var result = Measure()
         for definition in fragments[name] ?? [] {
+            try CallCancellation.checkPoint()
             add(try measure(definition.selectionSet, at: level), to: &result)
         }
         openFragments.remove(name)
@@ -177,32 +182,48 @@ struct DocumentShape {
         return result
     }
 
-    /// Counts the values of some arguments. The text scan bounds their depth.
-    private func size(of arguments: [Argument]) -> Int {
-        arguments.reduce(0) { total, argument in sum(total, size(of: argument.value)) }
+    /// Counts the values of some arguments. The text scan bounds their depth. Each argument is a cancellation point.
+    private func size(of arguments: [Argument]) throws -> Int {
+        var total = 0
+        for argument in arguments {
+            try CallCancellation.checkPoint()
+            total = sum(total, try size(of: argument.value))
+        }
+        return total
     }
 
-    /// Counts the values of the arguments of some directives.
-    private func size(of directives: [Directive]) -> Int {
-        directives.reduce(0) { total, directive in sum(total, size(of: directive.arguments)) }
+    /// Counts the values of the arguments of some directives. Each directive is a cancellation point.
+    private func size(of directives: [Directive]) throws -> Int {
+        var total = 0
+        for directive in directives {
+            try CallCancellation.checkPoint()
+            total = sum(total, try size(of: directive.arguments))
+        }
+        return total
     }
 
     /// Counts a value: one for itself and each value in it, an object with its values
-    /// ``VariableReadSizes/objectReads`` times, and a variable with the size of its read.
-    private func size(of value: any GraphQL.Value) -> Int {
+    /// ``VariableReadSizes/objectReads`` times, and a variable with the size of its read. Each value is a
+    /// cancellation point.
+    private func size(of value: any GraphQL.Value) throws -> Int {
+        try CallCancellation.checkPoint()
         switch value {
         case let variable as Variable:
-            variableSizes[variable.name.value] ?? 1
+            return variableSizes[variable.name.value] ?? 1
         case let list as ListValue:
-            list.values.reduce(1) { total, item in sum(total, size(of: item)) }
+            var total = 1
+            for item in list.values {
+                total = sum(total, try size(of: item))
+            }
+            return total
         case let object as ObjectValue:
-            sum(
-                0,
-                object.fields.reduce(1) { total, field in sum(total, size(of: field.value)) }
-                    * VariableReadSizes.objectReads
-            )
+            var total = 1
+            for field in object.fields {
+                total = sum(total, try size(of: field.value))
+            }
+            return sum(0, total * VariableReadSizes.objectReads)
         default:
-            1
+            return 1
         }
     }
 }

@@ -154,7 +154,7 @@ extension BoardStore {
     /// - Throws: ``KanbanError/boardNotFound(reference:searchRoots:)`` when the scan finds no board for the ref.
     private func searchedBoards(namedBy reference: String?) throws(KanbanError) -> [MutationTarget]? {
         guard let reference else {
-            return loadedTargets
+            return try loadedTargets
         }
         return try target(of: .named(reference)).map { board in [board] }
     }
@@ -174,7 +174,8 @@ extension BoardStore {
         in boards: [MutationTarget]
     ) throws(KanbanError) -> (txn: ULID, board: MutationTarget) {
         let found = try boards.map { board throws(KanbanError) in
-            try reverseTarget(of: direction, named: text, in: board).map { txn in (txn: txn, board: board) }
+            try CallCancellation.checkPoint()
+            return try reverseTarget(of: direction, named: text, in: board).map { txn in (txn: txn, board: board) }
         }
         guard let newest = found.compactMap(\.self).max(by: { lhs, rhs in lhs.txn < rhs.txn }) else {
             throw .nothingToUndo
@@ -212,7 +213,11 @@ extension BoardStore {
     /// - Throws: ``KanbanError/boardNotFound(reference:searchRoots:)`` when the scan finds no board for a ref. Each
     ///   other error of ``target(of:)``, unchanged.
     private func targets(namedBy references: [String]) throws(KanbanError) -> [MutationTarget]? {
-        try references.map { reference throws(KanbanError) in try target(of: .named(reference)) }.allValues()
+        try references.map { reference throws(KanbanError) in
+            try CallCancellation.checkPoint()
+            return try target(of: .named(reference))
+        }
+        .allValues()
     }
 
     /// Gives each board that a transaction changed: the board where the field found it, and each copy of a board that
@@ -236,7 +241,8 @@ extension BoardStore {
         let events = workingCopy(of: home).liveEvents.filter { event in event.txn == txn }
         let keys = [key(of: home)] + (events.lazy.compactMap(\.boards).first ?? [])
         let found = try keys.map { key throws(KanbanError) in
-            try copies(ofKey: key, holding: txn, among: named)
+            try CallCancellation.checkPoint()
+            return try copies(ofKey: key, holding: txn, among: named)
         }
         guard let reached = found.allValues() else {
             return nil
@@ -258,12 +264,19 @@ extension BoardStore {
     /// - Returns: The later transactions, in the order of the boards, and in the order of their ULIDs in each board.
     /// - Throws: An ``EventError`` from ``UndoLog/inverses(of:)``. A valid log gives no error.
     private func laterReferences(to txn: ULID, tombstonedIn boards: [MutationTarget]) throws -> [ULID] {
-        let tombstoned = try boards.flatMap { board in try tombstonedURIs(of: txn, in: board) }
-        return (loadedTargets + boards).firstByKey(\.relatedPath).flatMap { board in
+        var tombstoned: [NodeURI] = []
+        for board in boards {
+            try CallCancellation.checkPoint()
+            tombstoned += try tombstonedURIs(of: txn, in: board)
+        }
+        var references: [ULID] = []
+        for board in try (loadedTargets + boards).firstByKey(\.relatedPath) {
+            try CallCancellation.checkPoint()
             let key = BoardKey.normalizedText(of: self.key(of: board))
             let others = Set(tombstoned.filter { uri in uri.boardKey != key })
-            return UndoLog(of: workingCopy(of: board).liveEvents).references(to: others, after: txn)
+            references += try UndoLog(of: workingCopy(of: board).liveEvents).references(to: others, after: txn)
         }
+        return references
     }
 
     /// Gives the full URI of each node that the undo of a transaction makes a tombstone in one board: each node that
@@ -274,7 +287,7 @@ extension BoardStore {
     ///   - board: A board that the transaction changed.
     /// - Returns: The URIs, with the key of the board.
     /// - Throws: An ``EventError`` from ``UndoLog/inverses(of:)``. A valid log gives no error.
-    private func tombstonedURIs(of txn: ULID, in board: MutationTarget) throws(EventError) -> [NodeURI] {
+    private func tombstonedURIs(of txn: ULID, in board: MutationTarget) throws -> [NodeURI] {
         let key = BoardKey.normalizedText(of: key(of: board))
         return try UndoLog(of: workingCopy(of: board).liveEvents).inverses(of: txn)
             .filter(\.makesTombstone)
@@ -308,13 +321,15 @@ extension BoardStore {
             missing = .boardNotFound(reference: reference, searchRoots: searchRoots)
             scanned = []
         }
-        let loaded = loadedTargets(withKey: key)
+        let loaded = try loadedTargets(withKey: key)
         guard let scanned, let loaded else {
             return nil
         }
-        let candidates = scanned + loaded + named.filter { board in self.key(of: board) == key }
-        let holding = candidates.filter { board in
-            workingCopy(of: board).liveEvents.contains { event in event.txn == txn }
+        let named = named.filter { board in self.key(of: board) == key }
+        let candidates = (scanned + loaded + named).firstByKey(\.relatedPath)
+        let holding = try candidates.filter { board throws(KanbanError) in
+            try CallCancellation.checkPoint()
+            return workingCopy(of: board).liveEvents.contains { event in event.txn == txn }
         }
         guard !holding.isEmpty else {
             throw missing
@@ -387,7 +402,7 @@ extension WorkingCopy {
         let inverses = try log.inverses(of: target)
         if !isForced {
             let graph = graph
-            let later = log.conflicts(with: inverses, of: target) { ref in graph.body(of: ref) }
+            let later = try log.conflicts(with: inverses, of: target) { ref in graph.body(of: ref) }
             guard later.isEmpty, otherBoardConflicts.isEmpty else {
                 throw KanbanError.undoConflict(
                     transaction: target.ulidString,
@@ -398,6 +413,7 @@ extension WorkingCopy {
         let ordered = inverses.filter { inverse in !inverse.makesColumnTombstone }
             + inverses.filter(\.makesColumnTombstone)
         for inverse in ordered {
+            try CallCancellation.checkPoint()
             if inverse.makesColumnTombstone {
                 try checkEmpty(column: inverse.node, inBoard: key)
             }
@@ -418,6 +434,7 @@ extension WorkingCopy {
     /// - Throws: ``KanbanError/dependencyCycle(path:)`` or ``KanbanError/tagRenameCycle(path:)``.
     private mutating func checkCycles(after inverses: [NodeInverse], inBoard key: String) throws(KanbanError) {
         for inverse in inverses {
+            try CallCancellation.checkPoint()
             let node = inverse.node
             if node.nodeType == .task, inverse.canCloseCycle {
                 try checkNoCycle(throughTask: node, inBoard: key)

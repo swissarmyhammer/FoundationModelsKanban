@@ -151,10 +151,14 @@ extension Graph {
     ///
     /// - Parameter key: The current key of the board.
     /// - Returns: The links.
-    func storedLinks(inBoard key: String) -> [StoredLink] {
-        allSlots.compactMap { slot in node(at: slot, as: TaskNode.self) }.flatMap { task in
-            storedLinks(of: task, inBoard: key)
+    /// - Throws: ``CallCancellation/cancelError`` when the task of the call is cancelled.
+    func storedLinks(inBoard key: String) throws(KanbanError) -> [StoredLink] {
+        var links: [StoredLink] = []
+        for task in allSlots.compactMap({ slot in node(at: slot, as: TaskNode.self) }) {
+            try CallCancellation.checkPoint()
+            links += storedLinks(of: task, inBoard: key)
         }
+        return links
     }
 
     /// Gives the stored links of one task, with the rule of ``storedLinks(inBoard:)``.

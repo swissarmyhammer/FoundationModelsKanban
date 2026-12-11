@@ -139,6 +139,11 @@ enum KanbanError: CodedError, Hashable {
     /// `BOARD_BUSY`: the log of the board changed during each commit attempt (plan.md §5.4).
     case boardBusy(attempts: Int)
 
+    /// `CANCELLED`: the caller cancelled the task of the call, so the work stopped at this place (divergence.md §50).
+    /// The count is the number of mutation fields of the document that ran before the cancel; the call keeps their
+    /// changes.
+    case cancelled(mutationFieldsRan: Int)
+
     /// `BOARD_UNREADABLE`: a field that must not give `null` (catalog contract: `Query.tasks` and `Query.searchTasks`)
     /// names a board that the call cannot read now, for example a related board whose log is broken. The warning
     /// `BOARD_UNREADABLE` of the same call tells the cause. The reference is the board ref as the call wrote it.
@@ -259,6 +264,7 @@ extension KanbanError {
         case .emptyComment: "EMPTY_COMMENT"
         case .noPreviousColumn: "NO_PREVIOUS_COLUMN"
         case .boardBusy: "BOARD_BUSY"
+        case .cancelled: "CANCELLED"
         case .unreadableBoard: "BOARD_UNREADABLE"
         case .checklistItemNotFound: "NOT_FOUND"
         case .ambiguousChecklistItem: "AMBIGUOUS_ITEM"
@@ -285,7 +291,7 @@ extension KanbanError {
             .tagRenameCycle, .nothingToUndo, .undoConflict, .invalidTagName, .reservedTagName, .virtualTagName,
             .invalidSlug, .tagIDNotNameKey, .reservedSlug, .invalidOrdinal, .conflictingTagChange,
             .conflictingPlacement, .conflictingColumnPlacement, .missingColumnPlacement, .staleWrite, .emptyComment,
-            .noPreviousColumn, .boardBusy, .unreadableBoard, .checklistItemNotFound, .ambiguousChecklistItem,
+            .noPreviousColumn, .boardBusy, .cancelled, .unreadableBoard, .checklistItemNotFound, .ambiguousChecklistItem,
             .emptyChecklistItemText, .multilineChecklistItemText, .conflictingChecklistItemState,
             .conflictingChecklistPlacement, .reservedResponseKey, .uncheckableDocument, .documentTooLarge,
             .fragmentCycle, .unfinishedEscape, .definitionNotExecutable, .anonymousOperationNotAlone,
@@ -404,6 +410,9 @@ extension KanbanError {
         case .boardBusy(let attempts):
             "The board changed during each of the \(attempts) commit attempts, so the call wrote nothing. "
                 + "Send the call again."
+        case .cancelled(let ran):
+            "The caller cancelled this call, so the work stopped here. Mutation fields of the document that ran before "
+                + "the cancel: \(ran). The call keeps their changes. Send again only the fields that did not run."
         case .unreadableBoard(let reference):
             "The board \"\(reference)\" cannot be read now. The warning BOARD_UNREADABLE of this call tells why. Correct "
                 + "the board, or read the current board."
@@ -503,15 +512,20 @@ extension KanbanError {
 // MARK: - Extension fields
 
 extension KanbanError {
+    /// The key of `extensions` of a `CANCELLED` error that gives the number of mutation fields that ran.
+    static let mutationFieldsRanKey = "mutationFieldsRan"
+
     /// The other keys of `extensions` for the error, beside `code`.
     ///
     /// `INVALID_QUERY` gives the keys of the registry (`SearchQueryError.extensionFields`): `start` and `end` of the
     /// place of the problem, in characters from 0, with `end` after the last character. A problem with no place gives
-    /// no key. Each other case gives no key.
+    /// no key. `CANCELLED` gives ``mutationFieldsRanKey``. Each other case gives no key.
     var extensionFields: [String: Map] {
         switch self {
         case .query(let error):
             error.extensionFields
+        case .cancelled(let ran):
+            [Self.mutationFieldsRanKey: .int(ran)]
         case .notFound, .nodesNotFound, .boardNotFound, .transactionBoardNotLoaded, .incompatibleBoard, .ambiguousID,
             .actorNotFound, .duplicateID, .columnNotEmpty, .notInTrash, .notPurgeable, .dependencyCycle, .tagRenameCycle, .nothingToUndo,
             .undoConflict, .page, .invalidTagName,
@@ -523,6 +537,18 @@ extension KanbanError {
             .anonymousOperationNotAlone, .repeatedOperationName:
             [:]
         }
+    }
+}
+
+// MARK: - Cancel
+
+extension KanbanError {
+    /// `true` for the error of a cancel, ``cancelled(mutationFieldsRan:)``.
+    var isCancel: Bool {
+        guard case .cancelled = self else {
+            return false
+        }
+        return true
     }
 }
 

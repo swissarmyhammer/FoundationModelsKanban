@@ -1022,17 +1022,28 @@ public actor KanbanHost {
     /// - Parameter reference: The board ref: a name of a board, or the URI of a board. White space at the two ends is
     ///   ignored.
     /// - Returns: The copy, or `nil` when the ref is not a key, or when no copy has the name.
-    func pathCopy(namedBy reference: String) -> BoardCopy? {
+    /// - Throws: ``BoardKeyError/cancelled`` when the task is cancelled before the search of a folder.
+    func pathCopy(namedBy reference: String) throws(BoardKeyError) -> BoardCopy? {
         guard let key = BoardIndex.boardKey(in: reference.trimmingCharacters(in: .whitespacesAndNewlines)) else {
             return nil
         }
         let copies = knownFolders.values.compactMap { known in
             known.record.board.copy.map { copy in (path: known.record.repo, copy: copy) }
         }
-        return copies.sorted { lhs, rhs in lhs.path < rhs.path }.lazy.map(\.copy).first { copy in
-            FileManager.default.fileExists(atPath: copy.directory.path)
+        for entry in copies.sorted(by: { lhs, rhs in lhs.path < rhs.path }) {
+            // A folder that has a copy on disk costs a read of its board log (`BoardNames.read`), and a folder with no
+            // copy costs none. The point comes before that read.
+            guard !Task.isCancelled else {
+                throw .cancelled
+            }
+            let copy = entry.copy
+            if FileManager.default.fileExists(atPath: copy.directory.path)
                 && BoardNames.read(fromRepoAt: copy.directory, key: copy.key).contains(key)
+            {
+                return copy
+            }
         }
+        return nil
     }
 
     // MARK: - Current boards outside git
@@ -1245,11 +1256,21 @@ public actor KanbanHost {
     /// its board changed, or when its derived fields can read a board that changed (``BoardEngine/readsOtherBoards``).
     /// The log of a board that did not change and that names no other board stays, so its cursors stay valid.
     ///
+    /// The round runs in a task of its own, which a cancel of the caller does not reach (divergence.md §50). The changes
+    /// are committed, so each view must log them, also when its round must read git or scan for boards.
+    ///
     /// - Parameter changed: The changes of each board that changed, by the canonical path of its repo directory.
     func publish(_ changed: [String: BoardChanges]) async {
         guard !changed.isEmpty else {
             return
         }
+        await Task { await self.runRound(of: changed) }.value
+    }
+
+    /// Runs one round of ``publish(_:)``.
+    ///
+    /// - Parameter changed: The changes of each board that changed, by the canonical path of its repo directory.
+    private func runRound(of changed: [String: BoardChanges]) async {
         let changedEngines = Set(changed.values.map(\.identity))
         var published: Set<ObjectIdentifier> = []
         var logged: Set<FolderIdentity> = []

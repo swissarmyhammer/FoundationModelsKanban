@@ -517,8 +517,9 @@ extension PropertyBag {
         for name in names {
             let old = members[name] ?? []
             let new = later.members[name] ?? []
-            let added = new.filter { member in !old.contains(member) }
-            let removed = old.filter { member in !new.contains(member) }
+            let (oldMembers, newMembers) = (Set(old), Set(new))
+            let added = new.filter { member in !oldMembers.contains(member) }
+            let removed = old.filter { member in !newMembers.contains(member) }
             add[name] = added.isEmpty ? nil : added
             remove[name] = removed.isEmpty ? nil : removed
         }
@@ -604,7 +605,8 @@ extension PropertyBag {
             replaceMembers(of: name, with: Array(OrderedSet((members[name] ?? []) + refs)))
         }
         for (name, refs) in patch.remove {
-            replaceMembers(of: name, with: (members[name] ?? []).filter { !refs.contains($0) })
+            let gone = Set(refs)
+            replaceMembers(of: name, with: (members[name] ?? []).filter { !gone.contains($0) })
         }
     }
 

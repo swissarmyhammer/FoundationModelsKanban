@@ -163,7 +163,7 @@ struct KanbanDocumentCeilingTests {
     @Test("The gate walk reads each field one time, also below many spreads")
     func gateReadsEachFieldOneTime() throws {
         let document = try parse(source: Self.nestedSpreads(levels: 12))
-        let reads = GateFieldReads(of: try Self.operation(of: document), in: document, values: [:])
+        let reads = try GateFieldReads(of: try Self.operation(of: document), in: document, values: [:])
         // 3 fields of the operation, 2 in each of 12 fragments, 1 in the last one.
         #expect(reads.fieldCount == 3 + 12 * 2 + 1)
     }
@@ -174,7 +174,7 @@ struct KanbanDocumentCeilingTests {
         let definitions = (0..<count).map { index in "$v\(index): ID = \"x\"" }.joined(separator: " ")
         let fields = (0..<count).map { index in "a\(index): task(id: $v\(index)) { title }" }.joined(separator: " ")
         let document = try parse(source: "query(\(definitions)) { \(fields) }")
-        let reads = GateFieldReads(of: try Self.operation(of: document), in: document, values: [:])
+        let reads = try GateFieldReads(of: try Self.operation(of: document), in: document, values: [:])
         #expect(reads.fieldCount == 2 * count)
         #expect(reads.variables.count == count)
     }

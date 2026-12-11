@@ -554,14 +554,27 @@ extension ColumnObject: TaskHolderObject {
         columnTrigger.movesToNext
     }
 
-    /// The number of live tasks that show in the column (divergence.md Q19). Rust calls it `task_count`.
-    var taskCount: Int {
+    /// Resolves `Column.taskCount`: the number of live tasks that show in the column (divergence.md Q19). Rust calls
+    /// it `task_count`. The count reads each task of the board, and a board with many columns reads them for each
+    /// column, so the start of the field is a cancellation point (``Schema/cancellableField(_:)``).
+    ///
+    /// - Parameters:
+    ///   - context: The context of the call. The field does not read it.
+    ///   - arguments: The field has no argument.
+    /// - Returns: The number of tasks.
+    func taskCount(context _: KanbanContext, arguments _: NoArguments) -> Int {
         view.readiness.taskCount(inColumnAt: slot)
     }
 
-    /// The number of live tasks in the column that no dependency blocks (divergence.md Q19). Rust calls it
-    /// `ready_count`. A done task with no blocking dependency counts.
-    var readyCount: Int {
+    /// Resolves `Column.readyCount`: the number of live tasks in the column that no dependency blocks (divergence.md
+    /// Q19). Rust calls it `ready_count`. A done task with no blocking dependency counts. The start of the field is a
+    /// cancellation point, as for ``taskCount(context:arguments:)``.
+    ///
+    /// - Parameters:
+    ///   - context: The context of the call. The field does not read it.
+    ///   - arguments: The field has no argument.
+    /// - Returns: The number of tasks.
+    func readyCount(context _: KanbanContext, arguments _: NoArguments) -> Int {
         view.readiness.readyCount(inColumnAt: slot)
     }
 }
@@ -691,6 +704,18 @@ extension TaskObject {
     /// The live comments of the task, in the order of their ULIDs.
     var comments: [CommentObject] {
         view.liveObjects(at: view.graph.comments(ofTaskAt: slot))
+    }
+
+    /// Resolves `Task.comments` (``comments``). The search for the comments reads each node of the board, so the start
+    /// of the field is a cancellation point (``Schema/cancellableField(_:)``): a page of many tasks reads the board
+    /// for each task.
+    ///
+    /// - Parameters:
+    ///   - context: The context of the call. The field does not read it.
+    ///   - arguments: The field has no argument.
+    /// - Returns: The comments.
+    func listedComments(context _: KanbanContext, arguments _: NoArguments) -> [CommentObject] {
+        comments
     }
 
     /// The time when the task left the first column.

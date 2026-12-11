@@ -35,7 +35,8 @@ struct Readiness {
     private let walk: BlockerWalk
 
     /// The blockers of each task, live or tombstoned, by the slot of the task, from the readiness cache of the board,
-    /// or `nil` when the value has no cache.
+    /// or `nil` when the value has no cache. A cancel can stop the computation of the cache, and then a task has no
+    /// entry: its blockers walk when something asks for them.
     private let knownBlockers: [Int: [EdgeTarget]]?
 
     /// Calculates the readiness of the tasks of a graph.
@@ -133,7 +134,7 @@ struct Readiness {
     /// - Returns: The blocking targets, in the order of the dependencies. A target that the graph does not have
     ///   stays an unresolved edge.
     func blockers(ofTaskAt slot: Int) -> [EdgeTarget] {
-        knownBlockers.map { blockers in blockers[slot, default: []] } ?? walk.blockers(ofTaskAt: slot).targets
+        knownBlockers?[slot] ?? walk.blockers(ofTaskAt: slot).targets
     }
 
     /// Gives the dependencies of a task that no loaded board has as a task: the `unresolvedDependsOn` field
@@ -184,7 +185,11 @@ struct Readiness {
 /// A dependency blocks a task when it is not done, or when a walk from the dependency over the dependencies comes
 /// back to the task, also when the dependency is done. The walk follows the dependencies into the loaded related
 /// boards with the same rules: it skips a tombstone, and a target that no loaded board has ends its path. The walk
-/// reads only memory, and it stops at each task that it already visited, so it always ends.
+/// reads only memory, and it stops at each task that it already visited, so it always ends. One walk reads each task of
+/// the loaded boards at most one time, but each task with a done dependency starts its own walk: on a chain of done
+/// tasks the work for all tasks is quadratic (4 000 done tasks in a chain: 5.3 s, 2 000 tasks that each depend on the
+/// three tasks before: 7.9 s, debug build). So the computation of the readiness of the board has a cancellation point
+/// for each task (``ReadinessState``), and no walk has a point of its own.
 struct BlockerWalk {
     /// The graph of the board.
     let graph: Graph

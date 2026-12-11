@@ -43,7 +43,8 @@ struct HeldGates: Sendable {
     ///
     /// - Parameter operation: The operation. It gets this set.
     /// - Returns: The value of the operation.
-    /// - Throws: The error of the operation. Each gate is given back.
+    /// - Throws: `CancellationError` when the task is cancelled before the call holds each gate. The error of the
+    ///   operation. Each gate is given back.
     func run<Value: Sendable>(_ operation: @Sendable (HeldGates) async throws -> Value) async throws -> Value {
         try await run(from: engines[...], operation)
     }
@@ -63,7 +64,7 @@ struct HeldGates: Sendable {
         guard let first = remaining.first else {
             return try await operation(self)
         }
-        return try await first.gate.run {
+        return try await first.gate.runUnlessCancelled {
             try await self.run(from: remaining.dropFirst(), operation)
         }
     }

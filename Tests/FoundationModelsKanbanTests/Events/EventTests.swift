@@ -172,7 +172,7 @@ struct EventTests {
     @Test("An event with recorded file refs writes them in its line, sorted")
     func recordedFileRefsAreWrittenSorted() throws {
         let event = try Self.makeEvent(ops: ["deleteTask"], patch: PatchInput(node: Self.taskRef(), delete: true))
-        let recorded = event.recording(files: [try Self.taskRef(), Self.todoColumn])
+        let recorded = event.recording(sortedFiles: Event.sortedFiles([try Self.taskRef(), Self.todoColumn]))
         #expect(try recorded.encodedLine().contains(#""files":["\#(Self.todoColumn)","task/\#(Self.taskULID)"]"#))
         #expect(try Event(parsing: recorded.encodedLine()).files == [Self.todoColumn, try Self.taskRef()])
         #expect(recorded.id == event.id)

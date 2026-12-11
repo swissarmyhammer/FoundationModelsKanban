@@ -351,8 +351,9 @@ extension FieldChange {
             let (oldValue, newValue) = (old.nonNullValue, new.nonNullValue)
             self.init(name: name, before: oldValue, after: newValue, added: nil, removed: nil, diff: nil)
         case (.list(let old), .list(let new)):
-            let added = new.filter { item in !old.contains(item) }
-            let removed = old.filter { item in !new.contains(item) }
+            let (oldItems, newItems) = (Set(old), Set(new))
+            let added = new.filter { item in !oldItems.contains(item) }
+            let removed = old.filter { item in !newItems.contains(item) }
             guard !added.isEmpty || !removed.isEmpty else {
                 return nil
             }

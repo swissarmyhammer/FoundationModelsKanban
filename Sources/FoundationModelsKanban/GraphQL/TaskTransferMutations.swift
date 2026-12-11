@@ -375,6 +375,7 @@ extension WorkingCopy {
             resolvingWith: resolver
         )
         let tags = try copy.tags.map { tag in
+            try CallCancellation.checkPoint()
             let ref = tag.key.map(LocalRef.tag(forKey:)) ?? tag.ref
             return StoredRef.local(try ensureLiveTag(ref, setting: tag.copiedValues, at: time))
         }
