@@ -18,6 +18,10 @@ comments:
     - evidence: red (sources without the change): `✘ Test run with 8 tests in 1 suite failed after 62.621 seconds with 13 issues.` full: `━ Test run with 2208 tests in 200 suites passed after 64.133 seconds with 4 known issues.` (the 4 known issues are the intended `withKnownIssue` tests of TestGate and FolderEventWait). The commit id follows.
     - next: the user decides all-or-nothing; then the app line. Card stays in doing.
   timestamp: 2026-12-11T16:24:23.883748+00:00
+- actor: claude-code
+  id: 01m9jyq700t5gm2y5nevwdbs36
+  text: 'Commit of the main part: 79a08c17 (local, not pushed). It also holds the board records that were not committed in this checkout.'
+  timestamp: 2026-12-11T16:24:29.440304+00:00
 position_column: doing
 position_ordinal: '80'
 title: 'defect: a cancelled request must stop its work and commit nothing after the cancel (main, then the app line)'
