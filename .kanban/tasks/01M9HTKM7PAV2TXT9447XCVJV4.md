@@ -73,6 +73,13 @@ comments:
   id: 01m9jpxkse5vhhn1mmftthzyen
   text: 'Coordinator (2026-12-11, relayed while the known-issue marks were in work): Multitool f39e175591920efac4bd7a2d286d42ab40cfc600 gates each group with `endpoint(nil).executableSchema` and pins Extras 2c23d200. Only the Multitool pin moved (root Package.resolved; the nested IntegrationTests package does not pin Multitool). CodeContext stays at 352dbeb7: Multitool does not force it, and the resolved file on the build Mac is equal to the local one. All of the 23 pass, so NO known-issue mark was added. Result: `━ Test run with 2195 tests in 198 suites passed after 64.050 seconds with 4 known issues.` (the 4 were there before). divergence.md §51 now says what is true. README.md and the skill needed no change.'
   timestamp: 2026-12-11T14:08:10.542885+00:00
+- actor: claude-code
+  id: 01m9jpxz16jk0y1w14qkaxk50v
+  text: |-
+    ### implement — changed
+    - evidence: commit 9225cee0 on main (local, not pushed). `━ Test run with 2195 tests in 198 suites passed after 64.050 seconds with 4 known issues.` Files: Package.resolved, divergence.md, .kanban records.
+    - next: push (coordinator); Extras c2d9f075 is ^tg05zz5.
+  timestamp: 2026-12-11T14:08:22.054854+00:00
 position_column: doing
 position_ordinal: '80'
 title: 'security: on main too, a GraphQL validator early stop plus an unreadable number turns the gate off'
