@@ -366,7 +366,7 @@ final class ChangeFeed: Sendable {
     private func event(of entry: ChangeLogEntry<LoggedChange>, filteredBy filter: ChangeFilter) -> ChangeEvent? {
         guard
             let state = roundState(of: entry.event),
-            let change = filter.applied(to: [entry.event.change], readingNodesOf: state.view).first
+            let change = filter.applied(to: [entry.event.change], readingNodesOf: state.view, beforeEachItem: {}).first
         else {
             return nil
         }
@@ -388,7 +388,7 @@ final class ChangeFeed: Sendable {
             guard let self, let state = roundState(of: logged) else {
                 return false
             }
-            return !filter.applied(to: [logged.change], readingNodesOf: state.view).isEmpty
+            return !filter.applied(to: [logged.change], readingNodesOf: state.view, beforeEachItem: {}).isEmpty
         }
         subscriber.relay.start(reading: entries, into: subscriber.continuation) { [weak self] entry in
             self?.event(of: entry, filteredBy: filter)

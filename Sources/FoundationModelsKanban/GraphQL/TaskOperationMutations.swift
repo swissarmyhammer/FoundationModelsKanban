@@ -553,9 +553,12 @@ extension WorkingCopy {
             return targets.contains(graph.tagRef(redirectedFrom: tag))
         }
         let oldBody = task.fields.body
-        let newBody = TagMarkers.keys(in: oldBody)
+        let newBody = try TagMarkers.keys(in: oldBody)
             .filter { key in targets.contains(graph.tagRef(redirectedFrom: LocalRef.tag(forKey: key))) }
-            .reduce(oldBody) { body, key in TagMarkers.removing(markersWithKey: key, from: body) }
+            .reduce(oldBody) { body, key in
+                try CallCancellation.checkPoint()
+                return TagMarkers.removing(markersWithKey: key, from: body)
+            }
         let patch = try PatchInput(
             changing: ref,
             updating: [:],

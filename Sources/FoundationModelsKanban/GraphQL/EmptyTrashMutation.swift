@@ -104,7 +104,7 @@ extension WorkingCopy {
         at time: DateTime
     ) throws -> [LocalRef] {
         let tasks = try ids.map { ids throws(KanbanError) in try trashedTaskRefs(for: ids, resolvingWith: resolver) }
-        let refs = graph.purgeRefs(naming: tasks)
+        let refs = try graph.purgeRefs(naming: tasks)
         try purge(refs, at: time)
         return refs
     }

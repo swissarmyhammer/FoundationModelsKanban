@@ -111,7 +111,10 @@ extension BoardStore {
             return try view(ofBoard: reference)
         }
         let boardViews = views.compactMap(\.self).firstByKey(\.boardKey)
-        let checks = boardViews.map { view in checkedLinks(of: view) }
+        let checks = try boardViews.map { view throws(KanbanError) in
+            try CallCancellation.checkPoint()
+            return try checkedLinks(of: view)
+        }
         guard views.allValues() != nil, let boards = checks.allValues() else {
             return nil
         }
@@ -138,12 +141,14 @@ extension BoardStore {
     /// - Returns: Each link with its check, in the order of ``Graph/storedLinks(inBoard:)``, or `nil` when the engine
     ///   did not resolve or load the board of a link yet. The store then records the requests, and the call runs again
     ///   after the load.
+    /// - Throws: ``CallCancellation/cancelError`` when the task of the call is cancelled.
     func checkedLinks(
         of view: BoardView,
         naming ownNames: Set<String> = []
-    ) -> [(link: StoredLink, check: LinkCheck)]? {
-        view.graph.storedLinks(inBoard: view.boardKey).map { link in
-            check(link, in: view, naming: ownNames).map { check in (link: link, check: check) }
+    ) throws(KanbanError) -> [(link: StoredLink, check: LinkCheck)]? {
+        try view.graph.storedLinks(inBoard: view.boardKey).map { link throws(KanbanError) in
+            try CallCancellation.checkPoint()
+            return check(link, in: view, naming: ownNames).map { check in (link: link, check: check) }
         }
         .allValues()
     }

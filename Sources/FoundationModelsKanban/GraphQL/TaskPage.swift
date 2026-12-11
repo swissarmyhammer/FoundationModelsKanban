@@ -45,7 +45,11 @@ extension Page<TaskObject> {
         } catch {
             throw KanbanError.page(error)
         }
-        let items = view.allTasks.map(TaskListItem.init(of:)).filter { item in scope?.query.matches(item) ?? true }
+        let allItems = try view.allTasks.map { task throws(KanbanError) in
+            try CallCancellation.checkPoint()
+            return TaskListItem(of: task)
+        }
+        let items = allItems.filter { item in scope?.query.matches(item) ?? true }
         let order = TaskPageOrder(of: view)
         let page: Page<TaskListItem>
         do {

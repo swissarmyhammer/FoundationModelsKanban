@@ -181,6 +181,7 @@ extension WorkingCopy {
         }
         let orders = ColumnRenumber(orders: placed.map(\.order), moving: index).orders
         for (node, order) in zip(placed, orders) where node.order != order {
+            try CallCancellation.checkPoint()
             let values = [PropertyName.order: FieldUpdate.changed(PatchValue.integer(order))]
             try updateNode(node.ref, updating: values, body: .unchanged, at: time)
         }

@@ -208,9 +208,10 @@ struct CancelledRunTests {
         let document = "mutation { first: addTask(input: { title: \"first\" }) { title } "
             + "last: addTask(input: { title: \"last\", \(CrossRepoFixture.dependsOnInput(target)) }) "
             + "{ timeline { total } } }"
-        // The points: the first field, the last field, its one dependency, and then the timeline.
+        // The points: the first field, the last field, its one dependency, the warning of that dependency, and then
+        // the timeline.
         let response = try await CancelledDocumentTests.run(
-            document, cancellingAtPoint: 4, on: graph, observedBy: probe)
+            document, cancellingAtPoint: 5, on: graph, observedBy: probe)
 
         #expect(try CancelledDocumentTests.ranCounts(of: response) == [0, 0])
         #expect(try await DirectDoorGateTests.titles(on: graph).isEmpty)

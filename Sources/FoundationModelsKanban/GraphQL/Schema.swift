@@ -221,14 +221,20 @@ actor BoardStore {
     ///   `nil` for all copies.
     /// - Returns: The read views in scan order, or `nil` when the engine did not scan for the list yet. The store
     ///   then records the request, and the call runs again after the scan.
-    func listedViews(enabled: Bool?) -> [BoardView]? {
+    /// - Throws: ``CallCancellation/cancelError`` when the task of the call is cancelled.
+    func listedViews(enabled: Bool?) throws(KanbanError) -> [BoardView]? {
         guard let copies = related.copies else {
             requests.insert(.allCopies)
             return nil
         }
-        return copies
-            .filter { copy in enabled.map { enabled in copy.isEnabled == enabled } ?? true }
-            .compactMap { copy in view(of: copy.board) }
+        var views: [BoardView] = []
+        for copy in copies where enabled.map({ enabled in copy.isEnabled == enabled }) ?? true {
+            try CallCancellation.checkPoint()
+            if let view = view(of: copy.board) {
+                views.append(view)
+            }
+        }
+        return views
     }
 
     /// Gives the read view of a resolved board.
@@ -379,8 +385,15 @@ actor BoardStore {
 
     /// The current board and each loaded related board, as the targets of a mutation field: the boards that `undo`
     /// and `redo` with no board ref search (plan.md §6.5, scope). The list loads no board.
+    /// - Throws: ``CallCancellation/cancelError`` when the task of the call is cancelled.
     var loadedTargets: [MutationTarget] {
-        [.current] + related.loadedSessions.map { board in relatedTarget(of: board.session, atPath: board.path) }
+        get throws(KanbanError) {
+            let others = try related.loadedSessions.map { board throws(KanbanError) in
+                try CallCancellation.checkPoint()
+                return relatedTarget(of: board.session, atPath: board.path)
+            }
+            return [.current] + others
+        }
     }
 
     /// Adds the loaded related board at each of some paths to the boards of the commit of the run, with no patch
@@ -405,13 +418,15 @@ actor BoardStore {
     /// - Parameter key: The key, with the host in lowercase.
     /// - Returns: The copies, or `nil` when the engine did not read the table for the key yet. The store then records
     ///   the request, and the call runs again after the read. A copy that cannot be read is not in the list.
-    func loadedTargets(withKey key: String) -> [MutationTarget]? {
+    /// - Throws: ``CallCancellation/cancelError`` when the task of the call is cancelled.
+    func loadedTargets(withKey key: String) throws(KanbanError) -> [MutationTarget]? {
         guard let copies = related.loadedCopies(ofKey: key) else {
             requests.insert(.loadedCopies(key: key))
             return nil
         }
-        return copies.compactMap { resolution in
-            switch resolution {
+        let targets = try copies.map { resolution throws(KanbanError) -> MutationTarget? in
+            try CallCancellation.checkPoint()
+            return switch resolution {
             case .current:
                 .current
             case .copy(let copy):
@@ -422,6 +437,7 @@ actor BoardStore {
                 nil
             }
         }
+        return targets.compactMap(\.self)
     }
 
     /// Gives the boards that the scan reaches, as the targets of a mutation field: the boards of the list of
@@ -430,13 +446,15 @@ actor BoardStore {
     ///
     /// - Returns: The boards in scan order, or `nil` when the engine did not scan for the list or load a board of it
     ///   yet. The store then records the request, and the call runs again after the load.
-    func reachableTargets() -> [MutationTarget]? {
+    /// - Throws: ``CallCancellation/cancelError`` when the task of the call is cancelled.
+    func reachableTargets() throws(KanbanError) -> [MutationTarget]? {
         guard let copies = related.copies else {
             requests.insert(.allCopies)
             return nil
         }
         let boards = copies.map(\.board).filter { board in board != .notFound && board.unreadableBoard == nil }
-        return boards.map { board -> MutationTarget? in
+        return try boards.map { board throws(KanbanError) -> MutationTarget? in
+            try CallCancellation.checkPoint()
             guard case .copy(let copy) = board else {
                 return .current
             }
@@ -534,6 +552,7 @@ actor BoardStore {
     ) throws -> [BoardFieldChange] {
         try runAtomically {
             try targets.map { target in
+                try CallCancellation.checkPoint()
                 let before = view(of: target)
                 let keptCount = workingCopy(of: target).kept.count
                 let after = try runField(as: operation, in: target, body).view
@@ -790,8 +809,11 @@ struct KanbanResolver: Sendable {
     func boards(context: KanbanContext, arguments: BoardsArguments) async throws(KanbanError) -> Page<BoardObject>? {
         let list = PageList(kind: .boards, parts: [arguments.enabled.map(String.init) ?? ""])
         _ = try Self.boardPage(of: [], list: list, arguments: arguments)
-        let views = await context.store.listedViews(enabled: arguments.enabled) ?? []
-        let boards = try views.map { view throws(KanbanError) in try BoardObject(in: view) }
+        let views = try await context.store.listedViews(enabled: arguments.enabled) ?? []
+        let boards = try views.map { view throws(KanbanError) in
+            try CallCancellation.checkPoint()
+            return try BoardObject(in: view)
+        }
         return try Self.boardPage(of: boards, list: list, arguments: arguments)
     }
 

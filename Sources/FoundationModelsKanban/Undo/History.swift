@@ -42,20 +42,26 @@ private struct History {
     /// - Parameter start: The text of a transaction ULID, in any case. Only the transactions whose ULID text sorts
     ///   after it are in the result. `nil` gives all transactions.
     /// - Returns: The changes, oldest first.
-    func changes(after start: String?) -> [Change] {
+    /// - Throws: ``CallCancellation/cancelError`` when the task of the call is cancelled.
+    func changes(after start: String?) throws(KanbanError) -> [Change] {
         // Each ULID text of the log is Crockford base 32 in uppercase, so a start in lowercase compares in uppercase.
         let startText = start?.uppercased()
         var projection = Projection(inBoard: boardKey)
-        return transactions.compactMap { txn, events in
+        var changes: [Change] = []
+        for (txn, events) in transactions {
+            try CallCancellation.checkPoint()
             guard startText.map({ text in txn.ulidString > text }) ?? true else {
                 projection.apply(contentsOf: events)
-                return nil
+                continue
             }
             let before = projection.view()
             projection.apply(contentsOf: events)
             let builder = ChangeBuilder(from: before, to: projection.view())
-            return builder.change(of: events, markingUndone: undoneState.isUndone(txn: txn))
+            if let change = builder.change(of: events, markingUndone: undoneState.isUndone(txn: txn)) {
+                changes.append(change)
+            }
         }
+        return changes
     }
 }
 
@@ -126,8 +132,10 @@ extension BoardObject {
         let filter = try ChangeFilter(parsing: arguments.filter)
         let currentEvents = await context.store.work.liveEvents
         let events = view.source?.events ?? currentEvents
-        let changes = History(of: events, inBoard: view.boardKey).changes(after: arguments.since?.text)
-        let kept = Array(filter.applied(to: changes.reversed(), readingNodesOf: view))
+        let changes = try History(of: events, inBoard: view.boardKey).changes(after: arguments.since?.text)
+        let kept = try filter.applied(to: changes.reversed(), readingNodesOf: view) { () throws(KanbanError) in
+            try CallCancellation.checkPoint()
+        }
         let page = try KanbanPaging.page(
             of: kept,
             id: \.txn.text,
@@ -141,6 +149,6 @@ extension BoardObject {
         guard kept.isEmpty else {
             return page
         }
-        return page.withUnknownKeys(filter.unknownKeys(of: changes, readingNodesOf: view))
+        return page.withUnknownKeys(try filter.unknownKeys(of: changes, readingNodesOf: view))
     }
 }

@@ -4,9 +4,11 @@ import Synchronization
 /// §58, card ^d6y9p5z).
 ///
 /// The GraphQL engine does not read the cancel of a task. So the package reads it: at the start of each mutation field,
-/// of each root query field, of each page field, and of each single-item field of the board, and at each item of a loop
-/// over a list of the call. Each such place calls ``checkPoint()``. A point whose task is cancelled throws
-/// ``KanbanError/cancelled(mutationFieldsRan:)``, so the field stops, and a mutation field keeps none of its patches.
+/// of each root query field, of each page field, and of each single-item field of the board, at each item of a loop
+/// over a list of the call, at each board of a loop over boards, and at each item of a loop over a board or its history
+/// whose work for one item reads a file, the whole board, or a body. Each such place calls ``checkPoint()``. A point
+/// whose task is cancelled throws ``KanbanError/cancelled(mutationFieldsRan:)``, so the field stops, and a mutation
+/// field keeps none of its patches. No point comes after a field wrote its patches, and no point is in the commit.
 ///
 /// The run binds one value to ``current``. A task local reaches each resolver and each loop with no parameter, also a
 /// child task of the engine.

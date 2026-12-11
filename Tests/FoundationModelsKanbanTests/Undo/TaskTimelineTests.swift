@@ -367,7 +367,7 @@ struct TaskTimelineTests {
         let task = try view.task(for: AddUpdateTaskTests.sigilRef(of: base.task))
         let comment = try #require(task.comments.first).state.ref
         let reader = CountingLogReader(reading: session.source.logs)
-        _ = task.timelineEntries(reading: reader)
+        _ = try task.timelineEntries(reading: reader)
         #expect(reader.reads == [.task(base.task), comment])
     }
 }
