@@ -91,6 +91,15 @@ comments:
     - Watches that the host keeps: makeFolderWatch serves three kinds (unloadable board, path ref folder, git init). Scan place watches start in a .placeWatchStep task. Engine watches start in .boardLoad, .watchStep, or the watch task (a move).
     - A refactor, a test helper and a doc comment. No behaviour change, so no new test.
   timestamp: 2026-12-11T13:02:44.827806+00:00
+- actor: claude-code
+  id: 01m9jka809vksx0j5h1ze2xrkd
+  text: |-
+    ### implement — changed
+    - The 3 findings of 23:22 are fixed. BoardWatcher.watchedDirectory(ofBoardAt:) holds the rule of the watched directory. CancelledCallWatchTests has one fixture (OutsideRepoHost, which calls OutsideRepo.make()). The doc comment of makeFolderWatch says which watches come from it.
+    - The two old open subtasks are checked: review by reading, push (e2d1b42b) and the table line were done before.
+    - evidence: commit 3ab674633837b824a124ec7627216a27c47c3b3b (local, not pushed). m5u1, swift test: "━ Test run with 2185 tests in 195 suites passed after 81.958 seconds with 4 known issues."
+    - next: review.
+  timestamp: 2026-12-11T13:05:10.153378+00:00
 position_column: doing
 position_ordinal: '80'
 title: 'step 5 id round: pin main to the ids of the round and give the coordinator one id'
