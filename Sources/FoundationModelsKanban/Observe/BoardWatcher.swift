@@ -11,10 +11,20 @@ import Foundation
 /// in ``batches``. Each path has the form that FSEvents gives (``FolderWatcher/eventPath(of:)``), for example
 /// `/private/var/…` for `/var/…`. A batch whose ``FolderChanges/compareReason`` is not `nil` asks the receiver to
 /// compare each file of the directory with its known state: the `FolderWatcher` proved the stream for the directory,
-/// events are lost (FSEvents tells it, or the `FolderWatcher` found the directory at a different path after a new
-/// stream), the system refused the marker of the directory, or the directory appeared. Such a batch holds the directory
-/// itself as its last path, and each receiver compares each file of the directory for that path. A watch of a different
-/// folder gives a proved directory no batch: the new stream keeps the proof (divergence.md §57).
+/// events are lost (FSEvents tells it, or the `FolderWatcher` found that the disk has the directory at a different
+/// path), the system refused the marker of the directory, or the directory appeared. Such a batch holds the directory
+/// itself as its last path, and each receiver compares each file of the directory for that path.
+///
+/// A watch of a different folder can start a new stream. A proved directory that keeps its proof then gets no marker
+/// and no proof batch. It does not keep its proof, and it gets a marker and a compare as at its first proof, when:
+/// - a different folder is at its path, or the disk has the directory at a different path;
+/// - its volume, or a volume that is mounted inside it, has no event log, or the system cannot list the mounted
+///   volumes;
+/// - the history of the new stream does not reach back to the last event that the old stream gave.
+///
+/// A directory that is gone at the start of the new stream keeps no proof either: it gets a batch with the directory,
+/// and it waits on its ancestor. The rules are in ``FolderWatcher``, "The proofs that a new stream keeps"
+/// (divergence.md §57).
 ///
 /// The `FolderWatcher` keeps no list of recent event ids, so the same path can come in two batches. Each receiver
 /// compares the files with its known state, so the second batch of a path reads again and changes nothing.

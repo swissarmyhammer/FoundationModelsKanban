@@ -25,6 +25,19 @@ comments:
     - evidence: commit 92cd57b9. `swift test` on m5u1: "Test run with 2199 tests in 199 suites passed after 66.061 seconds with 4 known issues." `swift test --package-path IntegrationTests`: "Test run with 2 tests in 2 suites passed after 0.168 seconds." The corrected new test was red at 0a41fca1 and is green at 9690da13.
     - next: review. Not pushed.
   timestamp: 2026-12-11T15:07:08.489067+00:00
+- actor: claude-code
+  id: 01m9jtdf8wpc350b32k5bv367m
+  text: |-
+    ### finish iteration 1 — findings
+    - implement: changed — FolderWatch 9690da13, flush() deleted from two test wrappers, docs, one new test
+    - test: green — "Test run with 2199 tests in 199 suites passed after 66.061 seconds with 4 known issues."; IntegrationTests 2 passed
+    - commit: 92cd57b9, d4a8b95a (local)
+    - review: findings — Observe/BoardWatcher.swift:16-17, divergence.md:997 and :1748, Tests/.../BoardFolderProofTests.swift:151-152 (4 doc/comment claims not true as written)
+  timestamp: 2026-12-11T15:09:15.932571+00:00
+- actor: claude-code
+  id: 01m9jttd2bcfs61qrrca2ax99t
+  text: 'Fixed the 4 findings of 2026-12-11 09:08, from the FolderWatch source at 9690da13 (FolderWatcher.swift, CarriedProofs.swift, EventRouter.swift). The same fault was also in: the KanbanHost.watchedFolderChanges doc ("each live folder stays live"), the BoardEngine.load doc (a directory that is live already gets no `.live` batch), the suite doc and the suite name of BoardFolderProofTests, and divergence.md §16 Gap 4, the §16 and §34 notes that point to §57, and the §57 title, header and bullets. Comment and doc changes only.'
+  timestamp: 2026-12-11T15:16:19.659007+00:00
 position_column: doing
 position_ordinal: '80'
 title: 'pin FolderWatch 8b999c7b after the step 5 window: one marker and one rescan for each added folder'
@@ -37,3 +50,9 @@ FolderWatch main 8b999c7b8f44b381cda6d56de6dc8a1cde474f5b: adding a folder write
 - [x] A test that waits for a `.live` batch on one folder after the add of ANOTHER folder now waits for ever: change it.
 - [x] A fake with its own event ids must give ids after the watch, or the folder never becomes live. The three fakes (PlaceRaceTests.swift:527, StreamEndSignal.swift:13, UnheldBoardTests.swift:693) compile unchanged: check their ids.
 - [x] No product wrapper of SystemFolderEvents exists, so nothing must forward the new `hasEventLog(onDevice:)`.
+
+## Review Findings (2026-12-11 09:08)
+- [x] `Sources/FoundationModelsKanban/Observe/BoardWatcher.swift:16-17` — The doc comment says "A watch of a different folder gives a proved directory no batch: the new stream keeps the proof (divergence.md §57)." This is false at FolderWatch 9690da13 without a condition. "The proofs that a new stream keeps" says that a folder does not keep its proof, and its receivers get a compare, when a different folder is at its path, when its volume or a volume mounted inside it has no event log, or when the history of the new stream does not reach back (`historyLookbackLimit`). State the condition.
+- [x] `divergence.md:997` — §16 still says "The compare batch after a change of the stream stays, so a change loses no event of a folder that the old stream watched." under "The rule now:". At 9690da13 a folder that keeps its proof gets no compare batch, and §57 ("What this package gives up") names the cases that lose a change. The note on line 998 replaces only "the last sentence" of line 998, and the §57 header names only §29 for the compare of each folder. Mark line 997 as replaced by §57.
+- [x] `divergence.md:1748` — §57 says "Before this change, each add made each watched folder write a marker and compare its files." An add of a folder that the running stream watched (a folder in a watched folder) made no new stream, so the other folders wrote no marker (§16, and FolderWatcher "The changes of the stream"). Say that this occurred for each add that started a new stream.
+- [x] `Tests/FoundationModelsKanbanTests/Observe/BoardFolderProofTests.swift:151-152` — The comment says "after a stop of a watch a new stream keeps no proof." At 9690da13 only the stream that the stop itself starts (`StartReason.remove`) keeps no proof; a later add after a stop keeps the proofs. The reason to hold `firstChanges` is that the release of the stream stops the watch of the first folder, so that folder is then not watched. Correct the comment.

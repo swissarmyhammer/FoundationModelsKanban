@@ -9,12 +9,13 @@ import ULID
 @testable import FoundationModelsKanban
 
 /// Tests that a subscriber of the changes of a board folder never misses a change because of the start of the watch
-/// (card ^rwsx52k, ^82cjrrr): a change whose file event is lost, or that comes before the stream gives the events of the
-/// folder, comes to the subscriber with the compare of the proof of the folder.
+/// (card ^rwsx52k, ^82cjrrr): a change that comes before the stream gives the events of the folder comes to the
+/// subscriber with the compare of the proof of the folder. A change after the proof whose file event is lost comes with
+/// the compare of lost events, when the stream tells of them.
 ///
 /// Each test uses a service of its own that gives only the events that the test gives, so no event of the system
 /// arrives, and the order of the events is the order of the test.
-@Suite("Board folder changes: a change with no file event comes with the proof of the folder", .watcherBudget)
+@Suite("Board folder changes: a change with no file event comes with a compare of the folder", .watcherBudget)
 struct BoardFolderProofTests {
     /// Waits for the first change of a stream that is a change of one task.
     ///
@@ -148,8 +149,9 @@ struct BoardFolderProofTests {
         let second = try TemporaryDirectory()
         let service = GivenFolderEvents()
         let host = HostFixture.makeHost(watchingWith: FolderWatcher(events: service))
-        // The test holds each stream: the release of a stream stops its watch, and after a stop of a watch a new
-        // stream keeps no proof.
+        // The test holds each stream, because the release of a stream stops its watch. Without `firstChanges`, the
+        // first folder is not watched. A stop of the second watch can start a new stream, and the new stream of a stop
+        // keeps no proof, so the test holds `secondChanges` too.
         let firstChanges = try await host.boardChanges(inFolder: first.url)
         service.give(markerOf: first.url)
         let folder = FolderWatcher.folderURL(ofEventPath: FolderWatcher.eventPath(of: first.url))

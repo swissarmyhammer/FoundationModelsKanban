@@ -319,8 +319,10 @@ actor BoardEngine {
     /// at the same time. A change during the load is not lost: after the load and the start, the watcher gives one
     /// batch that asks for a compare (``BoardWatcher/compareEachFile()``), so the engine compares each file of the
     /// board with the signatures of the load. A change after the start gives its own batch, which waits until the
-    /// engine is made. The stream can lose a change directly after its start, so the engine compares each file one more
-    /// time at the batch with ``FolderCompareReason/live``, when the directory is live (``FolderWatchState``).
+    /// engine is made. The stream can lose a change directly after its start. Thus, when the directory is not live yet
+    /// at the start of the watch, the engine compares each file one more time at the batch with
+    /// ``FolderCompareReason/live``, which comes when the directory becomes live (``FolderWatchState``). A directory
+    /// that is live already gets no such batch.
     ///
     /// The load checks first that the `.kanban/` directory is not a board of the old Rust kanban (divergence.md Q6),
     /// so the engine reads and writes nothing of an incompatible board. When the load fails, the watcher stops. When

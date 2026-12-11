@@ -370,9 +370,15 @@ public actor KanbanHost {
     }
 
     /// Gives ``watchedFolders`` now, and again after each change: a new folder, a folder that is not watched any more, or
-    /// a different state. When the host starts to watch one more folder, each live folder stays live. A folder is not
-    /// watched again, until a new proof comes, only when the folder watcher cannot keep its proof (``FolderWatcher``,
-    /// "The proofs that a new stream keeps"), for example after the host stops a watch and the stream changes.
+    /// a different state.
+    ///
+    /// When the host starts to watch one more folder and a new stream starts for it, a live folder stays live only when
+    /// the folder watcher can keep its proof. It cannot when no folder or a different folder is at its path, when the
+    /// disk has the folder at a different path, when its volume or a volume that is mounted inside it has no event log,
+    /// when the system cannot list the mounted volumes, or when the history of the new stream does not reach back to
+    /// the last event that the old stream gave. Then the folder is not live until a new proof comes. No folder keeps
+    /// its proof at a new stream that is not for a watch: after a stop of a watch, or after a change of the watched
+    /// folders (``FolderWatcher``, "The proofs that a new stream keeps").
     ///
     /// - Returns: The states of all the watched folders. A slow reader gets only the newest states. The stream ends when
     ///   the caller cancels the task of its loop.
