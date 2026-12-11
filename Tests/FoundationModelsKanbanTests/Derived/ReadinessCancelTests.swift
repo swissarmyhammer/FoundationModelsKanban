@@ -1,0 +1,147 @@
+import Foundation
+import Testing
+
+@testable import FoundationModelsKanban
+
+/// Tests that the dependency walks of the readiness of a board have a cancellation point for each task, and that a
+/// cancel gives no wrong answer (divergence.md §58, card ^d6y9p5z).
+///
+/// A walk is quadratic on a chain of done tasks: each task starts a walk that reads each task before it. A measure on
+/// a chain of 4 000 done tasks (debug build) took 5.3 s for the first readiness of the board. So the walks of the
+/// readiness have a point for each task. A point of this code cannot throw, because the same derivation also runs in
+/// code that has no error to give. A cancel stops the derivation, the readiness keeps the blockers that it has, and
+/// the blockers of each other task walk when something asks for them. No test reads a clock: the probe counts the
+/// points.
+@Suite("Readiness: a cancel stops the dependency walks", .timeLimit(.minutes(1)))
+struct ReadinessCancelTests {
+    /// The number of tasks of the chain of a test.
+    static let chainLength = 6
+
+    /// The number of the point of the cancel in the tests that stop the derivation.
+    static let stopPoint = 3
+
+    // MARK: - Helpers
+
+    /// Makes a chain of done tasks: each task depends on the task before it.
+    ///
+    /// - Parameter count: The number of tasks.
+    /// - Returns: The board.
+    /// - Throws: An error when a ULID text is not valid.
+    static func chain(of count: Int) throws -> ReadinessFixture {
+        var board = ReadinessFixture()
+        for index in 0..<count {
+            let dependencies = index == .zero ? [] : [taskText(index - 1)]
+            try board.addTask(
+                withULID: taskText(index), inColumn: ReadinessFixture.done, dependingOn: dependencies)
+        }
+        return board
+    }
+
+    /// Gives the ULID text of a task of the chain.
+    ///
+    /// - Parameter index: The place of the task in the chain.
+    /// - Returns: The text.
+    static func taskText(_ index: Int) -> String {
+        let alphabet = Array("0123456789ABCDEFGHJKMNPQRSTVWXYZ")
+        let base = alphabet.count
+        let tail = String(alphabet[index / base]) + String(alphabet[index % base])
+        return "01KT6R6HR3KJT6JVNDRAJV8V" + tail
+    }
+
+    /// Runs a derivation in a task of its own, which the probe cancels at one cancellation point of the derivation.
+    ///
+    /// - Parameters:
+    ///   - point: The number of the cancellation point that cancels the task, from 1.
+    ///   - probe: The observer that counts the points.
+    ///   - derivation: The work.
+    /// - Returns: The value of the work.
+    static func run<Value: Sendable>(
+        cancellingAtPoint point: Int,
+        observedBy probe: CancelAtPointProbe,
+        _ derivation: @escaping @Sendable () -> Value
+    ) async -> Value {
+        let armed = TestGate(named: "the arm of the probe")
+        let call = Task {
+            try? await armed.waitUntilReleased()
+            return CallCancellation.$current.withValue(CallCancellation(reportingTo: probe), operation: derivation)
+        }
+        probe.arm(atDerivationPoint: point) { call.cancel() }
+        armed.release()
+        return await call.value
+    }
+
+    /// Computes the readiness of a graph from nothing.
+    ///
+    /// - Parameter graph: The graph.
+    /// - Returns: The state.
+    static func computed(from graph: Graph) -> ReadinessState {
+        ReadinessState(computing: graph, inBoard: DependencyMarkersTests.boardKey, reading: .unavailable)
+    }
+
+    // MARK: - Points
+
+    @Test("The first readiness of a board has one cancellation point for each task")
+    func eachTaskHasAPoint() async throws {
+        let graph = try Self.chain(of: Self.chainLength).graph
+        let probe = CancelAtPointProbe()
+        let state = await Self.run(cancellingAtPoint: .max, observedBy: probe) { Self.computed(from: graph) }
+
+        #expect(probe.derivationPointCount == Self.chainLength)
+        // Each task but the first has a done dependency, so it starts one walk.
+        #expect(state.walkCount == Self.chainLength - 1)
+    }
+
+    @Test("A readiness that a change updates has one cancellation point for each task that the change touches")
+    func eachTouchedTaskHasAPoint() async throws {
+        let board = try Self.chain(of: Self.chainLength)
+        let before = Self.computed(from: board.graph)
+        var changed = board
+        try changed.addTask(
+            withULID: Self.taskText(0), titled: "changed", inColumn: ReadinessFixture.done)
+        let graph = changed.graph
+        let probe = CancelAtPointProbe()
+        let state = await Self.run(cancellingAtPoint: .max, observedBy: probe) {
+            before.updated(to: graph, inBoard: DependencyMarkersTests.boardKey, reading: .unavailable)
+        }
+
+        // The change of the first task touches it and each task that depends on it, also through other tasks.
+        #expect(probe.derivationPointCount == Self.chainLength)
+        #expect(state?.walkCount == Self.chainLength - 1)
+    }
+
+    // MARK: - A cancel
+
+    @Test("A cancel stops the walks of the first readiness at its point")
+    func cancelStopsTheWalks() async throws {
+        let graph = try Self.chain(of: Self.chainLength).graph
+        let probe = CancelAtPointProbe()
+        let state = await Self.run(cancellingAtPoint: Self.stopPoint, observedBy: probe) {
+            Self.computed(from: graph)
+        }
+
+        // The tasks before the point of the cancel got their blockers. The point of the cancel and each task after it
+        // got no blocker, and no later point came.
+        #expect(probe.derivationPointCount == Self.stopPoint)
+        #expect(state.blockers.count == Self.stopPoint - 1)
+    }
+
+    @Test("A cancelled readiness gives the same blockers as a full walk, and the cache keeps nothing of it")
+    func cancelledReadinessIsStillRight() async throws {
+        let board = try Self.chain(of: Self.chainLength)
+        let graph = board.graph
+        let cache = ReadinessCache()
+        let probe = CancelAtPointProbe()
+        let cancelled = await Self.run(cancellingAtPoint: Self.stopPoint, observedBy: probe) {
+            Readiness(of: graph, inBoard: DependencyMarkersTests.boardKey, cachedIn: cache)
+        }
+        let full = board.readiness
+
+        for slot in full.taskOrder {
+            #expect(cancelled.blockers(ofTaskAt: slot) == full.blockers(ofTaskAt: slot), "task at slot \(slot)")
+        }
+        // The next read has no state to take, so it walks for each task.
+        let next = Readiness(of: graph, inBoard: DependencyMarkersTests.boardKey, cachedIn: cache)
+        #expect(cache.walkCount == Self.chainLength - 1)
+        #expect(next.taskOrder.allSatisfy { slot in next.blockers(ofTaskAt: slot) == full.blockers(ofTaskAt: slot) })
+    }
+}

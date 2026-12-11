@@ -1152,8 +1152,10 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
                 Field("order", at: \.order).description(SchemaDescription.columnOrderField)
                 Field("trigger", at: \.trigger).description(SchemaDescription.columnTriggerField)
                 Field("next", at: \.next).description(SchemaDescription.columnNextField)
-                Field("taskCount", at: \.taskCount).description(SchemaDescription.columnTaskCount)
-                Field("readyCount", at: \.readyCount).description(SchemaDescription.columnReadyCount)
+                Field("taskCount", at: Self.cancellableField(ColumnObject.taskCount))
+                    .description(SchemaDescription.columnTaskCount)
+                Field("readyCount", at: Self.cancellableField(ColumnObject.readyCount))
+                    .description(SchemaDescription.columnReadyCount)
                 Self.taskListField(at: ColumnObject.tasks, description: SchemaDescription.nodeTasks)
             }
             Self.nodeType(ActorObject.self, as: GraphQLTypeName.actor, description: SchemaDescription.actor) {
@@ -1218,7 +1220,8 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
                 Field("ready", at: \.ready).description(SchemaDescription.taskReady)
                 Field("virtualTags", at: \.virtualTags).description(SchemaDescription.taskVirtualTags)
                 Field("progress", at: \.progress).description(SchemaDescription.taskProgress)
-                Field("comments", at: \.comments).description(SchemaDescription.taskComments)
+                Field("comments", at: Self.cancellableField(TaskObject.listedComments))
+                    .description(SchemaDescription.taskComments)
                 Field("started", at: \.started).description(SchemaDescription.taskStarted)
                 Field("completed", at: \.completed).description(SchemaDescription.taskCompleted)
                 Self.pageField("timeline", at: TaskObject.timeline, description: SchemaDescription.taskTimeline)

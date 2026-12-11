@@ -16,6 +16,12 @@ import Synchronization
 ///
 /// The result is always the same as a full walk. Each copy of the live graph shares the cache, so the cache is a
 /// class. A lock keeps its state, because the read views of many sessions read it at the same time.
+///
+/// A walk is quadratic on a chain of done tasks (a chain of 4 000 done tasks: 5.3 s, debug build). So the computation
+/// has a cancellation point for each task that it walks for (``CallCancellation/derivationIsCancelled()``). A cancel
+/// stops it, the state has the blockers of the tasks that it did walk for, and the cache keeps nothing of it: the
+/// readiness of the other tasks walks when something asks for it (``Readiness/blockers(ofTaskAt:)``), and the next read
+/// computes the state again.
 final class ReadinessCache: Sendable {
     /// The kept readiness and the number of walks, behind a lock.
     private let store = Mutex(Store())
@@ -41,6 +47,9 @@ final class ReadinessCache: Sendable {
         }
         let next = known.flatMap { state in state.updated(to: graph, inBoard: key, reading: related) }
             ?? ReadinessState(computing: graph, inBoard: key, reading: related)
+        guard next.isComplete else {
+            return next
+        }
         store.withLock { stored in
             stored.state = next
             stored.walkCount += next.walkCount
@@ -75,8 +84,13 @@ struct ReadinessState: Sendable {
     let dependencies: [Int: [EdgeTarget]]
 
     /// The dependencies that block each task, live or tombstoned, by the slot of the task
-    /// (``BlockerWalk/blockers(ofTaskAt:)``).
+    /// (``BlockerWalk/blockers(ofTaskAt:)``). A state that a cancel stopped has only the tasks that the computation
+    /// walked for (``isComplete``).
     let blockers: [Int: [EdgeTarget]]
+
+    /// `false` when a cancel stopped the computation (``CallCancellation/derivationIsCancelled()``): ``blockers``
+    /// lacks some tasks. The cache does not keep such a state.
+    let isComplete: Bool
 
     /// The number of dependency walks of the computation that made this state.
     let walkCount: Int
@@ -130,7 +144,16 @@ struct ReadinessState: Sendable {
         keeping blockers: [Int: [EdgeTarget]]
     ) {
         let walk = BlockerWalk(of: graph, inBoard: key, reading: related, with: dependencies)
-        let computed = slots.map { slot in (slot: slot, blockers: walk.blockers(ofTaskAt: slot)) }
+        var computed: [(slot: Int, blockers: TaskBlockers)] = []
+        var isComplete = true
+        for slot in slots {
+            guard !CallCancellation.derivationIsCancelled() else {
+                isComplete = false
+                break
+            }
+            computed.append((slot: slot, blockers: walk.blockers(ofTaskAt: slot)))
+        }
+        self.isComplete = isComplete
         boardKey = key
         self.graph = graph
         self.dependencies = dependencies

@@ -172,7 +172,8 @@ extension BoardStore {
             return BoardRepairs(target: other, repairs: try sourceLinks(of: view(of: other), naming: names, in: snapshot))
         }
         let reached = input.reach == true ? otherRepairs : []
-        // The report comes before the write: no cancellation point can follow the patches of the field.
+        // The report comes before the write, so no point follows the last patch of the field. The write has points
+        // between its patches: a cancel there discards the field, and `runAtomically` keeps no board changed.
         let report = try CollectReport(
             merging: sources,
             into: targetView,

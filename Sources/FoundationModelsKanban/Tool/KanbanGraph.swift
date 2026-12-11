@@ -2114,9 +2114,16 @@ protocol KanbanCallObserver: Sendable {
     /// Tells that a ``KanbanGraph/close()`` of the view is about to wait for the release of the view.
     func closeWillWait()
 
-    /// Tells that a run of a call came to a cancellation point (``CallCancellation/checkPoint()``). The run reads the
-    /// cancel of its task after this method returns.
-    func reachedCancellationPoint()
+    /// Tells that a run of a call came to a cancellation point (``CallCancellation/checkPoint(in:)``). The run reads
+    /// the cancel of its task after this method returns.
+    ///
+    /// - Parameter function: The function that has the point.
+    func reachedCancellationPoint(in function: String)
+
+    /// Tells that a derivation of the readiness of a board came to a cancellation point that cannot throw
+    /// (``CallCancellation/derivationIsCancelled()``). The derivation reads the cancel of its task after this method
+    /// returns.
+    func reachedDerivationPoint()
 }
 
 extension KanbanCallObserver {
@@ -2130,7 +2137,10 @@ extension KanbanCallObserver {
     func closeWillWait() {}
 
     /// Does nothing. An observer that follows only the work does not follow the cancellation points.
-    func reachedCancellationPoint() {}
+    func reachedCancellationPoint(in function: String) {}
+
+    /// Does nothing. An observer that follows only the work does not follow the points of a derivation.
+    func reachedDerivationPoint() {}
 }
 
 /// Gets a call when a file watcher of a board engine applies a batch to a live graph, inside the serial gate.

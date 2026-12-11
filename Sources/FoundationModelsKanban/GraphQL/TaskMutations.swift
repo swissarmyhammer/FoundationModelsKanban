@@ -618,9 +618,10 @@ extension WorkingCopy {
         ]
         let removed = try edges.map { name, list throws(KanbanError) in
             let stored = current[name, default: []].compactMap(graph.storedRef(of:))
+            let listed = Set(list)
             let gone = try stored.filter { ref throws(KanbanError) in
                 try CallCancellation.checkPoint()
-                return !list.contains(ref)
+                return !listed.contains(ref)
             }
             return (name, gone)
         }
@@ -644,11 +645,12 @@ extension WorkingCopy {
         guard let kept = edges[PropertyName.dependsOn] else {
             return []
         }
+        let keptTargets = Set(kept)
         return try graph.dependencies(of: task, inBoard: key)
             .compactMap(graph.storedRef(of:))
             .filter { target throws(KanbanError) in
                 try CallCancellation.checkPoint()
-                return !kept.contains(target)
+                return !keptTargets.contains(target)
             }
             .map { target in target.uri(inBoard: key) }
     }

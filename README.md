@@ -177,7 +177,8 @@ The call does not throw for the cancel. Each field that the cancel stopped is
 `null` and has the error `CANCELLED`, whose `extensions.mutationFieldsRan` tells
 how many mutation fields of the document ran before the cancel. The call keeps
 the changes of those fields, as it does when one field of a document has an
-error. There is one exception. When the engine must run the document again after
+error. A field that the cancel stops in the middle of its work keeps none of its
+patches: a field keeps all of its patches or none. There is one exception. When the engine must run the document again after
 the cancel (a log of a board changed before the commit, or the run needs one
 more related board), each field of the new run stops: the count is 0, and the
 call writes nothing. A call that waits for the board or reads a board is stopped

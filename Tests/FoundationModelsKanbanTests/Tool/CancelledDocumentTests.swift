@@ -176,6 +176,13 @@ struct CancelledDocumentTests {
                 on: graph,
                 observedBy: probe)
         }
+        if call.needsActor {
+            _ = try await run(
+                #"mutation { addActor(input: { id: "\#(ListCall.actorSlug)", name: "Alice" }) { id } }"#,
+                cancellingAtPoint: .max,
+                on: graph,
+                observedBy: probe)
+        }
         let board = try await boardKey(on: graph, observedBy: probe)
         let response = try await run(
             call.document,
@@ -322,8 +329,11 @@ struct CancelledDocumentTests {
 
 /// A document with lists of the call, and the number of loops of the engine over those lists.
 enum ListCall: CaseIterable, Sendable {
-    case untagTask, updateTaskTags, updateTaskRemovedTags, emptyTrash, undoChange, checkLinks, repairLinks,
-        collectBoards
+    case untagTask, updateTaskTags, updateTaskRemovedTags, addTaskTags, addTaskAssignees, updateTaskAssignees,
+        emptyTrash, undoChange, checkLinks, repairLinks, collectBoards
+
+    /// The slug of the actor that the assignees of the calls name. The call needs an actor with this slug.
+    static let actorSlug = "alice"
 
     /// The document of the call.
     var document: String {
@@ -336,6 +346,12 @@ enum ListCall: CaseIterable, Sendable {
         case .updateTaskRemovedTags:
             "mutation($task: ID!, $names: [String!]!) "
                 + "{ updateTask(input: { id: $task, removeTags: $names }) { title } }"
+        case .addTaskTags:
+            #"mutation($names: [String!]!) { addTask(input: { title: "x", tags: $names }) { title } }"#
+        case .addTaskAssignees:
+            #"mutation($actors: [ID!]!) { addTask(input: { title: "x", assignees: $actors }) { title } }"#
+        case .updateTaskAssignees:
+            "mutation($task: ID!, $actors: [ID!]!) { updateTask(input: { id: $task, assignees: $actors }) { title } }"
         case .emptyTrash:
             "mutation($tasks: [ID!]!) { emptyTrash(input: { ids: $tasks }) { count } }"
         case .undoChange:
@@ -352,8 +368,8 @@ enum ListCall: CaseIterable, Sendable {
     /// The number of loops over the lists of the call in one run.
     var loops: Int {
         switch self {
-        // The names that the field removes.
-        case .untagTask, .updateTaskRemovedTags: 1
+        // The names that the field removes, the tags that a new task gets (`tagRefs`), and the assignees (`actorRefs`).
+        case .untagTask, .updateTaskRemovedTags, .addTaskTags, .addTaskAssignees, .updateTaskAssignees: 1
         // The check of the removed names and of the added names, the removal, and the add.
         case .updateTaskTags: 4
         // The refs that name no task, the lookup of the tasks, and the tasks that are live.
@@ -368,13 +384,20 @@ enum ListCall: CaseIterable, Sendable {
     var runs: Int {
         switch self {
         case .undoChange, .collectBoards: 2
-        case .untagTask, .updateTaskTags, .updateTaskRemovedTags, .emptyTrash, .checkLinks, .repairLinks: 1
+        case .untagTask, .updateTaskTags, .updateTaskRemovedTags, .addTaskTags, .addTaskAssignees,
+            .updateTaskAssignees, .emptyTrash, .checkLinks, .repairLinks:
+            1
         }
     }
 
     /// `true` when the call needs a task in the Trash.
     var needsTrashedTask: Bool {
         self == .emptyTrash
+    }
+
+    /// `true` when the call needs the actor with the slug ``actorSlug``.
+    var needsActor: Bool {
+        self == .addTaskAssignees || self == .updateTaskAssignees
     }
 
     /// Gives the values of the variables of the document.
@@ -389,7 +412,11 @@ enum ListCall: CaseIterable, Sendable {
         let others = CancelledDocumentTests.list(of: Array(repeating: "removed", count: count))
         let tasks = CancelledDocumentTests.list(of: Array(repeating: task, count: count))
         let boards = CancelledDocumentTests.list(of: Array(repeating: board, count: count))
+        let actors = CancelledDocumentTests.list(of: Array(repeating: Self.actorSlug, count: count))
         return switch self {
+        case .addTaskTags: ["names": names]
+        case .addTaskAssignees: ["actors": actors]
+        case .updateTaskAssignees: ["task": .string(task), "actors": actors]
         case .untagTask, .updateTaskRemovedTags: ["task": .string(task), "names": names]
         case .updateTaskTags: ["task": .string(task), "names": names, "others": others]
         case .emptyTrash: ["tasks": tasks]
@@ -413,6 +440,15 @@ final class CancelAtPointProbe: KanbanCallObserver {
 
         /// Cancels the task of the call.
         var cancel: (@Sendable () -> Void)?
+
+        /// The function of each point since the last arm, in the order of the points.
+        var functions: [String] = []
+
+        /// The number of points of derivations since the last arm. They are not in ``pointCount``.
+        var derivationPointCount = 0
+
+        /// The number of the point of a derivation that runs ``cancel``.
+        var derivationCancelPoint = Int.max
     }
 
     /// The state, behind a lock, because the fields of a query run on different threads.
@@ -421,6 +457,32 @@ final class CancelAtPointProbe: KanbanCallObserver {
     /// The number of cancellation points since the last arm.
     var pointCount: Int {
         state.withLock { state in state.pointCount }
+    }
+
+    /// The number of cancellation points of the derivations since the last arm. A derivation point is not a point of
+    /// ``pointCount``, so the numbers of the loops do not depend on what a call derived.
+    var derivationPointCount: Int {
+        state.withLock { state in state.derivationPointCount }
+    }
+
+    /// Sets the point of a derivation at which the probe cancels, and starts the counts again.
+    ///
+    /// - Parameters:
+    ///   - point: The number of the point of a derivation, from 1.
+    ///   - cancel: Cancels the task of the derivation.
+    func arm(atDerivationPoint point: Int, cancelling cancel: @escaping @Sendable () -> Void) {
+        state.withLock { state in
+            state = State(pointCount: 0, cancelPoint: Int.max, cancel: cancel, derivationCancelPoint: point)
+        }
+    }
+
+    /// Counts one point of a derivation, and cancels the task at the point of the cancel.
+    func reachedDerivationPoint() {
+        let cancel = state.withLock { state in
+            state.derivationPointCount += 1
+            return state.derivationPointCount == state.derivationCancelPoint ? state.cancel : nil
+        }
+        cancel?()
     }
 
     /// Sets the point at which the probe cancels a call, and starts the count of the points again.
@@ -434,10 +496,26 @@ final class CancelAtPointProbe: KanbanCallObserver {
         }
     }
 
+    /// Counts the points of one function in the last run of the last call since the last arm, for example
+    /// `boards(of:foundIn:among:)`. A call that must load a board runs again, and a run stops at its request for the
+    /// board, so only the last run has each loop. A run starts at the point of the start of its field.
+    ///
+    /// - Parameters:
+    ///   - function: The name of the function, as `#function` gives it.
+    ///   - start: The name of the function of the start point of a field of a document with one field.
+    /// - Returns: The number of points.
+    func pointCountInLastRun(of function: String, startingAt start: String = "cancellableField(_:)") -> Int {
+        state.withLock { state in
+            let lastStart = state.functions.lastIndex(of: start) ?? state.functions.startIndex
+            return state.functions[lastStart...].filter { name in name == function }.count
+        }
+    }
+
     /// Counts one point, and cancels the call at the point of the cancel.
-    func reachedCancellationPoint() {
+    func reachedCancellationPoint(in function: String) {
         let cancel = state.withLock { state in
             state.pointCount += 1
+            state.functions.append(function)
             return state.pointCount == state.cancelPoint ? state.cancel : nil
         }
         cancel?()

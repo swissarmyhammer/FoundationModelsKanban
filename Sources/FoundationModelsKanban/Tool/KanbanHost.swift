@@ -1705,7 +1705,8 @@ public actor KanbanHost {
             (lhs.record.repo, lhs.path) < (rhs.record.repo, rhs.path)
         }
         for folder in folders {
-            // Each folder costs a read of its board log.
+            // A folder that has a copy costs a read of its board log in `copy(of:named:)` (`BoardNames.read`), and a
+            // folder with no copy costs none. The point comes before that read.
             guard !Task.isCancelled else {
                 throw .cancelled
             }

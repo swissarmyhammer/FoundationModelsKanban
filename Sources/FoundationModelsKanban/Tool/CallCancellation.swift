@@ -8,7 +8,18 @@ import Synchronization
 /// over a list of the call, at each board of a loop over boards, and at each item of a loop over a board or its history
 /// whose work for one item reads a file, the whole board, or a body. Each such place calls ``checkPoint()``. A point
 /// whose task is cancelled throws ``KanbanError/cancelled(mutationFieldsRan:)``, so the field stops, and a mutation
-/// field keeps none of its patches. No point comes after a field wrote its patches, and no point is in the commit.
+/// field keeps none of its patches.
+///
+/// A field can have points after its first patch: the loops of `merge`, `addCollected`, `rewrite`, `move`, `untag`,
+/// and `addMarkerTags` go on after earlier patches of the same field. The cancel there is right, because the engine
+/// discards the working copy of a field that throws (`runField`), and of a document that writes to many boards
+/// (`runAtomically`). So a field keeps all of its patches or none. No point follows the last patch of a field, because
+/// an error there would answer `CANCELLED` for patches that the commit writes. No point is in the commit.
+///
+/// The readiness of the board (``ReadinessState``) has points that cannot throw (``derivationIsCancelled()``), because
+/// the derivation also runs where no error can be given. A cancel there stops the derivation, and the result stays
+/// right. These points report to ``KanbanCallObserver/reachedDerivationPoint()``, not to the observer of the points
+/// of the loops, so that the number of the points of a loop does not depend on what a call derived before.
 ///
 /// The run binds one value to ``current``. A task local reaches each resolver and each loop with no parameter, also a
 /// child task of the engine.
@@ -59,11 +70,23 @@ final class CallCancellation: Sendable {
         }
     }
 
+    /// A cancellation point of a derivation, which cannot throw: reports the point, and tells if the task is
+    /// cancelled. The code that calls it stops its work, and gives a result that is still right. It is for the
+    /// derivation of the readiness, which also runs where no error can be given.
+    ///
+    /// - Returns: `true` when the task is cancelled.
+    static func derivationIsCancelled() -> Bool {
+        current?.observer?.reachedDerivationPoint()
+        return Task.isCancelled
+    }
+
     /// A cancellation point: stops the work here when the task is cancelled.
     ///
+    /// - Parameter function: The function that has the point. The observer of a test gets it, so that a test counts
+    ///   the points of one loop. The caller never gives it.
     /// - Throws: ``cancelError``.
-    static func checkPoint() throws(KanbanError) {
-        current?.observer?.reachedCancellationPoint()
+    static func checkPoint(in function: String = #function) throws(KanbanError) {
+        current?.observer?.reachedCancellationPoint(in: function)
         guard !Task.isCancelled else {
             throw cancelError
         }

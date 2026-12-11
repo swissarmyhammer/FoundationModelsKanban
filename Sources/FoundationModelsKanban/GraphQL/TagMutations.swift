@@ -354,8 +354,9 @@ extension Graph {
     ///   ends of the cycle part. `nil` when the walk ends at a tag with no resolved `renamedTo` edge.
     fileprivate func renameCycle(fromTagAt start: Int) -> [Int]? {
         var walk: [Int] = []
+        var visited: Set<Int> = []
         var current: Int? = start
-        while let slot = current, !walk.contains(slot) {
+        while let slot = current, visited.insert(slot).inserted {
             walk.append(slot)
             current = node(at: slot, as: TagNode.self)?.renamedTo?.resolvedSlot
         }

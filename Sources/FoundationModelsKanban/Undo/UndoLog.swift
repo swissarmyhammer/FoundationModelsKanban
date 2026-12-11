@@ -67,6 +67,10 @@ struct UndoLog: Sendable {
     /// The transactions, in the order of their ULIDs.
     private let transactions: [Transaction]
 
+    /// The place of each transaction in ``transactions``, by the transaction ULID. A search by ULID reads one entry, so
+    /// the search for the target of a call with no `txn` (one search for each transaction) is linear.
+    private let positions: [ULID: Int]
+
     /// The undone state of the transactions.
     private let undoneState: UndoneState
 
@@ -74,7 +78,11 @@ struct UndoLog: Sendable {
     ///
     /// - Parameter events: The global event list of the board.
     init(of events: [Event]) {
-        transactions = events.groupedByTransaction().map { txn, events in Transaction(txn: txn, events: events) }
+        let transactions = events.groupedByTransaction().map { txn, events in Transaction(txn: txn, events: events) }
+        self.transactions = transactions
+        positions = Dictionary(uniqueKeysWithValues: transactions.enumerated().map { place, transaction in
+            (transaction.txn, place)
+        })
         undoneState = UndoneState(of: events)
     }
 
@@ -180,7 +188,7 @@ struct UndoLog: Sendable {
     /// - Parameter txn: The transaction ULID.
     /// - Returns: The index in ``transactions``, or `nil` when the log has no such transaction.
     private func index(of txn: ULID) -> Int? {
-        transactions.firstIndex { transaction in transaction.txn == txn }
+        positions[txn]
     }
 
     // MARK: Inverse

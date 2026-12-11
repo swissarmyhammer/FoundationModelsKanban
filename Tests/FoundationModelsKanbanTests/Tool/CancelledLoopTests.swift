@@ -96,6 +96,33 @@ struct CancelledLoopTests {
         await graph.close()
     }
 
+    @Test(
+        "A cancel after the last point of emptyTrash purges all, and the field after it gives CANCELLED",
+        arguments: PurgeCall.allCases)
+    func cancelAfterThePurgeLoopPurgesAll(_ call: PurgeCall) async throws {
+        let directory = try TemporaryDirectory()
+        let probe = CancelAtPointProbe()
+        let graph = try await DirectDoorGateTests.makeBoard(in: directory, reportingTo: probe)
+        _ = try await Self.addTasks(Self.addedTaskCount, on: graph)
+        let ids = try await CancelledDocumentTests.taskIDs(on: graph, observedBy: probe)
+        let variables = ["ids": CancelledDocumentTests.list(of: ids)]
+        try await Self.runWithNoErrors(
+            "mutation($ids: [ID!]!) { trashTasks(input: { ids: $ids }) { id } }", variables: variables, on: graph)
+        let titles = try await DirectDoorGateTests.titles(on: graph)
+        // The last point of the purge is the point of the last task of the loop that makes the purge records. The
+        // point after it is the start of the field after the purge.
+        let lastPurgePoint = 1 + call.loops * ids.count
+        let response = try await CancelledDocumentTests.run(
+            call.documentWithALaterField, variables: call == .named ? variables : [:],
+            cancellingAtPoint: lastPurgePoint + 1, on: graph, observedBy: probe)
+
+        #expect(try CancelledDocumentTests.ranCounts(of: response) == [1], "\(response)")
+        #expect(probe.pointCount == lastPurgePoint + 1)
+        #expect(try await Self.trashedCount(on: graph) == 0)
+        #expect(try await DirectDoorGateTests.titles(on: graph) == titles)
+        await graph.close()
+    }
+
     // MARK: - The loops over the items of one board
 
     @Test("Each loop over the items of a board has one cancellation point for each item", arguments: BoardLoop.allCases)
@@ -209,6 +236,16 @@ enum PurgeCall: CaseIterable, Sendable {
         }
     }
 
+    /// The document of the call with one more field after the purge: a cancel at the start of that field comes after
+    /// the last point of the purge.
+    var documentWithALaterField: String {
+        let later = #"later: addTask(input: { title: "later" }) { title }"#
+        return switch self {
+        case .named: "mutation($ids: [ID!]!) { emptyTrash(input: { ids: $ids }) { count } \(later) }"
+        case .whole: "mutation { emptyTrash(input: {}) { count } \(later) }"
+        }
+    }
+
     /// The number of loops over the tasks, the last of which is the loop that makes the purge records.
     var loops: Int {
         switch self {
@@ -224,7 +261,8 @@ enum PurgeCall: CaseIterable, Sendable {
 /// A call whose loops go over the items of one board or of one list of the call, and the number of those loops.
 enum BoardLoop: CaseIterable, Sendable {
     case tasks, nextTask, searchTasks, history, emptyHistoryPage, timeline, emptyTrash, bodyTags, untagBodyTags, removeDependencies,
-        newDependencies, copyTags, undoTrash
+        newDependencies, copyTags, undoTrash, moveColumn, purgedHistory, columnCounts, taskItems,
+        taskComments
 
     /// The document that the test measures, and the values of its variables.
     struct Call {
@@ -263,6 +301,20 @@ enum BoardLoop: CaseIterable, Sendable {
         // The inverses (two times: the references of other boards, and the field), the bodies that the inverses
         // change, the later transactions, the inverse patches, and the cycle checks.
         case .undoTrash: 6
+        // The columns, twice: the search for the columns that keep their orders (`keptIndices`), and the new order of
+        // each column. The patches of the move are one for the moved column, whatever the size.
+        case .moveColumn: 2
+        // The purged id of the purge change that the filter tests (`ChangeFilter.applied`). The purge removed the
+        // events of each task, so the history has no other change of them.
+        case .purgedHistory: 1
+        // The count of the tasks of each column, and the count of its ready tasks: each one reads each task of the
+        // board.
+        case .columnCounts: 2
+        // The item of each task in the page.
+        case .taskItems: 1
+        // The same, and the start of `Task.comments` for each task: the search for the comments of a task reads each
+        // node of the board.
+        case .taskComments: 2
         }
     }
 
@@ -337,6 +389,29 @@ enum BoardLoop: CaseIterable, Sendable {
             let ids = try await CancelledLoopTests.addTasks(size, on: graph)
             try await Self.trash(ids, on: graph)
             return Call(document: "mutation { undoChange(input: {}) { txn } }")
+        case .moveColumn:
+            for name in names {
+                try await CancelledLoopTests.runWithNoErrors(
+                    #"mutation { addColumn(input: { name: "\#(name)" }) { id } }"#, on: graph)
+            }
+            let last = try #require(names.last)
+            return Call(
+                document: #"mutation { moveColumn(input: { id: "todo", after: "\#(last)" }) { id } }"#)
+        case .taskItems, .taskComments:
+            _ = try await CancelledLoopTests.addTasks(size, on: graph)
+            let selection = self == .taskItems ? "id" : "comments { id }"
+            return Call(document: "{ tasks { items { \(selection) } } }")
+        case .columnCounts:
+            for name in names {
+                try await CancelledLoopTests.runWithNoErrors(
+                    #"mutation { addColumn(input: { name: "\#(name)" }) { id } }"#, on: graph)
+            }
+            return Call(document: "{ board { columns { items { taskCount readyCount } } } }")
+        case .purgedHistory:
+            let ids = try await CancelledLoopTests.addTasks(size, on: graph)
+            try await Self.trash(ids, on: graph)
+            try await CancelledLoopTests.runWithNoErrors(CancelledLoopTests.emptyEachTask, on: graph)
+            return Call(document: "{ board { history { total } } }")
         }
     }
 
