@@ -406,8 +406,23 @@ comments:
   id: 01m9k6wxj7t4er4kkvmempk22e
   text: "### implement — changed\n- ReadinessCancelTests: new test cancelStopsTheUpdate (before.updated(to:) cancelled at point 1: derivationPointCount == 1, blockers.count == 6 - 2 touched == 4, isComplete == false; a full computation gives 0 blockers). eachTouchedTaskHasAPoint now changes the middle task of the chain (3 of 6 tasks touched: 3 points, 3 walks; a full computation has 6 points, 5 walks). The old cancelledUpdateKeepsTheOldState keeps its checks; its title no longer names the update path (cancelledReadOfAChangeKeepsTheOldState), because it passes on both paths.\n- Mutation proof: with `if true { return nil }` at the start of ReadinessState.updated(to:inBoard:reading:), the two update tests failed (5 issues) and the old test stayed green. Sources/.../ReadinessCache.swift restored with git checkout (no diff under Sources).\n- Same-weakness check of the tests that name a path (counts or sums that another path could give): \n  - CancelledWriteTests repairLinks and collectBoards write tests compared only the sum of points. Now also the points of each loop (merge, addCollected, write, rewrite, rewrite ofTask) from the probe, real minus dry run (the dry run of collectBoards also merges in a working copy: 10 merge points and 2 addCollected points each in the dry part and in the write).\n  - CancelledWriteTests eachReachedBoardHasAPoint: each of reachableTargets, otherTargets, storedLinks, collectBoards adds exactly 1 point, not only 4 in sum.\n  - CancelledLoopTests eachBoardOfTheListingHasAPoint: boards(context:arguments:) and listedViews(enabled:) add 1 each, not only 2 in sum.\n  - Checked, no change needed: cancelStopsTheSearchOfTheKnownFolders (the only cancel check of pathCopy is in the folder loop, and the cancel is set before the call), the purge tests (the outcome 0 or all purged fixes the loop), the reverse-loops test (already counts by function name).\n  - Not changed: eachItemOfABoardLoopHasAPoint and eachBoardOfAListHasAPoint claim a number of loops for each call (a count by design); they have no function names."
   timestamp: 2026-12-11T18:47:24.999081+00:00
-position_column: doing
-position_ordinal: '80'
+- actor: claude-code
+  id: 01m9k6zqaee9trxq62ncp9fpbk
+  text: |-
+    ### review — clean
+
+    Range 12429f08..HEAD (code commit 449cd03d). Found by reading the code. No build and no test ran. No file under Sources changed (only Tests and .kanban).
+
+    - `cancelStopsTheUpdate`: the cancel is at point 1 of `before.updated(to:)` on `blockedBoard()`. The test expects `blockers.count == 4` (the 4 tasks that the change does not touch) and `isComplete == false`. A full computation stops at point 1 with 0 blockers, and `updated` that gives `nil` makes `state?.blockers.count` nil. So the test cannot pass on the full computation or on `nil`.
+    - `eachTouchedTaskHasAPoint`: the change is at place 3 of a chain of 6. It touches places 3 to 5, so the update has 3 points and 3 walks. A full computation has 6 points and 5 walks. The test cannot pass on the full computation.
+    - `cancelledReadOfAChangeKeepsTheOldState`: the new title is true (it is the path through the cache), and the update path has its own test now.
+    - Per-loop checks: `pointCountInLastRun(of:)` counts the points of one function in the last run, taken under one lock, in a call of one root field. For the write tests the fields run in series. The functions `merge(_:)`, `addCollected`, `write(_:as:at:)`, both `rewrite`, `reachableTargets()`, `otherTargets(besides:)`, `boards(context:arguments:)` and `listedViews(enabled:)` each have one point, so a count per function is a count per loop. In `collectBoards(_:at:)` the one loop that grows with the other board is the `others.map` loop. A wrong function name gives 0 and fails the expected non-zero difference. The checks are deterministic.
+    - Count-only tests (`eachItemOfABoardLoopHasAPoint`, `eachBoardOfAListHasAPoint`): not a real weakness. A loop that loses its point lowers the sum, so the test fails. Only a loop that loses its point while another loop of the same call gains one at the same time can pass, and that is a deliberate move, not a lost point. The per-function checks that this round added cover the loops where a move is likely (write phase, reach, listing).
+
+    Not reviewed here, as the coordinator said: the app-line part and the seven slow cases on the app line.
+  timestamp: 2026-12-11T18:48:56.910748+00:00
+position_column: review
+position_ordinal: '8380'
 title: 'defect: a cancelled request must stop its work and commit nothing after the cancel (main, then the app line)'
 ---
 From the coordinator (swissarmyhammer-4e, 2026-12-11). A defect, no decision needed. Measured on the app line f2111393 (cards ^gfp091g ^240awrz ^g3249zc): `Task.cancel()` stops no slow call; each runs to its end and answers normally, and a cancelled mutation of 800 addTask commits all 800.

@@ -27,6 +27,12 @@ import Foundation
 /// and it waits on its ancestor. The rules are in ``FolderWatcher``, "The proofs that a new stream keeps"
 /// (divergence.md §57).
 ///
+/// A new stream can give nothing, not even the mark of the end of its history (a volume with an event log and no
+/// history). The `FolderWatcher` then shows the proved directory as live until it finds the silence, after about 60 s
+/// of pauses of its markers. It then takes each proof away, replaces the stream with a stream from now, and gives a
+/// batch with the reason ``FolderCompareReason/eventsLost``. The directory proves the new stream again, and gets a
+/// batch with ``FolderCompareReason/live`` (``FolderWatcher``, "A stream that gives nothing").
+///
 /// The `FolderWatcher` keeps no list of recent event ids, so the same path can come in two batches. Each receiver
 /// compares the files with its known state, so the second batch of a path reads again and changes nothing.
 ///
