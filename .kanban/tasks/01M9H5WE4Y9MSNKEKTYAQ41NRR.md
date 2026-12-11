@@ -34,6 +34,15 @@ comments:
   id: 01m9js3w0khtrg7fqr0a5agtcr
   text: 'Picked up the 3 review findings (2026-12-11 08:44). Facts checked: `BoardEngine.retire()` -> `stopAfterMove` -> `watcherGate`, so it waits for a move (with the stream start of the move) and for a stop; it does not wait at `startGate`. `WatchedFolder.stop()` (FolderWatch) removes the folder from `FolderWatcher.states` with no wait, so `states` at the return of `close()` is a correct proof. Plan: HeldStart gives the folder watcher of the host to the test; the start test asserts that `.kanban/` is not watched; red proof by a temporary mutation of `resumeWatch`.'
   timestamp: 2026-12-11T14:46:32.723468+00:00
+- actor: claude-code
+  id: 01m9jsf5n0esh8ejvagw4nvrzg
+  text: |-
+    ### implement — changed
+    - The 3 findings of 2026-12-11 08:44 are fixed and checked off. Docs of `retire()`, `stopWatching()` (same cause: "does not wait for a start that runs"), `KanbanHost.retire(_:)` and divergence.md. The start test now asserts that `.kanban/` is not watched at the return of `close()` (`HeldStart` gives the folder watcher).
+    - Red proof: temporary mutation of `resumeWatch`, `Task { try? await Task.sleep(for: .seconds(1)); await started.watcher.stop() }` (start gate released before the new watcher stops), then restored. Limit: the 1 s delay fixes the order. With no delay, the release and the stop race, and the test cannot order them.
+    - evidence: commit 8436fc73. RED `✘ Test run with 3 tests in 1 suite failed after 0.084 seconds with 1 issue.`; full `━ Test run with 2198 tests in 199 suites passed after 96.690 seconds with 4 known issues.` (known issues: the intended ones of the gate and event-wait tests). Warnings in the log: backtrace-on-crash (from SWIFT_BACKTRACE on privileged binaries) and one build-system "missing creator for mutated node" of the mlx bundle; no compiler warning of this package.
+    - next: review. Local only, not pushed. The main id is still to send to foundationmodelsacpagent-76 after the merge.
+  timestamp: 2026-12-11T14:52:43.040510+00:00
 position_column: doing
 position_ordinal: '80'
 title: stopWatching returns only after a watcher move in progress has ended and no watcher of the engine runs
