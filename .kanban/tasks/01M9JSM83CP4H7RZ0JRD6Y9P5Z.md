@@ -44,6 +44,13 @@ comments:
     - Did not work: a gate test that counts all waiters. A watcher batch waits at the same gate, so the count is now only the waits that a cancel can end.
     - A scan with only known keys reads no git, so it does not see a cancel. The change round test must add a new repo at the cancel.
   timestamp: 2026-12-11T16:45:16.593940+00:00
+- actor: claude-code
+  id: 01m9jzxfbr14ahe2ew3g2zthnm
+  text: |-
+    ### implement — changed
+    - evidence: commit 4f033856 (local, not pushed). Red: "✘ Test run with 22 tests in 5 suites failed after 0.367 seconds with 15 issues." First full run (one old test expected the throw): "✘ Test run with 2217 tests in 201 suites failed after 70.261 seconds with 6 issues (including 4 known issues)." Full, after the change of that test: "━ Test run with 2217 tests in 201 suites passed after 58.836 seconds with 4 known issues." After that run, one unused `import GraphQL` left `CancelledRunTests.swift`; that suite then: "✔ Test run with 7 tests in 1 suite passed after 0.297 seconds."
+    - next: review of 4f033856. The user decides all-or-nothing; then the app line. Card stays in doing.
+  timestamp: 2026-12-11T16:45:23.192809+00:00
 position_column: doing
 position_ordinal: '80'
 title: 'defect: a cancelled request must stop its work and commit nothing after the cancel (main, then the app line)'
