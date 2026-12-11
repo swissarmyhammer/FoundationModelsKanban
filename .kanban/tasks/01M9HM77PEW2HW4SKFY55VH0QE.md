@@ -18,6 +18,13 @@ comments:
   id: 01m9jsxyrywrsycv1x1jnnc4bj
   text: 'What did not work: the first form of `secondWatchKeepsFirstFolderLive` discarded the stream of `boardChanges` with `_ =`. The release of the stream ends it and stops the watch, and a stop makes the next stream keep no proof, so the test failed at both pins (full run at 9690da1: 2199 tests, this one failure; the other 4 issues are known issues). A test of a kept proof must hold each stream.'
   timestamp: 2026-12-11T15:00:47.518595+00:00
+- actor: claude-code
+  id: 01m9jt9jt9m42h8jkt55qmyczs
+  text: |-
+    ### implement — changed
+    - evidence: commit 92cd57b9. `swift test` on m5u1: "Test run with 2199 tests in 199 suites passed after 66.061 seconds with 4 known issues." `swift test --package-path IntegrationTests`: "Test run with 2 tests in 2 suites passed after 0.168 seconds." The corrected new test was red at 0a41fca1 and is green at 9690da13.
+    - next: review. Not pushed.
+  timestamp: 2026-12-11T15:07:08.489067+00:00
 position_column: doing
 position_ordinal: '80'
 title: 'pin FolderWatch 8b999c7b after the step 5 window: one marker and one rescan for each added folder'
