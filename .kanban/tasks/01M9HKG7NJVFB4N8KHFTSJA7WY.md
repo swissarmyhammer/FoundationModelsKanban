@@ -67,6 +67,13 @@ comments:
     Pin: FoundationModelsMetadataRegistry ea43b796 -> 571be00cac913edcc43865a7361a484247e59ab0 (root and IntegrationTests Package.resolved). The pin line in "Wanted" names the older id.
     Runs on m5u1: swift test "Test run with 2185 tests in 195 suites passed after 76.944 seconds with 4 known issues."; swift test --package-path IntegrationTests "Test run with 2 tests in 2 suites passed after 0.510 seconds." Remote Package.resolved files are identical to the local ones.
   timestamp: 2026-12-11T05:20:05.738942+00:00
+- actor: claude-code
+  id: 01m9hrpvatc828jvwvq3w9z6t7
+  text: |-
+    ### implement — changed
+    - evidence: commit 496f268006c7162438758a38825dfa9d1ac72502 (local, not pushed). m5u1: "Test run with 2185 tests in 195 suites passed after 76.944 seconds with 4 known issues." IntegrationTests: "Test run with 2 tests in 2 suites passed after 0.510 seconds."
+    - next: review by reading, push, the table line in /tmp/sah-shared/step5-id-round.md, tell the coordinator.
+  timestamp: 2026-12-11T05:20:11.610920+00:00
 position_column: doing
 position_ordinal: '80'
 title: 'step 5 id round: pin main to the ids of the round and give the coordinator one id'
