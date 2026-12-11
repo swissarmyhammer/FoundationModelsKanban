@@ -38,6 +38,13 @@ comments:
   id: 01m9jttd2bcfs61qrrca2ax99t
   text: 'Fixed the 4 findings of 2026-12-11 09:08, from the FolderWatch source at 9690da13 (FolderWatcher.swift, CarriedProofs.swift, EventRouter.swift). The same fault was also in: the KanbanHost.watchedFolderChanges doc ("each live folder stays live"), the BoardEngine.load doc (a directory that is live already gets no `.live` batch), the suite doc and the suite name of BoardFolderProofTests, and divergence.md §16 Gap 4, the §16 and §34 notes that point to §57, and the §57 title, header and bullets. Comment and doc changes only.'
   timestamp: 2026-12-11T15:16:19.659007+00:00
+- actor: claude-code
+  id: 01m9jttp2xnrnv0jzskhz14m6h
+  text: |-
+    ### implement — changed
+    - evidence: commit 34dd32b7. `swift test --filter BoardFolderProofTests` on m5u1: "Test run with 6 tests in 1 suite passed after 0.055 seconds." The build printed one warning of the build system, "missing creator for mutated node" for the mlx-swift_Cmlx bundle.
+    - next: review. Not pushed.
+  timestamp: 2026-12-11T15:16:28.893343+00:00
 position_column: doing
 position_ordinal: '80'
 title: 'pin FolderWatch 8b999c7b after the step 5 window: one marker and one rescan for each added folder'
