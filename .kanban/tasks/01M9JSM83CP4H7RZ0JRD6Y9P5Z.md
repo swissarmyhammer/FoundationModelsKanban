@@ -51,6 +51,264 @@ comments:
     - evidence: commit 4f033856 (local, not pushed). Red: "✘ Test run with 22 tests in 5 suites failed after 0.367 seconds with 15 issues." First full run (one old test expected the throw): "✘ Test run with 2217 tests in 201 suites failed after 70.261 seconds with 6 issues (including 4 known issues)." Full, after the change of that test: "━ Test run with 2217 tests in 201 suites passed after 58.836 seconds with 4 known issues." After that run, one unused `import GraphQL` left `CancelledRunTests.swift`; that suite then: "✔ Test run with 7 tests in 1 suite passed after 0.297 seconds."
     - next: review of 4f033856. The user decides all-or-nothing; then the app line. Card stays in doing.
   timestamp: 2026-12-11T16:45:23.192809+00:00
+- actor: claude-code
+  id: 01m9k06qqm1nb1xhxp0wbjgddy
+  text: |-
+    ### finish iteration 2 — findings
+    - implement: changed — the 7 findings of 10:27
+    - test: green — "Test run with 2217 tests in 201 suites passed after 58.836 seconds with 4 known issues."
+    - commit: 4f033856, eba47794 (local)
+    - review: findings — loops with no cancellation point: CollectBoardsField.swift:208, CheckLinksField.swift:114, RepairLinksField.swift:83, Commit.swift:430 (emptyTrash purge). Second time that this cause is found.
+  timestamp: 2026-12-11T16:50:26.676445+00:00
+- actor: claude-code
+  id: 01m9k2997pdjn9421fknarc5de
+  text: |-
+    Fix of the review findings of 10:47 and complete loop audit, 2026-12-11. Code commit 0f45fe59 (local, not pushed).
+
+    ## What changed
+    - `emptyTrash` purge: a point for each ref of `purge` before it makes the record, and for each task of `purgeRefs`. The record of all refs is one patch, and no point follows it, so a cancel purges nothing or the purge is complete.
+    - Per-board loops: the read of each source of `collectBoards` (and each log file of a source), each other board and each shared node of its report, each board of `checkLinks` and `repairLinks` (and each task and link of a link check), the write of each board of `repairLinks`, the boards of `Query.boards`, `reachableTargets`, `loadedTargets`, and the boards that `undoChange`/`redoChange` search, name, and write. `KanbanHost.pathCopy` checks the cancel for each known folder.
+    - Loops over the board or its history (quadratic work for each item): tasks of the page, of `TaskSelection` (`nextTask`, `tasks(filteredBy:)`, the check of a column) and of `searchTasks`; transactions, changes, and node updates of `history` (also the second pass for the unknown keys); comments and steps of `timeline`; nodes, bodies, and transactions of the undo log; the tasks and rewrites of `repairLinks`; the nodes that `collectBoards` merges.
+    - Loops over lists of the call that had none: the new tags of a body, the removed dependencies and edges of a change of a task, the warnings of the dependencies, the tags that `copyTask` copies, the columns that `moveColumn` renumbers, the markers that `untag` removes.
+    - `collectBoards` makes its report before it writes (a point after the patches of a field would answer CANCELLED for changes that the commit writes).
+    - Rule recorded in divergence.md §58 and in the doc comment of `CallCancellation`: a loop has a point when the call or the board sets its length and one item is a list item of the call, a board, or work that reads a file, the whole board, or a body. No point after the patches of a field, none in the commit.
+    - Tests: new `CancelledLoopTests` (5 tests: the purge, with ids and with the whole Trash; 13 board and list loops; 3 lists of boards; the boards of the listing; the known folders). Each loop test counts the points with one item and with one more item. Changed: `rerunForARelatedBoardAfterTheCancelCommitsNothing` cancels at point 5 (the warning of the dependency is point 4 now); `TaskTimelineTests` adds `try`.
+
+    ## Checked on the way
+    - A first try for the delta of `history` was 2 per item; the real number is 4 (transaction, change, and the 2 node updates of the change of an added task); the test states 4 (7 for the filtered page).
+    - Not done on purpose, with the reason in the table: the commit, the change round, the load of the logs, the fold of events, and the derivation of the read view (also used in the commit, or shared by all views); the walk of the commits of a repo for its key (cancel is checked before it, not inside it); the search and the page inside FoundationModelsExtras.
+    - Not measured: the time of the dependency walk (class DW) on a board with very long dependency chains.
+
+    ### Evidence
+    - red 1 (tests only, no change of the sources): `✘ Test run with 4 tests in 1 suite failed after 0.752 seconds with 18 issues.` (purge not cut: `.named`, `.whole`; 10 of 12 loops; 3 of 3 board lists; the listing).
+    - later red steps: one expectation each for the loops of `history`, `undoChange`, the unknown keys, and the known folders, for example `✘ Test run with 5 tests in 1 suite failed after 1.216 seconds with 1 issue.`
+    - green after the change: `✔ Test run with 5 tests in 1 suite passed after 0.605 seconds.`
+    - full: `━ Test run with 2222 tests in 202 suites passed after 73.471 seconds with 4 known issues.` (the 4 known issues are the intended `withKnownIssue` tests). Documentation tests after the last text change: `✔ Test run with 19 tests in 2 suites passed after 0.423 seconds.`
+
+    ## Audit table
+    ### Loop audit of Sources/FoundationModelsKanban (line numbers of the code commit 0f45fe59)
+
+    Method: a script took each line with `for`, `while`, `repeat`, `map`, `compactMap`, `flatMap`, `reduce`, `forEach`, `filter`, `contains`, `first`, `last`, `min`, `max`, `sorted`, `split`, `joined`, `Dictionary(`, `firstByKey`, `concurrentMap` and the like, in each file but SchemaDescription* (texts only). 1294 lines. Each line is in one row below. The classes are by function and file; a line that is no loop can stand in the class of its function.
+
+    - **P** HAS A POINT.
+    - **PF** HAS A POINT, in the function that runs for each item.
+    - **NL** not a loop (Optional map, or one stored value).
+    - **K** constant bound (default columns, enum cases, fixed field lists, 5 commit runs).
+    - **T** one text (a body, title, key, ref or file name): bounded by the length of that text.
+    - **N** bounded by the fields, edges or events of ONE node; in memory, constant work for each.
+    - **C1** in memory, constant work for each item, no I/O, over a list that a loop with a point read or made (or a page).
+    - **B** one pass over ONE board (or its history) in memory, no I/O, constant work for each item; the caller has a point per field or item.
+    - **D** derivation of the read view (columns, readiness, dependency walks, change building): non-throwing, in memory, also used by the commit and the change round.
+    - **BT** bounded by the boards of the run; in memory, constant work or one pass for each board, no I/O.
+    - **W** after the field wrote its patches: a point would answer CANCELLED for changes that the commit writes.
+    - **X** commit or after it (past the point of no return): no point allowed.
+    - **L** load, scan, fold, or write of the node logs (Events/*, Loader, the scan, the live graph): shared by all views of the host, and the commit uses the same code, so no point; a git read and a scan stop by themselves, and the next field start sees the cancel before any write.
+    - **G** the walk of the commits of ONE repo to find its root commit: a read of git. The cancel is checked before the read (BoardKey rule), not inside it; the size is the history of a repo, not a list of the call or the board; the key is kept after the first read.
+    - **H** host, watcher, gate, or close machinery; no list of the call (a gate wait already ends on cancel).
+    - **R** change round or subscription relay: runs after execute/subscribe returned, not before a commit.
+    - **E** text of an error or a warning.
+    - **Q** bounded by the live columns of one board (MoveColumn: O(columns squared)) or by the transactions of one board with id comparisons only (redo: O(transactions squared)); in memory, no I/O; the field has a point.
+    - **DW** dependency walk of one board: one walk for each dependency, so long chains cost more than one pass (time NOT measured); non-throwing, in a cache that the commit and the change round also use; the next point sees the cancel.
+    - **O** outside execute/subscribe: the app board read, or the tool answer after execute.
+
+    | file | class | lines (function) |
+    |---|---|---|
+    | Body/BodyLines.swift | T | 34 (content); 45 (editedLine); 59,63,65 (body) |
+    | Body/ColumnTrigger.swift | T | 98,99 (init); 111 (parse); 146 (movesToNext); 197 (yamlValue); 231 (warning); 288,297 (yamlDoubleQuoted) |
+    | Body/DiffApply.swift | T | 62 (applier); 121,122 (nearestMatch); 242,243 (lines); 252,258 (isPresent) |
+    | Body/FrontmatterLines.swift | T | 30 (text); 35 (isBlank); 48 (set); 64 (removingLines); 91,95,99 (line) |
+    | Body/MarkdownCode.swift | T | 33 (markerBearingLines); 48 (editingMarkerBearingLines); 64,65 (markerBearingFlags); 126 (inlineCodeEnd); 140 (delimiterRunEnd); 166 (init); 178 (canOpen); 186 (closes) |
+    | Body/UnifiedDiff.swift | T | 30,84,181 (text); 40,191,192,193 (reversed); 74,75 (lines); 155 (oldLines); 160 (newLines); 224,225,226,318,319,394,396,518 (init); 254,255,256 (hunk); 341,344 (nextKind); 424,425 (parseHunk) |
+    | CollectionHelpers.swift | C1 | 13 (firstByKey) |
+    | CrossRepo/BareBoard.swift | L | 34 (nearestBoardFolder) |
+    | CrossRepo/BoardCollect.swift | P | 91,93 (read); 197 (conflicts); 256,258 (addCollected) |
+    | CrossRepo/BoardCollect.swift | K | 263 (addCollected) |
+    | CrossRepo/BoardCollect.swift | N | 68,69,70 (record); 97,98,99,106,107,110 (read); 210,211,212,215,216,217,221,223 (conflicts); 285,287,290,291,292,293 (keepBoardNames) |
+    | CrossRepo/BoardCollect.swift | B | 180,181,182,183,184 (sharedNodes); 189 (slugMerges) |
+    | CrossRepo/BoardLocator.swift | L | 37 (places); 64,65,69,71,72,74,75,77 (scan); 125 (board); 164,165,166 (repos); 201,207,209,210,212 (keys); 335,350,351,352,426 (resolution); 373,376 (directory); 410 (copy); 480 (listed) |
+    | CrossRepo/BoardPlaceWarnings.swift | L | 33 (nearest); 77,78,80,81 (shared); 88 (warningMessage) |
+    | CrossRepo/FolderBoard.swift | L | 34 (resolution) |
+    | CrossRepo/LinkCheck.swift | P | 157 (storedLinks) |
+    | CrossRepo/LinkCheck.swift | N | 176,177,178,180,181 (storedLinks); 206 (targets); 220 (replacing) |
+    | CrossRepo/LinkRepair.swift | N | 31 (init) |
+    | CrossRepo/PathRefRecord.swift | L | 56 (isExpired) |
+    | CrossRepo/RelatedBoards.swift | BT | 162,163 (node); 244 (with); 281,282,285 (centered); 331 (loadedSessions); 387,388,389,390,393 (unreadableBoards); 400,401,405 (oldBoardNames); 445 (board); 454 (isDone); 515 (loadedCrossBoardRequests); 524,527,531 (satisfies); 554 (crossBoardRequests); 598 (install); 618,619,620 (remoteBoardKeys) |
+    | CrossRepo/RunningScan.swift | L | 71 (finish) |
+    | CrossRepo/ScanCache.swift | L | 88 (apply) |
+    | CrossRepo/ScanChange.swift | L | 56 (init); 73,158 (change); 89 (changes); 187 (isExpired); 222,223,268 (forgetting); 243,248 (readingBoardLog); 297,298 (keeping) |
+    | CrossRepo/ScanMarks.swift | L | 24,25,28,29,30 (init); 49 (isChanged); 65,66,166 (changes) |
+    | CrossRepo/StoredRefNames.swift | N | 14 (storedEdges) |
+    | Derived/BrokenMergeDisplay.swift | D | 20 (comments); 31,37 (allComments); 62 (actor) |
+    | Derived/ChecklistItem.swift | T | 60,76,78 (items); 103 (editedLine) |
+    | Derived/ChecklistItemAddition.swift | T | 44,49 (read); 69,72,165 (init); 219 (place); 270 (inserting); 284 (appending) |
+    | Derived/ChecklistItemDeletion.swift | T | 21,23,25 (body) |
+    | Derived/ChecklistItemMatch.swift | T | 36,39,40,42,45,49 (item); 91 (items); 109 (comparisonKey) |
+    | Derived/ColumnOrder.swift | D | 23,29,32 (init) |
+    | Derived/DependencyMarkers.swift | T | 37 (all); 67,69 (markers); 84 (markerRanges); 112,113,115,116 (urlEnd); 193,194 (editedLine); 216 (dependencies) |
+    | Derived/DependencyWalk.swift | D | 49,52,54 (cycle); 70 (path); 88,91 (dependencies) |
+    | Derived/Progress.swift | D | 40 (init) |
+    | Derived/Readiness.swift | D | 115 (listedDependencies); 151 (unresolvedDependencies); 172 (unresolvedRef); 423,424,425,447,448 (liveDependencies); 465 (column); 477 (isDone); 487,488,492,495,498 (boardOrder); 509,512,513 (priorityTiers) |
+    | Derived/Readiness.swift | DW | 136,248,251 (blockers); 275,276 (hasDependencyPath); 298 (nextSteps); 342 (step) |
+    | Derived/ReadinessCache.swift | D | 42 (readiness); 133,137,138,139,261,385,386 (init); 172,177,184,185,187,188,190,197,198,199 (updated); 238,240 (changedPositions); 279 (knows); 302,306,312 (change); 321 (position); 333,334,335,336 (indexedGraphs); 349 (missingKeysStillMissing); 358,359,360 (loadedBoards); 406 (updating); 424,425 (closure); 446,449,450,453,455 (replaceTargets); 467 (taskRefs); 487,490 (dependencyURIs); 502 (uri) |
+    | Derived/Summary.swift | D | 39,42,43,44 (summary); 63 (readyCount); 71 (liveTasks) |
+    | Derived/Timeline.swift | D | 15 (started) |
+    | Derived/TrashPurge.swift | P | 19 (purgeRefs) |
+    | Derived/TrashPurge.swift | B | 21,22,26,28 (purgeRefs); 36,37 (trashedRefs) |
+    | Derived/VirtualTags.swift | D | 47 (init); 94 (virtualTags) |
+    | EditDistance.swift | T | 17,19 (editDistance) |
+    | Events/BoardLock.swift | L | 37 (lock); 49,52 (lockOrder); 87 (callFlock) |
+    | Events/Event.swift | L | 170 (sortedFiles) |
+    | Events/EventLog.swift | L | 109,125 (append); 176 (checkEncoding); 197 (prepareDirectory); 311,312,313,317,320 (events); 347 (isDropped); 387 (signature); 398,401,402,403,404 (nodeFileSignatures); 418,419 (nodeRefs); 464 (nodeType) |
+    | Events/IncompatibleBoard.swift | L | 48,51,54,55 (hasRustOnlyPath); 78 (isRustEntityFile) |
+    | Events/Loader.swift | L | 143 (join); 180,182,185,188 (readStages); 217 (checkTransactions); 246,247,248,251 (logs); 270,276 (recordReturnedFiles); 294,299,301,302 (listFiles); 313,318,320 (readFiles); 330,331 (joinOrder); 358,363 (runWorker); 409,410 (init); 432 (checked); 474 (removeAll); 511 (merged) |
+    | Events/LogVersionMerge.swift | L | 66 (key); 80,89,90 (merged); 103,104 (wholeLines); 119 (merge); 222 (markResolved); 259,297,298 (resolveConflicts); 316,322 (resolve); 342 (holdsBoardDirectory); 357,361 (checkedFiles); 378,379,380 (allFiles) |
+    | Events/NodeLogs.swift | L | 37 (init); 60 (merging); 69 (merge) |
+    | Events/PatchInput.swift | L | 57,58,64 (withSortedKeys); 182 (init); 252,255 (map); 270,271 (object); 279 (refList); 399 (readUnset); 435,436,438 (readProperties); 458 (readMembers) |
+    | Events/PurgeRecord.swift | L | 23 (init); 60,64 (value); 79,80,88,89 (nodes); 101 (returnedFiles); 117 (entry); 150,153 (returnedPurgedFiles) |
+    | Events/Replay.swift | L | 36,37,49,86,289 (init); 58,59 (uniqueEvents); 140 (steps); 177,179,183 (apply); 303,599,600,603,606,607 (update); 468,469 (changes); 499,500,501 (valueChanges); 517,520,521 (memberChanges); 664 (removeEdge); 672 (removeEdges); 681 (removeBoardNames); 699,706 (removeBoardIDs); 750 (compactMap); 780 (textList); 799 (ordinal) |
+    | Events/TransactionCheck.swift | L | 27 (init); 46,47,48 (missingFiles); 63,64 (holdDetail); 99,100 (excluding); 110,111,115,116 (refolded) |
+    | GraphQL/AddChecklistItemMutation.swift | E | 54 (sameTextWarnings) |
+    | GraphQL/CheckLinksField.swift | P | 109,113,114 (linkChecks); 149 (checkedLinks) |
+    | GraphQL/CheckLinksField.swift | C1 | 41,45 (checkLinks); 89 (counted); 121 (linkChecks); 130 (boardReferences); 151 (checkedLinks); 170 (check) |
+    | GraphQL/ChecklistItemMutation.swift | T | 75,76 (body); 86,87,88 (oneLine) |
+    | GraphQL/CollectBoardsField.swift | P | 169,170 (collectBoards); 201 (collectedSources); 275,276 (otherTargets); 362 (init) |
+    | GraphQL/CollectBoardsField.swift | PF | 211 (collectedSources) |
+    | GraphQL/CollectBoardsField.swift | NL | 230 (sourceBoard) |
+    | GraphQL/CollectBoardsField.swift | C1 | 157,162,164,180,181 (collectBoards); 209,210 (collectedSources); 278 (otherTargets); 297,298 (sourceLinks); 327 (write); 364,370,371,374 (init) |
+    | GraphQL/CollectBoardsField.swift | B | 396,397 (eventsByNode) |
+    | GraphQL/CollectBoardsField.swift | W | 330,338 (write) |
+    | GraphQL/ColumnActorMutations.swift | NL | 73,74 (columnBody); 269,270 (updateColumn); 345,346 (addActor); 373,374,375 (updateActor); 473 (object); 521 (changeNode); 665,666 (nextColumnOrder); 749 (init) |
+    | GraphQL/ColumnActorMutations.swift | K | 621,622 (ensureActor) |
+    | GraphQL/DependencyWarnings.swift | P | 32,34 (warnings) |
+    | GraphQL/DependencyWarnings.swift | C1 | 52 (warning) |
+    | GraphQL/EmptyTrashMutation.swift | P | 125,133 (trashedTaskRefs) |
+    | GraphQL/EmptyTrashMutation.swift | NL | 106 (emptyTrash); 154 (namesUnpurgeableNode) |
+    | GraphQL/EmptyTrashMutation.swift | W | 80 (emptyTrash) |
+    | GraphQL/EmptyTrashMutation.swift | E | 130,138 (trashedTaskRefs) |
+    | GraphQL/Errors.swift | E | 271,286,298,303,305,382 (message); 425 (checklistItemNotFoundMessage) |
+    | GraphQL/MoveColumnMutation.swift | P | 182,183 (move) |
+    | GraphQL/MoveColumnMutation.swift | B | 172,173,174,179 (move); 219 (init); 308 (liveColumns) |
+    | GraphQL/MoveColumnMutation.swift | Q | 265,266,267,268,269,272 (keptIndices); 288,289 (order) |
+    | GraphQL/MutationResolvers.swift | NL | 285,344,345 (changeBoard); 612 (node) |
+    | GraphQL/MutationResolvers.swift | K | 410 (addDefaultColumns) |
+    | GraphQL/MutationResolvers.swift | N | 459 (addActor); 488,489,490,495,498 (recordBoardNames); 513 (newBoardIDs); 538,539,567,568,571 (init) |
+    | GraphQL/PriorityInput.swift | NL | 213 (ordinal) |
+    | GraphQL/QueryResolvers.swift | NL | 107 (trashID); 112 (version); 150,670 (object); 266,267 (node); 293 (referenceText); 320 (boardNode); 444 (searchTasks); 658 (liveObject); 747 (authorSlot) |
+    | GraphQL/QueryResolvers.swift | N | 621 (assignees); 634 (dependsOn); 639 (blockedBy); 647 (unresolvedDependsOn); 683 (virtualTags) |
+    | GraphQL/QueryResolvers.swift | B | 161 (liveObjects); 186 (allTasks); 192 (liveTasks) |
+    | GraphQL/RejectTaskMutation.swift | NL | 113 (reject); 146 (columnRef) |
+    | GraphQL/RepairLinksField.swift | P | 83 (repairLinks); 105 (repairTargets); 127 (write); 155,185 (rewrite) |
+    | GraphQL/RepairLinksField.swift | C1 | 85,86 (repairLinks); 113 (repairTargets); 177,178,179,180,192,193 (rewrite) |
+    | GraphQL/RepairLinksField.swift | W | 95 (repairLinks) |
+    | GraphQL/Schema.swift | P | 176 (nodes); 231 (listedViews); 391,427 (loadedTargets); 455,456 (reachableTargets); 554 (runField); 813 (boards) |
+    | GraphQL/Schema.swift | NL | 138 (view); 161 (resolution); 312 (loadedTarget); 342 (linkedBoard); 789 (board); 810 (boards); 1477 (init) |
+    | GraphQL/Schema.swift | C1 | 180,871 (nodes); 433,440 (loadedTargets) |
+    | GraphQL/Schema.swift | W | 406,407,409 (addToCommit) |
+    | GraphQL/TagMutations.swift | NL | 114 (addTag); 162,315,316,317 (updateTag) |
+    | GraphQL/TagMutations.swift | N | 281,288 (renameTag) |
+    | GraphQL/TagMutations.swift | B | 342,345 (checkNoRenameCycle); 358,362 (renameCycle) |
+    | GraphQL/TaskMutations.swift | P | 139,145 (check); 369 (actorRefs); 404 (dependencyRefs); 578 (write); 619,620,621 (removedEdges); 648,649 (removedDependencies); 696 (tagRefs); 721,722 (addMarkerTags) |
+    | GraphQL/TaskMutations.swift | NL | 222,225,228,243 (addTask); 287 (updateTask); 428,432 (tag); 519 (place); 575,587 (write); 820 (nextOrdinal); 830 (storedRef) |
+    | GraphQL/TaskMutations.swift | K | 486,487,488,490 (edges); 623,627 (removedEdges) |
+    | GraphQL/TaskMutations.swift | C1 | 651,653 (removedDependencies) |
+    | GraphQL/TaskMutations.swift | B | 805,806,807,808 (tasks) |
+    | GraphQL/TaskOperationMutations.swift | P | 540,557,558 (untag); 937 (changeTombstones); 1001 (taskRefs); 1052 (move) |
+    | GraphQL/TaskOperationMutations.swift | NL | 652 (ordinal) |
+    | GraphQL/TaskOperationMutations.swift | K | 200,201,202,204,206 (init) |
+    | GraphQL/TaskOperationMutations.swift | N | 549 (untag); 680 (titleCaseName) |
+    | GraphQL/TaskOperationMutations.swift | C1 | 1007,1018 (taskRefs) |
+    | GraphQL/TaskOperationMutations.swift | W | 980 (changeTasks) |
+    | GraphQL/TaskPage.swift | P | 48 (init) |
+    | GraphQL/TaskPage.swift | C1 | 52,69,140 (init); 156,157,158 (sorted); 172 (orderText); 183 (trashText); 313 (sortedPage) |
+    | GraphQL/TaskSelection.swift | P | 38 (tasks) |
+    | GraphQL/TaskSelection.swift | NL | 23 (init) |
+    | GraphQL/TaskTransferMutations.swift | P | 377 (addCopy) |
+    | GraphQL/TaskTransferMutations.swift | N | 191,192,193,199 (init); 379,383,385 (addCopy); 447,449 (copiedValues) |
+    | GraphQL/TaskTransferMutations.swift | C1 | 311 (transfer) |
+    | GraphQL/UndoMutations.swift | P | 176 (newestTarget); 216 (targets); 241,242,243 (boards); 268,273 (laterReferences); 328,329,330 (copies); 413,414,415 (reverse); 436 (checkCycles) |
+    | GraphQL/UndoMutations.swift | C1 | 159 (searchedBoards); 178,180 (newestTarget); 250 (boards); 276 (laterReferences); 293,294 (tombstonedURIs); 319,332 (copies) |
+    | GraphQL/UndoMutations.swift | W | 142,146,409 (reverse); 354,355,360 (change); 370 (adding) |
+    | Identity/BoardKey.swift | T | 68 (init); 100,103,116 (normalizedText); 142,143 (host); 157,158 (pathSegments); 265 (topLevel); 279 (originKey) |
+    | Identity/BoardNames.swift | N | 34,35 (init); 55 (all); 77 (kind) |
+    | Identity/BoardRepo.swift | G | 140 (lowestRootCommit) |
+    | Identity/LocalRef.swift | T | 99,107,167 (init) |
+    | Identity/NodeURI.swift | T | 66,69 (init); 82 (refSegmentCount) |
+    | Identity/RefResolver.swift | B | 150 (anyLocalRef); 477,481 (titleSlugRef); 520,522,523,524,526 (ulidRef); 544 (ref); 573 (refs); 627 (firstMatch); 656 (isTombstone); 673 (sharedRefWarning); 691,692,693 (ambiguousMatches); 706 (title); 726,727 (taskSlots) |
+    | Identity/ShortID.swift | T | 119 (resolve); 130,132,134 (canonicalMatches); 170,171 (collisions); 189 (makeULID) |
+    | Model/CommentNode.swift | N | 32,33 (updateEdges) |
+    | Model/Graph.swift | D | 72 (isLive); 114 (remove); 131,134,135,136,137 (changedRefs); 209 (replaceEdges) |
+    | Model/Ordinal.swift | T | 46 (value); 136,140,153,168,188,213,219 (bytes) |
+    | Model/TagNode.swift | N | 47 (updateEdges) |
+    | Model/TaskNode.swift | N | 60,61,62,63,64 (updateEdges) |
+    | Observe/BoardFolderChanges.swift | H | 140,141 (start); 250,260,358,363,368,369,381,388,525 (changes); 280 (resolveConflicts); 327 (changedFiles); 405,406,409 (changedPaths); 437,441,560,561 (kinds); 454 (namedRefs); 548,549 (allTaskRefs); 582 (changedTaskID) |
+    | Observe/BoardWatcher.swift | H | 88,103 (watchers) |
+    | Observe/Change.swift | N | 181 (node); 301 (ids); 434 (enumType) |
+    | Observe/ChangeBuilder.swift | D | 66,96,99,102 (changes); 114,115 (lastPatchers); 123 (derivedUpdates); 141,149,152 (change); 184 (update); 228 (purged); 243 (grouping); 255,484,486 (trackedFields); 263 (idValue); 272,276,277,279,281 (tasks); 297 (isActor); 328 (ids); 354,355 (init); 513 (edgeIDs) |
+    | Observe/ChangeFeed.swift | R | 179,185 (append); 199,211 (restart); 268,271 (moveSubscribers); 297,312 (finish); 332,336 (hold); 473 (subscribers); 482 (remove); 731 (relay) |
+    | Observe/ChangeFilter.swift | P | 50,53,60 (applied); 90,92,98 (unknownKeys) |
+    | Observe/ChangeFilter.swift | R | 30 (init); 122 (updates) |
+    | Observe/ChangeRound.swift | R | 83,87 (init); 106 (changes); 134,137,141 (changesOfOtherBoards) |
+    | Observe/ChangeSubscription.swift | R | 30 (changes) |
+    | Observe/LiveGraph.swift | L | 116 (merged); 144,148,149,158,160 (apply); 201,202,207,208 (adopt); 223,234,243 (changedRefs); 261,265,267,268 (reload); 279,280 (fileSignatures); 287 (raiseLargestEventID); 314 (install) |
+    | Observe/SessionFeeds.swift | H | 70 (removeAll); 100 (finish) |
+    | Search/BoardQuery.swift | T | 42 (filter); 65 (all) |
+    | Search/NodeSearchItem.swift | N | 82,94,95,97,106,120,122 (init); 167,168,169,170,173,175,177,178 (values); 189,190,191,192,193,194,195,198,206,209,257,258 (references); 223,224,225,226,230,233,234,237 (nounValues); 302 (relatedNode); 365 (ids); 375 (unique) |
+    | Search/TaskSearch.swift | P | 87 (page) |
+    | Search/TaskSearch.swift | C1 | 92,105,113 (page); 141 (sharedPage) |
+    | Search/TaskSearch.swift | L | 43 (update) |
+    | Snapshot/BoardSnapshot.swift | O | 165,166,168,236,237,238,239,240,280 (init); 177 (recordedKey); 258 (taskID) |
+    | Snapshot/BoardStamp.swift | O | 69,70,71,72 (init); 91,92,93 (entries); 110,111 (nodeItems) |
+    | Tags/AutoColor.swift | T | 44 (fnv1aHash) |
+    | Tags/TagID.swift | T | 62 (tagSlot) |
+    | Tags/TagMarkers.swift | D | 36,37 (keys); 74,77 (markers); 108 (editedLine); 129 (keptText); 157,163,164,165,166,168 (tagSlots); 177 (boardTagSlots); 193 (renameTarget); 215 (tagRef) |
+    | Tags/TagSlug.swift | T | 67 (normalizedText); 161,162 (cleanedName) |
+    | Tool/AgentPlan.swift | X | 17,68 (init); 96 (postAgentPlans); 107,108 (patchesTasks) |
+    | Tool/BoardEngine.swift | H | 754 (receive); 1109 (started); 1210 (init) |
+    | Tool/BoardGates.swift | BT | 21,22 (init); 30 (holds) |
+    | Tool/Commit.swift | P | 373 (merge); 435 (purge) |
+    | Tool/Commit.swift | NL | 811 (makeWorkingCopy) |
+    | Tool/Commit.swift | K | 43 (init); 121 (successor); 547 (changeKey); 691,703 (run); 1256 (withBoard) |
+    | Tool/Commit.swift | C1 | 261,295 (runField); 342 (writes); 347 (wroteInRunTransaction); 360,361 (writtenTransaction) |
+    | Tool/Commit.swift | B | 319 (hasEvents); 377,383 (merge); 463 (events); 1235,1236 (shortIDs) |
+    | Tool/Commit.swift | BT | 735,746 (runReading); 776,777 (readOnlyWork) |
+    | Tool/Commit.swift | W | 439,450 (purge) |
+    | Tool/Commit.swift | X | 846,847,850,852,854,855,861,868,869 (commit); 886,887 (applyRemoval); 919,920,923,927,935,1091,1092,1097,1099,1100,1101,1102,1103,1104,1107 (append); 949 (abort); 1021 (collectedLocks); 1033 (applyChangedFiles); 1039 (keptNodes); 1057 (envelope); 1124 (removePurgedLogs); 1202 (boardsRead); 1216 (recording) |
+    | Tool/Commit.swift | L | 591,596 (apply) |
+    | Tool/HostTasks.swift | H | 68 (isInsideWork); 86 (runAsWork); 216 (waitUntilEmpty); 259 (remove); 269 (sorted) |
+    | Tool/KanbanFieldOperations.swift | H | 134 (operations); 157 (descriptors) |
+    | Tool/KanbanGraph.swift | BT | 1063,1064 (holdingGates); 1282 (checkUnreadableBoards); 1301 (addPlaceWarnings); 1325 (addWarnings); 1339,1347,1349,1351 (admit) |
+    | Tool/KanbanGraph.swift | X | 1402,1403,1405,1407 (logLiveChanges); 1466,1467,1494,1499,1508,1523 (logRound); 1532 (gatesOfRelatedBoards); 1562,1563 (changesOfLoadedEngines); 1699 (storeRelatedBoards) |
+    | Tool/KanbanGraph.swift | L | 1575 (loadedSessions); 1586 (relatedSessions); 1663,1664,1665,1668,1670,1672 (relatedBoards); 1759 (loadedCopies); 1816 (resolution); 1830 (loadEachCopy); 1884 (loadRelatedBoard); 2000,2009,2011,2012 (concurrentMap); 2024 (concurrentMapValues) |
+    | Tool/KanbanGraph.swift | H | 663 (endCloseWaitsIfReleased); 692 (release); 723 (startRelease); 858,867 (followingMovedBoards); 900 (followMovedBoards); 1943 (all); 2178 (waitingCancellableCount); 2266 (endWait) |
+    | Tool/KanbanHost.swift | PF | 1702,1703,1704,1707 (pathCopy) |
+    | Tool/KanbanHost.swift | BT | 1006,1012,1016 (loadedCopies); 1021 (loadedEngines) |
+    | Tool/KanbanHost.swift | X | 1984,1987,1991 (runRound); 2005 (nextView) |
+    | Tool/KanbanHost.swift | L | 1062 (currentScanIndex); 1734 (copy) |
+    | Tool/KanbanHost.swift | H | 593 (callDidFinish); 601,605 (waitForRunningCalls); 801 (startLoad); 839,842,843 (retireEngines); 988 (runningWatcherCount); 1164 (updatePlaces); 1176 (settlePlaces); 1191,1192,1196,1201 (queuePlaceStep); 1218 (performPlaceStep); 1229 (stopUnneededWatches); 1251,1261,1265 (startNeededWatches); 1325 (makePlaceWatches); 1345 (placeDidChange); 1356 (isWatching); 1364 (placesKey); 1397,1400 (releasePlaces); 1420 (releaseUses); 1434,1441 (takeUnusedWatches); 1458 (unusedKeys); 1665 (knownFolderDidChange); 1832 (gitInitChange); 2096 (closeOrRefuse); 2120,2123,2131,2135,2139 (stopBoardWork); 2150,2151,2152 (takeHostWatches) |
+    | Tool/KanbanToolContext.swift | O | 36,42 (response); 125 (page); 164,173 (cut); 214,331,332 (init); 225 (description); 295,298 (map); 307 (values) |
+    | Tool/KanbanToolOperations.swift | O | 45,50 (-) |
+    | Tool/LiveAppHosts.swift | H | 50 (add); 88 (runChangeActions) |
+    | Tool/SessionActor.swift | B | 53 (init); 75 (slugRefs); 84 (owns); 100,101 (resolved); 118 (ownRefs); 132 (aliases) |
+    | Tool/ViewReleaseSignal.swift | H | 30 (end) |
+    | Undo/History.swift | P | 51 (changes); 136 (history) |
+    | Undo/History.swift | C1 | 53 (changes) |
+    | Undo/History.swift | D | 102 (apply) |
+    | Undo/Inverse.swift | N | 32 (keeps); 51 (reversedDiff); 228,229 (setMembers); 240 (makesEdge) |
+    | Undo/TaskTimeline.swift | P | 241,246 (timelineEntries) |
+    | Undo/TaskTimeline.swift | N | 207 (column); 279,281,282 (changes); 295,300 (commentChanges) |
+    | Undo/TaskTimeline.swift | C1 | 251,253,254 (timelineEntries) |
+    | Undo/UndoLog.swift | P | 205 (inverses); 249,255 (conflicts); 283,284 (references); 325,326 (addsMarker) |
+    | Undo/UndoLog.swift | B | 24,25,26 (groupedByTransaction); 48 (undoes); 60 (isFinal); 77 (init); 106,107,108,109 (target); 154 (currentUndo); 201,202,215 (inverses); 225 (events); 258,260,263 (conflicts); 290,295 (references); 308 (isLaterChange); 322,323 (addsMarker); 346 (markerURIs) |
+    | Undo/UndoLog.swift | Q | 174 (isCandidate); 183 (index) |
+    | Undo/UndoneState.swift | B | 30 (init); 43,44 (targets); 54 (isUndone) |
+  timestamp: 2026-12-11T17:26:47.286677+00:00
+- actor: claude-code
+  id: 01m9k29gkrt5yfk272xmp1a6k9
+  text: |-
+    ### implement — changed
+    - evidence: commit 0f45fe59 (local, not pushed). Red (tests only): `✘ Test run with 4 tests in 1 suite failed after 0.752 seconds with 18 issues.` (correction of the comment above: all 12 of the 12 board and list loops failed, with the 2 purge cases, the 3 lists of boards, and the listing). Full: `━ Test run with 2222 tests in 202 suites passed after 73.471 seconds with 4 known issues.` Findings checked off: both open items of "Review Findings (2026-12-11 10:47)". The audit table is in the comment above.
+    - next: review of 0f45fe59. Open items of the card are unchanged: the tests of the seven slow cases (app line), the app line, and the user's answer on all-or-nothing. Card stays in doing.
+  timestamp: 2026-12-11T17:26:54.840818+00:00
 position_column: doing
 position_ordinal: '80'
 title: 'defect: a cancelled request must stop its work and commit nothing after the cancel (main, then the app line)'
@@ -116,3 +374,10 @@ Range 391de843..4f6d4d3c. Found by reading the code. No build and no test ran.
 - [x] `Sources/FoundationModelsKanban/GraphQL/Schema.swift:1099` (`Board.nextTask`) and `:1042` (`Query.viewer`) — These two fields are not wrapped with `cancellableField`. `nextTask` gives one item and reads the tasks of the board, and `viewer` is a root query field. divergence.md §58 ("each field that gives a page or one item") and the doc comment of `CallCancellation` ("of each root query field") say that they stop.
 - [x] `Tests/FoundationModelsKanbanTests/Tool/CancelledDocumentTests.swift:117` (`cancelStopsAnItemLoop`) — The test does not prove "the field keeps nothing". Point 10 is in the resolve loop of `taskRefs`, before the field makes a patch, so `total == 0` is true with or without the discard. The 100 ids are one task, so the move loop has no point. No test cancels a field after it made a patch. Use different tasks and cancel in the move loop or the trash loop, after one patch.
 - [x] `Tests/FoundationModelsKanbanTests/Tool/CancelledDocumentTests.swift:171` (`cancelEndsTheWaitForTheGate`) — The test does not prove that a call that WAITS for the gate returns. `waiting.cancel()` comes immediately after the task is made, with no signal that the second call is in the queue. The cancel can come before `Task.checkCancellation()` in `enterUnlessCancelled`, and then the queue removal (`withTaskCancellationHandler`, `endWait`) does not run. Cancel only after the gate has the waiter.
+
+## Review Findings (2026-12-11 10:47)
+
+Range 4f6d4d3c..eba47794 (code commit 4f033856). Found by reading the code. No build and no test ran. The 7 findings of 10:27 are fixed at the places that they name. Findings 1, 2, 4, 5, 6, and 7 are fixed in the whole file. The cause of finding 3 stays at the places below.
+
+- [x] `Sources/FoundationModelsKanban/GraphQL/CollectBoardsField.swift:208` (`collectedSources`, `.map(Self.read)`), `Sources/FoundationModelsKanban/GraphQL/CheckLinksField.swift:114` (`linkChecks`, `boardViews.map`), and `Sources/FoundationModelsKanban/GraphQL/RepairLinksField.swift:83` (`repairLinks`, `targets.map`) — These loops go over the boards of a list of the call (`sources`, `boards`) and have no `CallCancellation.checkPoint()`. Only the loop that resolves the refs has a point. A cancel during the work on the first board does not stop the work on the other boards. For `collectBoards` and `repairLinks`, a cancel that comes after the last point is then not seen, and the field commits (`collectBoards` also removes the `.kanban/` of each source). The doc comment of `CallCancellation` says "each item of a loop over a list of the call". divergence.md §58 says "Each item of a list of the call: ... the `sources` of `collectBoards`". Add the points, and test each loop.
+- [x] `Sources/FoundationModelsKanban/Tool/Commit.swift:430` (`purge`) — `emptyTrash(ids:)` makes one purge record for each task of the list of the call (each item reads the events of the node). This loop has no point. A cancel during the loop is not seen, and the purge commits. No undo can reverse a purge. Add a point for each item of the list, and test it.
