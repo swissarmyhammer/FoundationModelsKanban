@@ -14,8 +14,12 @@ comments:
   id: 01m9jqktpnfn0dgjtbv4rhpz91
   text: 'UNBLOCKED (2026-12-11): Multitool main 3529723d1308238ae1fdb595744b19d4a5041edf takes Extras c2d9f075 and CodeContext e40dea65 (their full run: 5740 passed, 1 known).'
   timestamp: 2026-12-11T14:20:18.517615+00:00
-position_column: todo
-position_ordinal: ab80
+- actor: claude-code
+  id: 01m9jr1mvgr55374mbdv29vsgt
+  text: 'Implementation (2026-12-11): pins Extras c2d9f075, Multitool 3529723d, CodeContext e40dea65 (root); Extras c2d9f075 (IntegrationTests). No other pin moved; FolderWatch stays 0a41fca1. `schemaOnlyGroup()` now makes a `SchemaOnlyGraphQLEndpoint` with `executableSchema: publicSchema.schema.schema` (built in Swift); the private `SchemaOnlyKanbanEndpoint` and `import GraphQL` of that file are gone. Extras 2c23d200..c2d9f075 changes only: the `executableSchema:` parameter (no default), the documentation of that rule, and a new check in `GraphQLSchemaOnlyGroupCheck` (the SDL of the executable schema must be the SDL of the group), which `SchemaOnlyGroupTests` runs and passes. divergence.md §51 and §54 are corrected. No known-issue mark names ^tg05zz5. No new test: a refactor with no change of behaviour, covered by `SchemaOnlyGroupTests` and `GateExecutableSchemaTests`. Remaining: push and send the id (second box), not done by this step.'
+  timestamp: 2026-12-11T14:27:51.280411+00:00
+position_column: doing
+position_ordinal: '80'
 title: pin Extras c2d9f075 with a CodeContext that compiles with it, and remove the private schema-only wrapper
 ---
 From the push of ^7xcvjv4 (coordinator, 2026-12-11). Kanban `main` pins Extras 2c23d200 and Multitool f39e1755, which gates each group with `endpoint(nil).executableSchema`. So the 23 composed-surface failures are gone, and no test was marked as a known issue.
@@ -23,5 +27,5 @@ From the push of ^7xcvjv4 (coordinator, 2026-12-11). Kanban `main` pins Extras 2
 Waits for: CodeContext main that compiles with Extras c2d9f075, and a Multitool main that pins c2d9f075 (the coordinator tells them).
 
 ## Wanted
-- [ ] Pin Extras c2d9f075 (or newer), Multitool and CodeContext. Give the schema-only endpoint `executableSchema:` and remove the private wrapper.
+- [x] Pin Extras c2d9f075 (or newer), Multitool and CodeContext. Give the schema-only endpoint `executableSchema:` and remove the private wrapper.
 - [ ] Full suite green, push, send the id to ACPAgent (foundationmodelsacpagent-24) and the coordinator.

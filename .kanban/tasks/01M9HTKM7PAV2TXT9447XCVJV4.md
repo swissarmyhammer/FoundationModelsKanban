@@ -98,6 +98,15 @@ comments:
     - evidence: commit 653a3fdf (local, not pushed). The suite comment now says that the direct door runs its own gate, with no check of a host, for a root model run. This agree with `KanbanGraph.execute` (`gateRefusal`, `checks: []`, `refusesUnknownCaller: true`) and with `KanbanGraphTests.execute` (`TestCaller.asModelRun`). No other sentence of the file claims "no gate" or "no check". `✔ Test run with 3 tests in 1 suite passed after 0.110 seconds.` (m5u1, `--filter EarlyStopGateTests`; comment-only change). The reviewer asked only for this sentence; the implementer verified the diff against the finding.
     - next: push (coordinator); Extras c2d9f075 is ^tg05zz5.
   timestamp: 2026-12-11T14:21:20.751773+00:00
+- actor: claude-code
+  id: 01m9jqp4r7bdfad45e3j6px83z
+  text: |-
+    ### finish iteration 2 — clean
+    - implement: changed — pins pushed (4231b895), then the two test findings and one comment
+    - test: green — "Test run with 2195 tests in 198 suites passed after 66.792 seconds with 4 known issues."
+    - commit: 995f8238, 653a3fdf (pushed, main 79f60ea3)
+    - review: clean — card in done; the Extras c2d9f075 pin is on ^tg05zz5
+  timestamp: 2026-12-11T14:21:34.343889+00:00
 position_column: done
 position_ordinal: ffff8e80
 title: 'security: on main too, a GraphQL validator early stop plus an unreadable number turns the gate off'

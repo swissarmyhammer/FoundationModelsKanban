@@ -1,5 +1,4 @@
 import FoundationModelsExtras
-import GraphQL
 
 /// The group `kanban` of the unified GraphQL namespace of a host (Extras `docs/SHARED-SURFACES.md`, "The unified
 /// namespace", parts 3 to 5).
@@ -126,13 +125,12 @@ extension KanbanGraph {
     /// (`/tmp/sah-shared/schema-only-group.md`, step 5; card ^wnn4v6n, divergence.md §54).
     ///
     /// The group has the same schema text (``schemaSDL``), field marks (``derivedFieldMarks()``), fields, feeds, and
-    /// name hints (``groupNameHints``) as ``catalogGroup``. Its endpoint gives the schema, the schema that runs the
-    /// documents (the same as ``executableSchema`` of a view), the version (``schemaVersion``), the marks, and the
-    /// hints of the endpoint of a view (``endpointNameHints``, none) with no session, and refuses each call with
-    /// `STORE_NOT_BOUND`, as the `SchemaOnlyGraphQLEndpoint` of Extras does. The host binds the endpoint of a session
-    /// at the call
-    /// (`GraphQLCatalogGroup.with(endpoint:)`). The call loads no board, starts no watch and no task, and reads no
-    /// file.
+    /// name hints (``groupNameHints``) as ``catalogGroup``. Its endpoint is a `SchemaOnlyGraphQLEndpoint` of Extras.
+    /// That endpoint gives the schema, the schema that runs the documents (the same as ``executableSchema`` of a view),
+    /// the version (``schemaVersion``), the marks, and the hints of the endpoint of a view (``endpointNameHints``,
+    /// none) with no session, and refuses each call with `STORE_NOT_BOUND`. The host binds the endpoint of a session
+    /// at the call (`GraphQLCatalogGroup.with(endpoint:)`). The call loads no board, starts no watch and no task, and
+    /// reads no file.
     ///
     /// - Returns: The group.
     /// - Throws: An error from Graphiti when a type of the public schema is not valid.
@@ -140,16 +138,14 @@ extension KanbanGraph {
         let publicSchema = try PublicSchema()
         let sdl = publicSchema.sdl
         let marks = derivedFieldMarks()
-        let endpoint = SchemaOnlyKanbanEndpoint(
-            refusingWith: SchemaOnlyGraphQLEndpoint(
-                name: endpointName,
-                version: schemaVersion,
-                scope: endpointScope,
-                schema: sdl,
-                fieldMarks: marks,
-                nameHints: endpointNameHints
-            ),
-            running: publicSchema.schema.schema
+        let endpoint = SchemaOnlyGraphQLEndpoint(
+            name: endpointName,
+            version: schemaVersion,
+            scope: endpointScope,
+            schema: sdl,
+            executableSchema: publicSchema.schema.schema,
+            fieldMarks: marks,
+            nameHints: endpointNameHints
         )
         return group(marks: marks, sdl: sdl) { _ in endpoint }
     }
@@ -189,69 +185,6 @@ extension KanbanGraph {
             feeds: GraphQLCatalogGroup.feeds(ofGroup: endpointName),
             fieldMarks: marks,
             endpoint: endpoint)
-    }
-}
-
-/// The endpoint of the schema-only group (``KanbanGraph/schemaOnlyGroup()``): the `SchemaOnlyGraphQLEndpoint` of
-/// Extras, which has no `executableSchema`, with the schema that runs the documents of an endpoint `kanban`. A host
-/// can thus make the gate of the group before it has a session.
-private struct SchemaOnlyKanbanEndpoint: GraphQLEndpoint {
-    /// Gives each value of the endpoint, and refuses each call and each subscription.
-    private let refusal: SchemaOnlyGraphQLEndpoint
-
-    /// The schema that runs the documents of an endpoint `kanban`.
-    let executableSchema: GraphQLSchema?
-
-    /// Makes the endpoint.
-    ///
-    /// - Parameters:
-    ///   - refusal: Gives each value of the endpoint, and refuses each call.
-    ///   - schema: The schema that runs the documents.
-    init(refusingWith refusal: SchemaOnlyGraphQLEndpoint, running schema: GraphQLSchema) {
-        self.refusal = refusal
-        executableSchema = schema
-    }
-
-    var name: String {
-        refusal.name
-    }
-
-    var version: String {
-        refusal.version
-    }
-
-    var scope: GraphQLEndpointScope {
-        refusal.scope
-    }
-
-    var schema: String {
-        refusal.schema
-    }
-
-    var fieldMarks: GraphQLFieldMarks {
-        refusal.fieldMarks
-    }
-
-    var nameHints: [String: String] {
-        refusal.nameHints
-    }
-
-    func execute(
-        query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?
-    ) async throws -> String {
-        try await refusal.execute(query: query, variables: variables, operationName: operationName, viewer: viewer)
-    }
-
-    func subscribe(
-        query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?
-    ) async throws -> AsyncThrowingStream<String, Error> {
-        try await refusal.subscribe(query: query, variables: variables, operationName: operationName, viewer: viewer)
-    }
-
-    func storedResponseCount(
-        ofSubscription query: String, variables: [String: Map], operationName: String?
-    ) async -> Int? {
-        await refusal.storedResponseCount(ofSubscription: query, variables: variables, operationName: operationName)
     }
 }
 
