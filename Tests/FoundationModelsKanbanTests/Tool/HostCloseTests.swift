@@ -61,6 +61,12 @@ struct HostCloseTests {
         defer { embedder.release() }
         let probe = CloseStartProbe()
         let host = HostFixture.makeHost(observingLoadsWith: probe, embeddingWith: embedder)
+        // Each path of the test ends the host, also a `TaskEndTimeout`, and keeps its resources until then.
+        defer {
+            embedder.release()
+            await HostTasksTests.closeAtEnd(of: host)
+            withExtendedLifetime(directory) {}
+        }
         _ = try await host.session(workingDirectory: directory.url, actor: Self.actor)
         await embedder.waitForStart()
         let finishedAtReturn = Task {
@@ -79,13 +85,18 @@ struct HostCloseTests {
     func closeInsideCallIsRefused() async throws {
         let directory = try TemporaryDirectory()
         let host = HostFixture.makeHost()
+        // Each path of the test ends the host, also a `TaskEndTimeout`, and keeps the directory until then.
+        defer {
+            await HostTasksTests.closeAtEnd(of: host)
+            withExtendedLifetime(directory) {}
+        }
         let probe = InsideCloseProbe(host: host)
         let view = try await UnheldBoardTests.makeProbedView(at: directory.url, on: host, reportingTo: probe)
         let calling = Task { try await CrossRepoFixture.addTask(with: "", on: view) }
+        defer { calling.cancel() }
         _ = try await HostTasksTests.requireValue(
             of: calling, waitingFor: "the call whose observer closes the host from inside the call")
         #expect(probe.refusals == [.insideHostWork])
-        await host.close()
     }
 
     @Test("A call that loads a related board after the close started fails with the closed error, and writes nothing")
@@ -93,6 +104,11 @@ struct HostCloseTests {
         let repos = try await CrossRepoFixture.SideBySide.make()
         let probe = CloseStartProbe()
         let host = HostFixture.makeGitHost(observingLoadsWith: probe)
+        // Each path of the test ends the host, also a `TaskEndTimeout`, and keeps its resources until then.
+        defer {
+            await HostTasksTests.closeAtEnd(of: host)
+            withExtendedLifetime(repos) {}
+        }
         let lib = try await host.session(workingDirectory: repos.lib, actor: Self.actor)
         let target = try await CrossRepoFixture.addTask(with: "", on: lib)
         await lib.close()
@@ -190,6 +206,11 @@ struct HostCloseTests {
         let directory = try TemporaryDirectory()
         let closeStart = CloseStartProbe()
         let host = HostFixture.makeHost(observingLoadsWith: closeStart)
+        // Each path of the test ends the host, also a `TaskEndTimeout`, and keeps its resources until then.
+        defer {
+            await HostTasksTests.closeAtEnd(of: host)
+            withExtendedLifetime(directory) {}
+        }
         let order = EventOrder()
         let probe = HeldCallProbe(recordingIn: order)
         defer { probe.start.release() }
@@ -207,7 +228,6 @@ struct HostCloseTests {
         for close in closing {
             try await HostTasksTests.requireEnd(of: close, waitingFor: "a close of the host, until the held call ended")
         }
-        withExtendedLifetime(directory) {}
         return order.events
     }
 
@@ -349,6 +369,7 @@ struct CloseFixture {
         let appliedAtHold = batches.appliedBatches.count
         await view.close()
         let host = host
+        defer { await HostTasksTests.closeAtEnd(of: host) }
         let closing = Task {
             await host.close()
             order.record(Self.closeReturned)

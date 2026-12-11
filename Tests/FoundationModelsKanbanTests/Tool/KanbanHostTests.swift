@@ -218,6 +218,11 @@ struct KanbanHostTests {
         let directory = try TemporaryDirectory()
         _ = try KanbanGraphTests.writeFixture(inRepoAt: directory.url)
         let host = HostFixture.makeHost()
+        // Each path of the test ends the host, also a `TaskEndTimeout`, and keeps its resources until then.
+        defer {
+            await HostTasksTests.closeAtEnd(of: host)
+            withExtendedLifetime(directory) {}
+        }
         let engine = try await host.engine(ofBoardAt: directory.url).engine
         await engine.close()
         let consumer = HeldConsumer()
@@ -237,7 +242,6 @@ struct KanbanHostTests {
             of: moved.consumer, waitingFor: "the consumer of the moved watch, after its release")
         #expect(!isAdopted)
         #expect(await !moved.watcher.isRunning)
-        await host.close()
     }
 
     @Test(
@@ -342,6 +346,12 @@ struct KanbanHostTests {
         defer { hold.release() }
         let service = QuietFolderEvents(holdingFirstStartWith: hold)
         let host = HostFixture.makeHost(observingLoadsWith: recorder, watchingWith: FolderWatcher(events: service))
+        // Each path of the test ends the host, also a `TaskEndTimeout`, and keeps its resources until then.
+        defer {
+            hold.release()
+            await HostTasksTests.closeAtEnd(of: host)
+            withExtendedLifetime(directory) {}
+        }
         let root = directory.url
         let session = Task { try await host.session(workingDirectory: root, actor: Self.firstActor) }
         try await hold.requireArrival(of: "the held start of the file watcher", at: root.path)
@@ -465,9 +475,17 @@ struct KanbanHostTests {
         let recorder = ScanRecorder()
         let host = HostFixture.makeHost(observingScansWith: recorder, watchingWith: FolderWatcher(events: events))
         await host.configure(locator: BoardLocator(searchRoots: [sharedRoot.url]), embedder: nil)
-        let firstCall = Task { try await host.currentScanIndex(around: first.app) }
+        // Each path of the test ends the host, also a `TaskEndTimeout`, and keeps its resources until then.
+        defer {
+            gate.release()
+            await HostTasksTests.closeAtEnd(of: host)
+            withExtendedLifetime((first, second, sharedRoot)) {}
+        }
+        let firstApp = first.app
+        let firstCall = Task { try await host.currentScanIndex(around: firstApp) }
         try await gate.requireArrival(of: "the held start of the watchers of the scan places", at: first.app.path)
-        let secondCall = Task { try await host.currentScanIndex(around: second.app) }
+        let secondApp = second.app
+        let secondCall = Task { try await host.currentScanIndex(around: secondApp) }
         #expect(events.startCount == 1)
         gate.release()
         _ = try await HostTasksTests.requireValue(

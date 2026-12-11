@@ -563,6 +563,7 @@ struct BoardFolderChangesTests {
     @Test("A cancel of the loop that reads the stream stops the watcher")
     func cancelStopsWatcher() async throws {
         let host = HostFixture.makeHost(watchingWith: FolderWatcher(events: QuietFolderEvents()))
+        defer { await HostTasksTests.closeAtEnd(of: host) }
         let feed = try await host.startBoardFolderFeed(inFolder: directory.url)
         let reading = Task {
             for await _ in feed.changes {}
@@ -571,7 +572,6 @@ struct BoardFolderChangesTests {
         try await HostTasksTests.requireEnd(of: reading, waitingFor: "the loop over the changes, after its cancel")
         try await HostTasksTests.requireEnd(of: feed.consumer, waitingFor: "the consumer of the feed, after the cancel")
         #expect(await feed.watcher.isRunning == false)
-        await host.close()
     }
 
     @Test("A close of the host ends the stream")

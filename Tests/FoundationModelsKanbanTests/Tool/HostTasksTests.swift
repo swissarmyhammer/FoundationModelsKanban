@@ -112,6 +112,11 @@ struct HostTasksTests {
         let directory = try TemporaryDirectory()
         let probe = CloseStartProbe()
         let host = HostFixture.makeHost(observingLoadsWith: probe)
+        // Each path of the test ends the host, also a `TaskEndTimeout`, and keeps its resources until then.
+        defer {
+            await HostTasksTests.closeAtEnd(of: host)
+            withExtendedLifetime(directory) {}
+        }
         let calls = HeldCallProbe(recordingIn: EventOrder())
         defer { calls.start.release() }
         let view = try await UnheldBoardTests.makeProbedView(
@@ -126,7 +131,6 @@ struct HostTasksTests {
         try await Self.requireEnd(of: closing, waitingFor: "the close of the host, after its cancel, during a call")
         calls.start.release()
         try await Self.requireEnd(of: calling, waitingFor: "the call that the close did not wait for")
-        withExtendedLifetime(directory) {}
     }
 
     @Test("A close of the host ends at a cancel, while the load of a board still runs")
@@ -136,6 +140,12 @@ struct HostTasksTests {
         let probe = RecordingLoadProbe(holding: .load, recordingIn: EventOrder())
         defer { probe.held.release() }
         let host = HostFixture.makeHost(observingLoadsWith: probe)
+        // Each path of the test ends the host, also a `TaskEndTimeout`, and keeps its resources until then.
+        defer {
+            probe.held.release()
+            await HostTasksTests.closeAtEnd(of: host)
+            withExtendedLifetime(directory) {}
+        }
         let root = directory.url
         let opening = Task { try await host.session(workingDirectory: root, actor: HostCloseTests.actor) }
         await probe.held.waitForArrival()
@@ -147,7 +157,6 @@ struct HostTasksTests {
         try await Self.requireEnd(of: closing, waitingFor: "the close of the host, after its cancel, during a load")
         probe.held.release()
         try await Self.requireEnd(of: opening, waitingFor: "the session open that the close did not wait for")
-        withExtendedLifetime(directory) {}
     }
 
     @Test("A close of the host ends at a cancel, while an embed of a search still runs")
@@ -158,6 +167,12 @@ struct HostTasksTests {
         defer { embedder.release() }
         let probe = CloseStartProbe()
         let host = HostFixture.makeHost(observingLoadsWith: probe, embeddingWith: embedder)
+        // Each path of the test ends the host, also a `TaskEndTimeout`, and keeps its resources until then.
+        defer {
+            embedder.release()
+            await HostTasksTests.closeAtEnd(of: host)
+            withExtendedLifetime(directory) {}
+        }
         _ = try await host.session(workingDirectory: directory.url, actor: HostCloseTests.actor)
         await embedder.waitForStart()
         let closing = Task {
@@ -167,7 +182,6 @@ struct HostTasksTests {
         closing.cancel()
         try await Self.requireEnd(of: closing, waitingFor: "the close of the host, after its cancel, during an embed")
         embedder.release()
-        withExtendedLifetime(directory) {}
     }
 
     /// Tells whether a task ends before the time limit of a file event (``FolderEventWait/timeLimit``). The call does
@@ -239,6 +253,15 @@ struct HostTasksTests {
     /// - Throws: ``TaskEndTimeout`` when the close did not end before the limit.
     static func requireClose(of host: KanbanHost, waitingFor wait: String) async throws {
         try await requireEnd(of: Task { await host.close() }, waitingFor: wait)
+    }
+
+    /// Closes a host in the `defer` of a test, so that each path of the test ends the host, also the path of a
+    /// ``TaskEndTimeout``. The close runs in a `Task`, and the call waits for that task at most the time limit of
+    /// ``ends(_:)``, so a host that cannot close does not hang the test. A host that is closed already returns at once.
+    ///
+    /// - Parameter host: The host.
+    static func closeAtEnd(of host: KanbanHost) async {
+        _ = await ends(Task { await host.close() })
     }
 }
 

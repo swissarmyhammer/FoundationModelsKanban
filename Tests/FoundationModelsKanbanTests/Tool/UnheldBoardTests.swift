@@ -345,6 +345,11 @@ struct UnheldBoardTests {
         let folder = try Self.makeBareBoard(in: sandbox).folder
         let gate = WatchStepGate()
         let host = HostFixture.makeQuietGitHost(observingLoadsWith: gate)
+        // Each path of the test ends the host, also a `TaskEndTimeout`, and keeps its resources until then.
+        defer {
+            await HostTasksTests.closeAtEnd(of: host)
+            withExtendedLifetime(sandbox) {}
+        }
         let first = try await host.session(workingDirectory: folder, actor: Self.actor)
         gate.arm(holding: gate.stop)
         defer { gate.stop.release() }
@@ -357,8 +362,6 @@ struct UnheldBoardTests {
         let second = try await HostTasksTests.requireValue(
             of: opening, waitingFor: "the second session, until the held stop ended")
         #expect(await second.activeWatch != nil)
-        await host.close()
-        withExtendedLifetime(sandbox) {}
     }
 
     @Test("A start of a watcher that fails gives its error to the hold that waits for it, and leaves no hold")
@@ -368,6 +371,11 @@ struct UnheldBoardTests {
         let events = HeldStartFolderEvents()
         let gate = WatchStepGate()
         let host = HostFixture.makeHost(observingLoadsWith: gate, watchingWith: FolderWatcher(events: events))
+        // Each path of the test ends the host, also a `TaskEndTimeout`, and keeps its resources until then.
+        defer {
+            await HostTasksTests.closeAtEnd(of: host)
+            withExtendedLifetime(directory) {}
+        }
         let root = directory.url
         try await Self.openAndClose([root], on: host)
         await events.streamEnd.waitForArrival()
@@ -412,6 +420,15 @@ struct UnheldBoardTests {
         _ = try KanbanGraphTests.writeFixture(inRepoAt: directory.url)
         let gate = WatchStepGate()
         let host = HostFixture.makeHost(observingLoadsWith: gate)
+        // The host goes to the caller when the helper returns. Each path that throws ends the host here, and keeps the
+        // directory until then.
+        var handedOver = false
+        defer {
+            if !handedOver {
+                await HostTasksTests.closeAtEnd(of: host)
+            }
+            withExtendedLifetime(directory) {}
+        }
         let view = try await host.session(workingDirectory: directory.url, actor: actor)
         gate.arm(holding: gate.stop)
         defer { gate.stop.release() }
@@ -422,7 +439,7 @@ struct UnheldBoardTests {
         gate.stop.release()
         try await HostTasksTests.requireEnd(of: closing, waitingFor: "the close of the view, until the held stop ended")
         _ = try await HostTasksTests.requireValue(of: calling, waitingFor: "the call during the close of the view")
-        withExtendedLifetime(directory) {}
+        handedOver = true
         return (host, view)
     }
 
@@ -430,6 +447,7 @@ struct UnheldBoardTests {
     func closeDuringStartLeavesNoWatcher() async throws {
         let probe = CloseStartProbe()
         let (host, engine, start) = try await Self.holdDuringHeldStart(observingLoadsWith: probe)
+        defer { await HostTasksTests.closeAtEnd(of: host) }
         defer { start.block.release() }
         let closing = Task { await host.close() }
         await probe.closeStart.waitForArrival()
@@ -446,6 +464,7 @@ struct UnheldBoardTests {
     @Test("A retire of the engine during the start of a watcher that holds the board again leaves no watcher running")
     func retireDuringStartLeavesNoWatcher() async throws {
         let (host, engine, start) = try await Self.holdDuringHeldStart()
+        defer { await HostTasksTests.closeAtEnd(of: host) }
         defer { start.block.release() }
         // The retire runs while the start is held, so a retire that waits for the start fails the test here.
         try await HostTasksTests.requireEnd(
@@ -476,6 +495,15 @@ struct UnheldBoardTests {
         let events = HeldStartFolderEvents()
         let folderWatcher = FolderWatcher(events: events)
         let host = HostFixture.makeHost(observingLoadsWith: observer, watchingWith: folderWatcher)
+        // The host goes to the caller when the helper returns. Each path that throws ends the host here, and keeps the
+        // directory until then.
+        var handedOver = false
+        defer {
+            if !handedOver {
+                await HostTasksTests.closeAtEnd(of: host)
+            }
+            withExtendedLifetime(directory) {}
+        }
         let root = directory.url
         let first = try await host.engine(ofBoardAt: root)
         await host.release(first.hold)
@@ -483,7 +511,7 @@ struct UnheldBoardTests {
         let held = events.holdNextStart()
         let task = Task { try await host.engine(ofBoardAt: root) }
         await held.arrival.waitForArrival()
-        withExtendedLifetime(directory) {}
+        handedOver = true
         return (host, first.engine, HeldStart(folderWatcher: folderWatcher, block: held.block, task: task))
     }
 
@@ -555,6 +583,15 @@ struct UnheldBoardTests {
     static func closeDuringCall() async throws -> (KanbanHost, (duringCall: Int, afterCall: Int)) {
         let directory = try TemporaryDirectory()
         let host = HostFixture.makeHost()
+        // The host goes to the caller when the helper returns. Each path that throws ends the host here, and keeps the
+        // directory until then.
+        var handedOver = false
+        defer {
+            if !handedOver {
+                await HostTasksTests.closeAtEnd(of: host)
+            }
+            withExtendedLifetime(directory) {}
+        }
         let probe = ViewCloseProbe(holdingCalls: true)
         let view = try await makeProbedView(at: directory.url, on: host, reportingTo: probe)
         defer { probe.start.release() }
@@ -567,7 +604,7 @@ struct UnheldBoardTests {
         _ = try await HostTasksTests.requireValue(of: calling, waitingFor: "the call, until its release")
         try await HostTasksTests.requireEnd(of: closing, waitingFor: "the close of the view, until the call ended")
         let afterCall = await host.runningWatcherCount
-        withExtendedLifetime(directory) {}
+        handedOver = true
         return (host, (duringCall, afterCall))
     }
 

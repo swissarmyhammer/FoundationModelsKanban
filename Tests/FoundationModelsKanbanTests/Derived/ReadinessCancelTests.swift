@@ -117,6 +117,7 @@ struct ReadinessCancelTests {
             try? await armed.waitUntilReleased()
             return CallCancellation.$current.withValue(CallCancellation(reportingTo: probe), operation: derivation)
         }
+        defer { call.cancel() }
         probe.arm(atDerivationPoint: point) { call.cancel() }
         armed.release()
         return try await HostTasksTests.requireValue(

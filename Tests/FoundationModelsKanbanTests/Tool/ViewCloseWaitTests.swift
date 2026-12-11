@@ -22,6 +22,7 @@ struct ViewCloseWaitTests {
     @Test("A close during a change round returns only after the watches of the board of the view stopped")
     func closeDuringRoundReturnsAfterWatchesStop() async throws {
         let held = try await HeldRound.make()
+        defer { await HostTasksTests.closeAtEnd(of: held.host) }
         defer { held.probe.rounds.round.release() }
         let closing = held.closeRecordingWatches()
         await held.probe.closeWait.waitForArrival()
@@ -36,6 +37,7 @@ struct ViewCloseWaitTests {
     @Test("A cancel of the caller ends a close that waits for a change round")
     func cancelEndsWaitingClose() async throws {
         let held = try await HeldRound.make()
+        defer { await HostTasksTests.closeAtEnd(of: held.host) }
         defer { held.probe.rounds.round.release() }
         let closing = held.closeRecordingWatches()
         await held.probe.closeWait.waitForArrival()
@@ -49,6 +51,7 @@ struct ViewCloseWaitTests {
     @Test("After a cancel ended a close, the view still lets go of its board when its change round ends")
     func cancelledCloseStillReleases() async throws {
         let held = try await HeldRound.make()
+        defer { await HostTasksTests.closeAtEnd(of: held.host) }
         defer { held.probe.rounds.round.release() }
         let closing = held.closeRecordingWatches()
         await held.probe.closeWait.waitForArrival()
@@ -66,6 +69,7 @@ struct ViewCloseWaitTests {
     @Test("A call that starts while a close waits keeps the view open, and the close returns")
     func callEndsWaitingClose() async throws {
         let held = try await HeldRound.make()
+        defer { await HostTasksTests.closeAtEnd(of: held.host) }
         defer { held.probe.rounds.round.release() }
         let closing = held.closeRecordingWatches()
         await held.probe.closeWait.waitForArrival()
@@ -86,6 +90,11 @@ struct ViewCloseWaitTests {
         _ = try KanbanGraphTests.writeFixture(inRepoAt: directory.url)
         let steps = WatchStepGate()
         let host = HostFixture.makeHost(observingLoadsWith: steps, watchingWith: UnheldBoardTests.quietWatcher())
+        // Each path of the test ends the host, also a `TaskEndTimeout`, and keeps its resources until then.
+        defer {
+            await HostTasksTests.closeAtEnd(of: host)
+            withExtendedLifetime(directory) {}
+        }
         let probe = ViewCloseProbe()
         let view = try await UnheldBoardTests.makeProbedView(at: directory.url, on: host, reportingTo: probe)
         steps.arm(holding: steps.stop)
@@ -102,7 +111,6 @@ struct ViewCloseWaitTests {
             of: first, waitingFor: "the first close of the view, until the stop of the watches")
         try await HostTasksTests.requireClose(
             of: host, waitingFor: "the close of the host, after the two closes of the view")
-        withExtendedLifetime(directory) {}
     }
 
     @Test("A close from inside a call of the view returns at once, and the view lets go when the call ends")
@@ -110,6 +118,11 @@ struct ViewCloseWaitTests {
         let directory = try TemporaryDirectory()
         _ = try KanbanGraphTests.writeFixture(inRepoAt: directory.url)
         let host = HostFixture.makeHost(watchingWith: UnheldBoardTests.quietWatcher())
+        // Each path of the test ends the host, also a `TaskEndTimeout`, and keeps its resources until then.
+        defer {
+            await HostTasksTests.closeAtEnd(of: host)
+            withExtendedLifetime(directory) {}
+        }
         let probe = InsideViewCloseProbe()
         let view = try await UnheldBoardTests.makeProbedView(at: directory.url, on: host, reportingTo: probe)
         probe.closeInNextCall(view)
@@ -120,7 +133,6 @@ struct ViewCloseWaitTests {
         #expect(host.watchedFolders.isEmpty)
         try await HostTasksTests.requireClose(
             of: host, waitingFor: "the close of the host, after the close from inside a call")
-        withExtendedLifetime(directory) {}
     }
 
     @Test("A close from inside a change round of the view returns at once, and the view lets go when the round ends")
@@ -145,6 +157,11 @@ struct ViewCloseWaitTests {
         let repos = try await CrossRepoFixture.SideBySide.make()
         let steps = WatchStepGate()
         let host = HostFixture.makeGitHost(observingLoadsWith: steps, watchingWith: UnheldBoardTests.quietWatcher())
+        // Each path of the test ends the host, also a `TaskEndTimeout`, and keeps its resources until then.
+        defer {
+            await HostTasksTests.closeAtEnd(of: host)
+            withExtendedLifetime(repos) {}
+        }
         let lib = try await host.session(workingDirectory: repos.lib, actor: UnheldBoardTests.actor)
         let target = try await CrossRepoFixture.addTask(with: "", on: lib)
         try await HostTasksTests.requireClose(of: lib, waitingFor: "the close of the lib view")

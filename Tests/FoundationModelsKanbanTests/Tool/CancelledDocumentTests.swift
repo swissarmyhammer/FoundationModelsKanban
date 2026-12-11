@@ -53,6 +53,7 @@ struct CancelledDocumentTests {
             return try await graph.execute(
                 query: query, variables: variables, operationName: nil, viewer: TestCaller.person)
         }
+        defer { call.cancel() }
         probe.arm(atPoint: point) {
             call.cancel()
             atCancel()
@@ -271,6 +272,12 @@ struct CancelledDocumentTests {
         let root = try KanbanGraphTests.makeEmptyRepo(in: directory)
         let probe = HeldCallProbe(recordingIn: EventOrder())
         let graph = try KanbanGraphTests.makeGraph(at: root, reportingTo: probe)
+        // Each path of the test ends the host, also a `TaskEndTimeout`, and keeps its resources until then.
+        defer {
+            probe.start.release()
+            await HostTasksTests.closeAtEnd(of: graph.host)
+            withExtendedLifetime(directory) {}
+        }
         let held = Task { try await KanbanGraphTests.execute(Self.addTasks, on: graph) }
         await probe.start.waitForArrival()
         let waiting = Task { try await KanbanGraphTests.execute(Self.addTasks, on: graph) }

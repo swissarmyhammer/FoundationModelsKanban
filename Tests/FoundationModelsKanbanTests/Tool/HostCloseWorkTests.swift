@@ -21,7 +21,14 @@ struct HostCloseWorkTests {
         let probe = RecordingLoadProbe(holding: .load, recordingIn: order)
         defer { probe.held.release() }
         let host = HostFixture.makeHost(observingLoadsWith: probe)
-        let opening = Task { try await host.session(workingDirectory: directory.url, actor: HostCloseTests.actor) }
+        // Each path of the test ends the host, also a `TaskEndTimeout`, and keeps its resources until then.
+        defer {
+            probe.held.release()
+            await HostTasksTests.closeAtEnd(of: host)
+            withExtendedLifetime(directory) {}
+        }
+        let root = directory.url
+        let opening = Task { try await host.session(workingDirectory: root, actor: HostCloseTests.actor) }
         await probe.held.waitForArrival()
         let closing = HostCloseTests.close(host, recordingIn: order)
         await probe.closeStart.waitForArrival()
@@ -43,6 +50,12 @@ struct HostCloseWorkTests {
         let probe = RecordingLoadProbe(holding: .stop, recordingIn: order)
         defer { probe.held.release() }
         let host = HostFixture.makeHost(observingLoadsWith: probe)
+        // Each path of the test ends the host, also a `TaskEndTimeout`, and keeps its resources until then.
+        defer {
+            probe.held.release()
+            await HostTasksTests.closeAtEnd(of: host)
+            withExtendedLifetime(directory) {}
+        }
         let view = try await host.session(workingDirectory: directory.url, actor: HostCloseTests.actor)
         let closingView = Task { await view.close() }
         await probe.held.waitForArrival()
@@ -63,6 +76,12 @@ struct HostCloseWorkTests {
         defer { embedder.release() }
         let probe = CloseStartProbe()
         let host = HostFixture.makeHost(observingLoadsWith: probe, embeddingWith: embedder)
+        // Each path of the test ends the host, also a `TaskEndTimeout`, and keeps its resources until then.
+        defer {
+            embedder.release()
+            await HostTasksTests.closeAtEnd(of: host)
+            withExtendedLifetime(directory) {}
+        }
         try await Self.retireBoard(at: directory.url, on: host, embeddingWith: embedder)
         let finishedAtReturn = Task {
             await host.close()
@@ -98,27 +117,38 @@ struct HostCloseWorkTests {
         let directory = try TemporaryDirectory()
         let host = HostFixture.makeHost()
         let other = HostFixture.makeHost()
+        // Each path of the test ends both hosts, also a `TaskEndTimeout`, and keeps the directory until then.
+        defer {
+            await HostTasksTests.closeAtEnd(of: other)
+            await HostTasksTests.closeAtEnd(of: host)
+            withExtendedLifetime(directory) {}
+        }
         let probe = InsideCloseProbe(host: other)
         let view = try await UnheldBoardTests.makeProbedView(at: directory.url, on: host, reportingTo: probe)
         let calling = Task { try await CrossRepoFixture.addTask(with: "", on: view) }
+        defer { calling.cancel() }
         _ = try await HostTasksTests.requireValue(
             of: calling, waitingFor: "the call whose observer closes the other host from inside the call")
         #expect(probe.refusals.isEmpty)
         #expect(probe.closeCount == 1)
-        await host.close()
     }
 
     @Test("A close of the host from a Task that a call of the same host started is refused at once")
     func closeInTaskOfCallIsRefused() async throws {
         let directory = try TemporaryDirectory()
         let host = HostFixture.makeHost()
+        // Each path of the test ends the host, also a `TaskEndTimeout`, and keeps the directory until then.
+        defer {
+            await HostTasksTests.closeAtEnd(of: host)
+            withExtendedLifetime(directory) {}
+        }
         let probe = InsideCloseProbe(host: host, inTask: true)
         let view = try await UnheldBoardTests.makeProbedView(at: directory.url, on: host, reportingTo: probe)
         let calling = Task { try await CrossRepoFixture.addTask(with: "", on: view) }
+        defer { calling.cancel() }
         _ = try await HostTasksTests.requireValue(
             of: calling, waitingFor: "the call whose observer closes the host in a Task from inside the call")
         #expect(probe.refusals == [.insideHostWork])
-        await host.close()
     }
 
     @Test("A change round at the close whose related board moved logs nothing, and keeps the related board in the view")
@@ -135,7 +165,12 @@ struct HostCloseWorkTests {
             observingLoadsWith: probe
         )
         let rounds = HeldRoundProbe()
-        defer { rounds.round.release() }
+        // Each path of the test ends the host, also a `TaskEndTimeout`, and keeps its resources until then.
+        defer {
+            rounds.round.release()
+            await HostTasksTests.closeAtEnd(of: host)
+            withExtendedLifetime((place, outside, staging)) {}
+        }
         let view = try await UnheldBoardTests.makeProbedView(at: place.app, on: host, reportingTo: rounds)
         _ = try await PathBoardKeyTests.addTask(inFolderAt: folder, on: view)
         let writer = try await host.session(workingDirectory: place.app, actor: KanbanHostTests.secondActor)
@@ -207,7 +242,6 @@ struct HostCloseWorkTests {
         let directory = try TemporaryDirectory()
         var ids = try KanbanGraphTests.writeFixture(inRepoAt: directory.url).ids
         let rounds = HeldRoundProbe()
-        defer { rounds.round.release() }
         rounds.arm()
         let probe = CloseStartProbe()
         // The host has a folder watcher of its own, so that no host of a different test has a watch in it at the
@@ -219,6 +253,12 @@ struct HostCloseWorkTests {
             observingLoadsWith: probe,
             watchingWith: FolderWatcher(events: events)
         )
+        // Each path of the test ends the host, also a `TaskEndTimeout`, and keeps its resources until then.
+        defer {
+            rounds.round.release()
+            await HostTasksTests.closeAtEnd(of: graph.host)
+            withExtendedLifetime(directory) {}
+        }
         _ = try await KanbanGraphTests.execute(KanbanGraphTests.nameQuery, on: graph)
         let log = EventLog(repositoryAt: directory.url)
         let task = try KanbanGraphTests.writeTask(titled: KanbanGraphTests.laterTitle, mintingFrom: &ids, to: log)

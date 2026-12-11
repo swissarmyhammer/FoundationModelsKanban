@@ -98,6 +98,7 @@ enum CancelledCall {
             withUnsafeCurrentTask { task in task?.cancel() }
             return try await operation()
         }
+        defer { call.cancel() }
         return try await HostTasksTests.requireValue(
             of: call, waitingFor: "the call in a task that cancels itself first")
     }

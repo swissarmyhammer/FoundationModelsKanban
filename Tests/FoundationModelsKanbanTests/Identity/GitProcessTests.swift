@@ -113,6 +113,10 @@ struct GitProcessTests {
                 return .failure(error)
             }
         }
+        defer {
+            git.cancel()
+            withExtendedLifetime(sandbox) {}
+        }
         try await EventLogTests.waitUntil(waitingFor: "the pid of the git process", at: pidFile.path) {
             Self.recordedPID(in: pidFile) != nil
         }

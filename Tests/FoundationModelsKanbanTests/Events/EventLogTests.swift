@@ -528,6 +528,7 @@ struct EventLogTests {
     func secondLockWaitsForFirst() async throws {
         let directory = try TemporaryDirectory()
         let log = EventLog(repositoryAt: directory.url)
+        defer { withExtendedLifetime(directory) {} }
         let records = Mutex<[String]>([])
         let first = try await log.lock()
         let waiter = Task {

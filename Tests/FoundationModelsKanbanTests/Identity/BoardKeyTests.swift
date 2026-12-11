@@ -291,6 +291,7 @@ struct BoardKeyTests {
     func readInCancelledTaskThrowsCancelled() async throws {
         let sandbox = try GitSandbox()
         let repo = try await sandbox.makeRepo(named: "cancelled-read")
+        defer { withExtendedLifetime(sandbox) {} }
         let read = Task {
             withUnsafeCurrentTask { task in task?.cancel() }
             return try await BoardKey.read(fromRepoAt: repo)

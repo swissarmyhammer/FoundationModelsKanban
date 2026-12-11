@@ -21,31 +21,40 @@ struct WatcherChangeStopTests {
     func viewCloseDuringMoveLeavesBoardUnwatched() async throws {
         let directory = try TemporaryDirectory()
         let move = try await HeldMove.start(in: directory)
-        defer { move.gate.oldWatcherStop.release() }
+        // Each path of the test ends the host, also a `TaskEndTimeout`, and keeps its resources until then.
+        defer {
+            move.gate.oldWatcherStop.release()
+            await HostTasksTests.closeAtEnd(of: move.host)
+            withExtendedLifetime(directory) {}
+        }
         let watched = try await move.watchedAfter { await move.view.close() }
         #expect(!watched.contains(move.boardDirectory))
         try await HostTasksTests.requireClose(
             of: move.host, waitingFor: "the close of the host, after the close of the view during a move")
-        withExtendedLifetime(directory) {}
     }
 
     @Test("A retire of the engine during a move of the watcher returns when `.kanban/` is not watched")
     func retireDuringMoveLeavesBoardUnwatched() async throws {
         let directory = try TemporaryDirectory()
         let move = try await HeldMove.start(in: directory)
-        defer { move.gate.oldWatcherStop.release() }
+        // Each path of the test ends the host, also a `TaskEndTimeout`, and keeps its resources until then.
+        defer {
+            move.gate.oldWatcherStop.release()
+            await HostTasksTests.closeAtEnd(of: move.host)
+            withExtendedLifetime(directory) {}
+        }
         let held = try await move.host.engine(ofBoardAt: move.root)
         let watched = try await move.watchedAfter { await move.host.retire(held.engine) }
         #expect(!watched.contains(move.boardDirectory))
         try await HostTasksTests.requireClose(
             of: move.host, waitingFor: "the close of the host, after the retire during a move")
-        withExtendedLifetime(directory) {}
     }
 
     @Test("A close of the engine during a start of its watcher returns when `.kanban/` is not watched")
     func closeDuringStartLeavesBoardUnwatched() async throws {
         let gate = WatcherChangeGate()
         let (host, engine, start) = try await UnheldBoardTests.holdDuringHeldStart(observingLoadsWith: gate)
+        defer { await HostTasksTests.closeAtEnd(of: host) }
         defer { start.block.release() }
         let watched = try await gate.watchedPaths(of: start.folderWatcher, after: { await engine.close() }) {
             start.block.release()
