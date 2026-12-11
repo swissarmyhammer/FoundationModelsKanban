@@ -9,7 +9,8 @@ import ULID
 
 /// One document that a check of a host must not miss.
 struct EarlyStopCall: Sendable, CustomTestStringConvertible {
-    /// The place in a document, a variable, or ``deniedArgument`` where the test puts the id of the fixture task.
+    /// The mark that the test replaces: in ``document`` with the full URI of the fixture task, and in
+    /// ``deniedArgument`` with its ULID. The test does not replace it in ``variables``.
     static let taskMark = "TASK"
 
     /// The name of the case.
@@ -24,31 +25,37 @@ struct EarlyStopCall: Sendable, CustomTestStringConvertible {
     /// The op string of the operation that the check of the host denies.
     let denied: String
 
-    /// A text that the arguments of the field must have for the check to deny it, or `nil` for each field of the
-    /// operation.
+    /// A text that the arguments of the field must have for the check to deny it, with ``taskMark`` for the id of
+    /// the task, or `nil` for each field of the operation.
     var deniedArgument: String?
 }
 
 /// Tests that no document turns the gate off for a check of a host (divergence.md §51, cards ^d75n0yn and ^7xcvjv4).
 ///
 /// `validate` of GraphQL 4.4.0 stops its check of the values at a list or object literal for a custom scalar, or for
-/// an unknown directive argument on a fragment. The engine then runs the document, also with a wrong value. Each test
-/// runs the gate as a host runs it, with a check that denies the operation of one field.
+/// an unknown directive argument on a fragment. The engine then runs the document, also with a wrong value.
+///
+/// - ``deniedFieldStopsCall(call:)``: the gate runs with a check of a host that denies the operation of one field,
+///   and gives the denial of that check.
+/// - ``checkGetsTheArgumentsThatRun()``: the gate runs with a check that denies nothing and records the arguments.
+/// - ``doorRunsWithoutTheUnknownInputField()``: the direct door of the endpoint runs, with no gate and no check.
 ///
 /// Each test uses the fixture repo of ``KanbanGraphTests``: one board, one terminal column, and one task.
 @Suite("The gate of the endpoint kanban gives each field to the checks of a host", .watcherBudget)
 struct EarlyStopGateTests {
-    /// A directive argument that no schema has, with an object value. It stops the check of the values.
+    /// The head of an inline fragment with a directive argument that no schema has, with an object value. It stops
+    /// the check of the values.
     static let stop = "... @include(if: true, x: {})"
 
     /// An integer that does not fit in `Int`.
     static let hugeInt = "99999999999999999999999"
 
-    /// The mark of the id of the task, short for a document.
+    /// ``EarlyStopCall/taskMark``, with a short name for the cases.
     static let task = EarlyStopCall.taskMark
 
-    /// Documents that read a number that the gate cannot hold, or that give an argument through a default of a
-    /// variable.
+    /// Calls with a number that the engine cannot read or that has no JSON form, in a literal or in a variable, and
+    /// calls that give an argument through a default of a variable. The gate refuses none of them by itself: each
+    /// one must get the denial of the check.
     static let calls = [
         EarlyStopCall(
             testDescription: "a huge integer in an unknown input field",
@@ -104,10 +111,11 @@ struct EarlyStopGateTests {
             of: call.document.replacingOccurrences(of: EarlyStopCall.taskMark, with: id),
             variables: call.variables, on: graph, checkedBy: check)
         await graph.close()
-        #expect(denial != nil, "\(check.arguments)")
+        #expect(denial?.code == DenyingFieldCheck.denialCode, "\(check.arguments)")
     }
 
-    /// A mutation with an input field that no input has, after ``stop``: the engine does not see the field.
+    /// A mutation with an input field that no input has, after ``stop``: the validation does not report the field,
+    /// and the engine drops it.
     static let unknownInputField = "mutation { \(stop) { addColumn(input: { name: \"Review\", junk: 1 }) { name } } }"
 
     @Test("A check gets the arguments that the engine runs: an input field that no input has is not in them")
@@ -128,7 +136,8 @@ struct EarlyStopGateTests {
         #expect(try KanbanGraphTests.object(named: "addColumn", in: response)["name"] as? String == "Review")
     }
 
-    /// Runs the gate of a host on a document of the agent of the session.
+    /// Runs the gate on a document of the agent of the session, with one check of a host and with the rule for an
+    /// unknown caller off.
     ///
     /// - Parameters:
     ///   - document: The document.
@@ -146,7 +155,7 @@ struct EarlyStopGateTests {
     }
 }
 
-/// A check of the gate that records the arguments of each field, and denies the fields of one operation.
+/// A check of the gate that records the arguments of each field, and denies the fields of one operation or none.
 final class DenyingFieldCheck: GraphQLFieldCheck {
     /// The code of a denial of this check.
     static let denialCode = "TEST_DENIED"
@@ -158,7 +167,7 @@ final class DenyingFieldCheck: GraphQLFieldCheck {
     /// operation.
     private let deniedArgument: String?
 
-    /// The recorded arguments, behind a lock, because the gate calls the check from its own task.
+    /// The recorded arguments, behind a lock, because the check is `Sendable` and ``check(_:)`` writes them.
     private let recorded = Mutex<[String]>([])
 
     /// Makes a check.
@@ -177,7 +186,8 @@ final class DenyingFieldCheck: GraphQLFieldCheck {
         recorded.withLock { arguments in arguments }
     }
 
-    /// Records the arguments, and denies the work when it runs the denied operation with the denied argument.
+    /// Records the arguments, and denies the work when it runs the denied operation and its arguments have the
+    /// denied argument, if the check has one.
     ///
     /// - Parameter work: The field, its operation, and its arguments.
     /// - Returns: The denial, or `nil`.

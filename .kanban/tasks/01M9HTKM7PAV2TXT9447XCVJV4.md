@@ -80,6 +80,13 @@ comments:
     - evidence: commit 9225cee0 on main (local, not pushed). `━ Test run with 2195 tests in 198 suites passed after 64.050 seconds with 4 known issues.` Files: Package.resolved, divergence.md, .kanban records.
     - next: push (coordinator); Extras c2d9f075 is ^tg05zz5.
   timestamp: 2026-12-11T14:08:22.054854+00:00
+- actor: claude-code
+  id: 01m9jqg68mef37k76afc5wq5vc
+  text: |-
+    ### implement — changed
+    - evidence: Tests/FoundationModelsKanbanTests/Tool/EarlyStopGateTests.swift. `deniedFieldStopsCall` now asserts `denial?.code == DenyingFieldCheck.denialCode`. All 9 cases pass: the gate refuses none of them by itself, so no case states a code of the gate (the doc of `calls` says this). The comments of the two findings are correct now, and so are the other comments of the file that said more or other than the code does (`stop`, `task`, `calls`, `unknownInputField`, the helper `denial`, which runs with the unknown-caller rule off, and `DenyingFieldCheck`). No separate red run: the one full run is the only run. `━ Test run with 2195 tests in 198 suites passed after 66.792 seconds with 4 known issues.`
+    - next: push (coordinator); Extras c2d9f075 is ^tg05zz5.
+  timestamp: 2026-12-11T14:18:19.284782+00:00
 position_column: doing
 position_ordinal: '80'
 title: 'security: on main too, a GraphQL validator early stop plus an unreadable number turns the gate off'
@@ -97,3 +104,9 @@ GraphQL 4.4.0 `ValuesOfCorrectTypeRule` returns `.break` where `.skip` is correc
 - [x] Pin Extras 2c23d200; the Kanban graph and the schema-only group give `executableSchema`; add task and update task with no `priority` pass the gate of the group (`GateExecutableSchemaTests`).
 - [ ] Pin Extras c2d9f075 in place of 2c23d200. Moved to ^tg05zz5: FoundationModelsCodeContext does not compile with it.
 - [x] The full test suite is green. (Multitool pin f39e1755 gates each group with `executableSchema`; no known-issue mark.)
+
+## Review Findings (2026-12-11 08:10)
+Security review by reading of 25329f6e..4231b895. No finding blocks the push. Both findings are in test code and can follow.
+
+- [x] `Tests/FoundationModelsKanbanTests/Tool/EarlyStopGateTests.swift` `deniedFieldStopsCall` (can follow; does not block the push): the test asserts only `#expect(denial != nil)`. A refusal that the gate gives by itself (`GATE_CANNOT_CHECK`, `DOCUMENT_TOO_LARGE`, `GRAPHQL_VALIDATION_FAILED`) passes it, also when the check of the host never gets the field. Thus the test does not prove its title "A rule that denies the field stops the call", or the sentence of divergence.md §51 "a check that denies the field stops the call". `DenyingFieldCheck.denialCode` is never asserted. Assert the code of the denial: `DenyingFieldCheck.denialCode`. Where the gate refuses a case by itself, state that code in the case, so that each case says which of the two it proves.
+- [x] `Tests/FoundationModelsKanbanTests/Tool/EarlyStopGateTests.swift` doc comments (can follow; does not block the push): two comments say what the code does not do. (a) `EarlyStopCall.taskMark` says "The place in a document, a variable, or `deniedArgument` where the test puts the id", but the test replaces the mark only in the document and in `deniedArgument`, not in `variables`. (b) The suite comment says "Each test runs the gate as a host runs it, with a check that denies the operation of one field", but `checkGetsTheArgumentsThatRun` uses a check that denies nothing, and `doorRunsWithoutTheUnknownInputField` runs the direct door with no check of a host.

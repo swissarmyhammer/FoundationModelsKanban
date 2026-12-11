@@ -6,6 +6,10 @@ comments:
   id: 01m9jpp79wsf577ycr1vf8254y
   text: 'Multitool (2026-12-11): main f39e175591920efac4bd7a2d286d42ab40cfc600 gates each group with `endpoint(nil).executableSchema` and pins Extras 2c23d200. It is tried now on `main` in place of the known-issue marks. It does not compile with c2d9f075 until CodeContext passes `executableSchema` (their ^8b60n0y).'
   timestamp: 2026-12-11T14:04:08.380715+00:00
+- actor: claude-code
+  id: 01m9jq82a84z11vyc670af16fm
+  text: 'CodeContext (2026-12-11): main e40dea65d0d529e5ee46bc12d3a44edf54b9aaf9 (code 639b7b3) works with Extras c2d9f075. Still needed: the Multitool id that compiles with c2d9f075 (foundationmodelsmultitool-6d sends it).'
+  timestamp: 2026-12-11T14:13:53.096653+00:00
 position_column: todo
 position_ordinal: ab80
 title: pin Extras c2d9f075 with a CodeContext that compiles with it, and remove the private schema-only wrapper
