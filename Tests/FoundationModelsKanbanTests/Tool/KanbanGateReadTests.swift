@@ -214,18 +214,23 @@ struct KanbanGateReadTests {
             denied: "edit task", deniedArgument: "body", gateCode: denied),
     ]
 
-    /// Documents that break a rule of the engine that does not stop early. Each one also has ``stop``.
+    /// The text that the refusal of ``UnknownDirectiveArguments`` has in each message, and that no message of the
+    /// validation of the engine has.
+    static let unknownDirectiveArgumentText = "has no argument"
+
+    /// Documents that break a rule of the engine that does not stop early. None has ``stop``: the endpoint refuses
+    /// ``stop`` with the same code (``stopIsRefusedByTheEndpointRule``), so a document with it would stay refused when
+    /// the rule of the engine stopped refusing.
     static let documentsTheEngineRefuses = [
-        "{ \(stop) { board(id: \"a\", id: \"b\") { name } } }",
+        "{ board(id: \"a\", id: \"b\") { name } }",
         "{ ... @include(if: true, if: false) { board { name } } }",
-        "mutation { \(stop) { addColumn(input: { name: \"a\", name: \"b\" }) { id } } }",
-        "query($a: Int, $a: Int) { \(stop) { boards(first: $a) { items { key } } } }",
-        "{ \(stop) { board { ...A } } } fragment A on Board { name } fragment A on Board { key }",
-        "query A { \(stop) { board { name } } } query A { board { key } }",
-        "{ \(stop) { ... on Nope { board { name } } } }",
-        "{ \(stop) { ...Missing } }",
-        "{ \(stop) { board { ...A } } } fragment A on Board { tasks { items { ...B } } } "
-            + "fragment B on Task { dependsOn { ...B } }",
+        "mutation { addColumn(input: { name: \"a\", name: \"b\" }) { id } }",
+        "query($a: Int, $a: Int) { boards(first: $a) { items { key } } }",
+        "{ board { ...A } } fragment A on Board { name } fragment A on Board { key }",
+        "query A { board { name } } query A { board { key } }",
+        "{ ... on Nope { board { name } } }",
+        "{ ...Missing }",
+        "{ board { ...A } } fragment A on Board { tasks { items { ...B } } } fragment B on Task { dependsOn { ...B } }",
     ]
 
     /// Documents that use variables, defaults, directives, and short literal forms, and that run.
@@ -310,11 +315,34 @@ struct KanbanGateReadTests {
         try await Self.expectOnlySeenFieldsRun(of: hole)
     }
 
-    @Test("A document that the engine refuses stays refused", arguments: documentsTheEngineRefuses)
+    /// Gives the messages of the errors of a response.
+    ///
+    /// - Parameter response: The response JSON text.
+    /// - Returns: The messages, in the order of the errors.
+    /// - Throws: An error when the response has no `errors` list.
+    static func messages(of response: String) throws -> [String] {
+        try NameRewriteTests.errors(of: response).compactMap { error in error["message"] as? String }
+    }
+
+    @Test("A document that the engine refuses is refused by a rule of the engine", arguments: documentsTheEngineRefuses)
     func engineRefusalStays(document: String) async throws {
         let response = try await ColumnActorTests.respondWritingNothing(to: document, in: TemporaryDirectory())
-        let codes = try NameRewriteTests.errorCodes(of: response)
-        #expect(Set(codes) == [GateHole.invalid], "\(response)")
+        #expect(Set(try NameRewriteTests.errorCodes(of: response)) == [GateHole.invalid], "\(response)")
+        let rules = try Self.messages(of: response).filter { message in
+            message.contains(Self.unknownDirectiveArgumentText)
+        }
+        #expect(rules.isEmpty, "\(response)")
+    }
+
+    @Test("A directive argument that its directive does not have is refused by the endpoint rule, with the engine code")
+    func stopIsRefusedByTheEndpointRule() async throws {
+        let document = "{ \(Self.stop) { board { name } } }"
+        let response = try await ColumnActorTests.respondWritingNothing(to: document, in: TemporaryDirectory())
+        #expect(try NameRewriteTests.errorCodes(of: response) == [GateHole.invalid], "\(response)")
+        let rules = try Self.messages(of: response).filter { message in
+            message.contains(Self.unknownDirectiveArgumentText)
+        }
+        #expect(rules.count == 1, "\(response)")
     }
 
     @Test("A document that the gate can read runs", arguments: documentsThatRun)
