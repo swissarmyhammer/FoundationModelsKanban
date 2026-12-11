@@ -20,7 +20,42 @@ struct ReadinessCancelTests {
     /// The number of the point of the cancel in the tests that stop the derivation.
     static let stopPoint = 3
 
+    /// The number of the point of the cancel in the test of an update: the second task that the update computes.
+    static let updatePoint = 2
+
+    /// The place of the first done task of the cycle in ``blockedBoard()``.
+    static let cycleFirst = 3
+
+    /// The place of the second done task of the cycle in ``blockedBoard()``.
+    static let cycleSecond = 4
+
+    /// The number of tasks of ``blockedBoard()`` that have a blocker: each task but the first.
+    static let blockedTaskCount = 5
+
+    /// The number of walks that ``blockedBoard()`` needs: one for each done task of the cycle, which has a done
+    /// dependency.
+    static let doneWalkCount = 2
+
     // MARK: - Helpers
+
+    /// Makes a board where each task but the first has a real blocker: the first task is open, two open tasks and a
+    /// done task depend on it, and two done tasks depend on each other in a cycle.
+    ///
+    /// - Returns: The board.
+    /// - Throws: An error when a ULID text is not valid.
+    static func blockedBoard() throws -> ReadinessFixture {
+        var board = ReadinessFixture()
+        let open = taskText(0)
+        try board.addTask(withULID: open)
+        try board.addTask(withULID: taskText(1), dependingOn: [open])
+        try board.addTask(withULID: taskText(2), dependingOn: [open])
+        try board.addTask(
+            withULID: taskText(cycleFirst), inColumn: ReadinessFixture.done, dependingOn: [taskText(cycleSecond)])
+        try board.addTask(
+            withULID: taskText(cycleSecond), inColumn: ReadinessFixture.done, dependingOn: [taskText(cycleFirst)])
+        try board.addTask(withULID: taskText(5), inColumn: ReadinessFixture.done, dependingOn: [open])
+        return board
+    }
 
     /// Makes a chain of done tasks: each task depends on the task before it.
     ///
@@ -127,7 +162,7 @@ struct ReadinessCancelTests {
 
     @Test("A cancelled readiness gives the same blockers as a full walk, and the cache keeps nothing of it")
     func cancelledReadinessIsStillRight() async throws {
-        let board = try Self.chain(of: Self.chainLength)
+        let board = try Self.blockedBoard()
         let graph = board.graph
         let cache = ReadinessCache()
         let probe = CancelAtPointProbe()
@@ -136,12 +171,46 @@ struct ReadinessCancelTests {
         }
         let full = board.readiness
 
+        // The board is such that a task that the cancel skipped has a real blocker: a walk that gives none is wrong.
+        #expect(full.taskOrder.count { slot in !full.blockers(ofTaskAt: slot).isEmpty } == Self.blockedTaskCount)
         for slot in full.taskOrder {
             #expect(cancelled.blockers(ofTaskAt: slot) == full.blockers(ofTaskAt: slot), "task at slot \(slot)")
         }
+        #expect(cache.walkCount == .zero)
         // The next read has no state to take, so it walks for each task.
         let next = Readiness(of: graph, inBoard: DependencyMarkersTests.boardKey, cachedIn: cache)
-        #expect(cache.walkCount == Self.chainLength - 1)
+        #expect(cache.walkCount == Self.doneWalkCount)
+        #expect(next.taskOrder.allSatisfy { slot in next.blockers(ofTaskAt: slot) == full.blockers(ofTaskAt: slot) })
+    }
+
+    @Test("A cancel in the update of a readiness leaves the old state in the cache, and the next read is right")
+    func cancelledUpdateKeepsTheOldState() async throws {
+        let board = try Self.blockedBoard()
+        let cache = ReadinessCache()
+        _ = Readiness(of: board.graph, inBoard: DependencyMarkersTests.boardKey, cachedIn: cache)
+        var changed = board
+        // The change touches the two tasks of the cycle, and no other task.
+        try changed.addTask(
+            withULID: Self.taskText(Self.cycleFirst), titled: "changed", inColumn: ReadinessFixture.done,
+            dependingOn: [Self.taskText(Self.cycleSecond)])
+        let graph = changed.graph
+        let probe = CancelAtPointProbe()
+        let cancelled = await Self.run(cancellingAtPoint: Self.updatePoint, observedBy: probe) {
+            Readiness(of: graph, inBoard: DependencyMarkersTests.boardKey, cachedIn: cache)
+        }
+        let full = changed.readiness
+
+        #expect(probe.derivationPointCount == Self.updatePoint)
+        for slot in full.taskOrder {
+            #expect(cancelled.blockers(ofTaskAt: slot) == full.blockers(ofTaskAt: slot), "task at slot \(slot)")
+        }
+        // The cancelled update added no walk to the cache: the old state stays in it.
+        #expect(cache.walkCount == Self.doneWalkCount)
+        // A read of the old graph takes the old state and walks nothing.
+        _ = Readiness(of: board.graph, inBoard: DependencyMarkersTests.boardKey, cachedIn: cache)
+        #expect(cache.walkCount == Self.doneWalkCount)
+        let next = Readiness(of: graph, inBoard: DependencyMarkersTests.boardKey, cachedIn: cache)
+        #expect(cache.walkCount == Self.doneWalkCount * 2)
         #expect(next.taskOrder.allSatisfy { slot in next.blockers(ofTaskAt: slot) == full.blockers(ofTaskAt: slot) })
     }
 }
