@@ -18,6 +18,10 @@ struct CancelledLoopTests {
     /// The number of the items of the first count of a loop test. The second count has one item more.
     static let firstSize = 1
 
+    /// The functions of the two loops of the listing of the boards: the loop that makes the board object of each view,
+    /// and the loop that makes the read view of each board.
+    static let listingFunctions = ["boards(context:arguments:)", "listedViews(enabled:)"]
+
     /// A mutation document that removes each task of the Trash for good.
     static let emptyEachTask = "mutation { emptyTrash(input: {}) { count } }"
 
@@ -205,6 +209,7 @@ struct CancelledLoopTests {
         let three = try await CrossRepoFixture.ThreeRepos.make(
             toolsNamed: "tools", origin: "https://example.com/acme/tools.git")
         var points: [Int] = []
+        var loops: [[Int]] = []
         for root in [two.app, three.app] {
             let probe = CancelAtPointProbe()
             let graph = try CancelledRunTests.makeGraph(at: root, reportingTo: probe)
@@ -212,11 +217,14 @@ struct CancelledLoopTests {
                 "{ boards { total } }", cancellingAtPoint: .max, on: graph, observedBy: probe)
             try #require(try DirectDoorGateTests.codes(of: response).isEmpty, "\(response)")
             points.append(probe.pointCount)
+            loops.append(Self.listingFunctions.map { function in probe.pointCountInLastRun(of: function) })
             await graph.close()
         }
 
         // The loop that makes the read view of each board, and the loop that makes the board object of each view.
         #expect(points[1] - points[0] == 2)
+        // Each of the two loops gets the point: an other loop with a point does not give the same numbers.
+        #expect(zip(loops[1], loops[0]).map(-) == Array(repeating: 1, count: Self.listingFunctions.count))
     }
 }
 

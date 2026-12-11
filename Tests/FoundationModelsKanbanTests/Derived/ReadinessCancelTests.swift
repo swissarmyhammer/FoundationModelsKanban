@@ -23,6 +23,22 @@ struct ReadinessCancelTests {
     /// The number of the point of the cancel in the test of an update: the second task that the update computes.
     static let updatePoint = 2
 
+    /// The place of the task that the update test of the chain changes: the middle of the chain, so that the change
+    /// touches the tasks from it to the end, and not each task.
+    static let changedPlace = 3
+
+    /// The number of tasks that the change of the task at ``changedPlace`` touches: it, and each task after it.
+    static let chainTouchedCount = chainLength - changedPlace
+
+    /// The number of the first cancellation point.
+    static let firstPoint = 1
+
+    /// The number of tasks of ``blockedBoard()``.
+    static let blockedBoardTaskCount = 6
+
+    /// The number of tasks that the change of ``blockedBoard()`` touches: the two tasks of the cycle.
+    static let cycleTouchedCount = 2
+
     /// The place of the first done task of the cycle in ``blockedBoard()``.
     static let cycleFirst = 3
 
@@ -132,16 +148,18 @@ struct ReadinessCancelTests {
         let before = Self.computed(from: board.graph)
         var changed = board
         try changed.addTask(
-            withULID: Self.taskText(0), titled: "changed", inColumn: ReadinessFixture.done)
+            withULID: Self.taskText(Self.changedPlace), titled: "changed", inColumn: ReadinessFixture.done,
+            dependingOn: [Self.taskText(Self.changedPlace - 1)])
         let graph = changed.graph
         let probe = CancelAtPointProbe()
         let state = await Self.run(cancellingAtPoint: .max, observedBy: probe) {
             before.updated(to: graph, inBoard: DependencyMarkersTests.boardKey, reading: .unavailable)
         }
 
-        // The change of the first task touches it and each task that depends on it, also through other tasks.
-        #expect(probe.derivationPointCount == Self.chainLength)
-        #expect(state?.walkCount == Self.chainLength - 1)
+        // The change touches the changed task and each task that depends on it, also through other tasks. A full
+        // computation would have a point for each task of the chain.
+        #expect(probe.derivationPointCount == Self.chainTouchedCount)
+        #expect(state?.walkCount == Self.chainTouchedCount)
     }
 
     // MARK: - A cancel
@@ -158,6 +176,27 @@ struct ReadinessCancelTests {
         // got no blocker, and no later point came.
         #expect(probe.derivationPointCount == Self.stopPoint)
         #expect(state.blockers.count == Self.stopPoint - 1)
+    }
+
+    @Test("A cancel stops the update of a readiness at its point, and the update keeps the blockers of the other tasks")
+    func cancelStopsTheUpdate() async throws {
+        let board = try Self.blockedBoard()
+        let before = Self.computed(from: board.graph)
+        var changed = board
+        try changed.addTask(
+            withULID: Self.taskText(Self.cycleFirst), titled: "changed", inColumn: ReadinessFixture.done,
+            dependingOn: [Self.taskText(Self.cycleSecond)])
+        let graph = changed.graph
+        let probe = CancelAtPointProbe()
+        let state = await Self.run(cancellingAtPoint: Self.firstPoint, observedBy: probe) {
+            before.updated(to: graph, inBoard: DependencyMarkersTests.boardKey, reading: .unavailable)
+        }
+
+        // Only the update path keeps the blockers of the tasks that the change did not touch: a full computation that
+        // the same cancel stops has no blocker at all.
+        #expect(probe.derivationPointCount == Self.firstPoint)
+        #expect(state?.blockers.count == Self.blockedBoardTaskCount - Self.cycleTouchedCount)
+        #expect(state?.isComplete == false)
     }
 
     @Test("A cancelled readiness gives the same blockers as a full walk, and the cache keeps nothing of it")
@@ -183,8 +222,8 @@ struct ReadinessCancelTests {
         #expect(next.taskOrder.allSatisfy { slot in next.blockers(ofTaskAt: slot) == full.blockers(ofTaskAt: slot) })
     }
 
-    @Test("A cancel in the update of a readiness leaves the old state in the cache, and the next read is right")
-    func cancelledUpdateKeepsTheOldState() async throws {
+    @Test("A cancel in the read of a changed board leaves the old state in the cache, and the next read is right")
+    func cancelledReadOfAChangeKeepsTheOldState() async throws {
         let board = try Self.blockedBoard()
         let cache = ReadinessCache()
         _ = Readiness(of: board.graph, inBoard: DependencyMarkersTests.boardKey, cachedIn: cache)

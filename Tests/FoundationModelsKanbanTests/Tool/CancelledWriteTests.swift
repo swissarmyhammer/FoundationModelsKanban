@@ -27,6 +27,68 @@ struct CancelledWriteTests {
     /// scan, the board in the filter of the other boards, the board in the loop that reads its links, and its task.
     static let otherBoardPoints = 4
 
+    /// The functions of the loops that the other board of the fixture adds one point to, in the order of the comment
+    /// of ``otherBoardPoints``: the scan, the filter of the other boards, the loop over the links of a board, and the
+    /// call that has `reach`.
+    static let reachFunctions = [
+        "reachableTargets()", "otherTargets(besides:)", "storedLinks(inBoard:)", "collectBoards(_:at:)",
+    ]
+
+    // MARK: - The loops of a write
+
+    /// The points of the loops of a write phase in the last run of a call, one number for each function that has a
+    /// loop of a write. A test compares the numbers, and not only their sum: a point that moved from one loop to
+    /// another, or a loop that lost its point while an other loop got one, gives the same sum.
+    struct WriteLoops: Equatable {
+        /// The points of the merge of events into the working copy of the target (`merge(_:)`).
+        let merged: Int
+
+        /// The points of the loop over the sources that records them on the board (`addCollected(_:at:)`).
+        let sources: Int
+
+        /// The points of the loop over the boards of the write (`write(_:as:at:)`).
+        let boards: Int
+
+        /// The points of the loop over the tasks with a link (`rewrite(_:inBoard:at:)`).
+        let tasks: Int
+
+        /// The points of the loop over the links of a task (`rewrite(_:ofTask:inBoard:at:)`).
+        let links: Int
+
+        /// Reads the points of each loop in the last run of the probe.
+        ///
+        /// - Parameter probe: The observer of the engine, after a call.
+        init(readingFrom probe: CancelAtPointProbe) {
+            merged = probe.pointCountInLastRun(of: "merge(_:)")
+            sources = probe.pointCountInLastRun(of: "addCollected(_:at:)")
+            boards = probe.pointCountInLastRun(of: "write(_:as:at:)")
+            tasks = probe.pointCountInLastRun(of: "rewrite(_:inBoard:at:)")
+            links = probe.pointCountInLastRun(of: "rewrite(_:ofTask:inBoard:at:)")
+        }
+
+        /// Gives the points that this run has more than an other run of the same call.
+        ///
+        /// - Parameters:
+        ///   - run: The points of the run of a real call.
+        ///   - other: The points of the run of the same call with `dryRun` on, which also merges and records the
+        ///     sources to make its report.
+        /// - Returns: The difference of each loop.
+        static func - (run: WriteLoops, other: WriteLoops) -> WriteLoops {
+            WriteLoops(
+                merged: run.merged - other.merged, sources: run.sources - other.sources,
+                boards: run.boards - other.boards, tasks: run.tasks - other.tasks, links: run.links - other.links)
+        }
+
+        /// Makes the points that a call must have.
+        init(merged: Int, sources: Int, boards: Int, tasks: Int, links: Int) {
+            self.merged = merged
+            self.sources = sources
+            self.boards = boards
+            self.tasks = tasks
+            self.links = links
+        }
+    }
+
     // MARK: - repairLinks
 
     /// The result of one `repairLinks` call on a new board that has one link with an old board name.
@@ -39,6 +101,9 @@ struct CancelledWriteTests {
 
         /// The number of links that a dry run after the call still rewrites.
         let remaining: Int
+
+        /// The points of each loop of the write, in the last run of the call.
+        let loops: WriteLoops
     }
 
     /// Gives the document of a `repairLinks` call on the current board.
@@ -70,11 +135,12 @@ struct CancelledWriteTests {
         let response = try await CancelledDocumentTests.run(
             Self.repairDocument(dryRun: dryRun), cancellingAtPoint: point, on: graph, observedBy: probe)
         let points = probe.pointCount
+        let loops = WriteLoops(readingFrom: probe)
         let remaining = try await RepairLinksTests.repairs(with: "dryRun: true", on: graph).repairs
             .filter { repair in repair.newTarget != nil }.count
         await graph.close()
         withExtendedLifetime(repos.sandbox) {}
-        return RepairRun(points: points, response: response, remaining: remaining)
+        return RepairRun(points: points, response: response, remaining: remaining, loops: loops)
     }
 
     /// Gives the links that a `repairLinks` or `collectBoards` response rewrites.
@@ -104,6 +170,13 @@ struct CancelledWriteTests {
         #expect(!nodes.isEmpty, "\(real.response)")
         let write = Self.repairedBoardCount + Set(nodes).count + nodes.count
         #expect(real.points == Self.runsOfAWrite * (dry.points + write), "points: \(dry.points), \(real.points)")
+        // The points are in the loops of the write: a loop of an other function that has the same number of points
+        // does not count.
+        #expect(
+            real.loops - dry.loops
+                == WriteLoops(
+                    merged: .zero, sources: .zero, boards: Self.repairedBoardCount, tasks: Set(nodes).count,
+                    links: nodes.count))
         #expect(dry.remaining == nodes.count)
         #expect(real.remaining == 0)
     }
@@ -143,6 +216,9 @@ struct CancelledWriteTests {
 
         /// The number of `dependsOn` patches of the task of the other board, or `nil` for no other board.
         let otherLinkPatches: Int?
+
+        /// The points of each loop of the write, in the last run of the call.
+        let loops: WriteLoops
     }
 
     /// Runs `collectBoards` on a new fixture.
@@ -176,6 +252,7 @@ struct CancelledWriteTests {
         let response = try await CancelledDocumentTests.run(
             "mutation { \(field) }", cancellingAtPoint: point, on: graph, observedBy: probe)
         let points = probe.pointCount
+        let loops = WriteLoops(readingFrom: probe)
         await graph.close()
         let manager = FileManager.default
         let hasBoard = { (folder: URL) in
@@ -193,7 +270,8 @@ struct CancelledWriteTests {
             hasBoardEvents: !sources.flatMap(\.boardEvents).isEmpty,
             targetHasBoard: hasBoard(fixture.target),
             sourcesKeepBoards: [fixture.first.folder, fixture.second.folder].allSatisfy(hasBoard),
-            otherLinkPatches: patches
+            otherLinkPatches: patches,
+            loops: loops
         )
     }
 
@@ -209,6 +287,13 @@ struct CancelledWriteTests {
         let merged = real.nodeCount + (real.hasBoardEvents ? 1 : 0)
         let write = merged + Self.sourceCount + Set(nodes).count + nodes.count
         #expect(real.points == Self.runsOfAWrite * (dry.points + write), "points: \(dry.points), \(real.points)")
+        // The dry run also merges and records the sources in a working copy, to make its report: the write is the
+        // difference.
+        #expect(
+            real.loops - dry.loops
+                == WriteLoops(
+                    merged: merged, sources: Self.sourceCount, boards: .zero, tasks: Set(nodes).count,
+                    links: nodes.count))
         #expect(dry.targetHasBoard == false && dry.sourcesKeepBoards)
         #expect(real.targetHasBoard && !real.sourcesKeepBoards)
     }
@@ -234,14 +319,26 @@ struct CancelledWriteTests {
         let one = try await Self.collectReachRun(withOtherBoard: false)
         let two = try await Self.collectReachRun(withOtherBoard: true)
 
-        #expect(two - one == Self.otherBoardPoints, "points: \(one), \(two)")
+        #expect(two.points - one.points == Self.otherBoardPoints, "points: \(one.points), \(two.points)")
+        // Each loop gets its own point: an other loop with a point does not give the same numbers.
+        let added = zip(two.functionPoints, one.functionPoints).map { more, fewer in more - fewer }
+        #expect(added == Array(repeating: 1, count: Self.reachFunctions.count))
+    }
+
+    /// The points of a run of `collectBoards` with `reach`.
+    struct ReachRun {
+        /// The number of points of the call.
+        let points: Int
+
+        /// The points of each function of ``CancelledWriteTests/reachFunctions`` in the last run of the call.
+        let functionPoints: [Int]
     }
 
     /// Counts the points of a dry run of `collectBoards` with `reach`.
     ///
     /// - Parameter other: `true` for a fixture with a board that is no source and no target.
-    /// - Returns: The number of points.
-    static func collectReachRun(withOtherBoard other: Bool) async throws -> Int {
+    /// - Returns: The points of the run.
+    static func collectReachRun(withOtherBoard other: Bool) async throws -> ReachRun {
         let fixture = try await CollectBoardsTests.makeFixture()
         if other {
             _ = try await CollectBoardsTests.makeOtherBoard(in: fixture)
@@ -252,10 +349,12 @@ struct CancelledWriteTests {
         let response = try await CancelledDocumentTests.run(
             "mutation { \(field) }", cancellingAtPoint: .max, on: graph, observedBy: probe)
         try #require(try DirectDoorGateTests.codes(of: response).isEmpty, "\(response)")
-        let points = probe.pointCount
+        let run = ReachRun(
+            points: probe.pointCount,
+            functionPoints: Self.reachFunctions.map { function in probe.pointCountInLastRun(of: function) })
         await graph.close()
         withExtendedLifetime(fixture.sandbox) {}
-        return points
+        return run
     }
 
     // MARK: - The boards that undoChange searches
