@@ -417,34 +417,68 @@ public actor KanbanGraph: GraphQLEndpoint {
         }
     }
 
-    /// Gives the response of a document that the endpoint does not run: it is past a ``DocumentCeiling`` or has a
-    /// cycle of fragments, it uses a reserved response key (``GraphQLNameRules/reservedResponseKey(in:)``), or
-    /// `GraphQLGate` cannot read it as the engine runs it (``GateReading``). Each call and each start of a
-    /// subscription asks this before it reads a board, so no field of such a document runs.
+    /// Gives the response of a document that the endpoint does not run: it is past a ``DocumentCeiling``, it has a
+    /// cycle of fragments, a definition or an operation name that the engine cannot take
+    /// (``DocumentDefinitions``), or a text that ends inside an escape, it uses a reserved response key
+    /// (``GraphQLNameRules/reservedResponseKey(in:)``), it does not validate with more errors than a response gives
+    /// (``EngineDocument/responseWithFirstErrors(schema:)``), or `GraphQLGate` cannot read it as the engine runs it
+    /// (``GateReading``). Each call and each start of a subscription asks this before it reads a board, so no field of
+    /// such a document runs.
     ///
-    /// The ceilings come first: no other step reads a document that is past one.
+    /// The order is the guard: no `validate` reads a document before the checks that protect it.
     ///
     /// - Parameters:
     ///   - query: The GraphQL document.
     ///   - variables: The values of the variables of the document.
     ///   - operationName: The operation of the document to run, or `nil` when the document has one operation.
-    /// - Returns: The response with the one error `DOCUMENT_TOO_LARGE`, `GRAPHQL_VALIDATION_FAILED`,
-    ///   `RESERVED_RESPONSE_KEY`, or `UNCHECKABLE_DOCUMENT` as JSON text, or `nil` when the document can run, or when
-    ///   it does not parse.
+    /// - Returns: The response with the one error `DOCUMENT_TOO_LARGE`, `GRAPHQL_PARSE_FAILED`,
+    ///   `GRAPHQL_VALIDATION_FAILED`, `RESERVED_RESPONSE_KEY`, or `UNCHECKABLE_DOCUMENT`, or with the first errors of
+    ///   a document that does not validate, as JSON text, or `nil` when the document can run, or when it does not
+    ///   parse.
     /// - Throws: An error from the schema when it cannot be built or a type gives no fields, or from the JSON encoder.
     private func refusal(of query: String, variables: [String: Map], operationName: String?) throws -> String? {
-        let schema = publicSchema.schema.schema
-        let document: Document?
         do {
-            document = try DocumentCeiling.admittedDocument(from: query, variables: variables, schema: schema)
+            return try uncodedRefusal(of: query, variables: variables, operationName: operationName)
         } catch let error as KanbanError {
             return try error.responseJSON()
         }
-        guard let document else {
+    }
+
+    /// Does the checks of ``refusal(of:variables:operationName:)``, in their order.
+    ///
+    /// - Parameters:
+    ///   - query: The GraphQL document.
+    ///   - variables: The values of the variables of the document.
+    ///   - operationName: The operation of the document to run, or `nil` when the document has one operation.
+    /// - Returns: The response, or `nil`.
+    /// - Throws: The ``KanbanError`` of a refusal, or the errors of ``refusal(of:variables:operationName:)``.
+    private func uncodedRefusal(
+        of query: String,
+        variables: [String: Map],
+        operationName: String?
+    ) throws -> String? {
+        let schema = publicSchema.schema.schema
+        guard let document = try DocumentCeiling.admittedDocument(from: query, variables: variables, schema: schema)
+        else {
             return nil
         }
         if let key = nameRules.reservedResponseKey(in: document) {
-            return try KanbanError.reservedResponseKey(key: key).responseJSON()
+            throw KanbanError.reservedResponseKey(key: key)
+        }
+        guard
+            let engineDocument = try EngineDocument(
+                of: query,
+                variables: variables,
+                operationName: operationName,
+                schema: schema,
+                rules: nameRules
+            )
+        else {
+            return nil
+        }
+        try engineDocument.requireWithinCeilings(operationName: operationName, schema: schema)
+        if let response = try engineDocument.responseWithFirstErrors(schema: schema) {
+            return response
         }
         let reading = GateReading(engineSchema: schema, gateSchema: try gateSchema.get(), rules: nameRules)
         return try reading.fault(in: query, variables: variables, operationName: operationName).map { reason in

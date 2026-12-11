@@ -1,5 +1,6 @@
 /// Reads the text of a caller's document before the parser does: it counts the bytes, the tokens, and the selection
-/// sets and values that are open, and refuses a text past a ``DocumentCeiling``.
+/// sets and values that are open, and refuses a text past a ``DocumentCeiling``, or one that ends inside an escape of
+/// a string.
 ///
 /// The parser calls itself for each level of a bracket, so a text can end the process before any check of the parse.
 /// This reader does not call itself, reads each byte one time, and does not count a bracket in a string or in a
@@ -8,8 +9,12 @@
 ///
 /// It moves to Extras' definition at the pin of gate-defaults-app (`GraphQLDocumentText`).
 struct DocumentTextScan {
-    /// The bytes of one escape of a string: the backslash and one character. The bytes of a `\u` escape after its `u`
-    /// are plain bytes of the string.
+    /// The bytes of one `\u` escape: the backslash, the `u`, and four hexadecimal characters. Source: the GraphQL
+    /// specification, "String Value", `EscapedUnicode`, as GraphQL 4.4.0 reads it.
+    private static let unicodeEscapeLength = 6
+
+    /// The bytes of one other escape: the backslash and one character. Source: the GraphQL specification, "String
+    /// Value", `EscapedCharacter`.
     private static let escapeLength = 2
 
     /// The quotes that open and close a block string.
@@ -61,7 +66,7 @@ struct DocumentTextScan {
     ///
     /// - Parameter text: The text of a document.
     /// - Throws: ``KanbanError/documentTooLarge(_:)`` for a text with too many bytes or tokens, or one that nests too
-    ///   deep.
+    ///   deep, or ``KanbanError/unfinishedEscape``.
     static func check(_ text: String) throws {
         guard text.utf8.count <= DocumentCeiling.bytes.limit else {
             throw KanbanError.documentTooLarge(.bytes)
@@ -94,7 +99,7 @@ struct DocumentTextScan {
             if matches(Self.blockQuote) {
                 try skipBlockString()
             } else {
-                skipString()
+                try skipString()
             }
         default:
             skipWord(startingWith: byte)
@@ -154,12 +159,31 @@ struct DocumentTextScan {
     }
 
     /// Skips a quoted string, up to its closing quote.
-    private mutating func skipString() {
+    ///
+    /// - Throws: ``KanbanError/unfinishedEscape`` for an escape that the text ends in: the lexer of GraphQL 4.4.0
+    ///   reads past the end of the text there, and the process ends.
+    private mutating func skipString() throws {
         position += 1
         while position < bytes.count, bytes[position] != UInt8(ascii: "\"") {
-            position += bytes[position] == UInt8(ascii: "\\") ? Self.escapeLength : 1
+            if bytes[position] == UInt8(ascii: "\\") {
+                try skipEscape()
+            } else {
+                position += 1
+            }
         }
         position += 1
+    }
+
+    /// Skips one escape of a string.
+    ///
+    /// - Throws: ``KanbanError/unfinishedEscape``.
+    private mutating func skipEscape() throws {
+        let isUnicode = position + 1 < bytes.count && bytes[position + 1] == UInt8(ascii: "u")
+        let length = isUnicode ? Self.unicodeEscapeLength : Self.escapeLength
+        guard position + length <= bytes.count else {
+            throw KanbanError.unfinishedEscape
+        }
+        position += length
     }
 
     /// Skips a block string, and counts each of its lines as a token.

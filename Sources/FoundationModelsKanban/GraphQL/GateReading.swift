@@ -61,7 +61,7 @@ struct GateReading {
     ///   - name: The name of the operation in the call, or `nil`.
     /// - Returns: The operation with the name, or the one operation of the document when the call has no name, or
     ///   `nil`.
-    private static func operation(of document: Document, named name: String?) -> OperationDefinition? {
+    static func operation(of document: Document, named name: String?) -> OperationDefinition? {
         let operations = document.definitions.compactMap { definition in definition as? OperationDefinition }
         guard let name else {
             return operations.count == 1 ? operations.first : nil

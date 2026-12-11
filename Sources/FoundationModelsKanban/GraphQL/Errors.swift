@@ -199,6 +199,22 @@ enum KanbanError: CodedError, Hashable {
     /// `GRAPHQL_VALIDATION_FAILED`: fragments of the document spread each other in a cycle, so the call ran no field
     /// (divergence.md §49). The name is the name of one of them.
     case fragmentCycle(name: String)
+
+    /// `GRAPHQL_PARSE_FAILED`: the text of the document ends inside an escape of a string, so the call ran no field
+    /// (divergence.md §49).
+    case unfinishedEscape
+
+    /// `GRAPHQL_VALIDATION_FAILED`: the document has a definition that is no operation and no fragment, so the call
+    /// ran no field (divergence.md §49).
+    case definitionNotExecutable
+
+    /// `GRAPHQL_VALIDATION_FAILED`: the document has an anonymous operation beside another operation, so the call ran
+    /// no field (divergence.md §49).
+    case anonymousOperationNotAlone
+
+    /// `GRAPHQL_VALIDATION_FAILED`: two operations of the document have one name, so the call ran no field
+    /// (divergence.md §49).
+    case repeatedOperationName(name: String)
 }
 
 // MARK: - Code and message
@@ -252,7 +268,9 @@ extension KanbanError {
         case .reservedResponseKey: "RESERVED_RESPONSE_KEY"
         case .uncheckableDocument: "UNCHECKABLE_DOCUMENT"
         case .documentTooLarge: "DOCUMENT_TOO_LARGE"
-        case .fragmentCycle: "GRAPHQL_VALIDATION_FAILED"
+        case .unfinishedEscape: "GRAPHQL_PARSE_FAILED"
+        case .fragmentCycle, .definitionNotExecutable, .anonymousOperationNotAlone, .repeatedOperationName:
+            "GRAPHQL_VALIDATION_FAILED"
         }
     }
 
@@ -270,7 +288,8 @@ extension KanbanError {
             .noPreviousColumn, .boardBusy, .unreadableBoard, .checklistItemNotFound, .ambiguousChecklistItem,
             .emptyChecklistItemText, .multilineChecklistItemText, .conflictingChecklistItemState,
             .conflictingChecklistPlacement, .reservedResponseKey, .uncheckableDocument, .documentTooLarge,
-            .fragmentCycle:
+            .fragmentCycle, .unfinishedEscape, .definitionNotExecutable, .anonymousOperationNotAlone,
+            .repeatedOperationName:
             nil
         }
     }
@@ -418,6 +437,18 @@ extension KanbanError {
         case .fragmentCycle(let name):
             "The fragment \"\(name)\" spreads itself, directly or through other fragments, so the call ran no field. "
                 + "Remove the cycle, and then send the call again."
+        case .unfinishedEscape:
+            "The document ends inside an escape of a string, so the call ran no field. Finish the escape, close the "
+                + "string, and then send the call again."
+        case .definitionNotExecutable:
+            "The document defines a schema, a type, or a directive, so the call ran no field. Send only queries, "
+                + "mutations, subscriptions, and fragments."
+        case .anonymousOperationNotAlone:
+            "The document has an anonymous operation beside another operation, so the call ran no field. Give each "
+                + "operation its own name, or send one operation."
+        case .repeatedOperationName(let name):
+            "Two operations of the document have the name \"\(name)\", so the call ran no field. Give each "
+                + "operation its own name."
         }
     }
 
@@ -488,7 +519,8 @@ extension KanbanError {
             .staleWrite, .emptyComment, .noPreviousColumn, .boardBusy, .unreadableBoard,
             .checklistItemNotFound, .ambiguousChecklistItem, .emptyChecklistItemText, .multilineChecklistItemText,
             .conflictingChecklistItemState, .conflictingChecklistPlacement, .reservedResponseKey,
-            .uncheckableDocument, .documentTooLarge, .fragmentCycle:
+            .uncheckableDocument, .documentTooLarge, .fragmentCycle, .unfinishedEscape, .definitionNotExecutable,
+            .anonymousOperationNotAlone, .repeatedOperationName:
             [:]
         }
     }
