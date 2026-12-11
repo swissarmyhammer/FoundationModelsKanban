@@ -53,8 +53,17 @@ comments:
     - note: `FSEventsCopyUUIDForDevice` gives a UUID also for a volume with no history (§29, ^4p9q125), and FolderWatch `SystemFolderEvents.hasEventLog` uses that call.
     - next: review. Not pushed.
   timestamp: 2026-12-11T15:32:18.927926+00:00
-position_column: review
-position_ordinal: '8380'
+- actor: claude-code
+  id: 01m9jvt8sf4ag9kkrd6hqyzgda
+  text: |-
+    ### finish iteration 2 — findings
+    - implement: changed — doc fixes of 09:08 and 09:17, stale history-replay claims
+    - test: green — BoardFolderProofTests 6/6; `swift build --build-tests` exit 0
+    - commit: 34dd32b7, 8032e0eb, 34bf8a53, efcfe2c1 (local)
+    - review: findings — divergence.md:1329 (unreadable sentence) and :991 (the measurement lost its condition)
+  timestamp: 2026-12-11T15:33:43.855641+00:00
+position_column: doing
+position_ordinal: '80'
 title: 'pin FolderWatch 8b999c7b after the step 5 window: one marker and one rescan for each added folder'
 ---
 From FolderWatch (folderwatch-5a), 2026-12-10. Do NOT take it before the step 5 window closes: the round stays on FolderWatch 0a41fca1.
@@ -74,3 +83,7 @@ FolderWatch main 8b999c7b8f44b381cda6d56de6dc8a1cde474f5b: adding a folder write
 
 ## Review Findings (2026-12-11 09:17)
 - [x] `Sources/FoundationModelsKanban/Observe/BoardWatcher.swift:18-19` — The doc comment says "A proved directory that keeps its proof then gets no marker and no proof batch. It does not keep its proof, and it gets a marker and a compare as at its first proof, when:". "It" refers to the subject of the sentence before, "A proved directory that keeps its proof", so the text says that a directory that keeps its proof does not keep its proof. Name the subject, for example "A proved directory does not keep its proof, and it gets a marker and a compare as at its first proof, when:".
+
+## Review Findings (2026-12-11 09:33)
+- [x] `divergence.md:1329` — §29 "History replay" says "`FSEventsCopyUUIDForDevice` gives a UUID for that volume, so it cannot find the problem: FolderWatch uses that call to tell if a volume has an event log (`SystemFolderEvents.hasEventLog(onDevice:)`)." This sentence is not readable. The colon says that the use of the call by FolderWatch explains why the call cannot find the problem. Make two sentences, and say that FolderWatch uses the call although the call cannot find this problem.
+- [x] `divergence.md:991` — §16 Gap 4 says "A probe with no package code lost the event of a write 0.5 s before the switch in 3 of 8 switches, and lost 0 of 8 events with no switch (^wphkeqk)." The new text removed the condition of this measurement: the new stream of the probe started at "now" ("A new stream starts at "now", with no history replay"). The sentence is now in a paragraph that says that a stream that replaces the running stream reads the history of FSEvents, so it reads as a loss of the present design. That is false: the history of the new stream gives such an event. Say that the new stream of the probe started at "now" and read no history.
