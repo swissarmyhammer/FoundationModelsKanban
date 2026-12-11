@@ -30,6 +30,29 @@ struct SessionGitInitTests {
         #expect(board.gitKey == folder.gitKey)
         await folder.host.close()
     }
+
+    /// The open of the current board runs in the task of a call, and a cancel of that task ends a wait of a watch
+    /// (``FolderWatchError/cancelled``). The view keeps the board, so the watch for a `git init` must start.
+    @Test("A cancel of the call that opens the current board does not stop the watch for a git init")
+    func cancelledOpenKeepsGitInitWatch() async throws {
+        let directory = try TemporaryDirectory()
+        let folder = try GitSandbox.makeFolder(named: ScanCacheTests.newName, in: directory.url)
+        let recorder = ScanRecorder()
+        let host = ScanCacheTests.makeHost(reading: ScanKeyReader(), recordedBy: recorder)
+        let opening = Task {
+            withUnsafeCurrentTask { task in task?.cancel() }
+            return try await host.engine(ofSessionBoardAt: folder)
+        }
+        let held = try await opening.value
+        let gitKey = try CrossRepoFixture.keyText(of: ScanCacheTests.newOrigin)
+        try await GitSandbox.initializeRepo(at: folder, withIdentity: false)
+        let change = "a change after which the current board has the git key"
+        try await recorder.waitForChange(waitingFor: change, at: folder) {
+            await held.engine.key.description == gitKey
+        }
+        await host.release(held.hold)
+        await host.close()
+    }
 }
 
 // MARK: - Bare folder of a session after git init

@@ -66,6 +66,10 @@ comments:
   id: 01m9gxckge2kcyr54ryswxjj6a
   text: 'Coordinator (2026-12-10): the FolderWatch hold (note 85) ended. Pin FolderWatch eca3594 with the next pin move — do it with this card''s step 1 pin of Extras 736ffe6 (note 91 has the numbers). With eca3594, GivenFolderEvents.currentEventID() returns the newest KEPT id (a test that means "this already happened" must log(_:) or give(_:) its event), and ReplacedRepoTests.viewReadsNewRepo can go back to the shared fake. Until the user restarts m3u1''s fseventsd, run suites with real FSEvents on m5u1: SAH_REMOTE_HOST=m5u1.local.'
   timestamp: 2026-12-10T21:22:44.366058+00:00
+- actor: claude-code
+  id: 01m9heaw8c5q3dp2gfvczamfry
+  text: 'FolderWatch (folderwatch-5a, 2026-12-10): pin main 0a41fca1cf1fe3766da83d92f6bca88db7461ec1, not eca3594. It fixes a hang (a `watch` from a task with a preferred task executor could wait for ever) and has e0ad89b (no lost paths when folders are added back to back). BREAKING: new case `FolderWatchError.cancelled` (a cancelled watch throws it); a switch over `FolderWatchError` with no default needs an arm.'
+  timestamp: 2026-12-11T02:18:53.580708+00:00
 position_column: todo
 position_ordinal: '9e80'
 title: Bound the change log by the oldest live subscriber's cursor (after an Extras trim API)

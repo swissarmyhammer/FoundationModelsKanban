@@ -781,6 +781,9 @@ is the one definition of the syntax. These are the facts of a board:
   is:trashed."
 - A query or a filter that does not parse gives `INVALID_QUERY`, with the code,
   the text, and the place (`start` and `end`) of the registry.
+- The end of a query that a person still types is no error. The query ignores an
+  operator with no term after it (`#bug &&` is `#bug`), and closes each `(` that
+  is still open. The same text in the middle of a query is an error.
 - The column, the assignees, and the tags of a task also give the keys
   `<noun>.id` (the full id) and `<noun>.name` (the name), for example
   `column.name:"In Progress"`, `actor.id:<id>`, and `tag.name:bug`.

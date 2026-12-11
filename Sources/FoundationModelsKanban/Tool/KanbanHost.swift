@@ -349,6 +349,7 @@ public actor KanbanHost {
     /// - Returns: The stream of the changes.
     /// - Throws: ``KanbanError/incompatibleBoard(directory:)`` when the `.kanban/` folder is a board of the old Rust
     ///   kanban. An I/O fault when a folder or a log file cannot be read, or when the file watcher cannot start.
+    ///   ``FolderWatchError/cancelled`` when the caller cancels its task while the file watcher starts.
     public func boardChanges(inFolder folder: URL) async throws -> AsyncStream<BoardFolderChange> {
         try await startBoardFolderFeed(inFolder: folder).changes
     }
@@ -443,7 +444,9 @@ public actor KanbanHost {
 
     /// Gives the engine of the current board of a session, as ``engine(ofBoardAt:knownKey:)`` does with no known key.
     /// When the key of the board is a board ID (a board outside git), the host also watches the folder of the board
-    /// for a `git init` (``watchGitInit(of:)``, divergence.md M9).
+    /// for a `git init` (``watchGitInit(of:)``, divergence.md M9). That watch starts in a task of the host: a cancel
+    /// of the caller ends a wait of a watch (``FolderWatchError/cancelled``), but the caller keeps the engine, and the
+    /// board must get its git key after a `git init`.
     ///
     /// - Parameter root: The root directory of the board: the top folder of the worktree, or the folder of a board
     ///   outside git.
@@ -452,7 +455,7 @@ public actor KanbanHost {
     func engine(ofSessionBoardAt root: URL) async throws -> HeldEngine {
         let held = try await engine(ofBoardAt: root)
         await usePlaces(around: root, by: held.hold)
-        await watchGitInit(of: held.engine)
+        await tasks.start(.gitInitWatchStart) { await self.watchGitInit(of: held.engine) }.value
         return held
     }
 
@@ -516,8 +519,8 @@ public actor KanbanHost {
     ///   - root: The root directory of the repo of the board.
     ///   - knownKey: The key of the board when the caller knows it, or `nil` to read it from git.
     /// - Returns: The engine and the hold of the caller.
-    /// - Throws: An error of the load. ``FolderWatchError/streamNotStarted(path:)`` when the watcher of the engine
-    ///   cannot start again; then the caller holds nothing.
+    /// - Throws: An error of the load. A ``FolderWatchError`` when the watcher of the engine cannot start again
+    ///   (``BoardWatcher/init(watching:in:)``); then the caller holds nothing.
     private func engine(
         identifiedBy identity: FolderIdentity,
         at root: URL,
@@ -614,10 +617,11 @@ public actor KanbanHost {
     ///
     /// - Parameter engine: The engine.
     /// - Returns: The hold. Give it to ``release(_:)`` when the caller does not use the engine any more.
-    /// - Throws: ``FolderWatchError/streamNotStarted(path:)`` when the watcher cannot start. Then the caller holds
-    ///   nothing, and the next hold starts the watcher again. ``KanbanHostClosedError`` after the start of
-    ///   ``close()``, also when the close started during the step: then the caller holds nothing. A hold after the
-    ///   start of the close queues no step and calls no observer.
+    /// - Throws: A ``FolderWatchError`` when the watcher cannot start (``BoardWatcher/init(watching:in:)``). Then the
+    ///   caller holds nothing, and the next hold starts the watcher again. The start runs in a task of the host, so a
+    ///   cancel of the caller does not end it. ``KanbanHostClosedError`` after the start of ``close()``, also when
+    ///   the close started during the step: then the caller holds nothing. A hold after the start of the close queues
+    ///   no step and calls no observer.
     private func hold(_ engine: BoardEngine) async throws -> EngineHold {
         try checkOpen()
         let key = engine.number
@@ -942,7 +946,7 @@ public actor KanbanHost {
     ///   - root: The root directory of the repo of the board.
     ///   - identity: The identity of the repo directory of the board.
     /// - Returns: The watch.
-    /// - Throws: ``FolderWatchError/streamNotStarted(path:)`` when the watcher cannot start.
+    /// - Throws: A ``FolderWatchError`` when the watcher cannot start (``BoardWatcher/init(watching:in:)``).
     private func makeUnloadableWatch(
         of root: URL,
         _ identity: FolderIdentity
@@ -1314,8 +1318,8 @@ public actor KanbanHost {
     ///
     /// - Parameter places: The places.
     /// - Returns: One watch for each place, in the order of `places`.
-    /// - Throws: ``FolderWatchError/streamNotStarted(path:)`` when the watchers cannot start. Then no place has a
-    ///   watcher.
+    /// - Throws: A ``FolderWatchError`` when the watchers cannot start (``BoardWatcher/watchers(watching:in:)``).
+    ///   Then no place has a watcher.
     private func makePlaceWatches(of places: [URL]) async throws(FolderWatchError) -> [BoardWatch] {
         let started = try await StartedWatcher.started(watching: places, in: folderWatcher)
         return zip(started, places).map { watcher, place in
@@ -1635,7 +1639,7 @@ public actor KanbanHost {
     ///   - path: The canonical path of the folder that the path ref named.
     ///   - repo: The watched repo folder.
     /// - Returns: The watch.
-    /// - Throws: ``FolderWatchError/streamNotStarted(path:)`` when the watcher cannot start.
+    /// - Throws: A ``FolderWatchError`` when the watcher cannot start (``BoardWatcher/init(watching:in:)``).
     private func makeKnownFolderWatch(
         of path: String,
         watchingRepoAt repo: URL
@@ -1860,7 +1864,7 @@ public actor KanbanHost {
     ///   - repo: The repo folder.
     ///   - receive: Gets the host, the watched parent folder, and the changed paths of each batch.
     /// - Returns: The watch.
-    /// - Throws: ``FolderWatchError/streamNotStarted(path:)`` when the watcher cannot start.
+    /// - Throws: A ``FolderWatchError`` when the watcher cannot start (``BoardWatcher/init(watching:in:)``).
     private func makeParentWatch(
         ofRepoAt repo: URL,
         sendingBatchesTo receive: @escaping @Sendable (KanbanHost, WatchedPlace, [URL]) async -> Void
@@ -1879,7 +1883,7 @@ public actor KanbanHost {
     ///   - folder: The folder to watch.
     ///   - receive: Gets the host and the changed paths of each batch.
     /// - Returns: The watch.
-    /// - Throws: ``FolderWatchError/streamNotStarted(path:)`` when the watcher cannot start.
+    /// - Throws: A ``FolderWatchError`` when the watcher cannot start (``BoardWatcher/init(watching:in:)``).
     private func makeFolderWatch(
         of folder: URL,
         sendingBatchesTo receive: @escaping @Sendable (KanbanHost, [URL]) async -> Void

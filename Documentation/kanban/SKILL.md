@@ -358,6 +358,7 @@ On a board:
 - `search` never gives a task in the Trash. A query or a filter of `search` that names `trashed` gives `INVALID_QUERY`: "The Trash is a list: use list tasks with is:trashed."
 - The column, the assignees, and the tags of a task also give `<noun>.id` (the full id) and `<noun>.name` (the name), for example `column.name:"In Progress"` and `tag.name:bug`.
 - A query or a filter that does not parse gives `INVALID_QUERY`, with the place of the problem in `start` and `end`.
+- The end of a query is no error: the query ignores an operator with no term after it (`#bug &&` is `#bug`), and closes each `(` that is still open. The same text in the middle of a query is an error.
 
 ```graphql
 {

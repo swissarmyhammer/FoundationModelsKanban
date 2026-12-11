@@ -2,11 +2,11 @@ import Synchronization
 
 /// The tasks of one ``KanbanHost`` that run now: each task that the host, an engine of the host, or a change feed of
 /// an engine starts (card ^tz2k7k4). The task of each watch, each step of the watches of a board or of the scan places,
-/// each load, each change stream of a folder, each relay of a subscription, each release of a session view, and each
-/// stop of the close of the host starts through ``start(_:_:)``. Each call of the embedder of a search of the host
-/// runs through ``runUnlessRefused(_:_:)``, and the release of the boards of a session view that goes away with no
-/// close through ``startUnlessRefused(_:_:)``. Each task has the name of its work (``HostWork``), so that a wait that
-/// ends early can tell which work still runs.
+/// the start of each watch of a `git init`, each load, each change stream of a folder, each relay of a subscription,
+/// each release of a session view, and each stop of the close of the host starts through ``start(_:_:)``. Each call of
+/// the embedder of a search of the host runs through ``runUnlessRefused(_:_:)``, and the release of the boards of a
+/// session view that goes away with no close through ``startUnlessRefused(_:_:)``. Each task has the name of its work
+/// (``HostWork``), so that a wait that ends early can tell which work still runs.
 ///
 /// A task removes itself when it ends, so the registry holds only the tasks that run. ``KanbanHost/close()`` waits
 /// until the registry is empty (``waitUntilEmpty()``), also for each task that a task started while the close waited.
@@ -285,6 +285,9 @@ struct HostWork: Hashable, Sendable, CustomStringConvertible {
 
     /// A step of the chain of the file watches of a board.
     static let watchStep = HostWork(name: "a step of the file watches of a board")
+
+    /// The start of the watch of a `git init` in the folder of a board outside git.
+    static let gitInitWatchStart = HostWork(name: "the start of the watch of a git init")
 
     /// The load of a board.
     static let boardLoad = HostWork(name: "the load of a board")

@@ -92,7 +92,8 @@ struct BoardFolderFeed: Sendable {
     ///   - observer: Gets a call when each worker of the loader reads a file, or `nil` for no calls.
     ///   - fileVersions: The store of the iCloud conflict versions of the board files.
     /// - Returns: The started feed.
-    /// - Throws: ``FolderWatchError/streamNotStarted(path:)`` when the watcher cannot start.
+    /// - Throws: A ``FolderWatchError`` when the watcher cannot start (``BoardWatcher/init(watching:in:)``), also
+    ///   ``FolderWatchError/cancelled`` when the caller cancels its task during the start.
     ///   ``EventLogError/incompatibleBoard(directory:)`` when `.kanban/` is a board of the old Rust kanban.
     ///   ``EventLogError/fileSystem(path:detail:)`` when a folder or a file is there and cannot be read.
     static func start(

@@ -406,6 +406,21 @@ struct KanbanOperationToolTests {
         #expect(moved == [ids[0], ids[1]])
     }
 
+    /// An empty body clears the body, so it is a value. Thus an empty `body` and a text under a different spelling of
+    /// `body` are two values for one parameter.
+    @Test("edit task with an empty body and a text under a different spelling of body is refused")
+    func emptyBodyBesideTextIsConflict() async throws {
+        let directory = try TemporaryDirectory()
+        let tool = try await Self.makeTool(in: directory)
+        let added = try await Self.answer(#"{"op": "add task", "title": "Keep me", "body": "Old"}"#, of: tool)
+        let id = try #require(try Self.value("id", in: added) as? String)
+        let conflict = ParameterConflict(parameter: "body", keys: ["Body", "body"])
+        await #expect(throws: OperationError.conflictingParameter(conflict)) {
+            _ = try await Self.answer(#"{"op": "edit task", "id": "\#(id)", "body": "", "Body": "New"}"#, of: tool)
+        }
+        await tool.graph.close()
+    }
+
     @Test("rm task moves the task to the Trash, and tag task and untag task change only the given tags")
     func trashAndTags() async throws {
         let directory = try TemporaryDirectory()

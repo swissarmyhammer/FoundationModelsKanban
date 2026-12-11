@@ -47,7 +47,7 @@ comments:
     - evidence: b5a90ff2 on main (not pushed)
     - next: review
   timestamp: 2026-12-10T23:37:12.814734+00:00
-position_column: doing
+position_column: review
 position_ordinal: '80'
 title: 'Test loadStartsWhileWatcherStartWaits: a second end for waitForLoadStart'
 ---

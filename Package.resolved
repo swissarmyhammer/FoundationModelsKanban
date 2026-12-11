@@ -16,7 +16,7 @@
       "location" : "git@github.com:swissarmyhammer/FolderWatch.git",
       "state" : {
         "branch" : "main",
-        "revision" : "3421ef566ca7a66964efea7cd5e9fcf6f644c42c"
+        "revision" : "0a41fca1cf1fe3766da83d92f6bca88db7461ec1"
       }
     },
     {
@@ -34,7 +34,7 @@
       "location" : "git@github.com:swissarmyhammer/FoundationModelsCodeContext.git",
       "state" : {
         "branch" : "main",
-        "revision" : "d947a1553ee72153d726d83a8d6b56dc7f418fdb"
+        "revision" : "352dbeb7dd70ffe2648ab91ef62f2f4a812487b2"
       }
     },
     {
@@ -52,7 +52,7 @@
       "location" : "git@github.com:swissarmyhammer/FoundationModelsExtras.git",
       "state" : {
         "branch" : "main",
-        "revision" : "6614ca16292fbc0026aca45fc427857fcef67ac3"
+        "revision" : "076bc6ae1217830d949593232675f2408560ee67"
       }
     },
     {
@@ -79,7 +79,7 @@
       "location" : "git@github.com:swissarmyhammer/FoundationModelsMetadataRegistry.git",
       "state" : {
         "branch" : "main",
-        "revision" : "e71698c2662e2400b8f740ef8482d068a1cfcffa"
+        "revision" : "ea43b79654a34cd6a7184ff86f31f2fbf6cb7f9f"
       }
     },
     {
@@ -97,7 +97,7 @@
       "location" : "git@github.com:swissarmyhammer/FoundationModelsRanker.git",
       "state" : {
         "branch" : "main",
-        "revision" : "ddb39a17e6bd9b1a3104e3a49f8e2dd180c8e169"
+        "revision" : "0bb616b4591d52ad50bcb810a824bd71135b9d50"
       }
     },
     {
@@ -106,7 +106,7 @@
       "location" : "git@github.com:swissarmyhammer/FoundationModelsRouter.git",
       "state" : {
         "branch" : "main",
-        "revision" : "9156ebc43e4e9d9413be32ef79a0becb9151b6fd"
+        "revision" : "47f2703f109bb8786fe81b2eb87566531744f930"
       }
     },
     {
@@ -151,7 +151,7 @@
       "location" : "https://github.com/swissarmyhammer/mlx-swift",
       "state" : {
         "branch" : "stable",
-        "revision" : "4256565239f1fa86bf8fb96b216d9245d2ee5eae"
+        "revision" : "6ba624b30bf0f555660fb08c0e35912f38d9d485"
       }
     },
     {

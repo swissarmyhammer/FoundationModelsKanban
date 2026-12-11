@@ -48,7 +48,8 @@ actor BoardWatcher {
     ///   - folderWatcher: The folder watcher of the host.
     /// - Throws: ``FolderWatchError/streamNotStarted(path:)`` when FSEvents cannot make or start the stream.
     ///   ``FolderWatchError/stopped`` when the host package stopped the folder watcher (``FolderWatcher/stop()``):
-    ///   a stopped folder watcher does not start again.
+    ///   a stopped folder watcher does not start again. ``FolderWatchError/cancelled`` when a cancel of the task ends
+    ///   a wait of the call. Then the directory has no watcher.
     init(watching directory: URL, in folderWatcher: FolderWatcher) async throws(FolderWatchError) {
         self.init(of: try await folderWatcher.watch(directory), in: folderWatcher)
     }
@@ -65,7 +66,8 @@ actor BoardWatcher {
     /// - Returns: One watcher for each directory, in the order of `directories`.
     /// - Throws: ``FolderWatchError/streamNotStarted(path:)`` when FSEvents cannot make or start the stream.
     ///   ``FolderWatchError/stopped`` when the host package stopped the folder watcher (``FolderWatcher/stop()``):
-    ///   a stopped folder watcher does not start again.
+    ///   a stopped folder watcher does not start again. ``FolderWatchError/cancelled`` when a cancel of the task ends
+    ///   a wait of the call. Then no directory of the list has a watcher.
     static func watchers(
         watching directories: [URL],
         in folderWatcher: FolderWatcher

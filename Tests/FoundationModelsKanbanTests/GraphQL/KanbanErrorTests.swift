@@ -15,14 +15,15 @@ struct KanbanErrorTests {
     /// The number of commit attempts in the `BOARD_BUSY` test.
     static let commitAttempts = 5
 
-    /// The query that does not parse in the `INVALID_QUERY` test: no term follows `&&`.
-    static let invalidQueryText = "#bug &&"
+    /// The query that does not parse in the `INVALID_QUERY` test: no term follows `&&` in the group. The `)` is
+    /// there, because the registry ignores a `&&` at the end of a query.
+    static let invalidQueryText = "(#bug &&)"
 
     /// The start of the place of the problem in ``invalidQueryText``.
-    static let filterFailureStart = 5
+    static let filterFailureStart = 6
 
     /// The end of the place of the problem in ``invalidQueryText``.
-    static let filterFailureEnd = 7
+    static let filterFailureEnd = 8
 
     /// The index in the response path of the JSON test.
     static let pathIndex = 2
@@ -363,7 +364,7 @@ struct KanbanErrorTests {
 
     @Test("INVALID_QUERY gives the message of the registry, with the place of the problem")
     func invalidQueryMessage() {
-        #expect(Self.queryError.message == #"A term is missing at "&&". The place in the query is 5..7."#)
+        #expect(Self.queryError.message == #"A term is missing at "&&". The place in the query is 6..8."#)
     }
 
     @Test("INVALID_TAG_NAME tells what a tag name must hold")

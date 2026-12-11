@@ -512,7 +512,7 @@ struct BoardQueryTests {
     // MARK: - Errors
 
     @Test("A query that does not parse gives the error of the registry with the place of the problem", arguments: [
-        ("", 0..<0), ("#bug &&", 5..<7), ("(#bug", 0..<1),
+        ("", 0..<0), ("(#bug &&)", 6..<8), ("#bug )", 5..<6),
     ])
     func invalidQuery(text: String, position: Range<Int>) throws {
         let error = try #require(throws: KanbanError.self) { try BoardQuery(parsing: text) }
@@ -521,6 +521,14 @@ struct BoardQueryTests {
             return
         }
         #expect(found.position == position)
+    }
+
+    @Test(
+        "The end of a query that a person still types is no error: the query selects as the complete query does",
+        arguments: [("#bug &&", "#bug"), ("#bug ||", "#bug"), ("(#bug", "(#bug)")]
+    )
+    func unfinishedEndIsNoError(typed: String, complete: String) throws {
+        #expect(try Self.sampleMatches(of: typed) == Self.sampleMatches(of: complete))
     }
 
     // MARK: - Tasks in the Trash

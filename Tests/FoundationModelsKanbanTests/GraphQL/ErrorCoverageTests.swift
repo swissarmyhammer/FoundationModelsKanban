@@ -24,21 +24,21 @@ struct ErrorCoverageTests {
     /// The key of the code in the extensions object of a GraphQL error.
     static let codeKey = "code"
 
-    /// A filter that does not parse: `&&` at the end has no term after it.
-    static let unfinishedFilter = "#bug &&"
+    /// A filter that does not parse: `&&` has no term after it in its group.
+    static let missingTermFilter = "(#bug &&)"
 
-    /// The span of the error of ``unfinishedFilter``: the `&&`, in characters, with the end exclusive.
-    static let unfinishedFilterSpan = 5..<7
+    /// The span of the error of ``missingTermFilter``: the `&&`, in characters, with the end exclusive.
+    static let missingTermFilterSpan = 6..<8
 
     /// A filter that does not parse, with an emoji before the error. The emoji is one character and two UTF-16 units.
-    static let emojiFilter = "#🐛 &&"
+    static let emojiFilter = "(#🐛 &&)"
 
     /// The span of the error of ``emojiFilter``: the `&&`, in characters, with the end exclusive. In UTF-16 units, the
-    /// span is `4..<6`.
-    static let emojiFilterSpan = 3..<5
+    /// span is `5..<7`.
+    static let emojiFilterSpan = 4..<6
 
     /// Each filter of the span test, with the span of its error.
-    static let filterSpans = [(unfinishedFilter, unfinishedFilterSpan), (emojiFilter, emojiFilterSpan)]
+    static let filterSpans = [(missingTermFilter, missingTermFilterSpan), (emojiFilter, emojiFilterSpan)]
 
     // MARK: - Helpers
 

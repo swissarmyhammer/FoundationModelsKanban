@@ -212,7 +212,10 @@ struct EditTask {
     var id: String
     @Guide(description: "Optional. The new title.")
     var title: String?
+    /// An empty text clears the body, so it is a value: beside a different text under a second spelling of `body`, it
+    /// is a conflict, and the call changes nothing.
     @Guide(description: "Optional. The new Markdown body: the full text.")
+    @OperationParam(acceptsEmptyText: true)
     var body: String?
     @Guide(description: "Optional. The new list of the actors of the task: ids or names.")
     var assignees: [String]?

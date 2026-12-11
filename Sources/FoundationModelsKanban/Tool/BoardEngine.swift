@@ -320,7 +320,7 @@ actor BoardEngine {
     ///
     /// - Parameter request: What to load, and the parts of the host that the engine uses.
     /// - Returns: The started watcher, or `nil` when the load starts no watcher.
-    /// - Throws: ``FolderWatchError/streamNotStarted(path:)`` when the watcher cannot start.
+    /// - Throws: A ``FolderWatchError`` when the watcher cannot start (``BoardWatcher/init(watching:in:)``).
     private static func startedWatcher(for request: EngineLoad) async throws(FolderWatchError) -> StartedWatcher? {
         guard request.startsWatcher else {
             return nil
@@ -530,8 +530,8 @@ actor BoardEngine {
     /// caller holds.
     ///
     /// - Parameter folderWatcher: The folder watcher of the host.
-    /// - Throws: ``FolderWatchError/streamNotStarted(path:)`` when the watcher cannot start. Then the engine has no
-    ///   watcher, and the next start tries again.
+    /// - Throws: A ``FolderWatchError`` when the watcher cannot start (``BoardWatcher/init(watching:in:)``). Then
+    ///   the engine has no watcher, and the next start tries again.
     func startWatching(in folderWatcher: FolderWatcher) async throws(FolderWatchError) {
         guard case .paused = watchState else {
             return
@@ -807,8 +807,8 @@ actor BoardEngine {
     ///
     /// - Parameter watch: The watch of the board.
     /// - Returns: The new watch, or `nil` when the watcher did not move.
-    /// - Throws: ``FolderWatchError/streamNotStarted(path:)`` when the new watcher cannot start. Then the old
-    ///   watcher stays.
+    /// - Throws: A ``FolderWatchError`` when the new watcher cannot start (``BoardWatcher/init(watching:in:)``). Then
+    ///   the old watcher stays.
     private func movedWatch(_ watch: BoardWatch) async throws(FolderWatchError) -> BoardWatch? {
         guard
             watch.directory == root,
@@ -966,7 +966,7 @@ extension StartedWatcher {
     /// - Parameters:
     ///   - directory: The directory to watch.
     ///   - folderWatcher: The folder watcher of the host.
-    /// - Throws: ``FolderWatchError/streamNotStarted(path:)`` when the watcher cannot start.
+    /// - Throws: A ``FolderWatchError`` when the watcher cannot start (``BoardWatcher/init(watching:in:)``).
     init(watching directory: URL, in folderWatcher: FolderWatcher) async throws(FolderWatchError) {
         self.init(watcher: try await BoardWatcher(watching: directory, in: folderWatcher), directory: directory)
     }
@@ -979,7 +979,7 @@ extension StartedWatcher {
     ///   - directories: The directories to watch.
     ///   - folderWatcher: The folder watcher of the host.
     /// - Returns: One started watcher for each directory, in the order of `directories`.
-    /// - Throws: ``FolderWatchError/streamNotStarted(path:)`` when the watchers cannot start.
+    /// - Throws: A ``FolderWatchError`` when the watchers cannot start (``BoardWatcher/watchers(watching:in:)``).
     static func started(
         watching directories: [URL],
         in folderWatcher: FolderWatcher
@@ -999,7 +999,7 @@ extension BoardWatcher {
     ///   - root: The root directory of the repo of the board.
     ///   - folderWatcher: The folder watcher of the host.
     /// - Returns: The started watcher.
-    /// - Throws: ``FolderWatchError/streamNotStarted(path:)`` when the watcher cannot start.
+    /// - Throws: A ``FolderWatchError`` when the watcher cannot start (``BoardWatcher/init(watching:in:)``).
     static func started(
         onBoardAt root: URL,
         in folderWatcher: FolderWatcher
