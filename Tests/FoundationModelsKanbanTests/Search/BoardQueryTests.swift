@@ -1,4 +1,5 @@
 import Foundation
+import FoundationModelsMetadataRegistry
 import Testing
 
 @testable import FoundationModelsKanban
@@ -512,7 +513,13 @@ struct BoardQueryTests {
     // MARK: - Errors
 
     @Test("A query that does not parse gives the error of the registry with the place of the problem", arguments: [
-        ("", 0..<0), ("(#bug &&)", 6..<8), ("#bug )", 5..<6),
+        ("", 0..<0),
+        // In the middle of a query: an operator with no term after it, an empty group, a key with no value.
+        ("(#bug &&)", 6..<8), ("(#bug ||)", 6..<8), ("(#bug !)", 6..<7), ("() #bug", 0..<1), ("after: #bug", 0..<6),
+        // At the end of a query: a `)` with no `(`, a wrong date, and a range that ends before it starts.
+        ("#bug )", 5..<6), ("#bug after:soon", 5..<15), ("#bug updated:2026-12-02..2026-12-01", 5..<35),
+        // At the end of a query: nothing is left.
+        ("||", 0..<0), ("(", 0..<0), ("after:", 0..<0),
     ])
     func invalidQuery(text: String, position: Range<Int>) throws {
         let error = try #require(throws: KanbanError.self) { try BoardQuery(parsing: text) }
@@ -523,12 +530,33 @@ struct BoardQueryTests {
         #expect(found.position == position)
     }
 
+    /// Each end of a query that a person still types, with the complete query that it is.
+    static let unfinishedEnds: [(String, String)] = [
+        // An operator with no term after it.
+        ("#bug &&", "#bug"), ("#bug ||", "#bug"), ("#bug !", "#bug"),
+        // A word operator after a term with a sigil or a key, or after a group.
+        ("#bug and", "#bug"), ("#bug or", "#bug"), ("#bug not", "#bug"), ("tag:bug or", "#bug"), ("(#bug) or", "#bug"),
+        // A key of the syntax with no value.
+        ("#bug after:", "#bug"), ("#bug before:", "#bug"), ("#bug created:", "#bug"), ("#bug updated:", "#bug"),
+        ("#bug is:", "#bug"), ("#bug not:", "#bug"),
+        // A `(` with nothing after it, and a group that is still open.
+        ("#bug (", "#bug"), ("(#bug", "(#bug)"), ("(#bug (", "(#bug)"),
+    ]
+
     @Test(
         "The end of a query that a person still types is no error: the query selects as the complete query does",
-        arguments: [("#bug &&", "#bug"), ("#bug ||", "#bug"), ("(#bug", "(#bug)")]
+        arguments: unfinishedEnds
     )
     func unfinishedEndIsNoError(typed: String, complete: String) throws {
-        #expect(try Self.sampleMatches(of: typed) == Self.sampleMatches(of: complete))
+        let expected = try Self.sampleMatches(of: complete)
+        #expect(!expected.isEmpty)
+        #expect(try Self.sampleMatches(of: typed) == expected)
+    }
+
+    @Test("A word operator after a plain word at the end of a query is a plain word")
+    func wordOperatorAfterPlainWordIsAWord() throws {
+        let terms = try BoardQuery(parsing: "login or").query.expression.terms
+        #expect(terms.map(\.text) == ["login", "or"])
     }
 
     // MARK: - Tasks in the Trash

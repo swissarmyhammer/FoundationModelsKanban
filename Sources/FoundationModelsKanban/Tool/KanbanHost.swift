@@ -444,9 +444,7 @@ public actor KanbanHost {
 
     /// Gives the engine of the current board of a session, as ``engine(ofBoardAt:knownKey:)`` does with no known key.
     /// When the key of the board is a board ID (a board outside git), the host also watches the folder of the board
-    /// for a `git init` (``watchGitInit(of:)``, divergence.md M9). That watch starts in a task of the host: a cancel
-    /// of the caller ends a wait of a watch (``FolderWatchError/cancelled``), but the caller keeps the engine, and the
-    /// board must get its git key after a `git init`.
+    /// for a `git init` (``watchGitInit(of:)``, divergence.md M9).
     ///
     /// - Parameter root: The root directory of the board: the top folder of the worktree, or the folder of a board
     ///   outside git.
@@ -455,7 +453,7 @@ public actor KanbanHost {
     func engine(ofSessionBoardAt root: URL) async throws -> HeldEngine {
         let held = try await engine(ofBoardAt: root)
         await usePlaces(around: root, by: held.hold)
-        await tasks.start(.gitInitWatchStart) { await self.watchGitInit(of: held.engine) }.value
+        await watchGitInit(of: held.engine)
         return held
     }
 
@@ -464,9 +462,9 @@ public actor KanbanHost {
     ///
     /// When the load fails, the host keeps the error and starts a file watcher on the board. Each later related load
     /// of the board gives the same error with no read of a file, until the watcher sees a change of the board: the
-    /// next load after the change reads the files again. A load that the host cannot repeat with the same result is
-    /// not marked: an incompatible (Rust) board, whose error stops each call (divergence.md Q6), and a load that a
-    /// cancel stopped.
+    /// next load after the change reads the files again. An incompatible (Rust) board is not marked, because its error
+    /// stops each call (divergence.md Q6). A cancel of the caller does not stop a load, which runs in a task of the
+    /// host, so a cancelled call marks the board too.
     ///
     /// The host counts the session view of the call as a user of a board that does not load (``unloadableUsers``),
     /// before the load starts. When no session view uses the board any more, the host forgets it
@@ -911,12 +909,7 @@ public actor KanbanHost {
         failingWith error: any Error,
         usedBy owner: ViewUseOwner?
     ) async {
-        guard
-            !isClosed,
-            unloadableBoards[identity] == nil,
-            KanbanError(callFailure: error) == nil,
-            !Task.isCancelled
-        else {
+        guard !isClosed, unloadableBoards[identity] == nil, KanbanError(callFailure: error) == nil else {
             return
         }
         let watch: BoardWatch
@@ -951,8 +944,8 @@ public actor KanbanHost {
         of root: URL,
         _ identity: FolderIdentity
     ) async throws(FolderWatchError) -> BoardWatch {
-        let started = try await BoardWatcher.started(onBoardAt: root, in: folderWatcher)
-        return BoardWatch(of: started, heldWeaklyBy: self, keepingTaskIn: tasks) { host, _ in
+        let directory = BoardWatcher.existingBoardDirectory(ofBoardAt: root) ?? root
+        return try await makeFolderWatch(of: directory) { host, _ in
             await host.unloadableBoardDidChange(identity, at: root)
         }
     }
@@ -1879,6 +1872,11 @@ public actor KanbanHost {
     /// Starts a file watcher on one folder, and makes its watch with
     /// ``BoardWatch/init(of:heldWeaklyBy:keepingTaskIn:sendingBatchesTo:)``. The watch holds the host weakly.
     ///
+    /// Each watch that a call starts and that the host keeps comes from here: of a board that could not load, of a
+    /// folder that a path ref named, and of the folder of a board outside git. The start runs in a task of the host.
+    /// A cancel of a call ends a wait of a watch (``FolderWatchError/cancelled``), but the host keeps the watch after
+    /// the call, so the cancel must not end its start.
+    ///
     /// - Parameters:
     ///   - folder: The folder to watch.
     ///   - receive: Gets the host and the changed paths of each batch.
@@ -1888,7 +1886,15 @@ public actor KanbanHost {
         of folder: URL,
         sendingBatchesTo receive: @escaping @Sendable (KanbanHost, [URL]) async -> Void
     ) async throws(FolderWatchError) -> BoardWatch {
-        let started = try await StartedWatcher(watching: folder, in: folderWatcher)
+        let watcher = folderWatcher
+        let start = tasks.start(.hostWatchStart) { () async -> Result<StartedWatcher, FolderWatchError> in
+            do throws(FolderWatchError) {
+                return .success(try await StartedWatcher(watching: folder, in: watcher))
+            } catch {
+                return .failure(error)
+            }
+        }
+        let started = try await start.value.get()
         return BoardWatch(of: started, heldWeaklyBy: self, keepingTaskIn: tasks, sendingBatchesTo: receive)
     }
 

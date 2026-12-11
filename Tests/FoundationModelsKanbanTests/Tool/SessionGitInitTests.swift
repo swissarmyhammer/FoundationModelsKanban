@@ -35,23 +35,14 @@ struct SessionGitInitTests {
     /// (``FolderWatchError/cancelled``). The view keeps the board, so the watch for a `git init` must start.
     @Test("A cancel of the call that opens the current board does not stop the watch for a git init")
     func cancelledOpenKeepsGitInitWatch() async throws {
-        let directory = try TemporaryDirectory()
-        let folder = try GitSandbox.makeFolder(named: ScanCacheTests.newName, in: directory.url)
-        let recorder = ScanRecorder()
-        let host = ScanCacheTests.makeHost(reading: ScanKeyReader(), recordedBy: recorder)
-        let opening = Task {
-            withUnsafeCurrentTask { task in task?.cancel() }
-            return try await host.engine(ofSessionBoardAt: folder)
-        }
-        let held = try await opening.value
-        let gitKey = try CrossRepoFixture.keyText(of: ScanCacheTests.newOrigin)
-        try await GitSandbox.initializeRepo(at: folder, withIdentity: false)
-        let change = "a change after which the current board has the git key"
-        try await recorder.waitForChange(waitingFor: change, at: folder) {
-            await held.engine.key.description == gitKey
-        }
-        await host.release(held.hold)
-        await host.close()
+        let opened = try await GitInitedFolder.make(
+            openingBoardWith: { host, folder in
+                try await CancelledCall.run { try await host.engine(ofSessionBoardAt: folder) }
+            },
+            readingKeyWith: { held in await held.engine.key.description }
+        )
+        await opened.host.release(opened.board.hold)
+        await opened.host.close()
     }
 }
 
@@ -80,7 +71,7 @@ struct SessionBareFolder {
 
     /// Makes the working directory, the host, and the session view, and reads the board ID key of the current board.
     /// Then the method runs `git init` in the working directory, and waits until the current board gives the git key
-    /// (``ScanRecorder/waitForChange(waitingFor:at:until:)``).
+    /// (``GitInitedFolder/make(openingBoardWith:readingKeyWith:)``).
     ///
     /// The session starts the watch of the parent folder of the working directory before it returns, so the event of
     /// the `git init` reaches that watch: the shared fake event service gives a new stream each event after the last
@@ -90,26 +81,25 @@ struct SessionBareFolder {
     /// - Throws: An error when a folder, the host, or the view cannot be made, when `git init` fails, or
     ///   ``FolderEventTimeout`` when the current board does not give the git key before the time limit.
     static func make() async throws -> SessionBareFolder {
-        let directory = try TemporaryDirectory()
-        let folder = try GitSandbox.makeFolder(named: ScanCacheTests.newName, in: directory.url)
-        let recorder = ScanRecorder()
-        let host = ScanCacheTests.makeHost(reading: ScanKeyReader(), recordedBy: recorder)
-        let session = try await host.session(workingDirectory: folder, actor: KanbanHostTests.firstActor)
-        let bareKey = try #require(try await currentKey(on: session))
-        #expect(ULID(boardKeyText: bareKey) != nil, "The key \(bareKey) of a folder outside git is not a board ID")
-        let gitKey = try CrossRepoFixture.keyText(of: ScanCacheTests.newOrigin)
-        try await GitSandbox.initializeRepo(at: folder, withIdentity: false)
-        let change = "a change after which the current board has the git key"
-        try await recorder.waitForChange(waitingFor: change, at: folder) {
-            try await currentKey(on: session) == gitKey
-        }
+        let opened = try await GitInitedFolder.make(
+            openingBoardWith: { host, folder -> (session: KanbanGraph, bareKey: String) in
+                let session = try await host.session(workingDirectory: folder, actor: KanbanHostTests.firstActor)
+                let bareKey = try #require(try await currentKey(on: session))
+                #expect(
+                    ULID(boardKeyText: bareKey) != nil,
+                    "The key \(bareKey) of a folder outside git is not a board ID"
+                )
+                return (session, bareKey)
+            },
+            readingKeyWith: { opened in try await currentKey(on: opened.session) }
+        )
         return SessionBareFolder(
-            directory: directory,
-            folder: folder,
-            host: host,
-            session: session,
-            bareKey: bareKey,
-            gitKey: gitKey
+            directory: opened.directory,
+            folder: opened.folder,
+            host: opened.host,
+            session: opened.board.session,
+            bareKey: opened.board.bareKey,
+            gitKey: opened.gitKey
         )
     }
 
@@ -121,5 +111,53 @@ struct SessionBareFolder {
     static func currentKey(on session: KanbanGraph) async throws -> String? {
         let response = try await KanbanGraphTests.execute("{ board { key } }", on: session)
         return try KanbanGraphTests.object(named: "board", in: response)["key"] as? String
+    }
+}
+
+// MARK: - Opened folder after git init
+
+/// A folder outside git whose board a host opened, after a `git init` in the folder. The host read the board before the
+/// `git init`, and the board has the git key now.
+struct GitInitedFolder<Board: Sendable> {
+    /// The temporary directory that holds the folder.
+    let directory: TemporaryDirectory
+
+    /// The folder of the board.
+    let folder: URL
+
+    /// The host that opened the board.
+    let host: KanbanHost
+
+    /// What the open of the board gave.
+    let board: Board
+
+    /// The key that git gives for the folder after the `git init`.
+    let gitKey: String
+
+    /// Makes the folder and the host, and opens the board of the folder. Then the method runs `git init` in the folder,
+    /// and waits until the board gives the git key (``ScanRecorder/waitForChange(waitingFor:at:until:)``).
+    ///
+    /// - Parameters:
+    ///   - open: Opens the board of the folder with the host.
+    ///   - readKey: Reads the key of the opened board.
+    /// - Returns: The folder after the `git init`.
+    /// - Throws: An error when a folder cannot be made, when `open` or `readKey` throws, when `git init` fails, or
+    ///   ``FolderEventTimeout`` when the board does not give the git key before the time limit.
+    static func make(
+        openingBoardWith open: @Sendable (KanbanHost, URL) async throws -> Board,
+        readingKeyWith readKey: @escaping @Sendable (Board) async throws -> String?
+    ) async throws -> GitInitedFolder {
+        let directory = try TemporaryDirectory()
+        let folder = try GitSandbox.makeFolder(named: ScanCacheTests.newName, in: directory.url)
+        let recorder = ScanRecorder()
+        let host = ScanCacheTests.makeHost(reading: ScanKeyReader(), recordedBy: recorder)
+        let board = try await open(host, folder)
+        let gitKey = try CrossRepoFixture.keyText(of: ScanCacheTests.newOrigin)
+        try await GitSandbox.initializeRepo(at: folder, withIdentity: false)
+        let change = "a change after which the current board has the git key"
+        try await recorder.waitForChange(waitingFor: change, at: folder) {
+            try await readKey(board) == gitKey
+        }
+        return GitInitedFolder(directory: directory, folder: folder, host: host, board: board, gitKey: gitKey)
     }
 }

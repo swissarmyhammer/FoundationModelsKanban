@@ -31,6 +31,42 @@ comments:
     - evidence: commit 268b5dd93c21a965fa9c622da892ec990dc4e6db (local, not pushed). m5u1: "Test run with 2181 tests in 194 suites passed after 68.870 seconds with 4 known issues." IntegrationTests: "Test run with 2 tests in 2 suites passed after 0.470 seconds."
     - next: review by reading, push, the table line in /tmp/sah-shared/step5-id-round.md, tell the coordinator.
   timestamp: 2026-12-11T04:38:18.863113+00:00
+- actor: claude-code
+  id: 01m9hpj84sqke3yspdt8evqpds
+  text: |-
+    ### review — findings
+    - evidence: review by reading of a43b2550..d4d8c6a6 (no `sah` review op; rules from `dump validators`, applied by hand). No build, no test. 3 findings are in the description, section "Review Findings (2026-12-10 22:42)".
+    - checked with no finding: the host task of the `git init` watch (it is in `HostTasks`, so `close()` waits for it; `watchGitInit` reads `isClosed` before and after the start; no leak); `acceptsEmptyText` against `ParameterReader` of Extras 076bc6ae; the changed spans in the tests; the pins against the card; no dead code.
+    - note for the coordinator (not a finding): the table now marks the registry id ea43b796 "REPLACED BY 571be00c" (lock files only), and Skills and Agents pin 571be00c. This card asks for ea43b796.
+  timestamp: 2026-12-11T04:42:43.737663+00:00
+- actor: claude-code
+  id: 01m9hpjmnhsaat56arv2pq93pq
+  text: |-
+    ### finish iteration 1 — findings
+    - implement: changed — pins moved to the round's ids, 2 defects fixed
+    - test: green — "Test run with 2181 tests in 194 suites passed after 68.870 seconds with 4 known issues."
+    - commit: 268b5dd9, d4d8c6a6 (local)
+    - review: findings — Tool/KanbanHost.swift:924,1531,1596 (watch starts still cancel with the caller); Tests/.../SessionGitInitTests.swift:40-52 (duplicate setup); Documentation/kanban/SKILL.md:361 and README.md:784-786 (query end rule not exact)
+  timestamp: 2026-12-11T04:42:56.561969+00:00
+- actor: claude-code
+  id: 01m9hprpnagwv9t1n1dbr9tbs9
+  text: |-
+    Research (implement, round 2):
+    - Watch starts of this package, by the task that runs them. Host task (no change): BoardEngine.load, BoardEngine.startWatching (watch step), BoardEngine.movedWatch (watch task or watch step), the scan place watches (place step), the git-init watch. Caller task, kept by the host (the defect): KanbanHost.makeUnloadableWatch and makeKnownFolderWatch (resumedKnownFolder, recordBoard). Caller task, owned by the caller: boardChanges(inFolder:) -> BoardFolderFeed.start; a cancel there fails the call of that caller and the host keeps nothing, and the doc says so. No change there.
+    - Fix at the one place: KanbanHost.makeFolderWatch starts the watcher in a host task. makeUnloadableWatch uses it.
+    - markUnloadable also has `!Task.isCancelled`. A load runs in a host task that nothing cancels, so a cancel of the caller never stops a load. The guard only made a cancelled call skip the mark.
+    - Query rule: registry 571be00c, SearchQueryParser.finishingTheEnd, and QUERY.md "The errors". 571be00c differs from ea43b796 only in 4 Package.resolved files.
+  timestamp: 2026-12-11T04:46:15.210037+00:00
+- actor: claude-code
+  id: 01m9hrpnkax6k8e5w9496whvkw
+  text: |-
+    Review findings of 2026-12-10 22:42, all fixed.
+    1. Watch starts: KanbanHost.makeFolderWatch starts each watcher in a task of the host (HostWork.hostWatchStart, in the place of gitInitWatchStart). It serves recordBoard, resumedKnownFolder, markUnloadable (makeUnloadableWatch uses it now) and watchGitInit, so engine(ofSessionBoardAt:) needs no task of its own. markUnloadable lost its `!Task.isCancelled` guard: a load runs in a host task that nothing cancels, so the guard only made a cancelled call skip the mark. boardChanges(inFolder:) stays in the caller's task: the watch is the caller's, a cancel fails that call, and the host keeps nothing. New suite CancelledCallWatchTests, RED before the change on m5u1: "Test run with 3 tests in 1 suite failed after 0.208 seconds with 3 issues."
+    2. SessionGitInitTests: one helper GitInitedFolder.make(openingBoardWith:readingKeyWith:) for SessionBareFolder.make() and cancelledOpenKeepsGitInitWatch; CancelledCall.run is shared with the new suite.
+    3. SKILL.md, README.md and divergence.md section 41 state the rule of the parser of the registry (finishingTheEnd) and of QUERY.md "The errors". BoardQueryTests has a case for each claim.
+    Pin: FoundationModelsMetadataRegistry ea43b796 -> 571be00cac913edcc43865a7361a484247e59ab0 (root and IntegrationTests Package.resolved). The pin line in "Wanted" names the older id.
+    Runs on m5u1: swift test "Test run with 2185 tests in 195 suites passed after 76.944 seconds with 4 known issues."; swift test --package-path IntegrationTests "Test run with 2 tests in 2 suites passed after 0.510 seconds." Remote Package.resolved files are identical to the local ones.
+  timestamp: 2026-12-11T05:20:05.738942+00:00
 position_column: doing
 position_ordinal: '80'
 title: 'step 5 id round: pin main to the ids of the round and give the coordinator one id'
@@ -43,3 +79,8 @@ From the coordinator, 2026-12-10. Read /tmp/sah-shared/step5-id-round.md (this p
 - [x] One full test run on the remote Mac, green.
 - [ ] Review by reading (no `sah` review op, note 95), then push.
 - [ ] One line appended to the table "ids given", and the coordinator told.
+
+## Review Findings (2026-12-10 22:42)
+- [x] `Sources/FoundationModelsKanban/Tool/KanbanHost.swift:1596` (`recordBoard`), `:1531` (`resumedKnownFolder`), `:924` (`markUnloadable`): the cause that the change corrects for the `git init` watch is still here. These three sites start a folder watch in the task of the caller. With FolderWatch 0a41fca1, a cancel of that task ends the start with `FolderWatchError.cancelled`. `recordBoard` then logs the warning "The host cannot watch a folder that a path ref named" and records nothing; a replaced record is already removed from `knownFolders`. Thus `board(ofFolderAt:)` returns a board that the host did not record, so a later ref by its key does not find the path copy (divergence.md X4), and the next path ref reads git again. `markUnloadable` logs a warning and does not mark the board. Start each of these watches in a task of the host (or give the cancel its own correct handling), and add a test that is red before the change.
+- [x] `Tests/FoundationModelsKanbanTests/Tool/SessionGitInitTests.swift:40-52` (`cancelledOpenKeepsGitInitWatch`): duplication. The new test copies the block of `SessionBareFolder.make()` in the same file (temporary directory, `makeFolder`, `ScanRecorder`, `makeHost`, `gitKey`, `initializeRepo`, the same `change` text, `waitForChange`). Extract one helper for the shared steps, with the difference (how the key is read, how the board is opened) as a parameter.
+- [x] `Documentation/kanban/SKILL.md:361` and `README.md:784-786`: the text does not say what the registry does. "The end of a query is no error" is not always true: `#bug )` (the new test `invalidQuery` asserts the error), a wrong date at the end, and a query of only `||` still give `INVALID_QUERY`. The text also omits two ignored ends that divergence.md §41 and `QUERY.md` give: a key of the syntax with no value (`#bug after:` is `#bug`), and a `(` with nothing after it (it is ignored, not closed).

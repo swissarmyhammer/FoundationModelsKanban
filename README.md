@@ -781,9 +781,23 @@ is the one definition of the syntax. These are the facts of a board:
   is:trashed."
 - A query or a filter that does not parse gives `INVALID_QUERY`, with the code,
   the text, and the place (`start` and `end`) of the registry.
-- The end of a query that a person still types is no error. The query ignores an
-  operator with no term after it (`#bug &&` is `#bug`), and closes each `(` that
-  is still open. The same text in the middle of a query is an error.
+- A person can still be typing the end of a query. Thus, at the end only, the
+  query ignores these:
+  - an operator with no term after it: `#bug &&`, `#bug ||` and `#bug !` are
+    `#bug`;
+  - the word `and`, `or` or `not` after a term with a sigil or a key, or after a
+    group: `#bug or` is `#bug`. After a plain word it is a plain word:
+    `login or` has two words;
+  - a key of the syntax with no value (`after:`, `before:`, `created:`,
+    `updated:`, `is:`, `not:`): `#bug after:` is `#bug`;
+  - a `(` with nothing after it: `#bug (` is `#bug`.
+
+  Then each `(` that is still open at the end closes: `(#bug` is `(#bug)`. Each
+  other problem at the end is still an error: a `)` with no `(` (`#bug )`), a
+  wrong date (`#bug after:soon`), a range that ends before it starts, and a
+  query of which nothing is left (`||`). In the middle of a query, an operator
+  `&&`, `||` or `!` with no term after it, an empty group, and a key of the
+  syntax with no value are errors: `(#bug &&)`, `() #bug`, `after: #bug`.
 - The column, the assignees, and the tags of a task also give the keys
   `<noun>.id` (the full id) and `<noun>.name` (the name), for example
   `column.name:"In Progress"`, `actor.id:<id>`, and `tag.name:bug`.
