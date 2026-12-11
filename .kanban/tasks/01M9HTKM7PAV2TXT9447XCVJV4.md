@@ -87,6 +87,10 @@ comments:
     - evidence: Tests/FoundationModelsKanbanTests/Tool/EarlyStopGateTests.swift. `deniedFieldStopsCall` now asserts `denial?.code == DenyingFieldCheck.denialCode`. All 9 cases pass: the gate refuses none of them by itself, so no case states a code of the gate (the doc of `calls` says this). The comments of the two findings are correct now, and so are the other comments of the file that said more or other than the code does (`stop`, `task`, `calls`, `unknownInputField`, the helper `denial`, which runs with the unknown-caller rule off, and `DenyingFieldCheck`). No separate red run: the one full run is the only run. `━ Test run with 2195 tests in 198 suites passed after 66.792 seconds with 4 known issues.`
     - next: push (coordinator); Extras c2d9f075 is ^tg05zz5.
   timestamp: 2026-12-11T14:18:19.284782+00:00
+- actor: claude-code
+  id: 01m9jqgd268fs5961n6gj9a4ct
+  text: Commit 995f8238 on main (local, not pushed) holds the fix of the two findings of 2026-12-11 08:10. The card stays in doing.
+  timestamp: 2026-12-11T14:18:26.246845+00:00
 position_column: doing
 position_ordinal: '80'
 title: 'security: on main too, a GraphQL validator early stop plus an unreadable number turns the gate off'
