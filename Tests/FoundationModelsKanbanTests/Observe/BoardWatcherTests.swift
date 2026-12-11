@@ -336,7 +336,10 @@ struct BoardWatcherTests {
         let watcher = try await BoardWatcher(watching: directory.url, in: FolderWatcher(events: QuietFolderEvents()))
         watcher.compareEachFile()
         await watcher.stop()
-        let batches = await watcher.batches.reduce(into: []) { batches, batch in batches.append(batch) }
+        let end = "the end of the batches after the stop of the watcher"
+        let batches = try await FolderEventWait.withinTimeLimit(waitingFor: end, at: directory.url.path) {
+            await watcher.batches.reduce(into: [FolderChanges]()) { batches, batch in batches.append(batch) }
+        }
         let folder = FolderWatcher.folderURL(ofEventPath: FolderWatcher.eventPath(of: directory.url))
         #expect(batches == [FolderChanges(paths: [folder], compareReason: .eventsLost)])
     }

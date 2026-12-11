@@ -113,8 +113,8 @@ struct ScanCacheTests {
         defer { fixture.hold.release() }
         let calls = try await fixture.startTwoCalls()
         fixture.hold.release()
-        let firstIndex = try await calls.first.value
-        let secondIndex = try await calls.second.value
+        let firstIndex = try await HostTasksTests.requireValue(of: calls.first)
+        let secondIndex = try await HostTasksTests.requireValue(of: calls.second)
         #expect(Self.copyPaths(of: secondIndex) == Self.copyPaths(of: firstIndex))
         #expect(Self.copyPaths(of: firstIndex) == fixture.foundPaths)
         #expect(fixture.recorder.scanCount == 1)
@@ -130,9 +130,9 @@ struct ScanCacheTests {
         defer { fixture.hold.release() }
         let calls = try await fixture.startTwoCalls()
         calls.second.cancel()
-        await #expect(throws: BoardKeyError.self) { try await calls.second.value }
+        await #expect(throws: BoardKeyError.self) { try await HostTasksTests.requireValue(of: calls.second) }
         fixture.hold.release()
-        let index = try await calls.first.value
+        let index = try await HostTasksTests.requireValue(of: calls.first)
         #expect(Self.copyPaths(of: index) == fixture.foundPaths)
         #expect(fixture.recorder.scanCount == 1)
         await fixture.host.close()
@@ -144,9 +144,9 @@ struct ScanCacheTests {
         defer { fixture.hold.release() }
         let calls = try await fixture.startTwoCalls()
         calls.first.cancel()
-        await #expect(throws: BoardKeyError.self) { try await calls.first.value }
+        await #expect(throws: BoardKeyError.self) { try await HostTasksTests.requireValue(of: calls.first) }
         fixture.hold.release()
-        let index = try await calls.second.value
+        let index = try await HostTasksTests.requireValue(of: calls.second)
         #expect(Self.copyPaths(of: index) == fixture.foundPaths)
         #expect(fixture.recorder.scanWaitCount == 1)
         #expect(fixture.recorder.scanCount == 2)
@@ -388,8 +388,8 @@ struct HeldScanFixture {
         await hold.waitForArrival()
         let second = IndexCall { try await host.currentScanIndex(around: app) }
         let wait = "the wait or the scan of the second call"
-        try await FolderEventWait.withinTimeLimit(waitingFor: wait, at: app.path) {
-            try await EventLogTests.waitUntil { recorder.scanWaitCount + recorder.scanCount > 1 }
+        try await EventLogTests.waitUntil(waitingFor: wait, at: app.path) {
+            recorder.scanWaitCount + recorder.scanCount > 1
         }
         return (first, second)
     }

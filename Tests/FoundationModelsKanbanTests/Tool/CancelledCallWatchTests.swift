@@ -98,6 +98,6 @@ enum CancelledCall {
             withUnsafeCurrentTask { task in task?.cancel() }
             return try await operation()
         }
-        return try await call.value
+        return try await HostTasksTests.requireValue(of: call)
     }
 }

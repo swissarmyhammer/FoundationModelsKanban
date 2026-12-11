@@ -22,7 +22,7 @@ struct WatcherChangeStopTests {
         let directory = try TemporaryDirectory()
         let move = try await HeldMove.start(in: directory)
         defer { move.gate.oldWatcherStop.release() }
-        let watched = await move.watchedAfter { await move.view.close() }
+        let watched = try await move.watchedAfter { await move.view.close() }
         #expect(!watched.contains(move.boardDirectory))
         try await HostTasksTests.requireClose(of: move.host)
         withExtendedLifetime(directory) {}
@@ -34,7 +34,7 @@ struct WatcherChangeStopTests {
         let move = try await HeldMove.start(in: directory)
         defer { move.gate.oldWatcherStop.release() }
         let held = try await move.host.engine(ofBoardAt: move.root)
-        let watched = await move.watchedAfter { await move.host.retire(held.engine) }
+        let watched = try await move.watchedAfter { await move.host.retire(held.engine) }
         #expect(!watched.contains(move.boardDirectory))
         try await HostTasksTests.requireClose(of: move.host)
         withExtendedLifetime(directory) {}
@@ -45,7 +45,7 @@ struct WatcherChangeStopTests {
         let gate = WatcherChangeGate()
         let (host, engine, start) = try await UnheldBoardTests.holdDuringHeldStart(observingLoadsWith: gate)
         defer { start.block.release() }
-        let watched = await gate.watchedPaths(of: start.folderWatcher, after: { await engine.close() }) {
+        let watched = try await gate.watchedPaths(of: start.folderWatcher, after: { await engine.close() }) {
             start.block.release()
         }
         #expect(!watched.contains(EventLog(repositoryAt: engine.root).directory.canonicalPath))
@@ -107,8 +107,9 @@ private struct HeldMove: Sendable {
     ///
     /// - Parameter stop: The stop.
     /// - Returns: The canonical paths of the folders that the folder watcher watched when the stop returned.
-    func watchedAfter(_ stop: @escaping @Sendable () async -> Void) async -> [String] {
-        await gate.watchedPaths(of: folderWatcher, after: stop) { gate.oldWatcherStop.release() }
+    /// - Throws: An error when the stop did not return before the time limit of ``HostTasksTests/ends(_:)``.
+    func watchedAfter(_ stop: @escaping @Sendable () async -> Void) async throws -> [String] {
+        try await gate.watchedPaths(of: folderWatcher, after: stop) { gate.oldWatcherStop.release() }
     }
 }
 
@@ -129,11 +130,12 @@ private final class WatcherChangeGate: BoardLoadObserver {
     ///   - stop: The stop.
     ///   - letGo: Lets the held change go.
     /// - Returns: The canonical paths of the folders that the folder watcher watched when the stop returned.
+    /// - Throws: An error when the stop did not return before the time limit of ``HostTasksTests/ends(_:)``.
     func watchedPaths(
         of folderWatcher: FolderWatcher,
         after stop: @escaping @Sendable () async -> Void,
         lettingGo letGo: () -> Void
-    ) async -> [String] {
+    ) async throws -> [String] {
         let closing = Task {
             await stop()
             let watched = folderWatcher.states.keys.map(\.canonicalPath)
@@ -142,7 +144,7 @@ private final class WatcherChangeGate: BoardLoadObserver {
         }
         await stopAtWaitOrReturn.waitForArrival()
         letGo()
-        return await closing.value
+        return try await HostTasksTests.requireValue(of: closing)
     }
 
     /// Does nothing: the gate does not hold a load.

@@ -30,8 +30,24 @@ comments:
     - evidence: divergence.md (§16 Gap 4, §29 History replay and the fault point, §34, §57 list and silent point), Observe/BoardWatcher.swift doc. Rule stated from FolderWatch 9fc716e3: a stream starts from now when no stream runs, when it replaces a silent stream, when it watches a volume of an earlier silent stream, or when the system id is 0 and the running stream gave no event. Silent = 60 s over all streams and 10 s of the running stream; 78 s for one stream at the default latency; detected late when each add replaces the stream before its own 10 s. First compare is at the .eventsLost batch. Build: swift build --build-tests on m5u1.local, Build complete. Docs and comments only; no test run.
     - next: review
   timestamp: 2026-12-11T19:02:35.514601+00:00
-position_column: doing
-position_ordinal: '80'
+- actor: claude-code
+  id: 01m9k7sze40g6x1j0gdywsj7a6
+  text: |-
+    ### review — clean
+
+    Range 724646c1..1f6e59e5 (docs and one doc comment). All 5 findings fixed. Checked against FolderWatch 9fc716e3 (SilentStream.swift, FolderWatcher.swift, README): start-from-now cases (no stream; replaces a silent stream; watches a volume of a silent stream; system id 0 and the running stream gave no event), 60 s / 10 s / 78 s (12th pause) / 19 s (10th pause), detected-late, first compare at the `.eventsLost` batch, §57 list. Grep: no old rule remains in divergence.md or Sources.
+  timestamp: 2026-12-11T19:03:17.188880+00:00
+- actor: claude-code
+  id: 01m9k7t9m74f5mr5a6xbw00cbm
+  text: |-
+    ### finish iteration 2 — clean
+    - implement: changed — the 5 doc findings
+    - test: green — "Test run with 2235 tests in 204 suites passed after 61.713 seconds with 4 known issues."; IntegrationTests 2 passed (docs only after that; `swift build --build-tests` ok)
+    - commit: 724646c1, 1f6e59e5 (pushed)
+    - review: clean — card in done
+  timestamp: 2026-12-11T19:03:27.623529+00:00
+position_column: done
+position_ordinal: ffff9280
 title: pin the FolderWatch fix for a kept proof on a volume with a log UUID and no history
 ---
 From FolderWatch (folderwatch-c8, 2026-12-11), after our report: real by reading, they fix it now. On a volume that gives a log UUID but keeps no history, a folder with a kept proof stays `.live` with no events after a stream replacement: silent. It applies from FolderWatch 8b999c7b on, so it applies to our pin 9690da13. (0a41fca1 proved each folder again at each replacement, so it showed not-live.)

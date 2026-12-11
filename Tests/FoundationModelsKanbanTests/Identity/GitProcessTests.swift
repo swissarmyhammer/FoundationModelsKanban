@@ -106,22 +106,23 @@ struct GitProcessTests {
         let arguments = Self.slowArguments(recordingPIDIn: pidFile)
         let clock = ContinuousClock()
         let start = clock.now
-        let outcome = try await withThrowingTaskGroup(of: Result<GitProcess.Output, GitProcessError>.self) { group in
-            group.addTask {
-                do throws(GitProcessError) {
-                    return .success(try await GitProcess.run(withArguments: arguments, inDirectory: directory))
-                } catch {
-                    return .failure(error)
-                }
+        let git = Task<Result<GitProcess.Output, GitProcessError>, Never> {
+            do throws(GitProcessError) {
+                return .success(try await GitProcess.run(withArguments: arguments, inDirectory: directory))
+            } catch {
+                return .failure(error)
             }
-            try await EventLogTests.waitUntil { Self.recordedPID(in: pidFile) != nil }
-            group.cancelAll()
-            return try await group.next()
         }
+        try await EventLogTests.waitUntil(waitingFor: "the pid of the git process", at: pidFile.path) {
+            Self.recordedPID(in: pidFile) != nil
+        }
+        git.cancel()
+        let outcome = try await HostTasksTests.requireValue(of: git)
         #expect(start.duration(to: clock.now) < Self.cancelledCommandDuration)
-        let result = try #require(outcome)
-        #expect(throws: GitProcessError.cancelled(arguments: arguments)) { try result.get() }
+        #expect(throws: GitProcessError.cancelled(arguments: arguments)) { try outcome.get() }
         let pid = try #require(Self.recordedPID(in: pidFile))
-        try await EventLogTests.waitUntil { Self.isGone(pid) }
+        try await EventLogTests.waitUntil(waitingFor: "the end of the git process", at: pidFile.path) {
+            Self.isGone(pid)
+        }
     }
 }

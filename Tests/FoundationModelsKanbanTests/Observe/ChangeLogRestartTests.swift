@@ -63,25 +63,30 @@ struct ChangeLogRestartTests {
         let directories = try (0..<Self.boardCount).map { _ in try TemporaryDirectory() }
         let tasks = try directories.map { directory in try KanbanGraphTests.writeFixture(inRepoAt: directory.url).task }
         let host = HostFixture.makeHost()
-        let results = try await withThrowingTaskGroup(of: [(txn: String, event: String)].self) { group in
-            for (root, task) in zip(directories.map(\.url), tasks) {
-                group.addTask {
-                    var results: [(txn: String, event: String)] = []
-                    for round in 0..<Self.roundCount {
-                        let graph = try await host.session(workingDirectory: root, actor: ChangeCursorTests.firstActor)
-                        let written = try await Self.writeAfterCursor(
-                            retitling: task,
-                            to: "Title of round \(round)",
-                            on: graph,
-                            inRepoAt: root
-                        )
-                        results.append(written)
-                        await graph.close()
+        let roots = directories.map(\.url)
+        let wait = "the rounds of each board"
+        let results = try await FolderEventWait.withinTimeLimit(waitingFor: wait, at: directories[0].url.path) {
+            try await withThrowingTaskGroup(of: [(txn: String, event: String)].self) { group in
+                for (root, task) in zip(roots, tasks) {
+                    group.addTask {
+                        var results: [(txn: String, event: String)] = []
+                        for round in 0..<Self.roundCount {
+                            let graph = try await host.session(
+                                workingDirectory: root, actor: ChangeCursorTests.firstActor)
+                            let written = try await Self.writeAfterCursor(
+                                retitling: task,
+                                to: "Title of round \(round)",
+                                on: graph,
+                                inRepoAt: root
+                            )
+                            results.append(written)
+                            await graph.close()
+                        }
+                        return results
                     }
-                    return results
                 }
+                return try await group.reduce(into: []) { results, result in results += result }
             }
-            return try await group.reduce(into: []) { results, result in results += result }
         }
         #expect(results.count == Self.boardCount * Self.roundCount)
         for result in results {

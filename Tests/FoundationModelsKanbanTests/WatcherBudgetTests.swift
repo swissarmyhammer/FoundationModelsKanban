@@ -42,23 +42,26 @@ struct WatcherBudgetTests {
     static let valueAfterError = 7
 
     @Test("No more operations than the slots run at the same time, and each operation runs")
-    func slotsLimitTheOperations() async {
+    func slotsLimitTheOperations() async throws {
         let budget = SerialGate(slots: Self.limitSlots)
         let meter = Meter()
-        let finished = await withTaskGroup(of: Int.self) { group in
-            for index in 0..<Self.limitOperations {
-                group.addTask {
-                    await budget.run {
-                        await meter.begin()
-                        for _ in 0..<Self.yieldsPerOperation {
-                            await Task.yield()
+        let wait = "the end of each operation of the budget"
+        let finished = try await FolderEventWait.withinTimeLimit(waitingFor: wait, at: "the serial gate") {
+            await withTaskGroup(of: Int.self) { group in
+                for index in 0..<Self.limitOperations {
+                    group.addTask {
+                        await budget.run {
+                            await meter.begin()
+                            for _ in 0..<Self.yieldsPerOperation {
+                                await Task.yield()
+                            }
+                            await meter.end()
+                            return index
                         }
-                        await meter.end()
-                        return index
                     }
                 }
+                return await group.reduce(into: Set<Int>()) { $0.insert($1) }
             }
-            return await group.reduce(into: Set<Int>()) { $0.insert($1) }
         }
         #expect(finished == Set(0..<Self.limitOperations))
         #expect(await meter.peak <= Self.limitSlots)

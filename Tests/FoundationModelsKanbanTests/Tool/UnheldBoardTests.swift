@@ -353,8 +353,8 @@ struct UnheldBoardTests {
         let opening = Task { try await host.session(workingDirectory: folder, actor: Self.secondActor) }
         await gate.queuedHold.waitForArrival()
         gate.stop.release()
-        await closing.value
-        let second = try await opening.value
+        try await HostTasksTests.requireEnd(of: closing)
+        let second = try await HostTasksTests.requireValue(of: opening)
         #expect(await second.activeWatch != nil)
         await host.close()
         withExtendedLifetime(sandbox) {}
@@ -418,8 +418,8 @@ struct UnheldBoardTests {
         let calling = Task { try await KanbanGraphTests.execute(KanbanHostTests.countQuery, on: view) }
         await gate.queuedHold.waitForArrival()
         gate.stop.release()
-        await closing.value
-        _ = try await calling.value
+        try await HostTasksTests.requireEnd(of: closing)
+        _ = try await HostTasksTests.requireValue(of: calling)
         withExtendedLifetime(directory) {}
         return (host, view)
     }

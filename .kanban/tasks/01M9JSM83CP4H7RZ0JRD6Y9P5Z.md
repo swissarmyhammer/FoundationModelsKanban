@@ -421,6 +421,90 @@ comments:
 
     Not reviewed here, as the coordinator said: the app-line part and the seven slow cases on the app line.
   timestamp: 2026-12-11T18:48:56.910748+00:00
+- actor: claude-code
+  id: 01m9ka8ed071ev1zz4j2zqhghb
+  text: |-
+    App line (branch `rewrite-gate-app`), code commit 1b915804, pushed (f2111393..1b915804). divergence.md section 50 on the branch (the number on `main` is 58).
+
+    ## What was done
+    - The six code commits of `main` (79a08c17, 4f033856, 0f45fe59, 6c987d0f, 12429f08, 449cd03d) were applied to the branch (code, tests, README, divergence). Conflicts were only in the old `KanbanGraph` (observer protocol, doc text), `KanbanHost.pathCopy` (the app line has the older, synchronous `pathCopy`: now `throws(BoardKeyError)`, a point for each known folder, `try await` at its one caller), and `TaskSearch.page` (the app line has the older page type). `KanbanGraph.host` is `nonisolated let` (a test reaches the gate of a board). Test helpers that only `main` has were written for the branch in `CancelTestSupport.swift` (`CancelBoard`, `CancelledCall`, `HeldCallProbe`, `RefusingFolderEvents` for the FolderWatch pin of this branch); `KanbanGraphTests.makeGraph` got a `watchingWith:` parameter.
+    - NEW on this branch: the checks of the document before the run (`refusal(of:)`) are loops too. `CallCancellation` has a phase (`run`, `refusal`); the points of the checks report to `KanbanCallObserver.reachedRefusalPoint(in:)`, so the numbers of the points of a run do not depend on the size of the document. `CallCancellation.walkIsCancelled()` is the point of a rule that the library walks (`WrongNames.rule`, `GateReading.wholeDocumentRule`): it returns `.break`, which ends the walk of that one rule, and the next point throws. `GateReading.faultOfGateRead` rethrows the `KanbanError` of a point (its `catch` would have turned a cancel into UNCHECKABLE_DOCUMENT).
+    - Points added (all are in the phase refusal, answer `CANCELLED` with count 0, no field runs): `DocumentTextScan.addToken` (each token and each block-string line), `DocumentCeiling.nests` (each value of each variable), `DocumentDefinitions.check` (two loops), `DocumentShape` (fragments, operations, selections, fragment definitions, arguments, directives, values), `ReservedResponseKeys` (definitions, selections: now a loop, first key in the same order), `VariableReadSizes` (each value), `WrongNames` (rule walk, variable definitions, each value of `unknownKeys`), `GateReading` (`operation(of:named:)`, `numberFault` each value, the variable-default loop, a point after each read of a library), `GateFieldReads` (variables, definitions, selections, arguments, values), `KanbanGraph.uncodedRefusal` (a point before each read of a library).
+
+    ## Audit table of the endpoint refusals (new code, line classes as on main)
+    P = point. T = one text, bounded by the 1 MiB ceiling. K = constant table. L = read of a library (no point inside: Extras item).
+    - DocumentTextScan: `check` while loop over steps: bytes are T (scan and parse of a 1 MB name 0.1 s debug); tokens and block-string lines P (`addToken`). skipComment/skipString/skipEscape/skipBlockString/skipWord/skipNumber/skip(while:): T.
+    - DocumentCeiling: `nests` each value P; `admittedDocument` loop over variables P (in `nests`); `writtenDocument` parse and rewrite: L.
+    - DocumentDefinitions.check: definitions P, operations P.
+    - DocumentShape: fragments P, operations P, selections P, fragment definitions of one name P, `size(of: [Argument])` P, `size(of: [Directive])` P, `size(of: Value)` each value P (list items, object fields); `sum`/`add`: no loop.
+    - ReservedResponseKeys: definitions P, selections P.
+    - EngineDocument: no loop of its own; `DocumentRewriter` and `parse`: L; `validate`: L; its calls to the shape and sizes are P.
+    - VariableReadSizes: each value P.
+    - WrongNames: `validate(rules:[rule])` walk P (soft point, `.break`); variable definitions P; `unknownKeys` each value P; `names.reduce` (sum of bytes of the wrong names): constant work for each name of a list that points made.
+    - GateReading: `operation(of:named:)` P; `validate` x2: L; `wholeDocumentRule` walk P (soft); `numberFault(in:)` each value P, the sorted variables: one sort of the names, then P in each value; `literalFault`/`wrongType`: one node, constant work for each; `faultOfGateRead` rewrite and parse: L, default-variable loop P.
+    - GateFieldReads: variables (JSON encode of each) P, definitions P, selections P, `read(_ value:)` each value P (list items, object fields), `read(_ field:)` arguments P (through the value).
+    - Run-side loops of the name rules (`KanbanFieldAliases`, `KanbanNameRules`, `KanbanNoun` tables): K, built one time; the lookups run inside the rewrite of Extras: Extras item 4.
+    - PriorityInput, Errors: no loop over the call.
+    The other loops of the app line are the files of the table of `main` (same code, ported). Files that differ on the branch from `main` only by older code (`TaskSearch`, `KanbanHost`, `Schema`, `KanbanNoun`, `ChangeFeed`) were read for loops: only `TaskSearch.page` and `pathCopy` had one (both have a point now).
+
+    ## Tests
+    `CancelledRefusalTests` (new, 4 tests, 10 loop cases): one more item adds exactly the points of each loop (counted by function), a cancel at the first, a middle, and the last point of the checks runs no field and leaves the board as it was (the run's point count stays 0), a cancel in each of the two rule walks stops the walk (1 point of the rule, the next point after the walk throws), a subscription start cancelled in the checks gives one CANCELLED response. Mutation proof: removing 6 of the points (text scan token, reserved keys, rule walk `.break`, `numberFault`, `size(of: argument)`, `GateFieldReads.read`) gave `✘ Test run with 4 tests in 1 suite failed after 1.077 seconds with 10 issues.`; the files were put back (no diff).
+
+    ## Measured (m5u1.local, cancel at 1.0 s sent from a thread of its own, one run each; after = from cancel to return; every cancelled call gave CANCELLED)
+    | case | no cancel (card, debug / release) | debug after cancel | release after cancel | under 2 s? |
+    |---|---|---|---|---|
+    | a: 100 fields read 10,000 ids | 13.2 / 5.1 | 3.14 s | 2.48 s | no / no |
+    | b100: 1 MB string read by 100 fields | 25.6 / 16.0 | 1.84 s | 0.89 s | yes / yes |
+    | m800: 800 addTask (0 written, count 0) | 79 / 12.0 | 2.18 s | 0.22 s | no (2.18) / yes |
+    | 4,000 unknown fields | 6.3 / 2.1 | 1.24 s | refused at 0.81 s, before the cancel | yes / yes |
+    | 14,000 unknown fields | 21.2 / 7.5 | 6.86 s | 1.79 s | no / yes |
+    | one unknown name of 1 MB | 6 (card) | refused at 0.49 s before the cancel | refused at 0.24 s before the cancel | yes / yes (the 6 s input could not be built again: 1,000,000 letters take 0.5 s) |
+    | 10,000 unknown keys in $input | 11.2 / 3.9 | 9.62 s | 2.60 s | no / no |
+    | 100,000 unknown keys in $input | 122 / 50 | 107.3 s | 36.7 s | no / no |
+    | 400 aliased __schema reads (15.6 MB) | 8.2 / 5.3 | 8.80 s (not stopped) | 5.22 s (not stopped) | no / no |
+    Where the time goes (gaps between two points, from a probe): the rewrite of Extras between two points of `uncodedRefusal` (m800 3.2 s, 14,000 fields 7.8 s, 10,000 keys 10.6 s debug); the start of the engine call before its first field (a: 1.3 s); the argument decode between two field starts (a: 0.5-0.9 s each; b100 last field 2.4 s debug). The 800 addTask cancel at 1 s lands in the name rewrite, so nothing is written; a cancel inside the run commits the fields before it (CancelledDocumentTests, `cancelKeepsTheFieldsThatRan`). The scratch test was deleted.
+
+    ## Items for Extras (also in divergence.md section 50)
+    1. GraphQL.swift executor: no check of the cancel in `executeFieldsSerially`, `executeFields`, `completeListValue`. Phase: execution of the fields, inside the board gate.
+    2. Introspection fields (`__schema`, `__type`): execution phase, inside the gate. 400 aliased reads: 8.8 s debug / 5.2 s release after the cancel, 15.6 MB.
+    3. Argument phase before each resolver (variable coercion of GraphQL.swift, argument decode of Graphiti): a 3.1 / 2.5 s, b100 1.8 / 0.9 s.
+    4. The name rewrite of FoundationModelsExtras (`DocumentRewriter`, with the name rules of Kanban): phase checks of the document (`EngineDocument`, `GateReading` x2) and the engine call. 14,000 fields 6.9 / 1.8 s, 10,000 keys 9.6 / 2.6 s, 100,000 keys 107 / 37 s, m800 2.2 / 0.2 s. A check in its loop over names would end all of them.
+    5. Parse, `validate` of GraphQL.swift, and the gate check of Extras (`GraphQLGate`): phase checks of the document and the start of the engine call before the first field (1.3 s debug, 1.1 s release for 100 fields).
+    6. The copies of the ceilings and scans (`DocumentCeiling`, `DocumentTextScan`, `DocumentShape`, `DocumentDefinitions`, `VariableReadSizes`, `WrongNames`) move to Extras at gate-defaults-app: Extras needs a hook for the cancel check in these loops, or the points are lost.
+
+    ### implement (app line) - changed
+    - evidence: commit 1b915804 (pushed to branch rewrite-gate-app, no force). Red (mutation of 6 points, new suite only): `✘ Test run with 4 tests in 1 suite failed after 1.077 seconds with 10 issues.` Full run on the final tree: `✔ Test run with 2244 tests in 195 suites passed after 110.537 seconds.` No compiler warning of the package in the build log.
+    - next: review of 1b915804 on the app line; the user's answer on all-or-nothing and on the limit for a person's change that waits behind a model's document stay open.
+  timestamp: 2026-12-11T19:46:08.416880+00:00
+- actor: claude-code
+  id: 01m9kagjnrfh4gfa5mfx4ex4jf
+  text: |-
+    ### review — clean (app line)
+
+    Range f2111393..1b915804 (branch rewrite-gate-app). Found by reading. No build, no test, no `review` tool.
+
+    Checked and right:
+    1. SECURITY. Every cancel in the pre-run checks ends as a refusal, never as a pass. The two walks of rules (`GateReading.wholeDocumentRule`, `WrongNames.rule`) stop at a cancel with `.break`, and a `checkPoint()` follows each `validate` call at once (GateReading lines 53/55, WrongNames line 31), so a half walk never gives "no fault". Both rules are used only inside `refusal(of:)`, so no run of the engine can see the early stop. `GateReading.faultOfGateRead` catches `KanbanError` first and rethrows it, so a cancel is not "the rule checks cannot read the document" and is not nil. Each loop that I rewrote (`operation(of:named:)`, `numberFault`, `unknownKeys`, `GateFieldReads`, `DocumentShape.size`, `nests`, `reservedKey`) gives the same result as the old form (first match, order, the `levels > 0` rule). A pre-cancelled task gives CANCELLED at the first point. A cancel after the last point stops at the gate wait (`Task.checkCancellation()` first, also when a slot is free) or at the start of the first field.
+    2. The main-line findings. The patch of each shared source file is identical to main (79a08c17..449cd03d) except the text `§58` to `§50`, the `Phase` of the refusal points, `nonisolated host`, and `pathCopy`. So the doors with `isCancel`, the change round in its own task, the points in each loop of the call, the all-or-nothing purge, the readiness cache that keeps only a complete state, the `UndoLog` index, and the Set changes (same order) are the same as main.
+    3. Adaptations. `pathCopy` throws `BoardKeyError.cancelled` before the read of each folder, and the old order and the old result are kept. Its only caller is in the run, inside the doors. `TaskSearch.page` makes the items with a point for each task and calls `searcher.update(items:)`, as `update(from:)` does. `nonisolated let host` is a `let` of an actor, so it is safe. The `SerialGate` waiter has a number, and `endWait`, the check before the append, and `leave()` cover each order of cancel and release; a slot is not lost.
+    4. Tests. The refusal tests count the points by function with one more item, cancel at a point number, and read no clock. The walk test shows that a cancel ends one rule and that the next point throws. The changed test `cancelledScanStoresNoIndex` states the new result. No other test was weakened.
+    5. Docs. divergence §50 and README say what the code does (points, phases, CANCELLED with count 0, no point after the last patch, the list of work that does not stop). The reference to §58 of main is right (main has §58). The measured numbers could not be checked by reading.
+
+    Own loop audit of the refusal code (text scan, ceilings, shape walk, definitions, variable sizes, wrong names, reserved keys, gate read, fault): each loop over a list of the document, the variables, or a value has a point. Not stopped, and bounded: the byte loops of `DocumentTextScan` (1 MiB, 15,000 tokens; each token has a point), the `compactMap` and `Dictionary(grouping:)` over the definitions in `DocumentShape.init` (at most the token ceiling, no I/O), the sort of the variable names, and the calls of the libraries (said in §50).
+
+    Not checked (as said in the request): build and test.
+  timestamp: 2026-12-11T19:50:34.936212+00:00
+- actor: claude-code
+  id: 01m9kah14wqn489yb50kc6za7m
+  text: |-
+    ### finish iteration 6 — clean, with items for other packages
+    - implement: changed — test-strength round on main; then the app-line port (1b915804, pushed on rewrite-gate-app)
+    - test: green — main: "Test run with 2235 tests in 204 suites passed after 67.427 seconds with 4 known issues."; app line: "Test run with 2244 tests in 195 suites passed after 110.537 seconds."
+    - commit: main 449cd03d (pushed); app line 1b915804 (pushed)
+    - review: clean on main and on the app line
+
+    STUCK for one item: "each slow case with a cancel at 1 s ends in under 2 s" is not met where the time is in code of other packages (Extras: the GraphQL.swift executor, introspection fields, argument decode, the name rewrite, parse/validate/gate; see the card comment). Measured table on the app line (debug / release, after a cancel at 1 s): 100x10,000 ids 3.1/2.5 s; 1 MB string x100 1.8/0.9 s; 800 addTask 2.2/0.2 s; 14,000 unknown fields 6.9/1.8 s; 10,000 unknown keys 9.6/2.6 s; 100,000 unknown keys 107/37 s; 400 __schema reads 8.8/5.2 s (not stopped). Open for the user: the all-or-nothing question, the limit, and a person's change waiting behind a model's document (estimate on the card).
+  timestamp: 2026-12-11T19:50:49.756054+00:00
 position_column: review
 position_ordinal: '8380'
 title: 'defect: a cancelled request must stop its work and commit nothing after the cancel (main, then the app line)'

@@ -280,7 +280,8 @@ struct CrossRepoReadTests {
         let cancelled = Task { try await KanbanGraphTests.execute(#"{ board(id: "\#(key)") { path } }"#, on: graph) }
         await reader.waitForBlockedRead()
         cancelled.cancel()
-        #expect(try DirectDoorGateTests.codes(of: try await cancelled.value) == [CancelledDocumentTests.cancelledCode])
+        let response = try await HostTasksTests.requireValue(of: cancelled)
+        #expect(try DirectDoorGateTests.codes(of: response) == [CancelledDocumentTests.cancelledCode])
         #expect(try await Self.board("path", of: key, on: graph) == repos.firstCopy.path)
         #expect(reader.readCount(ofRepoAt: repos.firstCopy) == Self.cancelledCopyReads)
     }

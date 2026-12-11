@@ -39,23 +39,46 @@ struct ChangeFeedTests {
         await feed.subscribe(after: nil, filteredBy: try ChangeFilter(parsing: nil), ownedBy: owner)
     }
 
-    /// Reads a stream until it ends, and counts its events.
+    /// Reads a stream until it ends, and counts its events. The read has the time limit
+    /// ``FolderEventWait/timeLimit``, so a stream that never ends fails the test and does not hang it. A test that
+    /// cancels the reader uses ``eventCountWithoutLimit(of:)``, because a limit inside the read gives a
+    /// `CancellationError` when the cancel comes first.
+    ///
+    /// - Parameter stream: The stream.
+    /// - Returns: The number of events.
+    /// - Throws: ``FolderEventTimeout`` when the stream does not end before the limit, or the error that ends the
+    ///   stream.
+    static func eventCount(of stream: AsyncThrowingStream<ChangeEvent, Error>) async throws -> Int {
+        try await FolderEventWait.withinTimeLimit(waitingFor: "the end of a change feed stream", at: feedName) {
+            try await eventCountWithoutLimit(of: stream)
+        }
+    }
+
+    /// Reads a stream until it ends, and counts its events. The read has no limit of its own: the test that calls it
+    /// in a task that it cancels bounds the task with ``HostTasksTests/requireValue(of:)``.
     ///
     /// - Parameter stream: The stream.
     /// - Returns: The number of events.
     /// - Throws: The error that ends the stream.
-    static func eventCount(of stream: AsyncThrowingStream<ChangeEvent, Error>) async throws -> Int {
+    static func eventCountWithoutLimit(of stream: AsyncThrowingStream<ChangeEvent, Error>) async throws -> Int {
         try await stream.reduce(0) { count, _ in count + 1 }
     }
 
-    /// Reads the first event of a stream, and gives its transaction.
+    /// Reads the first event of a stream, and gives its transaction. The read has the time limit
+    /// ``FolderEventWait/timeLimit``, so a stream that gives no event fails the test and does not hang it.
     ///
     /// - Parameter stream: The stream.
     /// - Returns: The transaction of the first event, or `nil` when the stream ends with no event.
-    /// - Throws: The error that ends the stream.
+    /// - Throws: ``FolderEventTimeout`` when the stream gives no event before the limit, or the error that ends the
+    ///   stream.
     static func firstTransaction(of stream: AsyncThrowingStream<ChangeEvent, Error>) async throws -> NodeID? {
-        try await stream.first { _ in true }?.change.txn
+        try await FolderEventWait.withinTimeLimit(waitingFor: "the first event of a change feed stream", at: feedName) {
+            try await stream.first { _ in true }?.change.txn
+        }
     }
+
+    /// The object of the waits for a stream of a change feed. The failure message at the time limit names it.
+    private static let feedName = "the change feed"
 
     /// Appends one change of the board node to the change log of a feed. The change has no field change, and the
     /// empty filter keeps it, because the fixture graph has a board node that is not a tombstone.
@@ -209,9 +232,9 @@ struct ChangeFeedTests {
         let (old, new) = Self.makeFeeds()
         let stream = try await Self.subscribe(to: old, ownedBy: Self.movedOwner)
         await old.moveSubscribers(ownedBy: Self.movedOwner, to: new)
-        let reader = Task { try await Self.eventCount(of: stream) }
+        let reader = Task { try await Self.eventCountWithoutLimit(of: stream) }
         reader.cancel()
-        _ = try await reader.value
+        _ = try await HostTasksTests.requireValue(of: reader)
         #expect(!new.hasSubscribers(ownedBy: Self.movedOwner))
     }
 

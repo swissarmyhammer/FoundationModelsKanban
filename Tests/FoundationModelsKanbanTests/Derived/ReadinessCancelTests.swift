@@ -106,11 +106,12 @@ struct ReadinessCancelTests {
     ///   - probe: The observer that counts the points.
     ///   - derivation: The work.
     /// - Returns: The value of the work.
+    /// - Throws: An error when the task did not end before the time limit of ``HostTasksTests/ends(_:)``.
     static func run<Value: Sendable>(
         cancellingAtPoint point: Int,
         observedBy probe: CancelAtPointProbe,
         _ derivation: @escaping @Sendable () -> Value
-    ) async -> Value {
+    ) async throws -> Value {
         let armed = TestGate(named: "the arm of the probe")
         let call = Task {
             try? await armed.waitUntilReleased()
@@ -118,7 +119,7 @@ struct ReadinessCancelTests {
         }
         probe.arm(atDerivationPoint: point) { call.cancel() }
         armed.release()
-        return await call.value
+        return try await HostTasksTests.requireValue(of: call)
     }
 
     /// Computes the readiness of a graph from nothing.
@@ -135,7 +136,7 @@ struct ReadinessCancelTests {
     func eachTaskHasAPoint() async throws {
         let graph = try Self.chain(of: Self.chainLength).graph
         let probe = CancelAtPointProbe()
-        let state = await Self.run(cancellingAtPoint: .max, observedBy: probe) { Self.computed(from: graph) }
+        let state = try await Self.run(cancellingAtPoint: .max, observedBy: probe) { Self.computed(from: graph) }
 
         #expect(probe.derivationPointCount == Self.chainLength)
         // Each task but the first has a done dependency, so it starts one walk.
@@ -152,7 +153,7 @@ struct ReadinessCancelTests {
             dependingOn: [Self.taskText(Self.changedPlace - 1)])
         let graph = changed.graph
         let probe = CancelAtPointProbe()
-        let state = await Self.run(cancellingAtPoint: .max, observedBy: probe) {
+        let state = try await Self.run(cancellingAtPoint: .max, observedBy: probe) {
             before.updated(to: graph, inBoard: DependencyMarkersTests.boardKey, reading: .unavailable)
         }
 
@@ -168,7 +169,7 @@ struct ReadinessCancelTests {
     func cancelStopsTheWalks() async throws {
         let graph = try Self.chain(of: Self.chainLength).graph
         let probe = CancelAtPointProbe()
-        let state = await Self.run(cancellingAtPoint: Self.stopPoint, observedBy: probe) {
+        let state = try await Self.run(cancellingAtPoint: Self.stopPoint, observedBy: probe) {
             Self.computed(from: graph)
         }
 
@@ -188,7 +189,7 @@ struct ReadinessCancelTests {
             dependingOn: [Self.taskText(Self.cycleSecond)])
         let graph = changed.graph
         let probe = CancelAtPointProbe()
-        let state = await Self.run(cancellingAtPoint: Self.firstPoint, observedBy: probe) {
+        let state = try await Self.run(cancellingAtPoint: Self.firstPoint, observedBy: probe) {
             before.updated(to: graph, inBoard: DependencyMarkersTests.boardKey, reading: .unavailable)
         }
 
@@ -205,7 +206,7 @@ struct ReadinessCancelTests {
         let graph = board.graph
         let cache = ReadinessCache()
         let probe = CancelAtPointProbe()
-        let cancelled = await Self.run(cancellingAtPoint: Self.stopPoint, observedBy: probe) {
+        let cancelled = try await Self.run(cancellingAtPoint: Self.stopPoint, observedBy: probe) {
             Readiness(of: graph, inBoard: DependencyMarkersTests.boardKey, cachedIn: cache)
         }
         let full = board.readiness
@@ -234,7 +235,7 @@ struct ReadinessCancelTests {
             dependingOn: [Self.taskText(Self.cycleSecond)])
         let graph = changed.graph
         let probe = CancelAtPointProbe()
-        let cancelled = await Self.run(cancellingAtPoint: Self.updatePoint, observedBy: probe) {
+        let cancelled = try await Self.run(cancellingAtPoint: Self.updatePoint, observedBy: probe) {
             Readiness(of: graph, inBoard: DependencyMarkersTests.boardKey, cachedIn: cache)
         }
         let full = changed.readiness

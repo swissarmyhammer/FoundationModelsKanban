@@ -47,8 +47,30 @@ comments:
     - evidence: b5a90ff2 on main (not pushed)
     - next: review
   timestamp: 2026-12-10T23:37:12.814734+00:00
-position_column: review
-position_ordinal: '80'
+- actor: claude-code
+  id: 01m9kajwx7gk0j7wyjvarhtfke
+  text: |-
+    ### review — clean
+    - evidence: range fa6a7960..a43b2550 (b5a90ff2), read by hand, no build, no review engine.
+    - Second end: each held-start wait ends by a limit. FolderWatch gates use `requireArrival(of:at:within:)`. Local `TestGate` waits end at `TestGate.limit`. Task results, the host close, `release` and `retire` use `HostTasksTests.requireValue/requireEnd/requireClose`. `waitForLoadStart()` has its second end in the local gate (named "the start of a file load").
+    - Named source: the limit is `FolderEventWait.timeLimit` (60 s, documented with task ^4p9q125). `TestGate.limit`, `ends(_:)` and `requireArrival` default to it. The only short limit is `FolderEventWaitTests.shortLimit`, a named constant of the tests of the wait.
+    - No duplicates: one new helper per kind (`requireArrival`, `requireRelease` used twice). The old inline `withinTimeLimit` blocks were replaced by the helper.
+    - Release before await: `loadStartsWhileWatcherStartWaits` and `overlappingScansStartEachPlaceOneTime` release the FolderWatch gate before the task await, and keep `defer { release() }` for a thrown `requireArrival`.
+    - Other held-start tests (KanbanHostTests, PlaceRaceTests, UnheldBoardTests, BoardFolderChangesTests): the remaining `waitForArrival()` calls are on local gates with a limit.
+    - Docs: the changed doc comments match the code (`waitForLoadStart`, `StreamEndSignal`, `requireArrival`). The new test proves the gate issue at the limit.
+    - Left out by order: the unlimited waits of card ^c8sf799.
+  timestamp: 2026-12-11T19:51:50.951939+00:00
+- actor: claude-code
+  id: 01m9kak6etyk06hq89nw2fa0vg
+  text: |-
+    ### finish iteration 1 — clean
+    - implement: changed — requireArrival, requireValue, requireEnd, requireClose in 9 test files
+    - test: green — "Test run with 2178 tests in 194 suites passed after 71.015 seconds with 4 known issues."
+    - commit: b5a90ff2, a43b2550 (pushed with main e2d1b42b)
+    - review: clean — by reading; card in done
+  timestamp: 2026-12-11T19:52:00.730369+00:00
+position_column: done
+position_ordinal: ffff9380
 title: 'Test loadStartsWhileWatcherStartWaits: a second end for waitForLoadStart'
 ---
 From FolderWatch's owner (2026-12-09): `KanbanHostTests.loadStartsWhileWatcherStartWaits` hung once in `await recorder.waitForLoadStart()`, which waited for the watcher that a held start blocked (the start runs on the FolderWatcher actor queue at FolderWatch ≤ 3256d473/bffb8f4), while the test still held the TestGate. FolderWatch will soon end a held TestGate when the test lets go of it, but that alone does not save this test. Do: release the hold BEFORE any await that needs the watcher, and give `waitForLoadStart()` a second end of its own (for example the end of the load task or the stop of the host), so a missed event fails the test instead of hanging it. No sleep or time limit without a named source. Check the other held-start tests (KanbanHostTests and the watch tests) for the same shape.

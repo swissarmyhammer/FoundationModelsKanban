@@ -69,7 +69,7 @@ struct HostCloseTests {
         }
         await probe.closeStart.waitForArrival()
         embedder.release()
-        #expect(await finishedAtReturn.value == embedder.startCount)
+        #expect(try await HostTasksTests.requireValue(of: finishedAtReturn) == embedder.startCount)
     }
 
     @Test("A close from inside a call of the host is refused at once, with the error that tells why")
@@ -101,9 +101,9 @@ struct HostCloseTests {
         await probe.closeStart.waitForArrival()
         calls.start.release()
         await #expect(throws: KanbanHostClosedError.self) {
-            try await calling.value
+            try await HostTasksTests.requireValue(of: calling)
         }
-        await closing.value
+        try await HostTasksTests.requireEnd(of: closing)
         #expect(try Design.PortabilityTests.logTexts(inRepoAt: repos.app) == before)
     }
 
@@ -197,9 +197,9 @@ struct HostCloseTests {
             await closeStart.secondClose.waitForArrival()
         }
         probe.start.release()
-        _ = try await calling.value
+        _ = try await HostTasksTests.requireValue(of: calling)
         for close in closing {
-            await close.value
+            try await HostTasksTests.requireEnd(of: close)
         }
         withExtendedLifetime(directory) {}
         return order.events
@@ -349,7 +349,7 @@ struct CloseFixture {
         }
         await closeProbe.closeStart.waitForArrival()
         held.release()
-        await closing.value
+        try await HostTasksTests.requireEnd(of: closing)
         return (order.events, appliedAtHold)
     }
 }
@@ -528,11 +528,24 @@ final class InsideCloseProbe: KanbanCallObserver {
     /// Calls the close of the host from inside the call, and records its result.
     func callDidStart() async {
         let host = host
-        let result =
-            startsTask
-            ? await Task { await Self.close(host) }.value
-            : await Self.close(host)
+        let result = startsTask ? await Self.closeInTask(host) : await Self.close(host)
+        guard let result else {
+            return
+        }
         recorded.withLock { results in results.append(result) }
+    }
+
+    /// Calls the close of a host in a `Task`, and waits for that task at most the time limit of
+    /// ``HostTasksTests/ends(_:)``. A close that never ends records no result, so the test fails and does not hang.
+    ///
+    /// - Parameter host: The host.
+    /// - Returns: The result of the close, or `nil` when the close did not end before the limit.
+    private static func closeInTask(_ host: KanbanHost) async -> Result<Void, KanbanHostCloseError>? {
+        let closing = Task { await Self.close(host) }
+        guard await HostTasksTests.ends(closing) else {
+            return nil
+        }
+        return await closing.value
     }
 
     /// Calls the close of a host, and gives its result.

@@ -90,9 +90,9 @@ struct CancelledRunTests {
                 viewer: TestCaller.person)
         }
 
-        let codes = try await stream
-            .map { response in try DirectDoorGateTests.codes(of: response) }
-            .reduce(into: [[String]]()) { all, codes in all.append(codes) }
+        let codes = try await SubscriptionTests.allEvents(of: stream).map { response in
+            try DirectDoorGateTests.codes(of: response)
+        }
         #expect(codes == [[CancelledDocumentTests.cancelledCode]])
         await graph.close()
     }
@@ -140,8 +140,7 @@ struct CancelledRunTests {
             }
         )
 
-        var feed = stream.makeAsyncIterator()
-        let event = try #require(try await feed.next())
+        let event = try #require(try await SubscriptionTests.firstEvent(of: stream))
         let change = try KanbanGraphTests.object(named: "changes", in: event)
         let added = try #require(change["added"] as? [String], "\(event)")
         #expect(added.filter { id in id.contains("/task/") }.count == CancelledDocumentTests.ranCount, "\(event)")

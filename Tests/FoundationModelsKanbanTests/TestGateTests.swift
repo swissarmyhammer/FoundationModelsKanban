@@ -86,12 +86,12 @@ struct TestGateTests {
     }
 
     @Test("A wait for two arrivals ends at the second arrival")
-    func waitForSecondArrivalEnds() async {
+    func waitForSecondArrivalEnds() async throws {
         let gate = TestGate()
         let waiting = Task { await gate.waitForArrival(count: Self.twoArrivals) }
         gate.recordArrival()
         gate.recordArrival()
-        await waiting.value
+        try await HostTasksTests.requireEnd(of: waiting)
         #expect(gate.arrivalCount == Self.twoArrivals)
     }
 
@@ -100,7 +100,7 @@ struct TestGateTests {
         let gate = TestGate()
         let waiter = Task { try await gate.waitUntilReleased() }
         gate.release()
-        try await waiter.value
+        try await HostTasksTests.requireValue(of: waiter)
         #expect(gate.isReleased)
     }
 
@@ -109,7 +109,7 @@ struct TestGateTests {
         let gate = TestGate()
         let waiter = Task { try await gate.waitUntilReleased() }
         waiter.cancel()
-        await #expect(throws: CancellationError.self) { try await waiter.value }
+        await #expect(throws: CancellationError.self) { try await HostTasksTests.requireValue(of: waiter) }
         #expect(!gate.isReleased)
     }
 }

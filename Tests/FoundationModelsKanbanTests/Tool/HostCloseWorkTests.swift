@@ -27,9 +27,9 @@ struct HostCloseWorkTests {
         await probe.closeStart.waitForArrival()
         probe.held.release()
         await #expect(throws: KanbanHostClosedError.self) {
-            try await opening.value
+            try await HostTasksTests.requireValue(of: opening)
         }
-        await closing.value
+        try await HostTasksTests.requireEnd(of: closing)
         #expect(order.events.last == CloseFixture.closeReturned, "\(order.events)")
         #expect(host.tasks.runningWork.isEmpty)
     }
@@ -48,8 +48,8 @@ struct HostCloseWorkTests {
         let closing = HostCloseTests.close(host, recordingIn: order)
         await probe.closeStart.waitForArrival()
         probe.held.release()
-        await closingView.value
-        await closing.value
+        try await HostTasksTests.requireEnd(of: closingView)
+        try await HostTasksTests.requireEnd(of: closing)
         #expect(order.events.last == CloseFixture.closeReturned, "\(order.events)")
         #expect(host.tasks.runningWork.isEmpty)
     }
@@ -69,7 +69,7 @@ struct HostCloseWorkTests {
         }
         await probe.closeStart.waitForArrival()
         embedder.release()
-        #expect(await finishedAtReturn.value == embedder.startCount)
+        #expect(try await HostTasksTests.requireValue(of: finishedAtReturn) == embedder.startCount)
     }
 
     /// Opens a session of a board, waits until the search of the board embeds, retires the engine of the board, and
@@ -140,8 +140,8 @@ struct HostCloseWorkTests {
         let closing = Task { await host.close() }
         await probe.closeStart.waitForArrival()
         rounds.round.release()
-        _ = try await writing.value
-        await closing.value
+        _ = try await HostTasksTests.requireValue(of: writing)
+        try await HostTasksTests.requireEnd(of: closing)
         #expect(await view.changeRoundCount == loggedRounds)
         #expect(await view.relatedBoardPaths == [folder.canonicalPath])
     }
@@ -219,7 +219,7 @@ struct HostCloseWorkTests {
         let closing = Task { await graph.close() }
         await probe.closeStart.waitForArrival()
         rounds.round.release()
-        await closing.value
+        try await HostTasksTests.requireEnd(of: closing)
         #expect(graph.host.watchedFolders.isEmpty)
         await #expect(throws: KanbanHostClosedError.self) {
             try await KanbanGraphTests.execute(KanbanGraphTests.nameQuery, on: graph)

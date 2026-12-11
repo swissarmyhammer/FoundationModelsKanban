@@ -117,12 +117,33 @@ struct SubscriptionTests {
         }
     }
 
-    /// Reads each event of a stream. The read waits until the stream ends.
+    /// Reads each event of a stream. The read waits until the stream ends, at most the time limit of
+    /// ``FolderEventWait``.
     ///
     /// - Parameter stream: The stream of a subscription.
     /// - Returns: The events, in the order of the stream.
+    /// - Throws: ``FolderEventTimeout`` when the stream does not end before the time limit, or the error of the
+    ///   stream.
     static func allEvents(of stream: AsyncThrowingStream<String, Error>) async throws -> [String] {
-        try await stream.reduce(into: [String]()) { events, event in events.append(event) }
+        try await FolderEventWait.withinTimeLimit(
+            waitingFor: "the end of a subscription stream", at: "the subscription"
+        ) {
+            try await stream.reduce(into: [String]()) { events, event in events.append(event) }
+        }
+    }
+
+    /// Reads the first event of a stream. The read waits until the event comes, at most the time limit of
+    /// ``FolderEventWait``.
+    ///
+    /// - Parameter stream: The stream of a subscription.
+    /// - Returns: The first event, or `nil` when the stream ends with no event.
+    /// - Throws: ``FolderEventTimeout`` when no event comes before the time limit, or the error of the stream.
+    static func firstEvent(of stream: AsyncThrowingStream<String, Error>) async throws -> String? {
+        try await FolderEventWait.withinTimeLimit(
+            waitingFor: "the first event of a subscription stream", at: "the subscription"
+        ) {
+            try await stream.first { _ in true }
+        }
     }
 
     /// Reads each event of a subscription that cannot start, and gives the code of the first error of its first

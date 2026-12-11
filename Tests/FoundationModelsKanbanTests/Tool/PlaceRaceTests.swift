@@ -124,7 +124,7 @@ struct PlaceRaceTests {
         await gate.stop.waitForArrival()
         #expect(try await CrossRepoReadTests.board("path", of: folder.path, on: view) == folder.path)
         gate.stop.release()
-        await closing.value
+        try await HostTasksTests.requireEnd(of: closing)
         #expect(PlaceUseTests.isWatched(outside.url, by: watcher))
         await host.close()
     }
@@ -143,7 +143,7 @@ struct PlaceRaceTests {
         await hold.waitForArrival()
         await host.releaseUses(of: owner)
         hold.release()
-        _ = try await naming.value
+        _ = try await HostTasksTests.requireValue(of: naming)
         #expect(!PlaceUseTests.isWatched(outside.url, by: watcher))
         await host.close()
     }
@@ -164,7 +164,7 @@ struct PlaceRaceTests {
         await host.releaseUses(of: owner)
         probe.held.release()
         await #expect(throws: (any Error).self) {
-            try await loading.value
+            try await HostTasksTests.requireValue(of: loading)
         }
         #expect(watcher.states.isEmpty, "\(watcher.states.keys)")
         await host.close()
@@ -213,7 +213,7 @@ struct PlaceRaceTests {
         let second = try #require(folders.first { named in named.outside.url.canonicalPath != stopped })
         _ = try await host.board(ofFolderAt: second.repo, usedBy: ViewUseOwner())
         probe.unusedStop.release()
-        await releasing.value
+        try await HostTasksTests.requireEnd(of: releasing)
         #expect(PlaceUseTests.isWatched(second.outside.url, by: watcher))
         await host.close()
     }
@@ -251,7 +251,7 @@ struct PlaceRaceTests {
                 ofBoardAt: dependencies[index].repos.lib, knownKey: nil, usedBy: ViewUseOwner())
         }
         probe.unusedStop.release()
-        await releasing.value
+        try await HostTasksTests.requireEnd(of: releasing)
         #expect(PlaceUseTests.isWatched(boards[index], by: watcher))
         await host.close()
     }

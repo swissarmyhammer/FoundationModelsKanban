@@ -24,8 +24,7 @@ struct HostTasksTests {
             await tasks.waitUntilEmpty()
         }
         waiting.cancel()
-        #expect(await Self.ends(waiting))
-        #expect(await waiting.value == [Self.heldWork])
+        #expect(try await Self.requireValue(of: waiting) == [Self.heldWork])
     }
 
     @Test("A close of the host ends at a cancel, while a task of the host still runs")
@@ -75,8 +74,7 @@ struct HostTasksTests {
         await executor.runNextJobs()
         second.release()
         await executor.runNextJobs()
-        try #require(await Self.ends(waiting))
-        #expect(await waiting.value == [])
+        #expect(try await Self.requireValue(of: waiting) == [])
     }
 
     @Test("A cancel of one caller of close does not end the close of a different caller")
@@ -101,7 +99,7 @@ struct HostTasksTests {
         try #require(await Self.ends(first))
         gate.release()
         try #require(await Self.ends(second))
-        #expect(await second.value == [])
+        #expect(try await Self.requireValue(of: second) == [])
     }
 
     @Test("A close of the host ends at a cancel, while a call of a session view still runs")
@@ -122,7 +120,7 @@ struct HostTasksTests {
         closing.cancel()
         #expect(await Self.ends(closing))
         calls.start.release()
-        _ = await calling.result
+        try await Self.requireEnd(of: calling)
         withExtendedLifetime(directory) {}
     }
 
@@ -143,7 +141,7 @@ struct HostTasksTests {
         closing.cancel()
         #expect(await Self.ends(closing))
         probe.held.release()
-        _ = await opening.result
+        try await Self.requireEnd(of: opening)
         withExtendedLifetime(directory) {}
     }
 

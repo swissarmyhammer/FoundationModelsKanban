@@ -255,7 +255,9 @@ struct KanbanHostTests {
         try BoardWatcherTests.writeLaterTitle(to: task, mintingFrom: &ids, in: EventLog(repositoryAt: folder))
         let change = "the stop of the watch after the move of the repo folder"
         try await FolderEventWait.value(waitingFor: change, at: folder.path) {
-            try await EventLogTests.waitUntil { await engine.activeWatch == nil }
+            try await EventLogTests.waitUntil(waitingFor: change, at: folder.path) {
+                await engine.activeWatch == nil
+            }
         }
         #expect(await engine.session.live.events.count == events)
         #expect(await host.engineCount == 0)

@@ -295,7 +295,7 @@ struct BoardKeyTests {
             withUnsafeCurrentTask { task in task?.cancel() }
             return try await BoardKey.read(fromRepoAt: repo)
         }
-        await #expect(throws: BoardKeyError.cancelled) { try await read.value }
+        await #expect(throws: BoardKeyError.cancelled) { try await HostTasksTests.requireValue(of: read) }
     }
 
     @Test("A repo with an SSH origin and a repo with an HTTPS origin give the same key")

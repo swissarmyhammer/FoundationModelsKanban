@@ -161,17 +161,32 @@ struct EventLogTests {
     /// - Throws: `EventLogError.lockFailed` from ``isLockFree(of:)``, or `CancellationError` when the test is
     ///   cancelled during the wait.
     static func waitForLockRelease(of log: EventLog) async throws {
-        try await waitUntil { try isLockFree(of: log) }
+        try await waitUntil(waitingFor: "the release of the lock", at: log.lockFileURL.path) {
+            try isLockFree(of: log)
+        }
     }
 
-    /// Does a check again and again, with a short pause between two tries, until the check is true. The wait has no
-    /// deadline. A test that waits for a different thread or process uses this wait. An error from the check ends
-    /// the wait at once, so that a check that cannot run fails the test and does not make it wait with no end.
+    /// Does a check again and again, with a short pause between two tries, until the check is true. The wait ends at
+    /// the time limit ``FolderEventWait/timeLimit``, so a check that never is true fails the test and does not hang it.
+    /// A test that waits for a different thread or process uses this wait. An error from the check ends the wait at
+    /// once, so that a check that cannot run fails the test and does not make it wait with no end.
     ///
-    /// - Parameter condition: The check. It must not block. It can read an actor.
-    /// - Throws: The error of the check, or `CancellationError` when the test is cancelled during the wait.
-    static func waitUntil(_ condition: () async throws -> Bool) async throws {
+    /// - Parameters:
+    ///   - change: What the test waits for. The failure message at the time limit names it.
+    ///   - path: The file, the folder, or the object of the wait. The failure message at the time limit names it.
+    ///   - condition: The check. It must not block. It can read an actor.
+    /// - Throws: ``FolderEventTimeout`` when the check is not true before the time limit, the error of the check, or
+    ///   `CancellationError` when the test is cancelled during the wait.
+    static func waitUntil(
+        waitingFor change: String,
+        at path: String,
+        _ condition: () async throws -> Bool
+    ) async throws {
+        let deadline = ContinuousClock.now.advanced(by: FolderEventWait.timeLimit)
         while !(try await condition()) {
+            guard ContinuousClock.now < deadline else {
+                throw FolderEventTimeout(change: change, path: path, limit: FolderEventWait.timeLimit)
+            }
             try await Task.sleep(for: retryPause)
         }
     }
@@ -523,8 +538,10 @@ struct EventLogTests {
         try await Task.sleep(for: Self.holdDuration)
         records.withLock { list in list.append(Self.releasedRecord) }
         first.unlock()
-        try await Self.waitUntil { records.withLock { list in list.contains(Self.acquiredRecord) } }
-        try await waiter.value
+        try await Self.waitUntil(waitingFor: "the second lock to get the lock", at: log.lockFileURL.path) {
+            records.withLock { list in list.contains(Self.acquiredRecord) }
+        }
+        try await HostTasksTests.requireValue(of: waiter)
         #expect(records.withLock { list in list } == [Self.releasedRecord, Self.acquiredRecord])
     }
 
@@ -569,8 +586,10 @@ struct EventLogTests {
         return descriptor
     }
 
-    /// Starts a thread of its own that releases a lock when a count of tasks started. The wait has no deadline. The
-    /// thread is not a thread of the cooperative pool, so it releases the lock also when each pool thread is blocked.
+    /// Starts a thread of its own that releases a lock when a count of tasks started, or at the time limit
+    /// ``FolderEventWait/timeLimit``, when the count is not reached. At the limit, the tasks that did not start are
+    /// late, so the test fails and does not hang. The thread is not a thread of the cooperative pool, so it releases
+    /// the lock also when each pool thread is blocked.
     ///
     /// - Parameters:
     ///   - descriptor: The file descriptor that holds the lock. The thread closes it.
@@ -582,7 +601,8 @@ struct EventLogTests {
         recordingTo progress: LockWaitProgress
     ) {
         Thread.detachNewThread {
-            while progress.startCount < taskCount {
+            let deadline = ContinuousClock.now.advanced(by: FolderEventWait.timeLimit)
+            while progress.startCount < taskCount && ContinuousClock.now < deadline {
                 Thread.sleep(forTimeInterval: retryPauseInterval)
             }
             progress.recordRelease()

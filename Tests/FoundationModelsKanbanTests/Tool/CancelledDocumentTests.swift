@@ -58,7 +58,7 @@ struct CancelledDocumentTests {
             atCancel()
         }
         armed.release()
-        return try await call.value
+        return try await HostTasksTests.requireValue(of: call)
     }
 
     /// Gives the number of mutation fields that ran, as each `CANCELLED` error of a response states it.
@@ -277,16 +277,18 @@ struct CancelledDocumentTests {
         let holding = try await graph.host.engine(ofBoardAt: root)
         let gate = holding.engine.gate
         // The cancel comes only when the second call is in the queue of the gate.
-        try await EventLogTests.waitUntil { await gate.waitingCancellableCount == 1 }
+        try await EventLogTests.waitUntil(waitingFor: "the second call in the queue of the gate", at: root.path) {
+            await gate.waitingCancellableCount == 1
+        }
         waiting.cancel()
-        let response = try await waiting.value
+        let response = try await HostTasksTests.requireValue(of: waiting)
 
         // The first call is still at its start: the release comes only here.
         #expect(!probe.start.isReleased)
         #expect(try Self.ranCounts(of: response) == [0])
         #expect(await gate.waitingCancellableCount == 0)
         probe.start.release()
-        _ = try await held.value
+        _ = try await HostTasksTests.requireValue(of: held)
         await graph.host.release(holding.hold)
         await graph.close()
     }
@@ -301,9 +303,9 @@ struct CancelledDocumentTests {
                 viewer: TestCaller.person)
         }
 
-        let codes = try await stream
-            .map { response in try DirectDoorGateTests.codes(of: response) }
-            .reduce(into: [[String]]()) { all, codes in all.append(codes) }
+        let codes = try await SubscriptionTests.allEvents(of: stream).map { response in
+            try DirectDoorGateTests.codes(of: response)
+        }
         #expect(codes == [[Self.cancelledCode]])
         await graph.close()
     }
@@ -318,8 +320,7 @@ struct CancelledDocumentTests {
             viewer: TestCaller.person)
         _ = try await Self.run(Self.addTasks, cancellingAtPoint: Self.ranCount + 1, on: graph, observedBy: probe)
 
-        var events = stream.makeAsyncIterator()
-        let event = try #require(try await events.next())
+        let event = try #require(try await SubscriptionTests.firstEvent(of: stream))
         let change = try KanbanGraphTests.object(named: "changes", in: event)
         let added = try #require(change["added"] as? [String], "\(event)")
         #expect(added.filter { id in id.contains("/task/") }.count == Self.ranCount, "\(event)")
