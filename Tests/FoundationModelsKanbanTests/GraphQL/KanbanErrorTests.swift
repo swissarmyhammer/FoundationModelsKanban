@@ -76,6 +76,7 @@ struct KanbanErrorTests {
         (.ambiguousChecklistItem(task: "^aaaaaaa", item: "add", matches: checklistMatches), "AMBIGUOUS_ITEM"),
         (.emptyChecklistItemText, "INVALID_ITEM_TEXT"),
         (.conflictingChecklistItemState(text: "- [x] a", checked: false), "CONFLICTING_ITEM_STATE"),
+        (.reservedResponseKey(key: "_kanbanRoot0"), "RESERVED_RESPONSE_KEY"),
     ]
 
     /// The two checklist items of the `updateChecklistItem` error tests (divergence.md §30).

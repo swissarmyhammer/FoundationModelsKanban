@@ -53,18 +53,41 @@ extension PriorityValue {
     ///   - coders: The coders of the schema. The scalar does not use them.
     /// - Returns: The text of the value, as a string. A list, an object, or `null` gives the compact JSON form of its
     ///   value, for example `["high"]`.
-    /// - Throws: A `GraphQLError` when a number in a list or an object literal is not a valid number.
+    /// - Throws: A `GraphQLError` when a number does not fit in `Int` (an integer literal) or is not a finite `Double`
+    ///   (a float literal), also in a list or an object literal (divergence.md §49).
     @Sendable
     static func parseLiteral(_ literal: GraphQL.Value, coders _: Coders) throws -> Map {
         let text = switch literal {
         case let value as StringValue: value.value
         case let value as EnumValue: value.value
-        case let value as IntValue: value.value
-        case let value as FloatValue: value.value
+        case let value as IntValue: try checkedNumber(value.value, isReadable: Int(value.value) != nil)
+        case let value as FloatValue:
+            try checkedNumber(value.value, isReadable: Double(value.value)?.isFinite == true)
         case let value as BooleanValue: String(value.value)
         default: try valueFromASTUntyped(valueAST: literal).plainText
         }
         return .string(text)
+    }
+
+    /// Gives the text of a number literal that `GraphQLGate` can read too (divergence.md §49).
+    ///
+    /// The gate reads each literal as an `Int` or a `Double`, and puts the arguments of a field into JSON. For an
+    /// integer that does not fit in `Int`, it gives no denial to the whole document. For a float that is not finite,
+    /// it gives a check no arguments. Thus the scalar refuses such a number, and then no field of the document runs.
+    ///
+    /// - Parameters:
+    ///   - text: The text of the number literal.
+    ///   - isReadable: `true` when the gate can read the number.
+    /// - Returns: The text.
+    /// - Throws: A `GraphQLError` when the gate cannot read the number.
+    private static func checkedNumber(_ text: String, isReadable: Bool) throws(GraphQLError) -> String {
+        guard isReadable else {
+            throw GraphQLError(
+                message: "\(name) cannot read the number \(text), because it is too large. Give a word, for example "
+                    + "high, or a smaller number."
+            )
+        }
+        return text
     }
 
     /// The move in its column that the value gives the task, by the fixed table.

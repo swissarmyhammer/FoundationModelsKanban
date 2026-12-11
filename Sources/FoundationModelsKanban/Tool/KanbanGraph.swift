@@ -248,9 +248,16 @@ public actor KanbanGraph: GraphQLEndpoint {
         publicSchema.sdl
     }
 
+    /// The rules of the name rewrite of the endpoint. The engine runs each document with these rules, and
+    /// `GraphQLGate` reads them here, so that the gate checks the document that the engine runs (divergence.md §49).
+    public nonisolated let nameRules = GraphQLNameRules.kanban
+
     // MARK: - Public API
 
     /// Runs one GraphQL document against the board (plan.md §5.4).
+    ///
+    /// A document that uses a response key that starts with `_kanbanRoot` gives the one error
+    /// `RESERVED_RESPONSE_KEY`, and no field of it runs (divergence.md §49).
     ///
     /// The call waits until each earlier call on its boards is done. A GraphQL error does not throw: the response has
     /// it in `errors`. When a log of the board changed before each commit attempt, the response has the one error
@@ -322,6 +329,9 @@ public actor KanbanGraph: GraphQLEndpoint {
         viewer: GraphQLViewer?,
         postingPlansTo context: ToolContext?
     ) async throws -> String {
+        if let refusal = try refusal(of: query) {
+            return refusal
+        }
         let actor = writeActor(of: viewer)
         return try await runningOnBoard(postingPlansTo: context) { board, held in
             try await self.respond(
@@ -341,8 +351,9 @@ public actor KanbanGraph: GraphQLEndpoint {
     /// The stream does not hold the gate. Each change goes to the stream as one GraphQL response: a commit of this
     /// process at once, also a commit of a different session, and a change of a log file when the file watcher of its
     /// board applies it. Each response reads the board as the engine read it through the gate. A document that does
-    /// not parse or validate, and a subscription that cannot start, give a stream with one response with the errors,
-    /// and the stream then ends. ``close()`` ends the stream.
+    /// not parse or validate, a document with a reserved response key (as for
+    /// ``execute(query:variables:operationName:)``), and a subscription that cannot start, give a stream with one
+    /// response with the errors, and the stream then ends. ``close()`` ends the stream.
     ///
     /// The subscriber reads the change log of its board inside the gate, so the stream gets each change that the log
     /// takes after the start, and with `after` first each change of the log after that cursor (KANBAN-7). A
@@ -382,6 +393,9 @@ public actor KanbanGraph: GraphQLEndpoint {
         operationName: String?,
         viewer: GraphQLViewer?
     ) async throws -> AsyncThrowingStream<String, Error> {
+        if let refusal = try refusal(of: query) {
+            return .single(refusal)
+        }
         let actor = writeActor(of: viewer)
         await host.register(self)
         return try await runningOnBoard(postingPlansTo: nil) { board, held in
@@ -393,6 +407,20 @@ public actor KanbanGraph: GraphQLEndpoint {
                 holding: held,
                 actingAs: actor
             )
+        }
+    }
+
+    /// Gives the response of a document that the endpoint does not run, because it uses a reserved response key
+    /// (``GraphQLNameRules/reservedResponseKey(in:of:)``). Each call and each start of a subscription asks this
+    /// before it reads a board, so no field of such a document runs.
+    ///
+    /// - Parameter query: The GraphQL document.
+    /// - Returns: The response with the one error `RESERVED_RESPONSE_KEY` as JSON text, or `nil` when the document
+    ///   can run.
+    /// - Throws: An error from the schema when a type gives no fields, or from the JSON encoder.
+    private func refusal(of query: String) throws -> String? {
+        try nameRules.reservedResponseKey(in: query, of: publicSchema.schema.schema).map { key in
+            try KanbanError.reservedResponseKey(key: key).responseJSON()
         }
     }
 
@@ -657,7 +685,7 @@ public actor KanbanGraph: GraphQLEndpoint {
                 to: query,
                 variables: variables,
                 operationName: operationName,
-                rules: .kanban,
+                rules: self.nameRules,
                 formattedWith: .sortedKeys,
                 context: context
             )
@@ -699,7 +727,7 @@ public actor KanbanGraph: GraphQLEndpoint {
                 to: query,
                 variables: variables,
                 operationName: operationName,
-                rules: .kanban,
+                rules: self.nameRules,
                 formattedWith: .sortedKeys,
                 context: context
             )

@@ -182,6 +182,10 @@ enum KanbanError: CodedError, Hashable {
     /// each other, so the place of the new item is not clear, and the call wrote nothing (divergence.md §31). The task
     /// and the two items are the refs as the call wrote them.
     case conflictingChecklistPlacement(task: String, before: String, after: String)
+
+    /// `RESERVED_RESPONSE_KEY`: the document uses a response key that the name rewrite keeps for itself, so the call
+    /// ran no field (divergence.md §49). The key is the key as the call wrote it.
+    case reservedResponseKey(key: String)
 }
 
 // MARK: - Code and message
@@ -232,6 +236,7 @@ extension KanbanError {
         case .emptyChecklistItemText, .multilineChecklistItemText: "INVALID_ITEM_TEXT"
         case .conflictingChecklistItemState: "CONFLICTING_ITEM_STATE"
         case .conflictingChecklistPlacement: "CONFLICTING_PLACEMENT"
+        case .reservedResponseKey: "RESERVED_RESPONSE_KEY"
         }
     }
 
@@ -248,7 +253,7 @@ extension KanbanError {
             .conflictingPlacement, .conflictingColumnPlacement, .missingColumnPlacement, .staleWrite, .emptyComment,
             .noPreviousColumn, .boardBusy, .unreadableBoard, .checklistItemNotFound, .ambiguousChecklistItem,
             .emptyChecklistItemText, .multilineChecklistItemText, .conflictingChecklistItemState,
-            .conflictingChecklistPlacement:
+            .conflictingChecklistPlacement, .reservedResponseKey:
             nil
         }
     }
@@ -386,6 +391,9 @@ extension KanbanError {
             "The before item \"\(before)\" and the after item \"\(after)\" of the task \"\(task)\" are not next "
                 + "to each other, so the place of the new item is not clear, and the call wrote nothing. Give only one "
                 + "of before and after, or give two items that are next to each other, and then send the call again."
+        case .reservedResponseKey(let key):
+            "The response key \"\(key)\" is reserved for the board, so the call ran no field. Give the field a "
+                + "different alias, and then send the call again."
         }
     }
 
@@ -455,7 +463,7 @@ extension KanbanError {
             .reservedTagName, .virtualTagName, .invalidSlug, .tagIDNotNameKey, .reservedSlug, .invalidOrdinal, .conflictingTagChange, .conflictingPlacement, .conflictingColumnPlacement, .missingColumnPlacement,
             .staleWrite, .emptyComment, .noPreviousColumn, .boardBusy, .unreadableBoard,
             .checklistItemNotFound, .ambiguousChecklistItem, .emptyChecklistItemText, .multilineChecklistItemText,
-            .conflictingChecklistItemState, .conflictingChecklistPlacement:
+            .conflictingChecklistItemState, .conflictingChecklistPlacement, .reservedResponseKey:
             [:]
         }
     }
