@@ -142,6 +142,25 @@ struct BoardFolderProofTests {
         await host.close()
     }
 
+    @Test("A live board folder stays live when the host starts to watch one more folder")
+    func secondWatchKeepsFirstFolderLive() async throws {
+        let first = try TemporaryDirectory()
+        let second = try TemporaryDirectory()
+        let service = GivenFolderEvents()
+        let host = HostFixture.makeHost(watchingWith: FolderWatcher(events: service))
+        // The test holds each stream: the release of a stream stops its watch, and after a stop of a watch a new
+        // stream keeps no proof.
+        let firstChanges = try await host.boardChanges(inFolder: first.url)
+        service.give(markerOf: first.url)
+        let folder = FolderWatcher.folderURL(ofEventPath: FolderWatcher.eventPath(of: first.url))
+        try #require(host.watchedFolders[folder] == .live)
+        // The second folder needs a new stream. The first folder keeps its proof, with no new event.
+        let secondChanges = try await host.boardChanges(inFolder: second.url)
+        #expect(host.watchedFolders[folder] == .live)
+        withExtendedLifetime((firstChanges, secondChanges)) {}
+        await host.close()
+    }
+
     /// The flags of a group whose events FSEvents dropped: the receiver must compare each file under the path.
     static let lostEventFlags = FSEventStreamEventFlags(
         kFSEventStreamEventFlagUserDropped | kFSEventStreamEventFlagMustScanSubDirs

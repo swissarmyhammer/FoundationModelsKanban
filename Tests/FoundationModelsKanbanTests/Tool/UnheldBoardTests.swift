@@ -786,11 +786,6 @@ private final class EndRecordingStream: FolderEventStream {
         self.endGate = endGate
     }
 
-    /// Gives each event of the stream of the quiet service that occurred before the call. The quiet stream has none.
-    func flush() {
-        stream.flush()
-    }
-
     /// Ends the stream of the quiet service, and records the end.
     func end() {
         stream.end()

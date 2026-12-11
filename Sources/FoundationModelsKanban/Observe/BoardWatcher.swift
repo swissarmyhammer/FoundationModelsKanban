@@ -10,9 +10,11 @@ import Foundation
 /// FSEvents reports events in groups. The watcher gives the changed paths of each group in its directory as one batch
 /// in ``batches``. Each path has the form that FSEvents gives (``FolderWatcher/eventPath(of:)``), for example
 /// `/private/var/…` for `/var/…`. A batch whose ``FolderChanges/compareReason`` is not `nil` asks the receiver to
-/// compare each file of the directory with its known state: the `FolderWatcher` proved the stream, FSEvents lost
-/// events, the system refused the marker of the directory, or the directory appeared. Such a batch holds the directory
-/// itself as its last path, and each receiver compares each file of the directory for that path.
+/// compare each file of the directory with its known state: the `FolderWatcher` proved the stream for the directory,
+/// events are lost (FSEvents tells it, or the `FolderWatcher` found the directory at a different path after a new
+/// stream), the system refused the marker of the directory, or the directory appeared. Such a batch holds the directory
+/// itself as its last path, and each receiver compares each file of the directory for that path. A watch of a different
+/// folder gives a proved directory no batch: the new stream keeps the proof (divergence.md §57).
 ///
 /// The `FolderWatcher` keeps no list of recent event ids, so the same path can come in two batches. Each receiver
 /// compares the files with its known state, so the second batch of a path reads again and changes nothing.
@@ -110,7 +112,7 @@ actor BoardWatcher {
     /// - A board folder feed (``BoardFolderFeed``) reads its board after the watch. Its compare is the first check of
     ///   each file of the board for an iCloud conflict version.
     ///
-    /// The `FolderWatcher` also asks for a compare at the proof of the stream (``FolderCompareReason/live``). That
+    /// The `FolderWatcher` also asks for a compare at the proof of the directory (``FolderCompareReason/live``). That
     /// compare does not cover each case: a second watch of a folder that is live already gets no proof batch.
     nonisolated func compareEachFile() {
         continuation.yield(FolderChanges(paths: [watched.folder], compareReason: .eventsLost))

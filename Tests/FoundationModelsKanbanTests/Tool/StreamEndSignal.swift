@@ -91,11 +91,6 @@ private final class SignallingStream: FolderEventStream {
         self.service = service
     }
 
-    /// Gives each event of the stream that occurred before the call. The stream of ``QuietFolderEvents`` has none.
-    func flush() {
-        stream.flush()
-    }
-
     /// Ends the stream, and then tells the service.
     func end() {
         stream.end()

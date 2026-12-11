@@ -1,6 +1,23 @@
 ---
 assignees:
 - claude-code
+comments:
+- actor: claude-code
+  id: 01m9jsk3dya49yc4zqv9gmcc7n
+  text: |-
+    Measured by test, 2026-12-11. Branch `rewrite-gate-app` f2111393, m5u1. The scratch tests are deleted. No source changed. One run each on a shared Mac.
+
+    400 aliased introspection reads (document 26 KB, response 10.7 MB): debug 8.2 s, release 5.3 s.
+
+    Phase: execution inside the board gate (debug: 0.26 s before the gate, 7.95 s in the gate). Rewrite 0.01 s, validation 0.08 s.
+
+    CANCEL: does NOT stop the work. Cancel sent at 1.9 s returned after 6.3 s more; cancel sent at 5.3 s returned after 2.9 s more. Both returned the full 10.7 MB response with no error. CPU after the return: 0.00 s in 2 s.
+
+    OTHER WORK DURING THE SLOW CALL (sent at 2.1 s of 8.2 s; alone each takes 0.08-0.09 s):
+    - Small read on the same view, small read on another view, a person's write on another view: all WAIT for the end (6.1 s), although the document reads no board data. They wait at the board gate.
+    - A refused document on the same view took 2.0 s (it needs only the actor; cause of the delay not checked).
+    - A log file changed on disk: applied only after the slow call ends (6.7 s after the write).
+  timestamp: 2026-12-11T14:54:51.838442+00:00
 position_column: todo
 position_ordinal: aa80
 title: 'app line: many aliased introspection reads have no limit (rewrite-gate-app)'

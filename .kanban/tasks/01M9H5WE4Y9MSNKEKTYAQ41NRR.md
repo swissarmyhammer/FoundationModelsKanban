@@ -43,8 +43,31 @@ comments:
     - evidence: commit 8436fc73. RED `✘ Test run with 3 tests in 1 suite failed after 0.084 seconds with 1 issue.`; full `━ Test run with 2198 tests in 199 suites passed after 96.690 seconds with 4 known issues.` (known issues: the intended ones of the gate and event-wait tests). Warnings in the log: backtrace-on-crash (from SWIFT_BACKTRACE on privileged binaries) and one build-system "missing creator for mutated node" of the mlx bundle; no compiler warning of this package.
     - next: review. Local only, not pushed. The main id is still to send to foundationmodelsacpagent-76 after the merge.
   timestamp: 2026-12-11T14:52:43.040510+00:00
-position_column: doing
-position_ordinal: '80'
+- actor: claude-code
+  id: 01m9jshwftsj8w2ev994602r1s
+  text: |-
+    ### review — clean
+    Range 6662f347..ffa98499 (code 8436fc73). No new findings.
+
+    - Finding 1 (doc of `retire()`): fixed. The new text agrees with the code. `retire()` -> `stopAfterMove` -> `watcherGate`, and it does not wait at `startGate`. `stopWatching()` has the same correction.
+    - Finding 2 (`KanbanHost.retire(_:)` and divergence.md): fixed. The two places say "a move or a stop". I found no other "waits only for a move" text.
+    - Finding 3 (start test): fixed. The test asserts that `.kanban/` is not watched at the return of `close()`. It also fails when `close()` does not wait for the start: FolderWatch 0a41fca puts the sink in `states` before the stream start.
+    - `HeldStart.folderWatcher` and the doc of `holdDuringHeldStart` in UnheldBoardTests.swift are correct.
+    - No mutation of `resumeWatch` stayed: 8436fc73 changes only comments in `Sources/`, `Sources/` has no `Task.sleep`, and the tree was clean.
+
+    I did not build or test.
+  timestamp: 2026-12-11T14:54:11.962197+00:00
+- actor: claude-code
+  id: 01m9jsj8vgekvbg8mf75q0ng38
+  text: |-
+    ### finish iteration 2 — clean
+    - implement: changed — 3 findings fixed
+    - test: green — "Test run with 2198 tests in 199 suites passed after 96.690 seconds with 4 known issues."
+    - commit: 8436fc73, ffa98499 (pushed); main id sent to ACPAgent
+    - review: clean — card in done
+  timestamp: 2026-12-11T14:54:24.624529+00:00
+position_column: done
+position_ordinal: ffff9080
 title: stopWatching returns only after a watcher move in progress has ended and no watcher of the engine runs
 ---
 From FoundationModelsACPAgent (2026-12-10), found by reading, at Kanban 9b15f314. Case: a new board has no `.kanban/` yet, gets its first write, and its session closes while the engine MOVES its watcher.

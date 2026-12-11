@@ -10,6 +10,30 @@ comments:
   id: 01m9jjx7m7e7eenz2w9mxee9mk
   text: 'Fourth review of ^d75n0yn (f2111393, debug): unknown KEYS in a variable are not limited, because the name rewrite reads each key before any limit and the token ceiling does not count them. A 65-byte document with 10,000 unknown keys in `$input` takes 10.6 s; 40,000 keys 43 s; 100,000 keys 110 s.'
   timestamp: 2026-12-11T12:58:03.783765+00:00
+- actor: claude-code
+  id: 01m9jsk0p3tp8mewkzfaz5pg7g
+  text: |-
+    Measured by test, 2026-12-11. Branch `rewrite-gate-app` f2111393, m5u1. The scratch tests are deleted. No source changed. One run each on a shared Mac.
+
+    | case (all refused, no field runs) | debug | release |
+    |---|---|---|
+    | 4,000 unknown fields | 6.3 s | 2.1 s |
+    | 14,000 unknown fields | 21.2 s | 7.5 s |
+    | 10,000 unknown keys in `$input` | 11.2 s | 3.9 s |
+    | 100,000 unknown keys in `$input` | 122 s | 50 s |
+
+    Phase: the name rewrite is the whole time (6.2-6.9 s, 21.6 s, 10.7 s, 126-129 s alone). Parse and the ceiling checks are less than 0.1 s. Validation does not run. Error formatting costs nearly nothing. The board is never read.
+
+    CANCEL: does NOT stop the work. Cancel sent at 1.0 s; the call returned the normal `DOCUMENT_TOO_LARGE` response after 5.2 s, 20.4 s, 9.7 s and 117 s more. CPU after the return: 0.00 s in 2 s.
+
+    OTHER WORK DURING THE SLOW CALL. These calls hold no board gate themselves, but they hold the ACTOR of their view, because `refusal(of:)` is synchronous on `KanbanGraph`:
+    - Same view: each call waits for the rest of the time, also a document that is only refused: 5.7 s, 22.5 s, 9.7 s, 121 s.
+    - Another view of the same host, a small read: runs beside (0.04 s) when no write is ahead of it.
+    - A person's write on another view: WAITS for the rest of the time: 5.7 s, 22.6 s, 9.7 s, 121 s. A read that arrives after that write waits behind it. Cause (from `KanbanHost.publish`, by reading): after its commit the write sends the changes to each view of the host, one by one, while it holds the board gate; the busy view does not answer.
+    - A log file changed on disk: applied only after the slow call ends: 5.9 s, 23.2 s, 10.9 s, 127 s after the write.
+
+    So a refused document of 65 bytes plus variables can stop each person's write on the board for 2 minutes (debug).
+  timestamp: 2026-12-11T14:54:49.027910+00:00
 position_column: todo
 position_ordinal: a980
 title: 'app line: many wrong names take up to 20 s in the Extras name rewrite (rewrite-gate-app)'
