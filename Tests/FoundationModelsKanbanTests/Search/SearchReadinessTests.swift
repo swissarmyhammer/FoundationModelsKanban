@@ -25,7 +25,7 @@ struct SearchReadinessTests {
         let directory = try TemporaryDirectory()
         _ = try TaskSearchTests.writeFixture(inRepoAt: directory.url)
         let embedder = GatedEmbedder()
-        defer { embedder.release() }
+        TestTeardown.atEnd { embedder.release() }
         let probe = MergeProbe(waitingFor: embedder)
         let host = HostFixture.makeHost(observingLoadsWith: probe, embeddingWith: embedder)
         _ = try await host.session(workingDirectory: directory.url, actor: KanbanHostTests.firstActor)
@@ -39,7 +39,7 @@ struct SearchReadinessTests {
         let directory = try TemporaryDirectory()
         let task = try TaskSearchTests.writeFixture(inRepoAt: directory.url)
         let embedder = GatedEmbedder()
-        defer { embedder.release() }
+        TestTeardown.atEnd { embedder.release() }
         let host = HostFixture.makeHost(embeddingWith: embedder)
         let session = try await host.session(workingDirectory: directory.url, actor: KanbanHostTests.firstActor)
         let finishedEmbeds = embedder.finishCount
@@ -55,7 +55,7 @@ struct SearchReadinessTests {
         let directory = try TemporaryDirectory()
         let task = try TaskSearchTests.writeFixture(inRepoAt: directory.url)
         let embedder = GatedEmbedder()
-        defer { embedder.release() }
+        TestTeardown.atEnd { embedder.release() }
         let recorder = LoadRecorder()
         let host = HostFixture.makeHost(observingLoadsWith: recorder, embeddingWith: embedder)
         let session = try await host.session(workingDirectory: directory.url, actor: KanbanHostTests.firstActor)

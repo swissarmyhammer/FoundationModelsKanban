@@ -3,7 +3,7 @@ import Testing
 
 /// Tests the run of the `git` program of the tests (``GitProcess``). The tests make their repos with it, and many
 /// tests run at the same time.
-@Suite("Git process of the tests")
+@Suite("Git process of the tests", .teardown)
 struct GitProcessTests {
 
     /// The number of bytes that the flood command writes to the standard error. This is more than the buffer of a
@@ -106,17 +106,14 @@ struct GitProcessTests {
         let arguments = Self.slowArguments(recordingPIDIn: pidFile)
         let clock = ContinuousClock()
         let start = clock.now
-        let git = Task<Result<GitProcess.Output, GitProcessError>, Never> {
-            do throws(GitProcessError) {
-                return .success(try await GitProcess.run(withArguments: arguments, inDirectory: directory))
-            } catch {
-                return .failure(error)
-            }
-        }
-        defer {
-            git.cancel()
-            withExtendedLifetime(sandbox) {}
-        }
+        let git = TestTeardown.track(
+            Task<Result<GitProcess.Output, GitProcessError>, Never> {
+                do throws(GitProcessError) {
+                    return .success(try await GitProcess.run(withArguments: arguments, inDirectory: directory))
+                } catch {
+                    return .failure(error)
+                }
+            })
         try await EventLogTests.waitUntil(waitingFor: "the pid of the git process", at: pidFile.path) {
             Self.recordedPID(in: pidFile) != nil
         }

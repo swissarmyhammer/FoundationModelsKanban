@@ -7,7 +7,7 @@ import ULID
 
 /// Tests the log files of one board: the paths, the append, the read, the file signatures, and the write lock
 /// (plan.md §5.2, §5.4 step 5, §5.6).
-@Suite("Event log of one board")
+@Suite("Event log of one board", .teardown)
 struct EventLogTests {
     /// The time that the blocked lock test waits before it releases the first lock. The second lock must not get
     /// the lock in this time.
@@ -528,17 +528,20 @@ struct EventLogTests {
     func secondLockWaitsForFirst() async throws {
         let directory = try TemporaryDirectory()
         let log = EventLog(repositoryAt: directory.url)
-        defer { withExtendedLifetime(directory) {} }
         let records = Mutex<[String]>([])
-        let first = try await log.lock()
-        let waiter = Task {
-            let second = try await log.lock()
-            records.withLock { list in list.append(Self.acquiredRecord) }
-            second.unlock()
-        }
+        // The waiter stays in `log.lock()` until the first lock is released, and a cancel does not end it. The release
+        // at the end of the test lets it end on each path of the test.
+        let first = ReleasableLock(try await log.lock())
+        TestTeardown.atEnd { first.release() }
+        let waiter = TestTeardown.track(
+            Task {
+                let second = try await log.lock()
+                records.withLock { list in list.append(Self.acquiredRecord) }
+                second.unlock()
+            })
         try await Task.sleep(for: Self.holdDuration)
         records.withLock { list in list.append(Self.releasedRecord) }
-        first.unlock()
+        first.release()
         try await Self.waitUntil(waitingFor: "the second lock to get the lock", at: log.lockFileURL.path) {
             records.withLock { list in list.contains(Self.acquiredRecord) }
         }
@@ -709,11 +712,39 @@ private final class LockWaitProgress: Sendable {
     }
 }
 
+// MARK: - Releasable lock
+
+/// A write lock of a board that a test releases from its body and from its teardown. The first release unlocks, and a
+/// later release does nothing.
+final class ReleasableLock: Sendable {
+    /// The lock, or `nil` after the release.
+    private let held: Mutex<BoardLock?>
+
+    /// Holds a lock.
+    ///
+    /// - Parameter lock: The lock. The value owns it.
+    init(_ lock: consuming BoardLock) {
+        held = Mutex(lock)
+    }
+
+    /// Releases the lock, one time.
+    func release() {
+        held.withLock { held in
+            if let lock = held.take() {
+                lock.unlock()
+            }
+        }
+    }
+}
+
 // MARK: - Temporary directory
 
 /// An empty temporary directory for one test. The directory is removed when the value ends.
 ///
-/// The type is a class, because its `deinit` removes the directory.
+/// The type is a class, because its `deinit` removes the directory. A directory that the plain `init()` made keeps
+/// itself in the ``TestTeardown`` of the test, so it is removed after each task and each host of the test ended, also
+/// when the test throws. A directory in a parent folder that the test gives (`init(in:)`) is removed when its value
+/// ends: such a test chooses the time itself.
 ///
 /// The directory is in the folder of the ``TestFolderGroup/temporaryDirectories`` group of the run folder of
 /// ``TestFolderRoot``. A test that uses the directory as a repo root and reads a related board makes the engine scan
@@ -728,6 +759,7 @@ final class TemporaryDirectory {
     /// - Throws: An error from `FileManager` when the directory cannot be made.
     convenience init() throws {
         try self.init(in: TestFolderRoot.folder(of: .temporaryDirectories))
+        TestTeardown.keep(self)
     }
 
     /// Makes an empty temporary directory in a parent folder.

@@ -90,20 +90,11 @@ struct ChangeLogRestartTests {
         let directories = try (0..<Self.boardCount).map { _ in try TemporaryDirectory() }
         let tasks = try directories.map { directory in try KanbanGraphTests.writeFixture(inRepoAt: directory.url).task }
         let host = HostFixture.makeHost()
-        // Each path of the test ends the host, also a `TaskEndTimeout`, and keeps the directories until then.
-        defer {
-            await HostTasksTests.closeAtEnd(of: host)
-            withExtendedLifetime(directories) {}
-        }
         // Each board runs in a task of its own. A deadlock leaves a call at a gate of the engine, where a cancel cannot
         // end it, so the test bounds each task with a wait that does not wait for the task after the limit.
         let boards = zip(directories.map(\.url), tasks).enumerated().map { index, board in
-            (index: index, work: Task { try await Self.runRounds(retitling: board.1, on: host, inRepoAt: board.0) })
-        }
-        defer {
-            for board in boards {
-                board.work.cancel()
-            }
+            let work = Task { try await Self.runRounds(retitling: board.1, on: host, inRepoAt: board.0) }
+            return (index: index, work: TestTeardown.track(work))
         }
         var results: [(txn: String, event: String)] = []
         for board in boards {

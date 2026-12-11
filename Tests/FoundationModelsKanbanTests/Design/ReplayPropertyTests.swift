@@ -92,8 +92,6 @@ extension Design {
             checking check: @Sendable (CommitSession, inout SplitMix64) async throws -> Void
         ) async throws -> Set<String> {
             let directory = try TemporaryDirectory()
-            // The repo stays on disk until the check ends.
-            defer { withExtendedLifetime(directory) {} }
             var session = try await ChangeBuilderTests.baseSession(inRepoAt: directory).session
             var generator = SplitMix64(seed: sequenceSeed)
             for _ in 0..<callCount {

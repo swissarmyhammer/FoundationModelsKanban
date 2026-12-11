@@ -3,7 +3,7 @@ import Testing
 
 /// Tests the shared ``TestGate`` of the test target: the arrival signal, the release, the two waits for the release,
 /// and the time limit of each async wait.
-@Suite("Test gate: one gate that holds a call until the test releases it")
+@Suite("Test gate: one gate that holds a call until the test releases it", .teardown)
 struct TestGateTests {
     /// The time limit of the gates of the two tests of the limit. No call arrives at these gates and no test releases
     /// them, so the limit only decides how long those tests run; a short limit keeps them fast.
@@ -88,7 +88,7 @@ struct TestGateTests {
     @Test("A wait for two arrivals ends at the second arrival")
     func waitForSecondArrivalEnds() async throws {
         let gate = TestGate()
-        let waiting = Task { await gate.waitForArrival(count: Self.twoArrivals) }
+        let waiting = TestTeardown.track(Task { await gate.waitForArrival(count: Self.twoArrivals) })
         gate.recordArrival()
         gate.recordArrival()
         try await HostTasksTests.requireEnd(of: waiting, waitingFor: "the wait for two arrivals")
@@ -98,7 +98,7 @@ struct TestGateTests {
     @Test("A task that waits for the release goes on after the release")
     func asyncWaitEndsAtRelease() async throws {
         let gate = TestGate()
-        let waiter = Task { try await gate.waitUntilReleased() }
+        let waiter = TestTeardown.track(Task { try await gate.waitUntilReleased() })
         gate.release()
         try await HostTasksTests.requireValue(of: waiter, waitingFor: "the wait for the release of the gate")
         #expect(gate.isReleased)
@@ -107,7 +107,7 @@ struct TestGateTests {
     @Test("A task that waits for the release throws CancellationError when the task is cancelled")
     func asyncWaitEndsAtCancel() async {
         let gate = TestGate()
-        let waiter = Task { try await gate.waitUntilReleased() }
+        let waiter = TestTeardown.track(Task { try await gate.waitUntilReleased() })
         waiter.cancel()
         await #expect(throws: CancellationError.self) {
             try await HostTasksTests.requireValue(of: waiter, waitingFor: "the cancelled wait for the release")

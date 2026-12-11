@@ -277,11 +277,8 @@ struct CrossRepoReadTests {
         let reader = CountingKeyReader(blockingFirstReadOf: repos.firstCopy)
         let graph = try KanbanGraphTests.makeGraph(at: repos.current, readingKeyWith: reader.keyReader)
         let key = try CrossRepoFixture.keyText(of: BoardLocatorTests.libOrigin)
-        let cancelled = Task { try await KanbanGraphTests.execute(#"{ board(id: "\#(key)") { path } }"#, on: graph) }
-        defer {
-            cancelled.cancel()
-            withExtendedLifetime(sandbox) {}
-        }
+        let cancelled = TestTeardown.track(
+            Task { try await KanbanGraphTests.execute(#"{ board(id: "\#(key)") { path } }"#, on: graph) })
         await reader.waitForBlockedRead()
         cancelled.cancel()
         let response = try await HostTasksTests.requireValue(

@@ -9,7 +9,7 @@ import ULID
 /// session view moves its subscribers when a new repo replaces the repo of a related board at the same path.
 ///
 /// Each test uses feeds in memory only. No test reads a file.
-@Suite("Change feed: move the subscribers of one owner to a different feed")
+@Suite("Change feed: move the subscribers of one owner to a different feed", .teardown)
 struct ChangeFeedTests {
     /// The owner of the subscribers that a test moves.
     static let movedOwner = ObjectIdentifier(Int.self)
@@ -232,7 +232,7 @@ struct ChangeFeedTests {
         let (old, new) = Self.makeFeeds()
         let stream = try await Self.subscribe(to: old, ownedBy: Self.movedOwner)
         await old.moveSubscribers(ownedBy: Self.movedOwner, to: new)
-        let reader = Task { try await Self.eventCountWithoutLimit(of: stream) }
+        let reader = TestTeardown.track(Task { try await Self.eventCountWithoutLimit(of: stream) })
         reader.cancel()
         _ = try await HostTasksTests.requireValue(
             of: reader, waitingFor: "the read of the moved stream, after the cancel")

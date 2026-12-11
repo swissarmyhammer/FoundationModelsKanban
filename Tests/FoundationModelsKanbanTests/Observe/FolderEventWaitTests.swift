@@ -5,7 +5,7 @@ import Testing
 
 /// Tests the time limit of a wait for an FSEvents event (``FolderEventWait``). The tests read streams that the test
 /// feeds, so they need no FSEvents stream, and they give a short time limit.
-@Suite("Folder event wait: the time limit of a wait for an FSEvents event")
+@Suite("Folder event wait: the time limit of a wait for an FSEvents event", .teardown)
 struct FolderEventWaitTests {
     /// The short time limit of the tests.
     static let shortLimit = Duration.milliseconds(100)
@@ -32,11 +32,11 @@ struct FolderEventWaitTests {
     @Test("A wait that gets no value ends at the time limit, with a message that names the change and the path")
     func waitWithNoValueEndsAtLimit() async throws {
         let (values, sink) = AsyncStream<Int>.makeStream()
-        let end = Task {
-            try await Task.sleep(for: Self.shortLimit * Self.streamEndLimits)
-            sink.finish()
-        }
-        defer { end.cancel() }
+        TestTeardown.track(
+            Task {
+                try await Task.sleep(for: Self.shortLimit * Self.streamEndLimits)
+                sink.finish()
+            })
         let error = await #expect(throws: FolderEventTimeout.self) {
             try await FolderEventWait.value(waitingFor: Self.change, at: Self.path, within: Self.shortLimit) {
                 await values.first { _ in true }

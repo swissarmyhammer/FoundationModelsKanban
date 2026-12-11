@@ -194,7 +194,7 @@ struct BoardFolderProofTests {
         // The hold is armed before the write, so that the first read of the file after the write is the held read,
         // also when a compare batch of the start reads it.
         hold.arm(at: .task(fixture.task))
-        defer { hold.gate.release() }
+        TestTeardown.atEnd { hold.gate.release() }
         // The first write. The reader of its batch reads the stamp, and then stops at the read of the file.
         try BoardWatcherTests.writeLaterTitle(to: fixture.task, mintingFrom: &fixture.ids, in: log)
         let afterFirst = try #require(host.boardStamp(ofFolder: directory.url))
@@ -238,7 +238,7 @@ struct BoardFolderProofTests {
         let log = EventLog(repositoryAt: directory.url)
         service.give(markerOf: directory.url)
         hold.arm(at: .task(fixture.task))
-        defer { hold.gate.release() }
+        TestTeardown.atEnd { hold.gate.release() }
         try BoardWatcherTests.writeLaterTitle(to: fixture.task, mintingFrom: &fixture.ids, in: log)
         service.give(changeAt: log.fileURL(for: .task(fixture.task)))
         await hold.gate.waitForArrival()

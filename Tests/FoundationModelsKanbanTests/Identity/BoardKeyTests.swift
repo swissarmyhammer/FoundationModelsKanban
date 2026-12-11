@@ -291,11 +291,11 @@ struct BoardKeyTests {
     func readInCancelledTaskThrowsCancelled() async throws {
         let sandbox = try GitSandbox()
         let repo = try await sandbox.makeRepo(named: "cancelled-read")
-        defer { withExtendedLifetime(sandbox) {} }
-        let read = Task {
-            withUnsafeCurrentTask { task in task?.cancel() }
-            return try await BoardKey.read(fromRepoAt: repo)
-        }
+        let read = TestTeardown.track(
+            Task {
+                withUnsafeCurrentTask { task in task?.cancel() }
+                return try await BoardKey.read(fromRepoAt: repo)
+            })
         await #expect(throws: BoardKeyError.cancelled) {
             try await HostTasksTests.requireValue(of: read, waitingFor: "the read of the key in a cancelled task")
         }
@@ -495,7 +495,9 @@ struct BoardKeyTests {
 
 /// A temporary directory that holds the git repos of one test. The directory is removed when the sandbox ends.
 ///
-/// The sandbox is a class, because its `deinit` removes the directory.
+/// The sandbox is a class, because its `deinit` removes the directory. The sandbox keeps itself in the
+/// ``TestTeardown`` of the test, so the directory is removed after each task and each host of the test ended, also when
+/// the test throws.
 final class GitSandbox {
     /// The name of the author of each commit that the sandbox makes.
     static let userName = "Board Key Tests"
@@ -532,6 +534,7 @@ final class GitSandbox {
         let name = "BoardKeyTests-\(UUID().uuidString)"
         root = try TestFolderRoot.folder(of: .gitSandboxes).appending(path: name, directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        TestTeardown.keep(self)
     }
 
     deinit {

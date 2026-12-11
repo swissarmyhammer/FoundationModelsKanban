@@ -97,7 +97,6 @@ struct CancelledLoopTests {
         #expect(try CancelledDocumentTests.ranCounts(of: response) == [0], "\(response)")
         #expect(probe.pointCount == stopAt)
         #expect(try await Self.trashedCount(on: graph) == ids.count)
-        await graph.close()
     }
 
     @Test(
@@ -124,7 +123,6 @@ struct CancelledLoopTests {
         #expect(probe.pointCount == lastPurgePoint + 1)
         #expect(try await Self.trashedCount(on: graph) == 0)
         #expect(try await DirectDoorGateTests.titles(on: graph) == titles)
-        await graph.close()
     }
 
     // MARK: - The loops over the items of one board
@@ -181,7 +179,6 @@ struct CancelledLoopTests {
         let secondFiles = try secondLog.nodeFileSignatures().keys.filter { ref in ref != .board }.count
 
         #expect(points[1] - points[0] == call.loops(ofNodeFiles: secondFiles))
-        await graph.close()
     }
 
     @Test("A cancel stops the search of the folders that calls reached by a path")
@@ -200,7 +197,6 @@ struct CancelledLoopTests {
                 try await graph.host.pathCopy(namedBy: key)
             }
         }
-        await graph.close()
     }
 
     @Test("A second related board adds one cancellation point for each loop over the boards of the listing")

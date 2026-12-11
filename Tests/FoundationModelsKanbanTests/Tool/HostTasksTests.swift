@@ -8,7 +8,7 @@ import Testing
 /// at a cancel of the waiting task, also when a task, a call, a load, or an embed of the host never ends. A cancel of
 /// one close ends no other close. A wait that a cancel does not end would stop a close of the host for ever; each test
 /// waits with a time limit, so it fails and does not hang.
-@Suite("HostTasks: each wait ends at a cancel")
+@Suite("HostTasks: each wait ends at a cancel", .teardown)
 struct HostTasksTests {
     /// The work of the task of each test that does not end until the test releases its gate.
     static let heldWork = HostWork(name: "a task of the test that does not end")
@@ -16,13 +16,14 @@ struct HostTasksTests {
     func waitUntilEmptyEndsAtCancel() async throws {
         let tasks = HostTasks()
         let gate = TestGate(named: "a task of the host that does not end")
-        defer { gate.release() }
+        TestTeardown.atEnd { gate.release() }
         tasks.start(Self.heldWork) {
             try? await gate.waitUntilReleased()
         }
-        let waiting = Task {
-            await tasks.waitUntilEmpty()
-        }
+        let waiting = TestTeardown.track(
+            Task {
+                await tasks.waitUntilEmpty()
+            })
         waiting.cancel()
         #expect(
             try await Self.requireValue(of: waiting, waitingFor: "the wait for an empty registry, after its cancel")
@@ -32,15 +33,16 @@ struct HostTasksTests {
     @Test("A close of the host ends at a cancel, while a task of the host still runs")
     func closeEndsAtCancel() async throws {
         let probe = CloseStartProbe()
-        let host = HostFixture.makeHost(observingLoadsWith: probe)
+        let host = TestTeardown.closeAtEnd(HostFixture.makeHost(observingLoadsWith: probe))
         let gate = TestGate(named: "a task of the host that does not end")
-        defer { gate.release() }
+        TestTeardown.atEnd { gate.release() }
         host.tasks.start(Self.heldWork) {
             try? await gate.waitUntilReleased()
         }
-        let closing = Task {
-            await host.close()
-        }
+        let closing = TestTeardown.track(
+            Task {
+                await host.close()
+            })
         await probe.closeStart.waitForArrival()
         closing.cancel()
         try await Self.requireEnd(of: closing, waitingFor: "the close of the host, after its cancel")
@@ -54,7 +56,7 @@ struct HostTasksTests {
         let tasks = HostTasks()
         let first = TestGate(named: "the first task of the host")
         let second = TestGate(named: "the second task of the host")
-        defer {
+        TestTeardown.atEnd {
             first.release()
             second.release()
         }
@@ -62,9 +64,10 @@ struct HostTasksTests {
             try? await first.waitUntilReleased()
         }
         let executor = HeldJobExecutor()
-        let waiting = Task(executorPreference: executor) {
-            await tasks.waitUntilEmpty()
-        }
+        let waiting = TestTeardown.track(
+            Task(executorPreference: executor) {
+                await tasks.waitUntilEmpty()
+            })
         // The wait runs until it stops at the held task.
         await executor.runNextJobs()
         // The end of the task wakes the wait, and the executor holds the wait before it goes on.
@@ -84,20 +87,22 @@ struct HostTasksTests {
     @Test("A cancel of one caller of close does not end the close of a different caller")
     func cancelOfOneCloseKeepsOtherClose() async throws {
         let probe = CloseStartProbe()
-        let host = HostFixture.makeHost(observingLoadsWith: probe)
+        let host = TestTeardown.closeAtEnd(HostFixture.makeHost(observingLoadsWith: probe))
         let gate = TestGate(named: "a task of the host that does not end")
-        defer { gate.release() }
+        TestTeardown.atEnd { gate.release() }
         host.tasks.start(Self.heldWork) {
             try? await gate.waitUntilReleased()
         }
-        let first = Task {
-            await host.close()
-        }
+        let first = TestTeardown.track(
+            Task {
+                await host.close()
+            })
         await probe.closeStart.waitForArrival()
-        let second = Task {
-            await host.close()
-            return host.tasks.runningWork
-        }
+        let second = TestTeardown.track(
+            Task {
+                await host.close()
+                return host.tasks.runningWork
+            })
         await probe.secondClose.waitForArrival()
         first.cancel()
         try await Self.requireEnd(of: first, waitingFor: "the cancelled first close of the host")
@@ -109,23 +114,19 @@ struct HostTasksTests {
 
     @Test("A close of the host ends at a cancel, while a call of a session view still runs")
     func closeEndsAtCancelDuringCall() async throws {
-        let directory = try TemporaryDirectory()
+        let directory = TestTeardown.keep(try TemporaryDirectory())
         let probe = CloseStartProbe()
-        let host = HostFixture.makeHost(observingLoadsWith: probe)
-        // Each path of the test ends the host, also a `TaskEndTimeout`, and keeps its resources until then.
-        defer {
-            await HostTasksTests.closeAtEnd(of: host)
-            withExtendedLifetime(directory) {}
-        }
+        let host = TestTeardown.closeAtEnd(HostFixture.makeHost(observingLoadsWith: probe))
         let calls = HeldCallProbe(recordingIn: EventOrder())
-        defer { calls.start.release() }
+        TestTeardown.atEnd { calls.start.release() }
         let view = try await UnheldBoardTests.makeProbedView(
             at: directory.url, on: host, reportingTo: calls)
-        let calling = Task { try await CrossRepoFixture.addTask(with: "", on: view) }
+        let calling = TestTeardown.track(Task { try await CrossRepoFixture.addTask(with: "", on: view) })
         await calls.start.waitForArrival()
-        let closing = Task {
-            await host.close()
-        }
+        let closing = TestTeardown.track(
+            Task {
+                await host.close()
+            })
         await probe.closeStart.waitForArrival()
         closing.cancel()
         try await Self.requireEnd(of: closing, waitingFor: "the close of the host, after its cancel, during a call")
@@ -135,23 +136,19 @@ struct HostTasksTests {
 
     @Test("A close of the host ends at a cancel, while the load of a board still runs")
     func closeEndsAtCancelDuringLoad() async throws {
-        let directory = try TemporaryDirectory()
+        let directory = TestTeardown.keep(try TemporaryDirectory())
         _ = try KanbanGraphTests.writeFixture(inRepoAt: directory.url)
         let probe = RecordingLoadProbe(holding: .load, recordingIn: EventOrder())
-        defer { probe.held.release() }
-        let host = HostFixture.makeHost(observingLoadsWith: probe)
-        // Each path of the test ends the host, also a `TaskEndTimeout`, and keeps its resources until then.
-        defer {
-            probe.held.release()
-            await HostTasksTests.closeAtEnd(of: host)
-            withExtendedLifetime(directory) {}
-        }
+        TestTeardown.atEnd { probe.held.release() }
+        let host = TestTeardown.closeAtEnd(HostFixture.makeHost(observingLoadsWith: probe))
         let root = directory.url
-        let opening = Task { try await host.session(workingDirectory: root, actor: HostCloseTests.actor) }
+        let opening = TestTeardown.track(
+            Task { try await host.session(workingDirectory: root, actor: HostCloseTests.actor) })
         await probe.held.waitForArrival()
-        let closing = Task {
-            await host.close()
-        }
+        let closing = TestTeardown.track(
+            Task {
+                await host.close()
+            })
         await probe.closeStart.waitForArrival()
         closing.cancel()
         try await Self.requireEnd(of: closing, waitingFor: "the close of the host, after its cancel, during a load")
@@ -161,23 +158,18 @@ struct HostTasksTests {
 
     @Test("A close of the host ends at a cancel, while an embed of a search still runs")
     func closeEndsAtCancelDuringEmbed() async throws {
-        let directory = try TemporaryDirectory()
+        let directory = TestTeardown.keep(try TemporaryDirectory())
         _ = try TaskSearchTests.writeFixture(inRepoAt: directory.url)
         let embedder = GatedEmbedder()
-        defer { embedder.release() }
+        TestTeardown.atEnd { embedder.release() }
         let probe = CloseStartProbe()
-        let host = HostFixture.makeHost(observingLoadsWith: probe, embeddingWith: embedder)
-        // Each path of the test ends the host, also a `TaskEndTimeout`, and keeps its resources until then.
-        defer {
-            embedder.release()
-            await HostTasksTests.closeAtEnd(of: host)
-            withExtendedLifetime(directory) {}
-        }
+        let host = TestTeardown.closeAtEnd(HostFixture.makeHost(observingLoadsWith: probe, embeddingWith: embedder))
         _ = try await host.session(workingDirectory: directory.url, actor: HostCloseTests.actor)
         await embedder.waitForStart()
-        let closing = Task {
-            await host.close()
-        }
+        let closing = TestTeardown.track(
+            Task {
+                await host.close()
+            })
         await probe.closeStart.waitForArrival()
         closing.cancel()
         try await Self.requireEnd(of: closing, waitingFor: "the close of the host, after its cancel, during an embed")
@@ -192,13 +184,14 @@ struct HostTasksTests {
     static func ends<Value: Sendable, Failure: Error>(_ task: Task<Value, Failure>) async -> Bool {
         await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
             let first = Mutex<CheckedContinuation<Bool, Never>?>(continuation)
+            let limit = Task {
+                try? await Task.sleep(for: FolderEventWait.timeLimit)
+                first.withLock { first in first.take() }?.resume(returning: false)
+            }
             Task {
                 _ = await task.result
                 first.withLock { first in first.take() }?.resume(returning: true)
-            }
-            Task {
-                try? await Task.sleep(for: FolderEventWait.timeLimit)
-                first.withLock { first in first.take() }?.resume(returning: false)
+                limit.cancel()
             }
         }
     }
@@ -242,7 +235,7 @@ struct HostTasksTests {
     ///     names it.
     /// - Throws: ``TaskEndTimeout`` when the close did not end before the limit.
     static func requireClose(of view: KanbanGraph, waitingFor wait: String) async throws {
-        try await requireEnd(of: Task { await view.close() }, waitingFor: wait)
+        try await requireEnd(of: TestTeardown.track(Task { await view.close() }), waitingFor: wait)
     }
 
     /// Closes a host, and requires that the close ends before the time limit of ``ends(_:)``.
@@ -252,16 +245,7 @@ struct HostTasksTests {
     ///   - wait: What the test waits for, for example "the close of the host". The failure message names it.
     /// - Throws: ``TaskEndTimeout`` when the close did not end before the limit.
     static func requireClose(of host: KanbanHost, waitingFor wait: String) async throws {
-        try await requireEnd(of: Task { await host.close() }, waitingFor: wait)
-    }
-
-    /// Closes a host in the `defer` of a test, so that each path of the test ends the host, also the path of a
-    /// ``TaskEndTimeout``. The close runs in a `Task`, and the call waits for that task at most the time limit of
-    /// ``ends(_:)``, so a host that cannot close does not hang the test. A host that is closed already returns at once.
-    ///
-    /// - Parameter host: The host.
-    static func closeAtEnd(of host: KanbanHost) async {
-        _ = await ends(Task { await host.close() })
+        try await requireEnd(of: TestTeardown.track(Task { await host.close() }), waitingFor: wait)
     }
 }
 

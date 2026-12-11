@@ -345,17 +345,13 @@ struct UnheldBoardTests {
         let folder = try Self.makeBareBoard(in: sandbox).folder
         let gate = WatchStepGate()
         let host = HostFixture.makeQuietGitHost(observingLoadsWith: gate)
-        // Each path of the test ends the host, also a `TaskEndTimeout`, and keeps its resources until then.
-        defer {
-            await HostTasksTests.closeAtEnd(of: host)
-            withExtendedLifetime(sandbox) {}
-        }
         let first = try await host.session(workingDirectory: folder, actor: Self.actor)
         gate.arm(holding: gate.stop)
-        defer { gate.stop.release() }
-        let closing = Task { await first.close() }
+        TestTeardown.atEnd { gate.stop.release() }
+        let closing = TestTeardown.track(Task { await first.close() })
         await gate.stop.waitForArrival()
-        let opening = Task { try await host.session(workingDirectory: folder, actor: Self.secondActor) }
+        let opening = TestTeardown.track(
+            Task { try await host.session(workingDirectory: folder, actor: Self.secondActor) })
         await gate.queuedHold.waitForArrival()
         gate.stop.release()
         try await HostTasksTests.requireEnd(of: closing, waitingFor: "the close of the view, until the held stop ended")
@@ -371,20 +367,16 @@ struct UnheldBoardTests {
         let events = HeldStartFolderEvents()
         let gate = WatchStepGate()
         let host = HostFixture.makeHost(observingLoadsWith: gate, watchingWith: FolderWatcher(events: events))
-        // Each path of the test ends the host, also a `TaskEndTimeout`, and keeps its resources until then.
-        defer {
-            await HostTasksTests.closeAtEnd(of: host)
-            withExtendedLifetime(directory) {}
-        }
         let root = directory.url
         try await Self.openAndClose([root], on: host)
         await events.streamEnd.waitForArrival()
         events.refuseLaterStarts()
         gate.arm(holding: gate.start)
-        defer { gate.start.release() }
-        let first = Task { try await host.session(workingDirectory: root, actor: Self.actor) }
+        TestTeardown.atEnd { gate.start.release() }
+        let first = TestTeardown.track(Task { try await host.session(workingDirectory: root, actor: Self.actor) })
         await gate.start.waitForArrival()
-        let second = Task { try await host.session(workingDirectory: root, actor: Self.secondActor) }
+        let second = TestTeardown.track(
+            Task { try await host.session(workingDirectory: root, actor: Self.secondActor) })
         await gate.queuedHold.waitForArrival()
         gate.start.release()
         let refused = FolderWatchError.streamNotStarted(path: EventLog(repositoryAt: root).directory.path)
@@ -420,26 +412,17 @@ struct UnheldBoardTests {
         _ = try KanbanGraphTests.writeFixture(inRepoAt: directory.url)
         let gate = WatchStepGate()
         let host = HostFixture.makeHost(observingLoadsWith: gate)
-        // The host goes to the caller when the helper returns. Each path that throws ends the host here, and keeps the
-        // directory until then.
-        var handedOver = false
-        defer {
-            if !handedOver {
-                await HostTasksTests.closeAtEnd(of: host)
-            }
-            withExtendedLifetime(directory) {}
-        }
         let view = try await host.session(workingDirectory: directory.url, actor: actor)
         gate.arm(holding: gate.stop)
-        defer { gate.stop.release() }
-        let closing = Task { await view.close() }
+        TestTeardown.atEnd { gate.stop.release() }
+        let closing = TestTeardown.track(Task { await view.close() })
         await gate.stop.waitForArrival()
-        let calling = Task { try await KanbanGraphTests.execute(KanbanHostTests.countQuery, on: view) }
+        let calling = TestTeardown.track(
+            Task { try await KanbanGraphTests.execute(KanbanHostTests.countQuery, on: view) })
         await gate.queuedHold.waitForArrival()
         gate.stop.release()
         try await HostTasksTests.requireEnd(of: closing, waitingFor: "the close of the view, until the held stop ended")
         _ = try await HostTasksTests.requireValue(of: calling, waitingFor: "the call during the close of the view")
-        handedOver = true
         return (host, view)
     }
 
@@ -447,9 +430,8 @@ struct UnheldBoardTests {
     func closeDuringStartLeavesNoWatcher() async throws {
         let probe = CloseStartProbe()
         let (host, engine, start) = try await Self.holdDuringHeldStart(observingLoadsWith: probe)
-        defer { await HostTasksTests.closeAtEnd(of: host) }
-        defer { start.block.release() }
-        let closing = Task { await host.close() }
+        TestTeardown.atEnd { start.block.release() }
+        let closing = TestTeardown.track(Task { await host.close() })
         await probe.closeStart.waitForArrival()
         start.block.release()
         await #expect(throws: KanbanHostClosedError.self) {
@@ -464,11 +446,11 @@ struct UnheldBoardTests {
     @Test("A retire of the engine during the start of a watcher that holds the board again leaves no watcher running")
     func retireDuringStartLeavesNoWatcher() async throws {
         let (host, engine, start) = try await Self.holdDuringHeldStart()
-        defer { await HostTasksTests.closeAtEnd(of: host) }
-        defer { start.block.release() }
+        TestTeardown.atEnd { start.block.release() }
         // The retire runs while the start is held, so a retire that waits for the start fails the test here.
         try await HostTasksTests.requireEnd(
-            of: Task { await host.retire(engine) }, waitingFor: "the retire of the engine, while a start is held")
+            of: TestTeardown.track(Task { await host.retire(engine) }),
+            waitingFor: "the retire of the engine, while a start is held")
         start.block.release()
         try await HostTasksTests.requireEnd(of: start.task, waitingFor: "the hold of the board, after the retire")
         #expect(await engine.activeWatch == nil)
@@ -495,23 +477,13 @@ struct UnheldBoardTests {
         let events = HeldStartFolderEvents()
         let folderWatcher = FolderWatcher(events: events)
         let host = HostFixture.makeHost(observingLoadsWith: observer, watchingWith: folderWatcher)
-        // The host goes to the caller when the helper returns. Each path that throws ends the host here, and keeps the
-        // directory until then.
-        var handedOver = false
-        defer {
-            if !handedOver {
-                await HostTasksTests.closeAtEnd(of: host)
-            }
-            withExtendedLifetime(directory) {}
-        }
         let root = directory.url
         let first = try await host.engine(ofBoardAt: root)
         await host.release(first.hold)
         await events.streamEnd.waitForArrival()
         let held = events.holdNextStart()
-        let task = Task { try await host.engine(ofBoardAt: root) }
+        let task = TestTeardown.track(Task { try await host.engine(ofBoardAt: root) })
         await held.arrival.waitForArrival()
-        handedOver = true
         return (host, first.engine, HeldStart(folderWatcher: folderWatcher, block: held.block, task: task))
     }
 
@@ -583,28 +555,18 @@ struct UnheldBoardTests {
     static func closeDuringCall() async throws -> (KanbanHost, (duringCall: Int, afterCall: Int)) {
         let directory = try TemporaryDirectory()
         let host = HostFixture.makeHost()
-        // The host goes to the caller when the helper returns. Each path that throws ends the host here, and keeps the
-        // directory until then.
-        var handedOver = false
-        defer {
-            if !handedOver {
-                await HostTasksTests.closeAtEnd(of: host)
-            }
-            withExtendedLifetime(directory) {}
-        }
         let probe = ViewCloseProbe(holdingCalls: true)
         let view = try await makeProbedView(at: directory.url, on: host, reportingTo: probe)
-        defer { probe.start.release() }
-        let calling = Task { try await CrossRepoFixture.addTask(with: "", on: view) }
+        TestTeardown.atEnd { probe.start.release() }
+        let calling = TestTeardown.track(Task { try await CrossRepoFixture.addTask(with: "", on: view) })
         await probe.start.waitForArrival()
-        let closing = Task { await view.close() }
+        let closing = TestTeardown.track(Task { await view.close() })
         await probe.closeWait.waitForArrival()
         let duringCall = await host.runningWatcherCount
         probe.start.release()
         _ = try await HostTasksTests.requireValue(of: calling, waitingFor: "the call, until its release")
         try await HostTasksTests.requireEnd(of: closing, waitingFor: "the close of the view, until the call ended")
         let afterCall = await host.runningWatcherCount
-        handedOver = true
         return (host, (duringCall, afterCall))
     }
 

@@ -23,19 +23,16 @@ struct PlaceRaceTests {
         let events = HeldStartFolderEvents()
         let probe = PlaceStepProbe()
         let host = PlaceUseTests.makeHost(watchingWith: FolderWatcher(events: events), observingScansWith: probe)
-        // Each path of the test ends the host, also a `TaskEndTimeout`, and keeps its resources until then.
-        defer {
-            await HostTasksTests.closeAtEnd(of: host)
-            withExtendedLifetime(place) {}
-        }
         let board = try await Self.pauseScanPlace(of: place, on: host)
         let built = try ScanPlace.makeRepoFolder(named: ScanCacheTests.newName, in: place.directory.url)
         let start = events.holdNextStart()
-        defer { start.block.release() }
+        TestTeardown.atEnd { start.block.release() }
         let app = place.app
-        let first = Task { try await host.session(workingDirectory: app, actor: KanbanHostTests.firstActor) }
+        let first = TestTeardown.track(
+            Task { try await host.session(workingDirectory: app, actor: KanbanHostTests.firstActor) })
         await start.arrival.waitForArrival()
-        let second = Task { try await host.session(workingDirectory: app, actor: KanbanHostTests.secondActor) }
+        let second = TestTeardown.track(
+            Task { try await host.session(workingDirectory: app, actor: KanbanHostTests.secondActor) })
         await probe.queuedStep.waitForArrival()
         start.block.release()
         let view = try await HostTasksTests.requireValue(
@@ -55,13 +52,8 @@ struct PlaceRaceTests {
         let events = HeldStartFolderEvents()
         let watcher = FolderWatcher(events: events)
         let host = PlaceUseTests.makeHost(watchingWith: watcher)
-        // Each path of the test ends the host, also a `TaskEndTimeout`, and keeps its resources until then.
-        defer {
-            await HostTasksTests.closeAtEnd(of: host)
-            withExtendedLifetime(place) {}
-        }
         let start = try await Self.holdScanStart(of: place, on: host, holdingWith: events)
-        defer { start.stream.block.release() }
+        TestTeardown.atEnd { start.stream.block.release() }
         try await Self.requireRelease(of: start.user, on: host)
         start.stream.block.release()
         _ = try await HostTasksTests.requireValue(
@@ -79,22 +71,16 @@ struct PlaceRaceTests {
         let events = HeldStartFolderEvents()
         let watcher = FolderWatcher(events: events)
         let probe = PlaceStepProbe()
-        defer { probe.lateEnd.release() }
+        TestTeardown.atEnd { probe.lateEnd.release() }
         let host = PlaceUseTests.makeHost(watchingWith: watcher, observingScansWith: probe)
-        // Each path of the test ends the host, also a `TaskEndTimeout`, and keeps its resources until then.
-        defer {
-            probe.lateEnd.release()
-            await HostTasksTests.closeAtEnd(of: host)
-            withExtendedLifetime(place) {}
-        }
         let start = try await Self.holdScanStart(of: place, on: host, holdingWith: events)
-        defer { start.stream.block.release() }
+        TestTeardown.atEnd { start.stream.block.release() }
         try await Self.requireRelease(of: start.user, on: host)
         probe.holdLateEnds()
         start.stream.block.release()
         await probe.lateEnd.waitForArrival()
         let app = place.app
-        let using = Task { try await host.engine(ofSessionBoardAt: app) }
+        let using = TestTeardown.track(Task { try await host.engine(ofSessionBoardAt: app) })
         await probe.queuedStep.waitForArrival()
         probe.lateEnd.release()
         let used = try await HostTasksTests.requireValue(
@@ -134,19 +120,14 @@ struct PlaceRaceTests {
         let gate = WatchStepGate()
         let watcher = FolderWatcher(events: QuietFolderEvents())
         let host = PlaceUseTests.makeHost(watchingWith: watcher, observingLoadsWith: gate)
-        // Each path of the test ends the host, also a `TaskEndTimeout`, and keeps its resources until then.
-        defer {
-            await HostTasksTests.closeAtEnd(of: host)
-            withExtendedLifetime((place, outside)) {}
-        }
         let view = try await host.session(
             workingDirectory: place.app, actor: KanbanHostTests.firstActor)
         let libKey = try CrossRepoFixture.keyText(of: ScanCacheTests.libOrigin)
         #expect(try await CrossRepoReadTests.board("path", of: libKey, on: view) == place.lib.path)
         gate.arm(holding: gate.stop)
-        defer { gate.stop.release() }
+        TestTeardown.atEnd { gate.stop.release() }
         // The close lets go of the related board first, and the stop of its watches holds the close there.
-        let closing = Task { await view.close() }
+        let closing = TestTeardown.track(Task { await view.close() })
         await gate.stop.waitForArrival()
         #expect(try await CrossRepoReadTests.board("path", of: folder.path, on: view) == folder.path)
         gate.stop.release()
@@ -159,18 +140,12 @@ struct PlaceRaceTests {
         let outside = try TemporaryDirectory()
         let folder = try ScanPlace.makeRepoFolder(named: ScanCacheTests.newName, in: outside.url)
         let hold = TestGate(named: "the key read of the folder")
-        defer { hold.release() }
+        TestTeardown.atEnd { hold.release() }
         let reader = ScanKeyReader(holdingKeyReadsOfRepoNamed: ScanCacheTests.newName, at: hold)
         let watcher = FolderWatcher(events: QuietFolderEvents())
         let host = PlaceUseTests.makeHost(reading: reader, watchingWith: watcher)
-        // Each path of the test ends the host, also a `TaskEndTimeout`, and keeps its resources until then.
-        defer {
-            hold.release()
-            await HostTasksTests.closeAtEnd(of: host)
-            withExtendedLifetime(outside) {}
-        }
         let owner = ViewUseOwner()
-        let naming = Task { try await host.board(ofFolderAt: folder, usedBy: owner) }
+        let naming = TestTeardown.track(Task { try await host.board(ofFolderAt: folder, usedBy: owner) })
         await hold.waitForArrival()
         await host.releaseUses(of: owner)
         hold.release()
@@ -183,20 +158,15 @@ struct PlaceRaceTests {
     func unloadableWatchWithNoUserEnds() async throws {
         let dependency = try await UnreadableRelatedBoardTests.makeBrokenDependency(.noReadPermission)
         let probe = RecordingLoadProbe(holding: .load, recordingIn: EventOrder())
-        defer { probe.held.release() }
+        TestTeardown.atEnd { probe.held.release() }
         let watcher = FolderWatcher(events: QuietFolderEvents())
         let host = HostFixture.makeGitHost(observingLoadsWith: probe, watchingWith: watcher)
-        // Each path of the test ends the host, also a `TaskEndTimeout`, and keeps its resources until then.
-        defer {
-            probe.held.release()
-            await HostTasksTests.closeAtEnd(of: host)
-            withExtendedLifetime(dependency) {}
-        }
         let owner = ViewUseOwner()
         let lib = dependency.repos.lib
-        let loading = Task {
-            try await host.relatedEngine(ofBoardAt: lib, knownKey: nil, usedBy: owner)
-        }
+        let loading = TestTeardown.track(
+            Task {
+                try await host.relatedEngine(ofBoardAt: lib, knownKey: nil, usedBy: owner)
+            })
         await probe.held.waitForArrival()
         await host.releaseUses(of: owner)
         probe.held.release()
@@ -236,21 +206,15 @@ struct PlaceRaceTests {
     func callDuringStopKeepsSecondFolderWatched() async throws {
         let folders = [try OutsideRepo.make(), try OutsideRepo.make()]
         let probe = PlaceStepProbe()
-        defer { probe.unusedStop.release() }
+        TestTeardown.atEnd { probe.unusedStop.release() }
         let watcher = FolderWatcher(events: QuietFolderEvents())
         let host = PlaceUseTests.makeHost(watchingWith: watcher, observingScansWith: probe)
-        // Each path of the test ends the host, also a `TaskEndTimeout`, and keeps its resources until then.
-        defer {
-            probe.unusedStop.release()
-            await HostTasksTests.closeAtEnd(of: host)
-            withExtendedLifetime(folders) {}
-        }
         let released = ViewUseOwner()
         for named in folders {
             _ = try await host.board(ofFolderAt: named.repo, usedBy: released)
         }
         probe.holdFirstUnusedStop()
-        let releasing = Task { await host.releaseUses(of: released) }
+        let releasing = TestTeardown.track(Task { await host.releaseUses(of: released) })
         await probe.unusedStop.waitForArrival()
         let stopped = probe.firstUnusedDirectory?.canonicalPath
         let second = try #require(folders.first { named in named.outside.url.canonicalPath != stopped })
@@ -268,7 +232,7 @@ struct PlaceRaceTests {
             try await UnreadableRelatedBoardTests.makeBrokenDependency(breakage),
         ]
         let probe = PlaceStepProbe()
-        defer { probe.unusedStop.release() }
+        TestTeardown.atEnd { probe.unusedStop.release() }
         let watcher = FolderWatcher(events: QuietFolderEvents())
         let host = HostFixture.makeHost(
             readingKeyWith: BoardKey.read(fromRepoAt:),
@@ -276,12 +240,6 @@ struct PlaceRaceTests {
             observingScansWith: probe,
             watchingWith: watcher
         )
-        // Each path of the test ends the host, also a `TaskEndTimeout`, and keeps its resources until then.
-        defer {
-            probe.unusedStop.release()
-            await HostTasksTests.closeAtEnd(of: host)
-            withExtendedLifetime(dependencies) {}
-        }
         let released = ViewUseOwner()
         for dependency in dependencies {
             await #expect(throws: (any Error).self) {
@@ -289,7 +247,7 @@ struct PlaceRaceTests {
             }
         }
         probe.holdFirstUnusedStop()
-        let releasing = Task { await host.releaseUses(of: released) }
+        let releasing = TestTeardown.track(Task { await host.releaseUses(of: released) })
         await probe.unusedStop.waitForArrival()
         let stopped = probe.firstUnusedDirectory?.canonicalPath
         let boards = dependencies.map { dependency in EventLog(repositoryAt: dependency.repos.lib).directory }
@@ -358,7 +316,7 @@ struct PlaceRaceTests {
         let user = try await host.engine(ofSessionBoardAt: place.app)
         let stream = events.holdNextStart()
         let app = place.app
-        let scan = Task { try await host.currentScanIndex(around: app) }
+        let scan = TestTeardown.track(Task { try await host.currentScanIndex(around: app) })
         await stream.arrival.waitForArrival()
         return HeldScanStart(board: board.hold, user: user.hold, stream: stream, scan: scan)
     }
@@ -373,7 +331,8 @@ struct PlaceRaceTests {
     /// - Throws: An error when the release did not end before the limit.
     static func requireRelease(of hold: EngineHold, on host: KanbanHost) async throws {
         try await HostTasksTests.requireEnd(
-            of: Task { await host.release(hold) }, waitingFor: "the release of a hold, while a start is held")
+            of: TestTeardown.track(Task { await host.release(hold) }),
+            waitingFor: "the release of a hold, while a start is held")
     }
 }
 

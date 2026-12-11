@@ -77,7 +77,6 @@ struct CancelledRunTests {
         }
 
         #expect(try CancelledDocumentTests.ranCounts(of: response) == [0])
-        await graph.close()
     }
 
     @Test("A cancelled subscription start of a view with no board gives a stream with one CANCELLED response")
@@ -94,7 +93,6 @@ struct CancelledRunTests {
             try DirectDoorGateTests.codes(of: response)
         }
         #expect(codes == [[CancelledDocumentTests.cancelledCode]])
-        await graph.close()
     }
 
     @Test("A cancel during the load of a related board gives CANCELLED, and the call does not throw")
@@ -107,7 +105,6 @@ struct CancelledRunTests {
             observedBy: probe)
 
         #expect(try CancelledDocumentTests.ranCounts(of: response) == [0])
-        await graph.close()
     }
 
     // MARK: - The change round
@@ -144,7 +141,6 @@ struct CancelledRunTests {
         let change = try KanbanGraphTests.object(named: "changes", in: event)
         let added = try #require(change["added"] as? [String], "\(event)")
         #expect(added.filter { id in id.contains("/task/") }.count == CancelledDocumentTests.ranCount, "\(event)")
-        await graph.close()
     }
 
     // MARK: - After the last mutation field
@@ -160,7 +156,6 @@ struct CancelledRunTests {
         #expect(try CancelledDocumentTests.ranCounts(of: response) == [CancelledDocumentTests.fieldCount])
         #expect(
             try await DirectDoorGateTests.titles(on: graph).count == CancelledDocumentTests.fieldCount + 1)
-        await graph.close()
     }
 
     @Test("A run that the engine discards for a changed log after the cancel commits nothing")
@@ -191,7 +186,6 @@ struct CancelledRunTests {
             try CancelledDocumentTests.ranCounts(of: response)
                 == Array(repeating: 0, count: CancelledDocumentTests.fieldCount))
         #expect(try await DirectDoorGateTests.titles(on: graph).count == titles.count)
-        await graph.close()
     }
 
     @Test("A run that the engine discards for a related board after the cancel commits nothing")
@@ -214,7 +208,5 @@ struct CancelledRunTests {
 
         #expect(try CancelledDocumentTests.ranCounts(of: response) == [0, 0])
         #expect(try await DirectDoorGateTests.titles(on: graph).isEmpty)
-        await graph.close()
-        await lib.close()
     }
 }

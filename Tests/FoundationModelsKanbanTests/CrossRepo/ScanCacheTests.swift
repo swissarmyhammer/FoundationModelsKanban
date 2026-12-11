@@ -110,7 +110,6 @@ struct ScanCacheTests {
     @Test("Two parallel calls that need the index run one scan, and read the key of each repo one time")
     func parallelCallsShareOneScan() async throws {
         let fixture = try HeldScanFixture.make()
-        defer { fixture.hold.release() }
         let calls = try await fixture.startTwoCalls()
         fixture.hold.release()
         let firstIndex = try await HostTasksTests.requireValue(
@@ -129,7 +128,6 @@ struct ScanCacheTests {
     @Test("A cancel of a call that waits for a running scan ends its wait, and the scan goes on")
     func cancelledWaitEndsOnlyItsWait() async throws {
         let fixture = try HeldScanFixture.make()
-        defer { fixture.hold.release() }
         let calls = try await fixture.startTwoCalls()
         calls.second.cancel()
         await #expect(throws: BoardKeyError.self) {
@@ -146,7 +144,6 @@ struct ScanCacheTests {
     @Test("A call that waits for a running scan scans again when that scan gives no index")
     func waitingCallScansAgainAfterCancelledScan() async throws {
         let fixture = try HeldScanFixture.make()
-        defer { fixture.hold.release() }
         let calls = try await fixture.startTwoCalls()
         calls.first.cancel()
         await #expect(throws: BoardKeyError.self) {
@@ -372,6 +369,7 @@ struct HeldScanFixture {
     static func make() throws -> HeldScanFixture {
         let place = try ScanPlace.make()
         let hold = TestGate()
+        TestTeardown.atEnd { hold.release() }
         let reader = ScanKeyReader(holdingKeyReadsOfRepoNamed: ScanCacheTests.libName, at: hold)
         let recorder = ScanRecorder()
         let host = ScanCacheTests.makeHost(reading: reader, recordedBy: recorder)
@@ -392,9 +390,9 @@ struct HeldScanFixture {
     /// - Throws: `CancellationError` when the test is cancelled during a wait.
     func startTwoCalls() async throws -> (first: IndexCall, second: IndexCall) {
         let (host, app, recorder) = (host, place.app, recorder)
-        let first = IndexCall { try await host.currentScanIndex(around: app) }
+        let first = TestTeardown.track(IndexCall { try await host.currentScanIndex(around: app) })
         await hold.waitForArrival()
-        let second = IndexCall { try await host.currentScanIndex(around: app) }
+        let second = TestTeardown.track(IndexCall { try await host.currentScanIndex(around: app) })
         let wait = "the wait or the scan of the second call"
         try await EventLogTests.waitUntil(waitingFor: wait, at: app.path) {
             recorder.scanWaitCount + recorder.scanCount > 1

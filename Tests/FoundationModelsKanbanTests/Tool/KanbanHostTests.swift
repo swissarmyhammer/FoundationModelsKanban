@@ -218,21 +218,16 @@ struct KanbanHostTests {
         let directory = try TemporaryDirectory()
         _ = try KanbanGraphTests.writeFixture(inRepoAt: directory.url)
         let host = HostFixture.makeHost()
-        // Each path of the test ends the host, also a `TaskEndTimeout`, and keeps its resources until then.
-        defer {
-            await HostTasksTests.closeAtEnd(of: host)
-            withExtendedLifetime(directory) {}
-        }
         let engine = try await host.engine(ofBoardAt: directory.url).engine
         await engine.close()
         let consumer = HeldConsumer()
-        defer { consumer.release() }
+        TestTeardown.atEnd { consumer.release() }
         let moved = BoardWatch(
             watcher: try await BoardWatcher(watching: directory.url, in: host.folderWatcher),
             directory: directory.url,
             consumer: consumer.makeTask()
         )
-        let adoption = Task { await engine.adopt(moved) }
+        let adoption = TestTeardown.track(Task { await engine.adopt(moved) })
         // When `adopt` waits for the task of the moved watch, it cannot end before the time limit of this wait, because
         // the test releases the task only after `adopt` returns. Then the test fails.
         let isAdopted = try await HostTasksTests.requireValue(
@@ -343,17 +338,12 @@ struct KanbanHostTests {
         _ = try KanbanGraphTests.writeFixture(inRepoAt: directory.url)
         let recorder = LoadRecorder()
         let hold = FolderWatchTestSupport.TestGate()
-        defer { hold.release() }
+        TestTeardown.atEnd { hold.release() }
         let service = QuietFolderEvents(holdingFirstStartWith: hold)
         let host = HostFixture.makeHost(observingLoadsWith: recorder, watchingWith: FolderWatcher(events: service))
-        // Each path of the test ends the host, also a `TaskEndTimeout`, and keeps its resources until then.
-        defer {
-            hold.release()
-            await HostTasksTests.closeAtEnd(of: host)
-            withExtendedLifetime(directory) {}
-        }
         let root = directory.url
-        let session = Task { try await host.session(workingDirectory: root, actor: Self.firstActor) }
+        let session = TestTeardown.track(
+            Task { try await host.session(workingDirectory: root, actor: Self.firstActor) })
         try await hold.requireArrival(of: "the held start of the file watcher", at: root.path)
         // When the load waits for the start of the watcher, no load starts before the time limit of this wait, because
         // the test lets the start go only after this wait. Then the wait records an issue, and the test fails.
@@ -414,7 +404,7 @@ struct KanbanHostTests {
         try Self.writeUnreadableBoard(inRepoAt: unreadable.url)
         let events = QuietFolderEvents()
         let allEnded = FolderWatchTestSupport.TestGate()
-        defer { allEnded.release() }
+        TestTeardown.atEnd { allEnded.release() }
         let service = StreamEndSignal(wrapping: events, signalling: allEnded.entry)
         let host = HostFixture.makeHost(watchingWith: FolderWatcher(events: service))
         for board in boards {
@@ -470,22 +460,16 @@ struct KanbanHostTests {
         let (first, second) = (try ScanPlace.make(), try ScanPlace.make())
         let sharedRoot = try TemporaryDirectory()
         let gate = FolderWatchTestSupport.TestGate()
-        defer { gate.release() }
+        TestTeardown.atEnd { gate.release() }
         let events = QuietFolderEvents(holdingFirstStartWith: gate)
         let recorder = ScanRecorder()
         let host = HostFixture.makeHost(observingScansWith: recorder, watchingWith: FolderWatcher(events: events))
         await host.configure(locator: BoardLocator(searchRoots: [sharedRoot.url]), embedder: nil)
-        // Each path of the test ends the host, also a `TaskEndTimeout`, and keeps its resources until then.
-        defer {
-            gate.release()
-            await HostTasksTests.closeAtEnd(of: host)
-            withExtendedLifetime((first, second, sharedRoot)) {}
-        }
         let firstApp = first.app
-        let firstCall = Task { try await host.currentScanIndex(around: firstApp) }
+        let firstCall = TestTeardown.track(Task { try await host.currentScanIndex(around: firstApp) })
         try await gate.requireArrival(of: "the held start of the watchers of the scan places", at: first.app.path)
         let secondApp = second.app
-        let secondCall = Task { try await host.currentScanIndex(around: secondApp) }
+        let secondCall = TestTeardown.track(Task { try await host.currentScanIndex(around: secondApp) })
         #expect(events.startCount == 1)
         gate.release()
         _ = try await HostTasksTests.requireValue(
@@ -646,7 +630,7 @@ enum HostFixture {
     ///     own gives its own `FolderWatcher(events:)`.
     ///   - fileVersions: The store of the iCloud conflict versions of the board files. The default is a fake store with
     ///     no conflict version, so that no test reads the iCloud Drive store of the machine.
-    /// - Returns: The host.
+    /// - Returns: The host. The ``TestTeardown`` of the test closes it at the end of the test, on each exit.
     static func makeHost(
         readingKeyWith keyReader: @escaping BoardKeyReader = KanbanGraphTests.fakeKey,
         findingTopWith topReader: @escaping WorktreeTopReader = KanbanGraphTests.fakeTop,
@@ -659,7 +643,7 @@ enum HostFixture {
         watchingWith folderWatcher: FolderWatcher = .testHosts,
         readingVersionsWith fileVersions: any FileVersionSource = FakeFileVersionSource(conflicts: [:])
     ) -> KanbanHost {
-        KanbanHost(
+        let host = KanbanHost(
             configuration: HostConfiguration(
                 keyReader: keyReader,
                 topReader: topReader,
@@ -674,6 +658,7 @@ enum HostFixture {
             ),
             watchingWith: folderWatcher
         )
+        return TestTeardown.closeAtEnd(host)
     }
 
     /// Makes a host that reads the worktree tops and the board keys from git.

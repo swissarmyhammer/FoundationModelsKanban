@@ -22,7 +22,6 @@ struct CancelledCallWatchTests {
         let key = try CrossRepoFixture.keyText(of: ScanCacheTests.newOrigin)
         let copy = try await host.pathCopy(namedBy: key)
         #expect(copy?.directory.canonicalPath == folder.canonicalPath)
-        await host.close()
     }
 
     @Test("A cancel of the call that names a folder again, after its watch stopped, runs no git")
@@ -37,7 +36,6 @@ struct CancelledCallWatchTests {
         let reads = reader.count
         _ = try await CancelledCall.run { try await host.board(ofFolderAt: folder) }
         #expect(reader.count == reads)
-        await host.close()
     }
 
     @Test("A cancel of the call that loads a related board that cannot load still marks the board")
@@ -54,7 +52,6 @@ struct CancelledCallWatchTests {
             try await host.relatedEngine(ofBoardAt: lib, knownKey: nil)
         }
         #expect(recorder.loadCount(ofBoardAt: lib) == 1)
-        await host.close()
     }
 }
 
@@ -88,17 +85,19 @@ private struct OutsideRepoHost {
 
 /// Runs a call in a task that is cancelled before the call starts.
 enum CancelledCall {
-    /// Runs an operation in a new task, which cancels itself first, and waits for it.
+    /// Runs an operation in a new task, which cancels itself first, and waits for it. The task is in the
+    /// ``TestTeardown`` of the test: a cancel does not end a task at a non-cancellable gate, so the close of the hosts
+    /// of the test ends it, and the folders of the test stay until then, also when the wait throws.
     ///
     /// - Parameter operation: The call.
     /// - Returns: The value of the call.
     /// - Throws: The error of the call.
     static func run<Value: Sendable>(_ operation: @escaping @Sendable () async throws -> Value) async throws -> Value {
-        let call = Task {
-            withUnsafeCurrentTask { task in task?.cancel() }
-            return try await operation()
-        }
-        defer { call.cancel() }
+        let call = TestTeardown.track(
+            Task {
+                withUnsafeCurrentTask { task in task?.cancel() }
+                return try await operation()
+            })
         return try await HostTasksTests.requireValue(
             of: call, waitingFor: "the call in a task that cancels itself first")
     }

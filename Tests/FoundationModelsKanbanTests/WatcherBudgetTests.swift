@@ -4,7 +4,7 @@ import Testing
 
 /// Tests the ``SerialGate`` with more than one slot, as the ``WatcherBudget`` uses it to limit the number of tests
 /// that hold a file watcher.
-@Suite("Watcher budget")
+@Suite("Watcher budget", .teardown)
 struct WatcherBudgetTests {
     /// Counts the operations that run at the same time, and the most that ran at the same time.
     private actor Meter {
@@ -48,16 +48,17 @@ struct WatcherBudgetTests {
         // Each operation runs in a task of its own. A lost slot leaves an operation at the gate, where a cancel cannot
         // end it, so the test bounds each operation with a wait that does not wait for the operation after the limit.
         let operations = (0..<Self.limitOperations).map { index in
-            Task {
-                await budget.run {
-                    await meter.begin()
-                    for _ in 0..<Self.yieldsPerOperation {
-                        await Task.yield()
+            TestTeardown.track(
+                Task {
+                    await budget.run {
+                        await meter.begin()
+                        for _ in 0..<Self.yieldsPerOperation {
+                            await Task.yield()
+                        }
+                        await meter.end()
+                        return index
                     }
-                    await meter.end()
-                    return index
-                }
-            }
+                })
         }
         var finished = Set<Int>()
         for (index, operation) in operations.enumerated() {

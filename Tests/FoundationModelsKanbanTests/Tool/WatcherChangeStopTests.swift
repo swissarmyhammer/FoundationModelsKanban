@@ -21,12 +21,7 @@ struct WatcherChangeStopTests {
     func viewCloseDuringMoveLeavesBoardUnwatched() async throws {
         let directory = try TemporaryDirectory()
         let move = try await HeldMove.start(in: directory)
-        // Each path of the test ends the host, also a `TaskEndTimeout`, and keeps its resources until then.
-        defer {
-            move.gate.oldWatcherStop.release()
-            await HostTasksTests.closeAtEnd(of: move.host)
-            withExtendedLifetime(directory) {}
-        }
+        TestTeardown.atEnd { move.gate.oldWatcherStop.release() }
         let watched = try await move.watchedAfter { await move.view.close() }
         #expect(!watched.contains(move.boardDirectory))
         try await HostTasksTests.requireClose(
@@ -37,12 +32,7 @@ struct WatcherChangeStopTests {
     func retireDuringMoveLeavesBoardUnwatched() async throws {
         let directory = try TemporaryDirectory()
         let move = try await HeldMove.start(in: directory)
-        // Each path of the test ends the host, also a `TaskEndTimeout`, and keeps its resources until then.
-        defer {
-            move.gate.oldWatcherStop.release()
-            await HostTasksTests.closeAtEnd(of: move.host)
-            withExtendedLifetime(directory) {}
-        }
+        TestTeardown.atEnd { move.gate.oldWatcherStop.release() }
         let held = try await move.host.engine(ofBoardAt: move.root)
         let watched = try await move.watchedAfter { await move.host.retire(held.engine) }
         #expect(!watched.contains(move.boardDirectory))
@@ -54,8 +44,7 @@ struct WatcherChangeStopTests {
     func closeDuringStartLeavesBoardUnwatched() async throws {
         let gate = WatcherChangeGate()
         let (host, engine, start) = try await UnheldBoardTests.holdDuringHeldStart(observingLoadsWith: gate)
-        defer { await HostTasksTests.closeAtEnd(of: host) }
-        defer { start.block.release() }
+        TestTeardown.atEnd { start.block.release() }
         let watched = try await gate.watchedPaths(of: start.folderWatcher, after: { await engine.close() }) {
             start.block.release()
         }
@@ -149,12 +138,13 @@ private final class WatcherChangeGate: BoardLoadObserver {
         after stop: @escaping @Sendable () async -> Void,
         lettingGo letGo: () -> Void
     ) async throws -> [String] {
-        let closing = Task {
-            await stop()
-            let watched = folderWatcher.states.keys.map(\.canonicalPath)
-            stopAtWaitOrReturn.recordArrival()
-            return watched
-        }
+        let closing = TestTeardown.track(
+            Task {
+                await stop()
+                let watched = folderWatcher.states.keys.map(\.canonicalPath)
+                stopAtWaitOrReturn.recordArrival()
+                return watched
+            })
         await stopAtWaitOrReturn.waitForArrival()
         letGo()
         return try await HostTasksTests.requireValue(

@@ -29,7 +29,8 @@ struct CancelledDocumentTests {
 
     // MARK: - Helpers
 
-    /// Runs a document in a task of its own, which the probe cancels at one cancellation point of the call.
+    /// Runs a document in a task of its own, which the probe cancels at one cancellation point of the call. The task
+    /// is in the ``TestTeardown`` of the test, so it ends, and the graph closes, on each exit of the test.
     ///
     /// - Parameters:
     ///   - query: The GraphQL document.
@@ -48,12 +49,12 @@ struct CancelledDocumentTests {
         atCancel: @escaping @Sendable () -> Void = {}
     ) async throws -> String {
         let armed = TestGate(named: "the arm of the probe")
-        let call = Task {
-            try await armed.waitUntilReleased()
-            return try await graph.execute(
-                query: query, variables: variables, operationName: nil, viewer: TestCaller.person)
-        }
-        defer { call.cancel() }
+        let call = TestTeardown.track(
+            Task {
+                try await armed.waitUntilReleased()
+                return try await graph.execute(
+                    query: query, variables: variables, operationName: nil, viewer: TestCaller.person)
+            })
         probe.arm(atPoint: point) {
             call.cancel()
             atCancel()
@@ -91,7 +92,6 @@ struct CancelledDocumentTests {
         #expect(try Self.ranCounts(of: response) == Array(repeating: Self.ranCount, count: skipped))
         // One point for each field of the document: after the cancel, each later field stops at its first point.
         #expect(probe.pointCount == Self.fieldCount)
-        await graph.close()
     }
 
     @Test("A cancelled mutation document commits the fields that ran before the cancel, as for an error of a field")
@@ -103,7 +103,6 @@ struct CancelledDocumentTests {
 
         let titles = try await DirectDoorGateTests.titles(on: graph)
         #expect(titles == [DirectDoorGateTests.keptTitle] + (0..<Self.ranCount).map { index in "t\(index)" })
-        await graph.close()
     }
 
     @Test("A call whose task is cancelled before the call writes nothing and gives CANCELLED with the count 0")
@@ -117,7 +116,6 @@ struct CancelledDocumentTests {
 
         #expect(try Self.ranCounts(of: response) == [0])
         #expect(try await DirectDoorGateTests.titles(on: graph) == [DirectDoorGateTests.keptTitle])
-        await graph.close()
     }
 
     @Test("A cancel in the item loop of a mutation field stops the loop, and the field keeps nothing")
@@ -144,7 +142,6 @@ struct CancelledDocumentTests {
         #expect(probe.pointCount == stopAt)
         // The task of the one patch is not in the Trash.
         #expect(try await DirectDoorGateTests.titles(on: graph) == titles)
-        await graph.close()
     }
 
     @Test(
@@ -248,7 +245,6 @@ struct CancelledDocumentTests {
 
         #expect(try DirectDoorGateTests.codes(of: response) == [Self.cancelledCode])
         #expect(probe.pointCount == stopAt)
-        await graph.close()
     }
 
     @Test(
@@ -261,7 +257,6 @@ struct CancelledDocumentTests {
         let response = try await Self.run(query, cancellingAtPoint: point, on: graph, observedBy: probe)
 
         #expect(try DirectDoorGateTests.codes(of: response) == [Self.cancelledCode])
-        await graph.close()
     }
 
     // MARK: - Waits and subscriptions
@@ -272,15 +267,10 @@ struct CancelledDocumentTests {
         let root = try KanbanGraphTests.makeEmptyRepo(in: directory)
         let probe = HeldCallProbe(recordingIn: EventOrder())
         let graph = try KanbanGraphTests.makeGraph(at: root, reportingTo: probe)
-        // Each path of the test ends the host, also a `TaskEndTimeout`, and keeps its resources until then.
-        defer {
-            probe.start.release()
-            await HostTasksTests.closeAtEnd(of: graph.host)
-            withExtendedLifetime(directory) {}
-        }
-        let held = Task { try await KanbanGraphTests.execute(Self.addTasks, on: graph) }
+        TestTeardown.atEnd { probe.start.release() }
+        let held = TestTeardown.track(Task { try await KanbanGraphTests.execute(Self.addTasks, on: graph) })
         await probe.start.waitForArrival()
-        let waiting = Task { try await KanbanGraphTests.execute(Self.addTasks, on: graph) }
+        let waiting = TestTeardown.track(Task { try await KanbanGraphTests.execute(Self.addTasks, on: graph) })
         let holding = try await graph.host.engine(ofBoardAt: root)
         let gate = holding.engine.gate
         // The cancel comes only when the second call is in the queue of the gate.
@@ -298,7 +288,6 @@ struct CancelledDocumentTests {
         probe.start.release()
         _ = try await HostTasksTests.requireValue(of: held, waitingFor: "the first call, after its release")
         await graph.host.release(holding.hold)
-        await graph.close()
     }
 
     @Test("A cancelled subscription start gives a stream with one CANCELLED response, which then ends")
@@ -315,7 +304,6 @@ struct CancelledDocumentTests {
             try DirectDoorGateTests.codes(of: response)
         }
         #expect(codes == [[Self.cancelledCode]])
-        await graph.close()
     }
 
     @Test("A subscriber gets the changes of the fields that ran before a cancel")
@@ -332,7 +320,6 @@ struct CancelledDocumentTests {
         let change = try KanbanGraphTests.object(named: "changes", in: event)
         let added = try #require(change["added"] as? [String], "\(event)")
         #expect(added.filter { id in id.contains("/task/") }.count == Self.ranCount, "\(event)")
-        await graph.close()
     }
 }
 

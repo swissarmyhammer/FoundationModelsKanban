@@ -16,7 +16,6 @@ struct SessionGitInitTests {
     func gitInitGivesGitKey() async throws {
         let folder = try await SessionBareFolder.make()
         #expect(try await SessionBareFolder.currentKey(on: folder.session) == folder.gitKey)
-        await folder.host.close()
     }
 
     @Test("After git init in the bare folder of the working directory, the next write records the board ID key")
@@ -28,7 +27,6 @@ struct SessionGitInitTests {
         let board = try BoardIDTests.boardNode(inRepoAt: folder.folder)
         #expect(board.ids == [bareID])
         #expect(board.gitKey == folder.gitKey)
-        await folder.host.close()
     }
 
     /// The open of the current board runs in the task of a call, and a cancel of that task ends a wait of a watch
@@ -42,7 +40,6 @@ struct SessionGitInitTests {
             readingKeyWith: { held in await held.engine.key.description }
         )
         await opened.host.release(opened.board.hold)
-        await opened.host.close()
     }
 }
 

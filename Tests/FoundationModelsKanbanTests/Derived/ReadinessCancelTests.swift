@@ -12,7 +12,7 @@ import Testing
 /// code that has no error to give. A cancel stops the derivation, the readiness keeps the blockers that it has, and
 /// the blockers of each other task walk when something asks for them. No test reads a clock: the probe counts the
 /// points.
-@Suite("Readiness: a cancel stops the dependency walks", .timeLimit(.minutes(1)))
+@Suite("Readiness: a cancel stops the dependency walks", .teardown, .timeLimit(.minutes(1)))
 struct ReadinessCancelTests {
     /// The number of tasks of the chain of a test.
     static let chainLength = 6
@@ -113,11 +113,11 @@ struct ReadinessCancelTests {
         _ derivation: @escaping @Sendable () -> Value
     ) async throws -> Value {
         let armed = TestGate(named: "the arm of the probe")
-        let call = Task {
-            try? await armed.waitUntilReleased()
-            return CallCancellation.$current.withValue(CallCancellation(reportingTo: probe), operation: derivation)
-        }
-        defer { call.cancel() }
+        let call = TestTeardown.track(
+            Task {
+                try? await armed.waitUntilReleased()
+                return CallCancellation.$current.withValue(CallCancellation(reportingTo: probe), operation: derivation)
+            })
         probe.arm(atDerivationPoint: point) { call.cancel() }
         armed.release()
         return try await HostTasksTests.requireValue(

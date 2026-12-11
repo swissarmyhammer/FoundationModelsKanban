@@ -467,11 +467,11 @@ struct ReadmeExamplesTests {
     func cancelEndsLoopOfFolderStream() async throws {
         let directory = try TemporaryDirectory()
         let changes = try await KanbanHost.testProcess.boardChanges(inFolder: directory.url)
-        defer { withExtendedLifetime(directory) {} }
-        let follower = Task {
-            for await _ in changes {}
-            return Task.isCancelled
-        }
+        let follower = TestTeardown.track(
+            Task {
+                for await _ in changes {}
+                return Task.isCancelled
+            })
         follower.cancel()
         let ended = try await HostTasksTests.requireValue(
             of: follower, waitingFor: "the end of the loop over the change stream, after its cancel")

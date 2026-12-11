@@ -18,7 +18,8 @@ enum WatcherBudget {
     static let shared = SerialGate(slots: slotCount)
 }
 
-/// The trait that runs each test of a suite inside a slot of the ``WatcherBudget``.
+/// The trait that runs each test of a suite inside a slot of the ``WatcherBudget``, and ends what the test registered
+/// in its ``TestTeardown`` before the slot is free.
 struct WatcherBudgetTrait: SuiteTrait, TestTrait, TestScoping {
     /// The trait applies to each test of the suite, and of each suite in it. A recursive trait must be a `TestTrait`
     /// too, or the test runner stops when it makes the plan of the run.
@@ -34,7 +35,9 @@ struct WatcherBudgetTrait: SuiteTrait, TestTrait, TestScoping {
         guard testCase != nil else {
             return try await function()
         }
-        try await WatcherBudget.shared.run(inSlot: function)
+        try await WatcherBudget.shared.run(inSlot: {
+            try await TestTeardown.scope(function)
+        })
     }
 }
 

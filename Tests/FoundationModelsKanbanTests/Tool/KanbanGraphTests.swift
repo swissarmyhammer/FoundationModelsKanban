@@ -124,7 +124,7 @@ struct KanbanGraphTests {
     ///     no conflict version, so that no test reads the iCloud Drive store of the machine.
     ///   - deriveMarks: Builds the table of the field marks of the engine, one time in the init. The default is
     ///     ``KanbanGraph/derivedFieldMarks()``.
-    /// - Returns: The engine.
+    /// - Returns: The engine. The ``TestTeardown`` of the test closes it, and its host, at the end of the test.
     static func makeGraph(
         at root: URL,
         readingKeyWith keyReader: @escaping BoardKeyReader = fakeKey,
@@ -142,7 +142,7 @@ struct KanbanGraphTests {
         readingVersionsWith fileVersions: any FileVersionSource = FakeFileVersionSource(conflicts: [:]),
         derivingMarksWith deriveMarks: @Sendable () -> GraphQLFieldMarks = KanbanGraph.derivedFieldMarks
     ) throws -> KanbanGraph {
-        try KanbanGraph(
+        let graph = try KanbanGraph(
             root: root,
             readingKeyWith: keyReader,
             findingTopWith: topReader,
@@ -159,6 +159,7 @@ struct KanbanGraphTests {
             readingVersionsWith: fileVersions,
             derivingMarksWith: deriveMarks
         )
+        return TestTeardown.closeAtEnd(graph)
     }
 
     /// Makes an empty repo directory with the name ``emptyRepoName`` in a temporary directory.

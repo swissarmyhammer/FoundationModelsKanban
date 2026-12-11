@@ -22,8 +22,8 @@ struct ViewCloseWaitTests {
     @Test("A close during a change round returns only after the watches of the board of the view stopped")
     func closeDuringRoundReturnsAfterWatchesStop() async throws {
         let held = try await HeldRound.make()
-        defer { await HostTasksTests.closeAtEnd(of: held.host) }
-        defer { held.probe.rounds.round.release() }
+        let round = held.probe.rounds.round
+        TestTeardown.atEnd { round.release() }
         let closing = held.closeRecordingWatches()
         await held.probe.closeWait.waitForArrival()
         held.probe.rounds.round.release()
@@ -37,8 +37,8 @@ struct ViewCloseWaitTests {
     @Test("A cancel of the caller ends a close that waits for a change round")
     func cancelEndsWaitingClose() async throws {
         let held = try await HeldRound.make()
-        defer { await HostTasksTests.closeAtEnd(of: held.host) }
-        defer { held.probe.rounds.round.release() }
+        let round = held.probe.rounds.round
+        TestTeardown.atEnd { round.release() }
         let closing = held.closeRecordingWatches()
         await held.probe.closeWait.waitForArrival()
         closing.cancel()
@@ -51,8 +51,8 @@ struct ViewCloseWaitTests {
     @Test("After a cancel ended a close, the view still lets go of its board when its change round ends")
     func cancelledCloseStillReleases() async throws {
         let held = try await HeldRound.make()
-        defer { await HostTasksTests.closeAtEnd(of: held.host) }
-        defer { held.probe.rounds.round.release() }
+        let round = held.probe.rounds.round
+        TestTeardown.atEnd { round.release() }
         let closing = held.closeRecordingWatches()
         await held.probe.closeWait.waitForArrival()
         closing.cancel()
@@ -69,12 +69,13 @@ struct ViewCloseWaitTests {
     @Test("A call that starts while a close waits keeps the view open, and the close returns")
     func callEndsWaitingClose() async throws {
         let held = try await HeldRound.make()
-        defer { await HostTasksTests.closeAtEnd(of: held.host) }
-        defer { held.probe.rounds.round.release() }
+        let round = held.probe.rounds.round
+        TestTeardown.atEnd { round.release() }
         let closing = held.closeRecordingWatches()
         await held.probe.closeWait.waitForArrival()
         let view = held.view
-        let calling = Task { try await KanbanGraphTests.execute(KanbanHostTests.countQuery, on: view) }
+        let calling = TestTeardown.track(
+            Task { try await KanbanGraphTests.execute(KanbanHostTests.countQuery, on: view) })
         // The call waits for the gate of the board, which the held round has. The close returns before that.
         try await HostTasksTests.requireEnd(of: closing, waitingFor: "the close of the view, while a call waits")
         held.probe.rounds.round.release()
@@ -90,16 +91,11 @@ struct ViewCloseWaitTests {
         _ = try KanbanGraphTests.writeFixture(inRepoAt: directory.url)
         let steps = WatchStepGate()
         let host = HostFixture.makeHost(observingLoadsWith: steps, watchingWith: UnheldBoardTests.quietWatcher())
-        // Each path of the test ends the host, also a `TaskEndTimeout`, and keeps its resources until then.
-        defer {
-            await HostTasksTests.closeAtEnd(of: host)
-            withExtendedLifetime(directory) {}
-        }
         let probe = ViewCloseProbe()
         let view = try await UnheldBoardTests.makeProbedView(at: directory.url, on: host, reportingTo: probe)
         steps.arm(holding: steps.stop)
-        defer { steps.stop.release() }
-        let first = Task { await view.close() }
+        TestTeardown.atEnd { steps.stop.release() }
+        let first = TestTeardown.track(Task { await view.close() })
         await steps.stop.waitForArrival()
         let second = Self.close(view, of: host, reportingTo: probe)
         await probe.closeWait.waitForArrival()
@@ -118,15 +114,11 @@ struct ViewCloseWaitTests {
         let directory = try TemporaryDirectory()
         _ = try KanbanGraphTests.writeFixture(inRepoAt: directory.url)
         let host = HostFixture.makeHost(watchingWith: UnheldBoardTests.quietWatcher())
-        // Each path of the test ends the host, also a `TaskEndTimeout`, and keeps its resources until then.
-        defer {
-            await HostTasksTests.closeAtEnd(of: host)
-            withExtendedLifetime(directory) {}
-        }
         let probe = InsideViewCloseProbe()
         let view = try await UnheldBoardTests.makeProbedView(at: directory.url, on: host, reportingTo: probe)
         probe.closeInNextCall(view)
-        let calling = Task { try await KanbanGraphTests.execute(KanbanHostTests.countQuery, on: view) }
+        let calling = TestTeardown.track(
+            Task { try await KanbanGraphTests.execute(KanbanHostTests.countQuery, on: view) })
         let response = try await HostTasksTests.requireValue(
             of: calling, waitingFor: "the call that closes its view from inside")
         #expect(response == KanbanHostTests.countResponse(of: 1))
@@ -157,11 +149,6 @@ struct ViewCloseWaitTests {
         let repos = try await CrossRepoFixture.SideBySide.make()
         let steps = WatchStepGate()
         let host = HostFixture.makeGitHost(observingLoadsWith: steps, watchingWith: UnheldBoardTests.quietWatcher())
-        // Each path of the test ends the host, also a `TaskEndTimeout`, and keeps its resources until then.
-        defer {
-            await HostTasksTests.closeAtEnd(of: host)
-            withExtendedLifetime(repos) {}
-        }
         let lib = try await host.session(workingDirectory: repos.lib, actor: UnheldBoardTests.actor)
         let target = try await CrossRepoFixture.addTask(with: "", on: lib)
         try await HostTasksTests.requireClose(of: lib, waitingFor: "the close of the lib view")
@@ -173,20 +160,21 @@ struct ViewCloseWaitTests {
         let inside = InsideViewCloseProbe()
         let other = try await UnheldBoardTests.makeProbedView(at: repos.app, on: host, reportingTo: inside)
         steps.arm(holding: steps.stop)
-        defer { steps.stop.release() }
+        TestTeardown.atEnd { steps.stop.release() }
 
         // First event: a call of the other view holds the gate of the board of app, and closes the view.
         inside.closeInNextCall(view)
-        let holding = Task { try await KanbanGraphTests.execute(KanbanHostTests.countQuery, on: other) }
+        let holding = TestTeardown.track(
+            Task { try await KanbanGraphTests.execute(KanbanHostTests.countQuery, on: other) })
         // A cancel ends a close that waits with no end, so that a failed test leaves no deadlock.
-        defer { holding.cancel() }
         await steps.stop.waitForArrival()
         // Second event: before the release ends, a call of the view starts. It needs the gate of the board of app.
         let earlierCalls = probe.startedCalls.arrivalCount
-        let queued = Task { try await KanbanGraphTests.execute(KanbanHostTests.countQuery, on: view) }
+        let queued = TestTeardown.track(
+            Task { try await KanbanGraphTests.execute(KanbanHostTests.countQuery, on: view) })
         await probe.startedCalls.waitForArrival(count: earlierCalls + 1)
         // Third event: before the release ends, a second close closes the view again.
-        let second = Task { await view.close() }
+        let second = TestTeardown.track(Task { await view.close() })
         await probe.closeWait.waitForArrival(count: Self.waitsOfBothCloses)
         steps.stop.release()
 
@@ -215,12 +203,13 @@ struct ViewCloseWaitTests {
         of host: KanbanHost,
         reportingTo probe: ViewCloseProbe
     ) -> Task<[URL], Never> {
-        Task {
-            await view.close()
-            let watched = Array(host.watchedFolders.keys)
-            probe.closeWait.recordArrival()
-            return watched
-        }
+        TestTeardown.track(
+            Task {
+                await view.close()
+                let watched = Array(host.watchedFolders.keys)
+                probe.closeWait.recordArrival()
+                return watched
+            })
     }
 }
 
