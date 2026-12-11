@@ -460,8 +460,8 @@ struct UnheldBoardTests {
     ///
     /// - Parameter observer: Gets the calls of the loads, of the steps of the watches, and of the close of the host, or
     ///   `nil` for no calls.
-    /// - Returns: The host, the engine, and the held start: the gate that blocks the stream start, at which the start
-    ///   arrived, and the task of the second hold. The caller releases the gate.
+    /// - Returns: The host, the engine, and the held start: the folder watcher of the host, the gate that blocks the
+    ///   stream start, at which the start arrived, and the task of the second hold. The caller releases the gate.
     /// - Throws: An error when the board cannot load.
     static func holdDuringHeldStart(
         observingLoadsWith observer: (any BoardLoadObserver)? = nil
@@ -469,7 +469,8 @@ struct UnheldBoardTests {
         let directory = try TemporaryDirectory()
         _ = try KanbanGraphTests.writeFixture(inRepoAt: directory.url)
         let events = HeldStartFolderEvents()
-        let host = HostFixture.makeHost(observingLoadsWith: observer, watchingWith: FolderWatcher(events: events))
+        let folderWatcher = FolderWatcher(events: events)
+        let host = HostFixture.makeHost(observingLoadsWith: observer, watchingWith: folderWatcher)
         let root = directory.url
         let first = try await host.engine(ofBoardAt: root)
         await host.release(first.hold)
@@ -478,7 +479,7 @@ struct UnheldBoardTests {
         let task = Task { try await host.engine(ofBoardAt: root) }
         await held.arrival.waitForArrival()
         withExtendedLifetime(directory) {}
-        return (host, first.engine, HeldStart(block: held.block, task: task))
+        return (host, first.engine, HeldStart(folderWatcher: folderWatcher, block: held.block, task: task))
     }
 
     /// Gives the error of the folder watcher that made a hold fail.
@@ -672,6 +673,9 @@ final class WatchStepGate: BoardLoadObserver {
 
 /// A start of a watcher that the fake events service holds, and the task that waits for it.
 struct HeldStart: Sendable {
+    /// The folder watcher of the host.
+    let folderWatcher: FolderWatcher
+
     /// The gate that blocks the start of the stream. The test releases it.
     let block: FolderWatchTestSupport.TestGate
 

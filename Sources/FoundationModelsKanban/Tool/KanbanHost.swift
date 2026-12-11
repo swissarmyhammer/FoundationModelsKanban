@@ -848,10 +848,10 @@ public actor KanbanHost {
     /// move.
     ///
     /// The engine calls this method while it holds its serial gate, so the method waits for no serial gate:
-    /// ``BoardEngine/retire()`` does not wait for the task of the watch. It waits only for a move of the watcher that
-    /// runs, and a move waits for no serial gate (card ^aq41nrr). A second call only waits again. The watch of a
-    /// `git init` in the folder of the engine stops too (``watchGitInit(of:)``). The watch of a newer engine of the
-    /// same folder stays.
+    /// ``BoardEngine/retire()`` does not wait for the task of the watch. It waits only for a move or a stop of the
+    /// watcher that runs, with the stream start of that move, and neither waits for a serial gate (card ^aq41nrr). A
+    /// second call only waits again. The watch of a `git init` in the folder of the engine stops too
+    /// (``watchGitInit(of:)``). The watch of a newer engine of the same folder stays.
     ///
     /// The host keeps a retired engine only weakly. Each embed of its search runs in the tasks of the host, so
     /// ``close()`` waits for an embed that runs, also when no one keeps the engine any more, and the retired engine

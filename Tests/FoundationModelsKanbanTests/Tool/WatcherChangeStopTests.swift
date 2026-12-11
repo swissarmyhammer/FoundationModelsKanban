@@ -40,22 +40,15 @@ struct WatcherChangeStopTests {
         withExtendedLifetime(directory) {}
     }
 
-    @Test("A close of the engine during a start of its watcher returns after the start")
-    func closeDuringStartWaitsForStart() async throws {
+    @Test("A close of the engine during a start of its watcher returns when `.kanban/` is not watched")
+    func closeDuringStartLeavesBoardUnwatched() async throws {
         let gate = WatcherChangeGate()
         let (host, engine, start) = try await UnheldBoardTests.holdDuringHeldStart(observingLoadsWith: gate)
-        let startRelease = TestGate(named: "the release of the held start")
         defer { start.block.release() }
-        let closing = Task {
-            await engine.close()
-            let isAfterRelease = startRelease.isReleased
-            gate.stopAtWaitOrReturn.recordArrival()
-            return isAfterRelease
+        let watched = await gate.watchedPaths(of: start.folderWatcher, after: { await engine.close() }) {
+            start.block.release()
         }
-        await gate.stopAtWaitOrReturn.waitForArrival()
-        startRelease.release()
-        start.block.release()
-        #expect(try await HostTasksTests.requireValue(of: closing))
+        #expect(!watched.contains(EventLog(repositoryAt: engine.root).directory.canonicalPath))
         try await HostTasksTests.requireEnd(of: start.task)
         try await HostTasksTests.requireClose(of: host)
     }
@@ -115,20 +108,12 @@ private struct HeldMove: Sendable {
     /// - Parameter stop: The stop.
     /// - Returns: The canonical paths of the folders that the folder watcher watched when the stop returned.
     func watchedAfter(_ stop: @escaping @Sendable () async -> Void) async -> [String] {
-        let closing = Task {
-            await stop()
-            let watched = folderWatcher.states.keys.map(\.canonicalPath)
-            gate.stopAtWaitOrReturn.recordArrival()
-            return watched
-        }
-        await gate.stopAtWaitOrReturn.waitForArrival()
-        gate.oldWatcherStop.release()
-        return await closing.value
+        await gate.watchedPaths(of: folderWatcher, after: stop) { gate.oldWatcherStop.release() }
     }
 }
 
 /// An observer that holds each move of a watcher at the stop of the old watcher, and records each stop that waits for a
-/// change of the watcher.
+/// change of the watcher. It also runs a stop during a held change (``watchedPaths(of:after:lettingGo:)``).
 private final class WatcherChangeGate: BoardLoadObserver {
     /// The gate of the stop of the old watcher during a move.
     let oldWatcherStop = TestGate(named: "the stop of the old watcher during a move")
@@ -136,6 +121,29 @@ private final class WatcherChangeGate: BoardLoadObserver {
     /// Records each stop that waits for a change of the watcher. A test also records there the return of its stop. No
     /// call waits at it for a release.
     let stopAtWaitOrReturn = TestGate(named: "a stop that waits for a change of the watcher, or that returned")
+
+    /// Runs a stop during a held change of the watcher, and lets the change go when the stop waits for it or returned.
+    ///
+    /// - Parameters:
+    ///   - folderWatcher: The folder watcher of the host.
+    ///   - stop: The stop.
+    ///   - letGo: Lets the held change go.
+    /// - Returns: The canonical paths of the folders that the folder watcher watched when the stop returned.
+    func watchedPaths(
+        of folderWatcher: FolderWatcher,
+        after stop: @escaping @Sendable () async -> Void,
+        lettingGo letGo: () -> Void
+    ) async -> [String] {
+        let closing = Task {
+            await stop()
+            let watched = folderWatcher.states.keys.map(\.canonicalPath)
+            stopAtWaitOrReturn.recordArrival()
+            return watched
+        }
+        await stopAtWaitOrReturn.waitForArrival()
+        letGo()
+        return await closing.value
+    }
 
     /// Does nothing: the gate does not hold a load.
     ///

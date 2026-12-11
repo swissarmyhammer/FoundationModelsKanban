@@ -553,7 +553,7 @@ actor BoardEngine {
     /// with no running watcher stays as it is, and the call only waits for a move or a stop that runs.
     ///
     /// The host runs each stop and each start of the watcher of one engine one after the other. The call does not wait
-    /// for a start that runs.
+    /// for a start of ``startWatching(in:)`` that runs. It does wait for a move, with the stream start of that move.
     ///
     /// The caller can hold a serial gate, and the task of the watch can wait for a gate to give a batch. Thus the
     /// engine does not wait for the end of that task (``BoardWatch/stop()``, not ``BoardWatch/end()``). A batch that
@@ -630,7 +630,8 @@ actor BoardEngine {
     /// no watcher again.
     ///
     /// The call does not wait for a start of ``startWatching(in:)`` that runs: that start stops its new watcher when it
-    /// ends. Thus a slow start of a stream does not hold the host, which retires an engine during a load.
+    /// ends. The call does wait for a move, with the stream start of that move. Thus a slow start of a stream in a move
+    /// holds the host, which retires an engine during a load, and a slow start of ``startWatching(in:)`` does not.
     ///
     /// The caller can hold ``gate``, and the task of the watch can wait for the gate to give a batch. Thus the engine
     /// does not wait for the end of that task (``BoardWatch/stop()``, not ``BoardWatch/end()``).

@@ -21,6 +21,19 @@ comments:
     - evidence: 1451f039 fix(host): stop an engine only after a change of its watcher ended (^aq41nrr). Local only, not pushed.
     - next: review
   timestamp: 2026-12-11T14:42:27.531853+00:00
+- actor: claude-code
+  id: 01m9js0xa6rxb280cwwhc0azpn
+  text: |-
+    ### finish iteration 1 — findings
+    - implement: changed — a watcher gate: each stop waits for a move; close waits for a start
+    - test: green — "Test run with 2198 tests in 199 suites passed after 67.052 seconds with 4 known issues."
+    - commit: 1451f039, 6662f347 (local)
+    - review: findings — Tool/BoardEngine.swift:632-633 and Tool/KanbanHost.swift:851-852 + divergence.md (docs of retire()), Tests/.../WatcherChangeStopTests.swift:44-63 (does not prove no watcher runs)
+  timestamp: 2026-12-11T14:44:55.750084+00:00
+- actor: claude-code
+  id: 01m9js3w0khtrg7fqr0a5agtcr
+  text: 'Picked up the 3 review findings (2026-12-11 08:44). Facts checked: `BoardEngine.retire()` -> `stopAfterMove` -> `watcherGate`, so it waits for a move (with the stream start of the move) and for a stop; it does not wait at `startGate`. `WatchedFolder.stop()` (FolderWatch) removes the folder from `FolderWatcher.states` with no wait, so `states` at the return of `close()` is a correct proof. Plan: HeldStart gives the folder watcher of the host to the test; the start test asserts that `.kanban/` is not watched; red proof by a temporary mutation of `resumeWatch`.'
+  timestamp: 2026-12-11T14:46:32.723468+00:00
 position_column: doing
 position_ordinal: '80'
 title: stopWatching returns only after a watcher move in progress has ended and no watcher of the engine runs
@@ -34,3 +47,11 @@ Do: stopWatching (and close / retire, if they have the same gap) returns only af
 ACPAgent's tests that hit it: TunnelRuleJudgeTests.aBoardChangeOfAPersonGoesToNoJudge and RuleGateTests.anExternalClientStillWritesToTheBoardOfItsSessionAndThePushIsStillDenied.
 
 After the merge, send the main id to foundationmodelsacpagent-76 (uds:/tmp/cc-socks/5268.sock).
+
+## Review Findings (2026-12-11 08:44)
+
+Range b7e61e00..6662f347 (code 1451f039).
+
+- [x] `Sources/FoundationModelsKanban/Tool/BoardEngine.swift:632-633` — The doc of `retire()` is not true. It says: "The call does not wait for a start of `startWatching(in:)` that runs: that start stops its new watcher when it ends. Thus a slow start of a stream does not hold the host, which retires an engine during a load." `retire()` now waits at `watcherGate` for a move, and a move starts a stream (`StartedWatcher(watching: boardDirectory, in:)`, line 935) before it ends. Thus a slow start of a stream in a move does hold the host during a load (`KanbanHost.startLoad` -> `retireEngines(replacedBy:)` -> `retire()`). Make the doc say what the code does: `retire()` does not wait for a start of `startWatching(in:)`, and it does wait for a move, with the stream start of that move.
+- [x] `Sources/FoundationModelsKanban/Tool/KanbanHost.swift:851-852` and `divergence.md` (Gap 6, `BoardEngine.isAtRoot` item) — The text "It waits only for a move of the watcher that runs" / "`retire()` waits only for a move of the watcher that runs (^aq41nrr)" is not true. `retire()` calls `stopAfterMove`, which waits at `watcherGate` for a move and also for a stop of the watcher that runs (`stopWatching()`, `close()`, or a second `retire()`). The doc of `retire()` itself says "a move or a stop". Say "a move or a stop" in both places.
+- [x] `Tests/FoundationModelsKanbanTests/Tool/WatcherChangeStopTests.swift:44-63` — `closeDuringStartWaitsForStart` does not prove the contract of `close()` for a start ("after the call returns, no watcher of the engine runs", card ^aq41nrr). It asserts only that `close()` returned after the test released the held stream start (`isAfterRelease`). It does not look at what the folder watcher watches when `close()` returns. If `resumeWatch` released `startGate` before `await started.watcher.stop()`, this test would still pass. As the two other tests do, record `folderWatcher.states` at the return of `close()`, and assert that the board directory is not watched.
