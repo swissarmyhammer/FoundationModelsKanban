@@ -76,6 +76,29 @@ comments:
     ### Evidence
     Root test target: `swift build --build-tests` still fails only in FoundationModelsMultitool (OperationFact, 3e76b7c3), so the full suite ran in the scratch copy outside the repo (Multitool and the Multitool tests left out): 2152 tests in 191 suites passed, 4 known issues (TestGate/FolderEventWait time limits), zero warnings. One earlier full run had a single failure in PlaceRaceTests (60 s arrival timeout under load); PlaceRaceTests alone is green (12) and the second full run is green. Library `swift build`: zero warnings. IntegrationTests: 2 tests passed.
   timestamp: 2026-12-12T15:00:28.150703+00:00
+- actor: claude-code
+  id: 01m9ncdhpcjbxq3981rrf7pnwe
+  text: |-
+    ### review — findings
+    - evidence: review sha HEAD~1..HEAD (464affbf), engine 0 findings (7 attempted). Prior 3 findings fixed. Crash door matches Extras API (GraphQLDocumentDoor.admit, GraphQLDocumentRefusal, same catch order as GraphQLRun.subscribe/GraphQLToolDoor.refusal). No dead code. CrashDoorTests prove their titles. 3 open findings, all docs made false by the change: divergence.md:1651 (§51 says execute/subscribe go straight to the engine), divergence.md:1652 (Stays list and Tests line omit the crash door), README.md:171 (no statement of the refusal).
+    - next: implementer updates divergence §51 and README, then re-review.
+  timestamp: 2026-12-12T15:02:21.644353+00:00
+- actor: claude-code
+  id: 01m9ncdty570t09mfb0vvgqvd4
+  text: |-
+    ### finish iteration 2 — findings
+    - implement: changed — 3 findings fixed; Extras crash door GraphQLDocumentDoor.admit on direct execute/subscribe; CrashDoorTests
+    - test: green in part — scratch suite (no Multitool) 2152 passed, IntegrationTests 2; root test target red only because of Multitool 3e76b7c3 (accepted)
+    - commit: 464affbf (pushed)
+    - review: findings — divergence.md:1651, divergence.md:1652, README.md:171 (docs made false by the crash door)
+  timestamp: 2026-12-12T15:02:31.109479+00:00
+- actor: claude-code
+  id: 01m9ncf0h9874ferh4b30v4sp2
+  text: |-
+    ### implement — changed
+    - evidence: divergence.md §51 (new crash-door bullet, "engine answers the rest" bullet, Stays names the crash door, new Tests line for CrashDoorTests); README.md example 2 (new paragraph on the refusal, points to §51). Grepped README.md and divergence.md for other texts saying direct execute/subscribe skip a check or list what stays: none other.
+    - next: /review
+  timestamp: 2026-12-12T15:03:09.609318+00:00
 position_column: doing
 position_ordinal: '80'
 title: Remove the direct-door gate, field marks and executableSchema from main (user decision 2026-12-12)
@@ -93,3 +116,11 @@ Waits on: Extras removes its gate API first and sends the names that disappear a
 - [ ] `Tests/FoundationModelsKanbanTests/CrossRepo/UnreadableRelatedBoardTests.swift:171` `tests/title-proves-nothing` — the test `parseFailureLoadsNoRelatedBoard` keeps its old name, but this commit changed what it proves: the title and the new last assertion now say the call DOES load the related board (`expectUnreadableWarning`), and the old assertion (`extensions == nil`, no related board loaded) is gone. The function name states the opposite of the test. Rename it to say what it proves, for example `parseFailureGivesTheParseErrorAndTheRelatedBoardWarning`.
 - [ ] `Tests/FoundationModelsKanbanTests/Tool/BoardFixture.swift:6` `docs/stale-comment` — the type comment says this is "the board of the tests of the cancel and of the query snapshot". It is also used by `KanbanGraphTests` (addTask, codes) and `CrossRepoReadTests` (codes), which are neither. Rewrite the comment so it names the use (a new empty repo with one task, and the helpers that add a task and read the titles and the error codes) and no list of suites that goes stale.
 - [ ] `Tests/FoundationModelsKanbanTests/Tool/KanbanOperationToolTests.swift:168` `tests/lost-coverage` — the deleted test `facts` asserted two things: the facts of each operation (gone with `OperationFact`) and `descriptor.isReadOnly == (facts == [.read])`. The `isReadOnly` declaration still exists on all nine operations (`isReadOnly: true` on `list tasks`, `show task`, `search tasks`; none on the six that change), and the test `marks` cannot catch a wrong one: `readOnlyOperationsWithWriteVerb` finds only a read-only operation with a write verb, and `operationsWithNoFirstSentence` skips each read-only operation. Add a test that states `isReadOnly` for each of the nine op strings (the three reads true, the six changes false), in the form of the deleted `facts` test.
+
+## Review Findings (2026-12-12 09:10)
+
+> Scope: `review sha HEAD~1..HEAD` (commit 464affbf). The engine reported 0 findings (7 attempted). By-hand pass: the three prior findings are fixed (rename, BoardFixture comment, `readOnly` test). The crash door call matches the real Extras API (`.build/checkouts/FoundationModelsExtras`, `GraphQLDocumentDoor.admit(_:variables:operationName:schema:)`, `GraphQLDocumentRefusal`, `.cancelled`, `graphQLError`, `GraphQLError` for a parse failure passing through), and the same catch order as `GraphQLRun.subscribe` and `GraphQLToolDoor.refusal`. No dead code from the change. CrashDoorTests prove their titles: each crash input is refused with the code of its refusal for execute and for subscribe, and a valid document runs. The findings below are the documents that this change made false.
+
+- [x] `divergence.md:1651` `docs/stale-text` — §51 says "`execute` and `subscribe` go straight to the engine." This commit puts `GraphQLDocumentDoor.admit` in front of the engine in both (`KanbanGraph.refusal(ofDocument:variables:operationName:)`), so the sentence is false. Rewrite the bullet: the direct calls admit a document through the crash door of Extras first (a document that ends the process in the engine: a text that ends inside a `\u` escape, a definition of a schema, an operation with no name beside another operation, and the other refusals of `GraphQLDocumentRefusal`) and answer a refusal with its code and correction in `extensions`, before any board load and with no write; `.cancelled` gives the CANCELLED answer of §58; a document that only does not parse passes the door and gets the engine's parse error. Say that this is a defence of the process, not of the caller.
+- [x] `divergence.md:1652` `docs/stale-text` — the "Stays." bullet of §51 lists what stays at the direct door (serial gates, transaction check, incompatible-board check, basic cancel) and omits the crash door. Add it, and name `CrashDoorTests` (execute and subscribe refuse ten operations with no name, a text cut inside a `\u` escape, and `schema{query:A}`; a valid document still runs) in a Tests line of §51, as the other sections name their tests.
+- [x] `README.md:171` `docs/missing-contract` — the text of example 2 says a GraphQL error does not throw and the response has it in `errors`, and describes cancel and the query snapshot, but says nothing of the refusal of a document that ends the process in the engine. State beside it that `execute` and `subscribe` refuse such a document with a coded error in `errors` (the code of `GraphQLDocumentRefusal`) before any board work, and point to divergence.md §51.

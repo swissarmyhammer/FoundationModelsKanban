@@ -172,6 +172,12 @@ A read of a folder with no session (`host.readBoard(inFolder:)`,
 gives the response (`{data, errors}`) as JSON text with sorted keys. A GraphQL
 error does not throw: the response has it in `errors`.
 
+A document that would end the process in the GraphQL engine (a text that ends
+inside a `\u` escape, a definition of a schema, an operation with no name beside
+another operation) is refused before any board work. `execute` and `subscribe`
+answer with a coded error in `errors`, the code of `GraphQLDocumentRefusal`, and
+write nothing (divergence.md §51).
+
 A cancel of the task that calls `execute` stops the work (divergence.md §58).
 The call does not throw for the cancel. A cancelled mutation document commits
 nothing: no field of it, also not a field that ran before the cancel. The answer
