@@ -28,10 +28,24 @@ struct CancelledDocumentTests {
     static let cancelledCode = "CANCELLED"
 
     /// A mutation document with ``fieldCount`` `addTask` fields.
-    static let addTasks = "mutation { "
-        + (0..<fieldCount).map { index in "a\(index): addTask(input: { title: \"t\(index)\" }) { title }" }
-        .joined(separator: " ")
-        + " }"
+    static let addTasks = addTasksDocument(count: fieldCount)
+
+    /// The document of one `addTask` that runs after a cancelled document, to show what the next document commits.
+    static let afterDocument = #"mutation { addTask(input: { title: "after" }) { title } }"#
+
+    /// Builds a mutation document of `addTask` fields.
+    ///
+    /// - Parameters:
+    ///   - count: The number of `addTask` fields.
+    ///   - field: The field that each `addTask` selects.
+    ///   - lastFields: Text of more fields, written after the `addTask` fields. The default has none.
+    /// - Returns: The GraphQL document.
+    static func addTasksDocument(count: Int, selecting field: String = "title", lastFields: String = "") -> String {
+        "mutation { "
+            + (0..<count).map { index in "a\(index): addTask(input: { title: \"t\(index)\" }) { \(field) }" }
+            .joined(separator: " ")
+            + lastFields + " }"
+    }
 
     // MARK: - Helpers
 
@@ -67,6 +81,25 @@ struct CancelledDocumentTests {
         }
         armed.release()
         return try await HostTasksTests.requireValue(of: call, waitingFor: "the cancelled call at point \(point)")
+    }
+
+    /// Runs the document of ``afterDocument`` to its end, after a cancelled document.
+    ///
+    /// - Parameters:
+    ///   - graph: The engine.
+    ///   - probe: The observer of the engine.
+    static func runAfterCancel(on graph: KanbanGraph, observedBy probe: CancelAtPointProbe) async throws {
+        _ = try await run(afterDocument, cancellingAtPoint: .max, on: graph, observedBy: probe)
+    }
+
+    /// Counts the task ids in the `added` list of a `changes` event.
+    ///
+    /// - Parameter event: The response JSON text of one event of the `changes` subscription.
+    /// - Returns: The number of ids of tasks, of the ids that the change added.
+    static func addedTaskCount(in event: String) throws -> Int {
+        let change = try KanbanGraphTests.object(named: "changes", in: event)
+        let added = try #require(change["added"] as? [String], "\(event)")
+        return added.filter { id in id.contains("/task/") }.count
     }
 
     /// Gives the number of mutation fields that ran, as each `CANCELLED` error of a response states it.
@@ -126,10 +159,7 @@ struct CancelledDocumentTests {
         let directory = try TemporaryDirectory()
         let probe = CancelAtPointProbe()
         let graph = try await DirectDoorGateTests.makeBoard(in: directory, reportingTo: probe)
-        let document = "mutation { "
-            + (0..<Self.longFieldCount).map { index in "a\(index): addTask(input: { title: \"t\(index)\" }) { id }" }
-            .joined(separator: " ")
-            + " }"
+        let document = Self.addTasksDocument(count: Self.longFieldCount, selecting: "id")
         let response = try await Self.run(
             document, cancellingAtPoint: Self.longCancelPoint, on: graph, observedBy: probe)
 
@@ -366,14 +396,10 @@ struct CancelledDocumentTests {
             query: "subscription { changes { added } }", variables: [:], operationName: nil,
             viewer: TestCaller.person)
         _ = try await Self.run(Self.addTasks, cancellingAtPoint: Self.ranCount + 1, on: graph, observedBy: probe)
-        _ = try await Self.run(
-            #"mutation { addTask(input: { title: "after" }) { title } }"#, cancellingAtPoint: .max, on: graph,
-            observedBy: probe)
+        try await Self.runAfterCancel(on: graph, observedBy: probe)
 
         let event = try #require(try await SubscriptionTests.firstEvent(of: stream))
-        let change = try KanbanGraphTests.object(named: "changes", in: event)
-        let added = try #require(change["added"] as? [String], "\(event)")
-        #expect(added.filter { id in id.contains("/task/") }.count == 1, "\(event)")
+        #expect(try Self.addedTaskCount(in: event) == 1, "\(event)")
     }
 }
 

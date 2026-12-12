@@ -16,11 +16,9 @@ struct CancelledRunTests {
     static let newRepoName = "new-repo"
 
     /// A mutation document whose last field has a cancellation point in its selection, after the last mutation field.
-    static let addTasksWithTimeline = "mutation { "
-        + (0..<CancelledDocumentTests.fieldCount - 1)
-        .map { index in "a\(index): addTask(input: { title: \"t\(index)\" }) { title }" }
-        .joined(separator: " ")
-        + " last: addTask(input: { title: \"last\" }) { timeline { total } } }"
+    static let addTasksWithTimeline = CancelledDocumentTests.addTasksDocument(
+        count: CancelledDocumentTests.fieldCount - 1,
+        lastFields: " last: addTask(input: { title: \"last\" }) { timeline { total } }")
 
     /// The number of the point in the selection of the last field of ``addTasksWithTimeline``.
     static let afterLastField = CancelledDocumentTests.fieldCount + 1
@@ -136,14 +134,10 @@ struct CancelledRunTests {
                 }
             }
         )
-        _ = try await CancelledDocumentTests.run(
-            #"mutation { addTask(input: { title: "after" }) { title } }"#, cancellingAtPoint: .max, on: graph,
-            observedBy: probe)
+        try await CancelledDocumentTests.runAfterCancel(on: graph, observedBy: probe)
 
         let event = try #require(try await SubscriptionTests.firstEvent(of: stream))
-        let change = try KanbanGraphTests.object(named: "changes", in: event)
-        let added = try #require(change["added"] as? [String], "\(event)")
-        #expect(added.filter { id in id.contains("/task/") }.count == 1, "\(event)")
+        #expect(try CancelledDocumentTests.addedTaskCount(in: event) == 1, "\(event)")
     }
 
     // MARK: - After the last mutation field

@@ -521,6 +521,28 @@ comments:
     - files: Sources/.../Tool/Commit.swift, Tool/KanbanGraph.swift, Tool/CallCancellation.swift, GraphQL/Errors.swift, README.md, divergence.md, Tests CancelledDocumentTests/CancelledRunTests/CancelledLoopTests/CommitTests/CommitSessionTestRun.
     - next: review. Not committed.
   timestamp: 2026-12-12T12:35:35.163649+00:00
+- actor: claude-code
+  id: 01m9n46gngdygnk3nmaqyqj2z8
+  text: |-
+    ### review — findings
+    - evidence: review sha HEAD~1..HEAD (ed71d4b7): 4 findings, all reuse/reuse in tests: CancelledDocumentTests.swift:129, :369, :376, CancelledRunTests.swift:139. 2 refuted. Per-loop points left for ^yd11rdc were not raised.
+    - next: implementer removes the duplicated document builder, the "after" run, and the task-id count by shared helpers, in both files.
+  timestamp: 2026-12-12T12:38:42.608201+00:00
+- actor: claude-code
+  id: 01m9n472dch9t45ccy0131gb69
+  text: |-
+    ### finish iteration 7 — findings
+    - implement: changed — cancelled mutation document commits nothing (basic cancel only); 2251 tests green, IntegrationTests 2 green
+    - commit: ed71d4b7
+    - review: findings — CancelledDocumentTests.swift:129, :369, :376; CancelledRunTests.swift:139 (duplicated test helpers)
+  timestamp: 2026-12-12T12:39:00.780039+00:00
+- actor: claude-code
+  id: 01m9n52at165z5x7hmahvab0vj
+  text: |-
+    ### implement — changed
+    - evidence: CancelledDocumentTests.swift and CancelledRunTests.swift. One `addTasksDocument(count:selecting:lastFields:)` builds each addTask document (addTasks, the 800 document, addTasksWithTimeline); one `runAfterCancel(on:observedBy:)` and one `addedTaskCount(in:)` replace the two copies of the after run and the task-id filter. Full swift test: 2251 tests, 206 suites green on the third run (the first two showed only 60 s and 105 s timeouts under load 20-36 from other lanes; the Cancelled and DirectDoor suites passed alone, 48 tests). IntegrationTests: 2 tests green.
+    - next: review
+  timestamp: 2026-12-12T12:53:54.113791+00:00
 position_column: doing
 position_ordinal: '80'
 title: 'defect: a cancelled request must stop its work and commit nothing after the cancel (main, then the app line)'
@@ -625,3 +647,19 @@ Range 6d3f9f68..a9e67535 (code commit 6c987d0f). Fourth round. Found by reading 
 Range a9e67535..12429f08 (test-only commit; no change under Sources). Fifth round. Found by reading the code. No build and no test ran. Checked and right: the board of `blockedBoard()` has a real blocker for each task but the first (open dependency; a cycle of two done tasks that a walk comes back from), `blockedTaskCount` 5 and `doneWalkCount` 2 are right, a cancel at point 3 skips 4 of 6 tasks and at least 3 of them have a blocker, so `cancelledReadinessIsStillRight` fails without the walk fallback of `Readiness.blockers(ofTaskAt:)`. The skipped task of `cancelledUpdateKeepsTheOldState` is task 3 or 4 (the order of a Set and a Dictionary is random), and each has the other as blocker, so that test also fails without the fallback. The result does not depend on the order.
 
 - [x] `Tests/FoundationModelsKanbanTests/Derived/ReadinessCancelTests.swift:189` (`cancelledUpdateKeepsTheOldState`) — The test does not prove that the cancel is in the `updated(to:)` path. If `ReadinessState.updated(to:inBoard:reading:)` gave `nil` (the full computation, `ReadinessState(computing:)`), each check still holds: the full computation also has 2 points when it is cancelled at point 2 (`probe.derivationPointCount == updatePoint`), it is also not complete, so the cache keeps the old state (`walkCount` stays 2), and the next uncancelled read also adds 2 walks (the board has 2 walks in total, and `doneWalkCount * 2` is 4 in both paths). So a change that makes `updated` return `nil` for this board (the cycle, the index, a changed ref) keeps the test green, and the title and the comment "The change touches the two tasks of the cycle, and no other task" are not proven. Add a check that only the update path gives: for example a run with the cancel at `.max` that has `probe.derivationPointCount == 2` (the full computation has 6) and `state.walkCount == doneWalkCount` for `before.updated(to:...)` on this board, or a cancel at point 1 and `#expect(probe.derivationPointCount == 1)` with a state that keeps the blockers of the 4 untouched tasks (`state.blockers.count == 4`).
+
+## Review Findings (2026-12-12 06:35)
+
+> Scope: `review sha HEAD~1..HEAD` — reviewed the diffs only — lines this change added or modified. 9 file(s) reviewed, 16 not reviewed.
+
+> 14 file(s) not reviewed — excluded by an ignore rule:
+> - `.kanban/ (from .reviewignore)` — 14 file(s)
+
+> 2 file(s) not reviewed — no validator matched:
+> - `README.md` — no validator matches this file
+> - `divergence.md` — no validator matches this file
+
+- [x] `Tests/FoundationModelsKanbanTests/Tool/CancelledDocumentTests.swift:129` `reuse/reuse` — The new test builds a mutation document by hand with the same join-and-brace pattern as the existing `addTasks` constant, instead of parameterizing it. This is a near-match that was not extended, so the document shape now lives in two places and can drift. Generalize `addTasks` into a helper such as `static func addTasks(count: Int, selecting field: String = "title") -> String` and call it from both places. Keep `addTasks` as the default-argument instance so existing callers stay unchanged.
+- [x] `Tests/FoundationModelsKanbanTests/Tool/CancelledDocumentTests.swift:369` `reuse/reuse` — The post-cancel 'after' addTask run is written inline here and again in CancelledRunTests. Two copies of the same test setup step will diverge. Move the 'after' run into one helper on `CancelledDocumentTests`, such as `static func runAfterCancel(on:observedBy:)`, and call it from both tests.
+- [x] `Tests/FoundationModelsKanbanTests/Tool/CancelledDocumentTests.swift:376` `reuse/reuse` — The task-id filter `added.filter { id in id.contains("/task/") }.count == 1` is inlined here and repeated in CancelledRunTests. Counting task ids in a change event is a shared test operation that is written twice. Extract a helper such as `static func taskIDCount(in event: ...)` next to `KanbanGraphTests.object(named:in:)` and use it from both tests.
+- [x] `Tests/FoundationModelsKanbanTests/Tool/CancelledRunTests.swift:139` `reuse/reuse` — This is the second copy of the 'after' addTask run, inlined with the same literal and arguments as CancelledDocumentTests. The duplicated setup step should be one shared helper. Call the shared 'after' helper proposed for CancelledDocumentTests.swift:369 instead of repeating the literal.
