@@ -16,9 +16,9 @@ struct ChangeLogRestartTests {
     /// so that views register while the writes of the other boards publish their changes.
     static let roundCount = 4
 
-    /// Holds the change log of a board with a read in flight (``ChangeCursorTests/holdLog(on:boardAt:)``), reads a cursor of
-    /// the board, writes to the board, subscribes after the cursor, and gives the transaction of the write and the
-    /// first event of the subscription.
+    /// Holds the change log of a board with a read in flight (``ChangeCursorTests/holdLog(on:boardAt:)``), reads a
+    /// cursor of the board, writes to the board, subscribes after the cursor, and gives the transaction of the write
+    /// and the first event of the subscription.
     ///
     /// - Parameters:
     ///   - task: The ULID of a task of the board.

@@ -97,6 +97,19 @@ struct LoggedChange: Sendable {
 
 // MARK: - Feed
 
+/// Gets a call before the relay of a subscriber gives a change to its stream.
+///
+/// A test uses it to hold the relay of one subscriber at a change that it read from the log and did not give yet, so
+/// that it can prove what the feed holds in the log while a subscriber waits for its event (card ^wx6nhha). The app
+/// has no observer.
+protocol RelayObserver: Sendable {
+    /// Tells that the relay of a subscriber read a change and gives it to the stream next. The relay waits until this
+    /// method returns.
+    ///
+    /// - Parameter owner: The owner of the subscriber.
+    func relayWillDeliver(toSubscriberOf owner: ObjectIdentifier) async
+}
+
 /// The change log of one board, and the subscribers that read it (plan.md §6.7, KANBAN-7, divergence.md §16).
 ///
 /// Each board engine has one feed, so each session view of the board reads the same log and the same cursors. Each
@@ -106,7 +119,8 @@ struct LoggedChange: Sendable {
 /// falls behind. It keeps each change after the oldest cursor that a live subscriber or a read in flight holds, and
 /// drops the older changes (``dropReadChanges()``, card ^w7qcgdy, divergence.md §60). The cursor of a subscriber moves
 /// over each change that its filter leaves out (card ^wx6nhha), so a subscriber with a narrow filter holds no change
-/// that it does not need. With no holder, the log drops each change. A cursor of a dropped change gives `RESYNC_REQUIRED`: the client reads the board again.
+/// that it does not need. With no holder, the log drops each change. A cursor of a dropped change gives
+/// `RESYNC_REQUIRED`: the client reads the board again.
 ///
 /// `Subscription.changes` adds a subscriber with its filter and its owner: the session view that made it. The
 /// subscriber gets the changes of the log after its cursor, then the new changes, in order, each change with the
@@ -152,11 +166,17 @@ final class ChangeFeed: Sendable {
     /// host waits for it.
     private let tasks: HostTasks
 
+    /// Gets a call before each relay gives a change to its stream, or `nil` for no calls.
+    private let relayObserver: (any RelayObserver)?
+
     /// Makes a feed with an empty change log.
     ///
-    /// - Parameter tasks: The tasks of the host, where the relay task of each subscriber starts.
-    init(keepingTasksIn tasks: HostTasks) {
+    /// - Parameters:
+    ///   - tasks: The tasks of the host, where the relay task of each subscriber starts.
+    ///   - observer: Gets a call before each relay gives a change to its stream, or `nil` for no calls.
+    init(keepingTasksIn tasks: HostTasks, observingRelaysWith observer: (any RelayObserver)? = nil) {
         self.tasks = tasks
+        relayObserver = observer
         log = Mutex(ChangeLog(capacity: Self.unbounded))
     }
 
@@ -418,6 +438,9 @@ final class ChangeFeed: Sendable {
             reading: entries,
             into: subscriber.continuation,
             holding: run,
+            beforeEachEvent: { [weak self, owner = subscriber.owner] in
+                await self?.relayObserver?.relayWillDeliver(toSubscriberOf: owner)
+            },
             mapping: { [weak self] entry in self?.event(of: entry, filteredBy: filter) },
             afterEachEvent: { [weak self] in await self?.dropReadChanges() }
         )
@@ -459,12 +482,7 @@ final class ChangeFeed: Sendable {
 
     /// The live subscribers.
     private var liveSubscribers: [Subscriber] {
-        state.withLock { state in
-            guard case .open(let subscribers) = state else {
-                return []
-            }
-            return Array(subscribers.byID.values)
-        }
+        Array(subscribers().values)
     }
 
     /// The cursor that a subscriber holds at its start: the cursor that it resumes after, or the cursor of the newest
@@ -479,14 +497,17 @@ final class ChangeFeed: Sendable {
         return await HeldCursor(cursor: self.cursor)
     }
 
-    /// Gives the subscribers of one owner.
+    /// Gives the subscribers of one owner, or each subscriber.
     ///
-    /// - Parameter owner: The owner.
+    /// - Parameter owner: The owner, or `nil` for the subscribers of each owner.
     /// - Returns: The subscribers, by their ids. The table is empty when the feed is finished.
-    private func subscribers(ownedBy owner: ObjectIdentifier) -> [Int: Subscriber] {
+    private func subscribers(ownedBy owner: ObjectIdentifier? = nil) -> [Int: Subscriber] {
         state.withLock { state in
             guard case .open(let subscribers) = state else {
                 return [:]
+            }
+            guard let owner else {
+                return subscribers.byID
             }
             return subscribers.subscribers(ownedBy: owner)
         }
@@ -734,12 +755,14 @@ private final class SubscriberRelay: Sendable {
     ///   - continuation: The continuation of the stream of the subscriber.
     ///   - position: The run of the subscriber on its cursor: the cursor moves to the cursor of each change that the
     ///     stream gets.
+    ///   - beforeDelivery: Runs before the relay gives a change to the stream.
     ///   - event: Gives the event of one change, or `nil` when the subscriber gets no event for it.
     ///   - delivered: Runs after the relay passed a change.
     func start(
         reading entries: ChangeLog<LoggedChange>.Changes,
         into continuation: AsyncThrowingStream<ChangeEvent, Error>.Continuation,
         holding position: PositionRun,
+        beforeEachEvent beforeDelivery: @escaping @Sendable () async -> Void,
         mapping event: @escaping @Sendable (ChangeLogEntry<LoggedChange>) -> ChangeEvent?,
         afterEachEvent delivered: @escaping @Sendable () async -> Void
     ) {
@@ -757,8 +780,8 @@ private final class SubscriberRelay: Sendable {
             let run = state.lastRun
             let task = tasks.start(.subscriptionRelay) { [self] in
                 await relay(
-                    entries, into: continuation, holding: position, mapping: event, afterEachEvent: delivered,
-                    inRun: run)
+                    entries, into: continuation, holding: position, beforeEachEvent: beforeDelivery,
+                    mapping: event, afterEachEvent: delivered, inRun: run)
             }
             state.relay = .running(task, run: run)
             return previous
@@ -825,6 +848,7 @@ private final class SubscriberRelay: Sendable {
     ///   - entries: The stream of the changes of the log.
     ///   - continuation: The continuation of the stream of the subscriber.
     ///   - position: The run of the subscriber on its cursor.
+    ///   - beforeDelivery: Runs before the relay gives a change to the stream.
     ///   - event: Gives the event of one change, or `nil` when the subscriber gets no event for it.
     ///   - delivered: Runs after the relay passed a change.
     ///   - run: The run of this task.
@@ -832,12 +856,14 @@ private final class SubscriberRelay: Sendable {
         _ entries: ChangeLog<LoggedChange>.Changes,
         into continuation: AsyncThrowingStream<ChangeEvent, Error>.Continuation,
         holding position: PositionRun,
+        beforeEachEvent beforeDelivery: @Sendable () async -> Void,
         mapping event: @Sendable (ChangeLogEntry<LoggedChange>) -> ChangeEvent?,
         afterEachEvent delivered: @Sendable () async -> Void,
         inRun run: Int
     ) async {
         do {
             for try await entry in entries {
+                await beforeDelivery()
                 guard
                     yield(event(entry), atCursor: entry.cursor, to: continuation, holding: position, inRun: run)
                 else {

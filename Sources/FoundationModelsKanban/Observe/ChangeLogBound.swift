@@ -79,7 +79,9 @@ final class SubscriberPosition: Sendable {
 
         /// Moves the held cursor to the newest cursor when no change that the filter keeps waits.
         mutating func settle() {
-            guard isArmed, pending == 0, let held, let newest, held.position.isAtOrBefore(newest.position) == true else {
+            guard isArmed, pending == 0, let held, let newest,
+                held.position.isAtOrBefore(newest.position) == true
+            else {
                 return
             }
             self.held = newest
@@ -106,11 +108,13 @@ final class SubscriberPosition: Sendable {
     }
 
     /// Sets the cursor of the start of the subscriber, or of its start in a new feed. The position is not armed until a
-    /// run of the relay arms it.
+    /// run of the relay arms it. The run that came before no longer counts or delivers, as with ``beginRun()``: the
+    /// old relay may still read the log of the old feed.
     ///
     /// - Parameter cursor: The held cursor, or `nil` when the subscriber needs no change.
     func set(_ cursor: HeldCursor?) {
         state.withLock { state in
+            state.generation += 1
             state.held = cursor
             state.newest = cursor
             state.pending = 0

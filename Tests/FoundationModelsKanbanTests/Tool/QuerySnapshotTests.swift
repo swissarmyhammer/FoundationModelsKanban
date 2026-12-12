@@ -279,7 +279,7 @@ struct QuerySnapshotTests {
 
     // MARK: - Held query: the cursor of the read in flight (the trim, card ^w7qcgdy)
 
-    @Test("While a query is held, a subscription after its cursor gets the write that passed it, with no live subscriber")
+    @Test("While a query is held, a subscription after its cursor gets the write that passed it, no live subscriber")
     func heldQueryKeepsTheChangesAfterItsCursor() async throws {
         let run = try await Self.runHeldQuery(in: try TemporaryDirectory()) { writer, folder, cursorBeforeHold in
             let stream = try await ChangeCursorTests.subscribe(after: cursorBeforeHold, on: writer)
@@ -312,7 +312,7 @@ struct QuerySnapshotTests {
 
     // MARK: - Related boards
 
-    @Test("A query that reads a related board does not wait for the gate of that board, and reads it as the log holds it")
+    @Test("A query of a related board does not wait for the gate of that board; it reads it as the log holds it")
     func relatedBoardReadHoldsNoGate() async throws {
         let repos = try await CrossRepoFixture.SideBySide.make()
         let host = HostFixture.makeGitHost()

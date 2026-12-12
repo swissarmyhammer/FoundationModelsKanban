@@ -152,6 +152,26 @@ struct SubscriberPositionTests {
         #expect(position.current?.cursor == cursors.changes[0])
     }
 
+    @Test("A run that a set of the cursor replaced does not deliver: its change moves nothing")
+    func runReplacedBySetDoesNotDeliver() async throws {
+        let cursors = await Self.makeCursors(changes: 1)
+        let (position, replaced) = Self.makeArmedPosition(at: cursors)
+        position.set(HeldCursor(cursor: cursors.start))
+        replaced.delivered(at: cursors.changes[0])
+        #expect(position.current?.cursor == cursors.start)
+    }
+
+    @Test("A run that a set of the cursor replaced does not arm: the position stays unarmed")
+    func runReplacedBySetDoesNotArm() async throws {
+        let cursors = await Self.makeCursors(changes: 1)
+        let position = SubscriberPosition()
+        position.set(HeldCursor(cursor: cursors.start))
+        let replaced = position.beginRun()
+        position.set(HeldCursor(cursor: cursors.start))
+        replaced.arm(through: cursors.changes[0])
+        #expect(position.current?.cursor == cursors.start)
+    }
+
     @Test("A position with no cursor (a resume after a text that is no cursor) stays with no cursor")
     func positionWithNoCursorStaysEmpty() async throws {
         let cursors = await Self.makeCursors(changes: 1)

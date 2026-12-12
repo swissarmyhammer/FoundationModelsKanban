@@ -585,7 +585,7 @@ struct ChangeCursorTests {
         await host.close()
     }
 
-    @Test("A read that held the gate and ended holds no change: its cursor gives RESYNC_REQUIRED with no live subscriber")
+    @Test("A read that held the gate and ended holds no change: its cursor gives RESYNC_REQUIRED, no live subscriber")
     func endedGateReadHoldsNothing() async throws {
         let directory = try TemporaryDirectory()
         let ulid = try KanbanGraphTests.writeFixture(inRepoAt: directory.url).task
