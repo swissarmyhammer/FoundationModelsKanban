@@ -53,8 +53,8 @@ extension KanbanResolver {
 /// The internal GraphQL schema of the event log.
 ///
 /// Each log line is a request to the `patch` mutation of this schema
-/// (plan.md §5.1). The schema is separate from ``PublicSchema``, so that the
-/// model cannot write a patch directly (plan.md §12, item 9).
+/// (plan.md §5.1). The schema is separate from ``PublicSchema``, because a patch is the format of a log line, not an
+/// operation of the board: the public schema has the typed mutations (plan.md §12, item 9).
 ///
 /// The schema is built one time, through ``SchemaBuildGate``, and shared by each use of the process.
 struct PatchSchema: API {

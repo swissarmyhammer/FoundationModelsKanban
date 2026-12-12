@@ -38,8 +38,24 @@ comments:
     - Tests: swift build --build-tests green; full suite 2226 tests / 203 suites passed (4 known issues, as before); IntegrationTests 2 tests passed. Run via /tmp/sah-build.
     - next: re-review. No commit, no push.
   timestamp: 2026-12-12T14:29:14.517973+00:00
-position_column: doing
-position_ordinal: '80'
+- actor: claude-code
+  id: 01m9najjffq6wrrmj6h2bsn6bx
+  text: |-
+    ### review — clean
+    - evidence: review sha HEAD~1..HEAD (checkpoint 22ebfd97): 0 findings, 0 confirmed, 0 refuted; 7 pairs attempted, 0 failed. All 6 prior findings checked.
+    - next: task moved to done.
+  timestamp: 2026-12-12T14:30:09.135753+00:00
+- actor: claude-code
+  id: 01m9najr088fmqwe3hb9rak3kq
+  text: |-
+    ### finish iteration 2 — clean
+    - implement: changed — 6 findings fixed in 4 files
+    - test: green — 2226 tests / 203 suites, IntegrationTests 2
+    - commit: 22ebfd97 (pushed)
+    - review: clean — 0 findings; task done. Note: dead-code by hand was not redone in this round (the round before, bd817dac, found it clean).
+  timestamp: 2026-12-12T14:30:14.792867+00:00
+position_column: done
+position_ordinal: ffff9c80
 title: 'Cancel: basic cancel only — remove the per-loop cancellation points and their tests (user decision 2026-12-12)'
 ---
 User decision, relayed by the coordinator (swissarmyhammer-4e): "Basic cancel only". Keep the cancel check between the changes (mutation fields) of one request and before the one commit; a cancelled request commits nothing; the answer reports how many fields ran (^d6y9p5z).

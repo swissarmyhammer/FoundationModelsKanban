@@ -30,8 +30,6 @@ struct KanbanOperationToolTests {
 
     /// Gives the answer of the tool to a JSON payload, through ``KanbanOperationTool/perform(_:)``: each operation has
     /// the exposure `.graphQL`, so only the full list of operations runs it, as the resolver of a group field does.
-    /// The call runs in a bound ``ToolContext``, as a tool call of a model run, so the gate of the door knows its
-    /// caller (divergence.md §51).
     ///
     /// - Parameters:
     ///   - json: The payload, for example `{"op": "list tasks"}`.
@@ -168,20 +166,6 @@ struct KanbanOperationToolTests {
         let descriptors = try KanbanOperationTool.descriptorsForCheck()
         #expect(OperationMarkCheck.operationsWithNoFirstSentence(in: descriptors) == [])
         #expect(OperationMarkCheck.readOnlyOperationsWithWriteVerb(in: descriptors) == [])
-    }
-
-    @Test(
-        "Each operation declares what it does",
-        arguments: [
-            ("list tasks", [OperationFact.read]), ("show task", [.read]), ("search tasks", [.read]),
-            ("add task", [.change]), ("edit task", [.change]), ("trash task", [.change]), ("restore task", [.change]),
-            ("tag task", [.change]), ("untag task", [.change]),
-        ]
-    )
-    func facts(op: String, facts: [OperationFact]) throws {
-        let descriptor = try #require(try KanbanOperationTool.descriptorsForCheck().first { $0.opString == op })
-        #expect(descriptor.facts == facts)
-        #expect(descriptor.isReadOnly == (facts == [.read]))
     }
 
     // MARK: - Reads

@@ -123,14 +123,13 @@ struct KanbanGroupTests {
         #expect(group.owner == "FoundationModelsKanban")
     }
 
-    @Test("The group has the SDL, the scope, and the marks of the endpoint")
+    @Test("The group has the SDL and the scope of the endpoint")
     func endpointValues() async throws {
         let directory = try TemporaryDirectory()
         let tool = try Self.makeTool(in: directory)
         let group = tool.graph.catalogGroup
-        let marks = tool.graph.fieldMarks
         await tool.graph.close()
-        #expect(group.sdl == KanbanGraph.schemaSDL && group.scope == .sessionFolder && group.fieldMarks == marks)
+        #expect(group.sdl == KanbanGraph.schemaSDL && group.scope == .sessionFolder)
     }
 
     @Test("Each root query of the endpoint is one field of the group")

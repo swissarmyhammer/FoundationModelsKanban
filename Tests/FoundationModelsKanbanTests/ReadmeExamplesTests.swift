@@ -39,7 +39,7 @@ struct ReadmeExamplesTests {
         """
 
     /// The person of the examples: the viewer of the line `let person = …` of example 2. Each mutation of the
-    /// examples runs as this person, as the README shows (divergence.md §51).
+    /// examples runs as this person, as the README shows.
     private static let person = GraphQLViewer(clientId: "mac", actor: GraphQLActor(id: "local/sam", name: "Sam"))
 
     /// The variables of ``addTaskMutation``.

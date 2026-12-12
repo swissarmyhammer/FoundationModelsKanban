@@ -122,64 +122,64 @@ struct CancelledDocumentTests {
     func cancelStopsLaterFields() async throws {
         let directory = try TemporaryDirectory()
         let probe = CancelAtPointProbe()
-        let graph = try await DirectDoorGateTests.makeBoard(in: directory, reportingTo: probe)
+        let graph = try await BoardFixture.makeBoard(in: directory, reportingTo: probe)
         let response = try await Self.run(
             Self.addTasks, cancellingAtPoint: Self.ranCount + 1, on: graph, observedBy: probe)
 
-        #expect(try DirectDoorGateTests.codes(of: response) == [Self.cancelledCode])
+        #expect(try BoardFixture.codes(of: response) == [Self.cancelledCode])
         #expect(try Self.ranCounts(of: response) == [Self.ranCount])
-        // One start for each field of the document: after the cancel, each later field stops at its start.
-        #expect(probe.pointCount == Self.fieldCount)
+        // The cancel comes at the start of the field after the last that ran, and no later field starts.
+        #expect(probe.pointCount == Self.ranCount + 1)
     }
 
     @Test("A cancelled mutation document of several fields commits none of them")
     func cancelCommitsNoField() async throws {
         let directory = try TemporaryDirectory()
         let probe = CancelAtPointProbe()
-        let graph = try await DirectDoorGateTests.makeBoard(in: directory, reportingTo: probe)
+        let graph = try await BoardFixture.makeBoard(in: directory, reportingTo: probe)
         _ = try await Self.run(Self.addTasks, cancellingAtPoint: Self.ranCount + 1, on: graph, observedBy: probe)
 
-        #expect(try await DirectDoorGateTests.titles(on: graph) == [DirectDoorGateTests.keptTitle])
+        #expect(try await BoardFixture.titles(on: graph) == [BoardFixture.keptTitle])
     }
 
     @Test("A mutation document that no cancel stops commits each field")
     func uncancelledDocumentCommitsEachField() async throws {
         let directory = try TemporaryDirectory()
         let probe = CancelAtPointProbe()
-        let graph = try await DirectDoorGateTests.makeBoard(in: directory, reportingTo: probe)
+        let graph = try await BoardFixture.makeBoard(in: directory, reportingTo: probe)
         let response = try await Self.run(Self.addTasks, cancellingAtPoint: .max, on: graph, observedBy: probe)
 
-        #expect(try DirectDoorGateTests.codes(of: response).isEmpty, "\(response)")
-        let titles = try await DirectDoorGateTests.titles(on: graph)
-        #expect(titles == [DirectDoorGateTests.keptTitle] + (0..<Self.fieldCount).map { index in "t\(index)" })
+        #expect(try BoardFixture.codes(of: response).isEmpty, "\(response)")
+        let titles = try await BoardFixture.titles(on: graph)
+        #expect(titles == [BoardFixture.keptTitle] + (0..<Self.fieldCount).map { index in "t\(index)" })
     }
 
     @Test("A cancelled document of 800 addTask fields stops at the cancel, commits none, and reports the count")
     func cancelStopsALongMutationDocument() async throws {
         let directory = try TemporaryDirectory()
         let probe = CancelAtPointProbe()
-        let graph = try await DirectDoorGateTests.makeBoard(in: directory, reportingTo: probe)
+        let graph = try await BoardFixture.makeBoard(in: directory, reportingTo: probe)
         let document = Self.addTasksDocument(count: Self.longFieldCount, selecting: "id")
         let response = try await Self.run(
             document, cancellingAtPoint: Self.longCancelPoint, on: graph, observedBy: probe)
 
         #expect(try Self.ranCounts(of: response) == [Self.longCancelPoint - 1], "\(response.prefix(300))")
-        // One start for each field: after the cancel, each later field stops at its start, and does no work.
-        #expect(probe.pointCount == Self.longFieldCount)
-        #expect(try await DirectDoorGateTests.titles(on: graph) == [DirectDoorGateTests.keptTitle])
+        // The cancel comes at the start of its field, and no later field starts.
+        #expect(probe.pointCount == Self.longCancelPoint)
+        #expect(try await BoardFixture.titles(on: graph) == [BoardFixture.keptTitle])
     }
 
     @Test("A call whose task is cancelled before the call writes nothing and gives CANCELLED with the count 0")
     func cancelledBeforeTheCallWritesNothing() async throws {
         let directory = try TemporaryDirectory()
-        let graph = try await DirectDoorGateTests.makeBoard(in: directory)
+        let graph = try await BoardFixture.makeBoard(in: directory)
         let response = try await CancelledCall.run {
             try await graph.execute(
                 query: Self.addTasks, variables: [:], operationName: nil, viewer: TestCaller.person)
         }
 
         #expect(try Self.ranCounts(of: response) == [0])
-        #expect(try await DirectDoorGateTests.titles(on: graph) == [DirectDoorGateTests.keptTitle])
+        #expect(try await BoardFixture.titles(on: graph) == [BoardFixture.keptTitle])
     }
 
     // MARK: - Waits and subscriptions
@@ -216,7 +216,7 @@ struct CancelledDocumentTests {
     @Test("A cancelled subscription start gives a stream with one CANCELLED response, which then ends")
     func cancelledSubscriptionStartGivesOneResponse() async throws {
         let directory = try TemporaryDirectory()
-        let graph = try await DirectDoorGateTests.makeBoard(in: directory)
+        let graph = try await BoardFixture.makeBoard(in: directory)
         let stream = try await CancelledCall.run {
             try await graph.subscribe(
                 query: "subscription { changes { txn } }", variables: [:], operationName: nil,
@@ -224,7 +224,7 @@ struct CancelledDocumentTests {
         }
 
         let codes = try await SubscriptionTests.allEvents(of: stream).map { response in
-            try DirectDoorGateTests.codes(of: response)
+            try BoardFixture.codes(of: response)
         }
         #expect(codes == [[Self.cancelledCode]])
     }
@@ -233,7 +233,7 @@ struct CancelledDocumentTests {
     func subscriberGetsNoChangeOfACancelledDocument() async throws {
         let directory = try TemporaryDirectory()
         let probe = CancelAtPointProbe()
-        let graph = try await DirectDoorGateTests.makeBoard(in: directory, reportingTo: probe)
+        let graph = try await BoardFixture.makeBoard(in: directory, reportingTo: probe)
         let stream = try await graph.subscribe(
             query: "subscription { changes { added } }", variables: [:], operationName: nil,
             viewer: TestCaller.person)

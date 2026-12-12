@@ -89,46 +89,18 @@ extension KanbanGraph {
         "Mutation.deleteTask": "trash",
     ]
 
-    /// Builds the table of the operation marks of the root fields of an endpoint `kanban` (divergence.md §45).
-    ///
-    /// The init of the graph calls it one time and keeps the table in ``fieldMarks``. The marks are the marks that
-    /// the group derives (`GraphQLCatalogGroup.derivedFieldMarks(toolName:descriptors:operations:)`) from the
-    /// descriptors of the declared operations (``KanbanFieldOperations/descriptors``), which need no graph and no
-    /// tool. Each root field, the feed included, has a mark with its declared operations and their facts. The gate
-    /// gives each field to the rule checks with those facts.
-    ///
-    /// - Returns: The table of marks.
-    public static func derivedFieldMarks() -> GraphQLFieldMarks {
-        // The derivation reads only the fields, the feeds, and the noun of the group: never its SDL and never its
-        // endpoint. The init of the graph calls this function before the graph exists, so this group has no endpoint
-        // to give and no SDL (the SDL of the graph is a print of its schema, which the derivation does not need).
-        let group = group(marks: .none, sdl: "") { _ in
-            preconditionFailure("The group of the derivation of the field marks gives no endpoint.")
-        }
-        return GraphQLFieldMarks(
-            group.derivedFieldMarks(
-                toolName: KanbanOperationTool.toolName,
-                descriptors: KanbanFieldOperations.descriptors,
-                operations: KanbanFieldOperations.operations(feeds: group.feeds.keys),
-                // As on main before 2026-12-09 (/tmp/sah-shared/model-change-rule.md): the board refused no mutation
-                // to a model or to a child run, so no field is person only or parent only (D83 (a), D100 (a)).
-                personOnly: [],
-                parentOnly: []))
-    }
-
-    /// The group of this endpoint, with the marks of the endpoint (``fieldMarks``).
+    /// The group of this endpoint.
     public nonisolated var catalogGroup: GraphQLCatalogGroup {
-        Self.group(marks: fieldMarks, sdl: schema) { [self] _ in self }
+        Self.group(sdl: schema) { [self] _ in self }
     }
 
     /// The group of an endpoint `kanban` with no board: the schema-only form of ``catalogGroup``
     /// (`/tmp/sah-shared/schema-only-group.md`, step 5; card ^wnn4v6n, divergence.md §54).
     ///
-    /// The group has the same schema text (``schemaSDL``), field marks (``derivedFieldMarks()``), fields, feeds, and
-    /// name hints (``groupNameHints``) as ``catalogGroup``. Its endpoint is a `SchemaOnlyGraphQLEndpoint` of Extras.
-    /// That endpoint gives the schema, the schema that runs the documents (the same as ``executableSchema`` of a view),
-    /// the version (``schemaVersion``), the marks, and the hints of the endpoint of a view (``endpointNameHints``,
-    /// none) with no session, and refuses each call with `STORE_NOT_BOUND`. The host binds the endpoint of a session
+    /// The group has the same schema text (``schemaSDL``), fields, feeds, and name hints (``groupNameHints``) as
+    /// ``catalogGroup``. Its endpoint is a `SchemaOnlyGraphQLEndpoint` of Extras. That endpoint gives the schema, the
+    /// version (``schemaVersion``), and the hints of the endpoint of a view (``endpointNameHints``, none) with no
+    /// session, and refuses each call with `STORE_NOT_BOUND`. The host binds the endpoint of a session
     /// at the call (`GraphQLCatalogGroup.with(endpoint:)`). The call loads no board, starts no watch and no task, and
     /// reads no file.
     ///
@@ -137,17 +109,14 @@ extension KanbanGraph {
     public static func schemaOnlyGroup() throws -> GraphQLCatalogGroup {
         let publicSchema = try PublicSchema()
         let sdl = publicSchema.sdl
-        let marks = derivedFieldMarks()
         let endpoint = SchemaOnlyGraphQLEndpoint(
             name: endpointName,
             version: schemaVersion,
             scope: endpointScope,
             schema: sdl,
-            executableSchema: publicSchema.schema.schema,
-            fieldMarks: marks,
             nameHints: endpointNameHints
         )
-        return group(marks: marks, sdl: sdl) { _ in endpoint }
+        return group(sdl: sdl) { _ in endpoint }
     }
 
     /// Makes the group of an endpoint `kanban`.
@@ -163,12 +132,10 @@ extension KanbanGraph {
     /// (`GraphQLCatalogGroup.with(endpoint:)`).
     ///
     /// - Parameters:
-    ///   - marks: The marks of the group.
     ///   - sdl: The SDL of the endpoint.
     ///   - endpoint: Gives the endpoint of the group.
     /// - Returns: The group.
     public static func group(
-        marks: GraphQLFieldMarks,
         sdl: String,
         endpoint: @escaping @Sendable (String?) -> any GraphQLEndpoint
     ) -> GraphQLCatalogGroup {
@@ -183,7 +150,6 @@ extension KanbanGraph {
             declaredExtraFields: extraQueries + extraMutations,
             nameHints: groupNameHints,
             feeds: GraphQLCatalogGroup.feeds(ofGroup: endpointName),
-            fieldMarks: marks,
             endpoint: endpoint)
     }
 }

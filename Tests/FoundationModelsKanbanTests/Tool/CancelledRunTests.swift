@@ -81,7 +81,7 @@ struct CancelledRunTests {
         }
 
         let codes = try await SubscriptionTests.allEvents(of: stream).map { response in
-            try DirectDoorGateTests.codes(of: response)
+            try BoardFixture.codes(of: response)
         }
         #expect(codes == [[CancelledDocumentTests.cancelledCode]])
     }
@@ -143,7 +143,7 @@ struct CancelledRunTests {
         let writer = Mutex(ids)
         let probe = CancelAtPointProbe()
         let graph = try KanbanGraphTests.makeGraph(at: directory.url, reportingTo: probe)
-        let titles = try await DirectDoorGateTests.titles(on: graph)
+        let titles = try await BoardFixture.titles(on: graph)
         let response = try await CancelledDocumentTests.run(
             CancelledDocumentTests.addTasks,
             cancellingAtPoint: CancelledDocumentTests.fieldCount,
@@ -161,6 +161,6 @@ struct CancelledRunTests {
         )
 
         #expect(try CancelledDocumentTests.ranCounts(of: response) == [CancelledDocumentTests.fieldCount - 1])
-        #expect(try await DirectDoorGateTests.titles(on: graph).count == titles.count)
+        #expect(try await BoardFixture.titles(on: graph).count == titles.count)
     }
 }

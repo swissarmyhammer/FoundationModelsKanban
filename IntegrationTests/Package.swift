@@ -13,8 +13,8 @@ private let productPackageName = "FoundationModelsKanban"
 private let folderWatchPackage = "FolderWatch"
 
 /// The name of the package of the GraphQL toolkit, and of its product. The root manifest holds the same name in its
-/// own `extrasPackage` constant. A test states its caller with a `GraphQLViewer` of this package, because the door of
-/// the board refuses a mutation of an unknown caller (divergence.md §51).
+/// own `extrasPackage` constant. A test states its person with a `GraphQLViewer` of this package, so the board says who
+/// changed a card.
 private let extrasPackage = "FoundationModelsExtras"
 
 /// The URL prefix of the swissarmyhammer packages on GitHub. The root manifest holds the same prefix in its own

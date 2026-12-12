@@ -122,8 +122,6 @@ struct KanbanGraphTests {
     ///     own `FolderWatcher(events: GivenFolderEvents())`.
     ///   - fileVersions: The store of the iCloud conflict versions of the board files. The default is a fake store with
     ///     no conflict version, so that no test reads the iCloud Drive store of the machine.
-    ///   - deriveMarks: Builds the table of the field marks of the engine, one time in the init. The default is
-    ///     ``KanbanGraph/derivedFieldMarks()``.
     /// - Returns: The engine. The ``TestTeardown`` of the test closes it, and its host, at the end of the test.
     static func makeGraph(
         at root: URL,
@@ -139,8 +137,7 @@ struct KanbanGraphTests {
         writingLogsWith writer: any EventLogWriter = FileEventLogWriter(),
         extendingSchemaWith extend: SchemaExtension? = nil,
         watchingWith folderWatcher: FolderWatcher = .testHosts,
-        readingVersionsWith fileVersions: any FileVersionSource = FakeFileVersionSource(conflicts: [:]),
-        derivingMarksWith deriveMarks: @Sendable () -> GraphQLFieldMarks = KanbanGraph.derivedFieldMarks
+        readingVersionsWith fileVersions: any FileVersionSource = FakeFileVersionSource(conflicts: [:])
     ) throws -> KanbanGraph {
         let graph = try KanbanGraph(
             root: root,
@@ -156,8 +153,7 @@ struct KanbanGraphTests {
             writingLogsWith: writer,
             extendingSchemaWith: extend,
             watchingWith: folderWatcher,
-            readingVersionsWith: fileVersions,
-            derivingMarksWith: deriveMarks
+            readingVersionsWith: fileVersions
         )
         return TestTeardown.closeAtEnd(graph)
     }
@@ -181,9 +177,7 @@ struct KanbanGraphTests {
         return SessionActor(ref: .actor(slug: try Slug(columnOrActorName: userName).value), name: userName)
     }
 
-    /// Runs one document with no operation name, as a tool call of a root model run
-    /// (``TestCaller/asModelRun(_:)``): the call has no viewer and writes as the session actor, and the gate of the
-    /// door knows its caller (divergence.md §51).
+    /// Runs one document with no operation name: the call has no viewer and writes as the session actor.
     ///
     /// - Parameters:
     ///   - query: The GraphQL document.
@@ -195,9 +189,7 @@ struct KanbanGraphTests {
         variables: [String: Map] = [:],
         on graph: KanbanGraph
     ) async throws -> String {
-        try await TestCaller.asModelRun {
-            try await graph.execute(query: query, variables: variables, operationName: nil)
-        }
+        try await graph.execute(query: query, variables: variables, operationName: nil)
     }
 
     /// Runs one document with no operation name on a new engine of the board of a repo. Each suite that runs a
@@ -466,10 +458,10 @@ struct KanbanGraphTests {
         _ = try Self.writeFixture(inRepoAt: directory.url)
         let recorder = CallRecorder(delayingFirstCallBy: Self.firstCallDelay)
         let graph = try Self.makeGraph(at: directory.url, reportingTo: recorder)
-        async let first = Self.execute(DirectDoorGateTests.addTask(titled: "First"), on: graph)
-        async let second = Self.execute(DirectDoorGateTests.addTask(titled: "Second"), on: graph)
+        async let first = Self.execute(BoardFixture.addTask(titled: "First"), on: graph)
+        async let second = Self.execute(BoardFixture.addTask(titled: "Second"), on: graph)
         let responses = try await [first, second]
-        #expect(try responses.flatMap { response in try DirectDoorGateTests.codes(of: response) }.isEmpty)
+        #expect(try responses.flatMap { response in try BoardFixture.codes(of: response) }.isEmpty)
         #expect(recorder.events == [.start, .finish, .start, .finish])
     }
 

@@ -12,8 +12,7 @@ import Operations
 ///
 /// Each operation makes one GraphQL document and runs it on the same ``KanbanGraph``, so the operation and the endpoint
 /// give the same answer and obey the same rules (catalog contract, rule 1). ``perform(_:)`` runs each operation of the
-/// full list, as the resolver of a field of the group does. The operation marks of the root fields of the endpoint
-/// name these operations (``KanbanGraph/fieldMarks``).
+/// full list, as the resolver of a field of the group does.
 public struct KanbanOperationTool: GraphQLEndpointTool, OperationDescribing {
     /// The arguments: one operation and its parameters.
     public typealias Arguments = GeneratedContent
@@ -79,8 +78,7 @@ public struct KanbanOperationTool: GraphQLEndpointTool, OperationDescribing {
     }
 
     /// The operations of the tool, as ``operationDescriptors`` gives them. The descriptors come from the operation
-    /// types, so they need no graph: the field marks of a graph come from them in the init of the graph
-    /// (``KanbanGraph/derivedFieldMarks()``).
+    /// types, so they need no graph.
     static var descriptors: [OperationDescriptor] {
         OperationDescriptor.descriptors(of: operations, resolver: resolver)
     }

@@ -242,11 +242,11 @@ struct KanbanSkillTests {
     /// The marketplace renders a skill with the template engine of FoundationModelsExtras before a model reads it, and
     /// it ships no partial that the skill includes (the marketplace deleted `_partials/sah-findings-are-requirements`
     /// on purpose, its a554ad3). An include of a missing partial throws, and then the skill does not render.
-    @Test("The skill renders with the template engine of Extras and no partials, as a skill of an untrusted layer")
+    @Test("The skill renders with the template engine of Extras and no partials")
     func skillRendersWithNoPartials() throws {
         let engine = TemplateEngine(partials: nil)
         #expect(throws: Never.self) {
-            try engine.render(try Self.skillText(), context: TemplateContext(), trust: .untrusted)
+            try engine.render(try Self.skillText(), context: TemplateContext())
         }
     }
 

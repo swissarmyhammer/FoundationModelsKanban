@@ -161,7 +161,6 @@ extension SearchTasks {
 @Operation(
     verb: "add", noun: "task",
     description: "Makes a new task at the end of its column, or of the first column. Each other task stays as it is.",
-    facts: [.change],
     exposure: .graphQL)
 struct AddTask {
     @Guide(description: "The title of the task.")
@@ -205,7 +204,6 @@ extension AddTask {
         Changes the given fields of one task. Each field that the call leaves out stays as it is. A column moves the \
         task to the end of that column.
         """,
-    facts: [.change],
     exposure: .graphQL)
 struct EditTask {
     @Guide(description: KanbanToolSelection.idText)
@@ -258,7 +256,6 @@ extension EditTask {
         Moves one task to the Trash. The lists no longer show it, and list tasks with the filter is:trashed shows the \
         Trash. restore task puts it back.
         """,
-    facts: [.change],
     exposure: .graphQL)
 struct TrashTask {
     /// The task.
@@ -285,7 +282,6 @@ extension TrashTask {
 @Operation(
     verb: "restore", noun: "task",
     description: "Puts one task back from the Trash. A task that is not in the Trash does not change.",
-    facts: [.change],
     exposure: .graphQL)
 struct RestoreTask {
     /// The task.
@@ -311,7 +307,6 @@ extension RestoreTask {
 @Operation(
     verb: "tag", noun: "task",
     description: "Adds tags to one task. The other tags of the task stay.",
-    facts: [.change],
     exposure: .graphQL)
 struct TagTask {
     @Guide(description: KanbanToolSelection.idText)
@@ -333,7 +328,6 @@ extension TagTask {
 @Operation(
     verb: "untag", noun: "task",
     description: "Removes tags from one task, also their #markers in the body. The other tags of the task stay.",
-    facts: [.change],
     exposure: .graphQL)
 struct UntagTask {
     @Guide(description: KanbanToolSelection.idText)

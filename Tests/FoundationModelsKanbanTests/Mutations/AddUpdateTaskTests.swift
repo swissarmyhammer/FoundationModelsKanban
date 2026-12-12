@@ -1005,7 +1005,7 @@ struct AddUpdateTaskTests {
         let fields = "title, body, column, ordinal, assignees, tags, dependsOn, board, priority"
         let correction = #"AddTaskInput has no field \"\#(field)\". The fields of AddTaskInput are: \#(fields)."#
         let error = #"{"extensions":{"code":"GRAPHQL_VALIDATION_FAILED","correction":"\#(correction)"},"#
-            + #""message":"This request uses a name that doesn’t exist.","path":[]}"#
+            + #""locations":[{"column":55,"line":1}],"message":"This request uses a name that doesn’t exist.","path":[]}"#
         #expect(response == #"{"errors":[\#(error)]}"#)
     }
 

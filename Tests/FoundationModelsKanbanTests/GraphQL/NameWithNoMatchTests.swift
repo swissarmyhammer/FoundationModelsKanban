@@ -326,16 +326,15 @@ struct NameWithNoMatchTests {
         _ = try await Self.validationCorrection(of: old.document, naming: old.name, near: old.near)
     }
 
-    /// A type name is not a field, an argument, or an `input` field, so the gate of the door gives the error of the
-    /// GraphQL engine as the correction: it names the type and the near types (divergence.md §51).
+    /// A type name is not a field, an argument, or an `input` field, so the `message` of the GraphQL engine names
+    /// the type and the near types.
     @Test("The former input type UndoInput gives a GraphQL validation error that names it")
     func oldInputTypeGivesValidationError() async throws {
         try await Self.withFixture { graph in
             let document = "mutation ($i: UndoInput!) { undoChange(input: $i) { txn } }"
             let error = try Self.onlyError(of: try await KanbanGraphTests.execute(document, on: graph))
             #expect(ErrorCoverageTests.code(of: error) == Self.validationCode)
-            let extensions = try #require(error["extensions"] as? [String: Any], "\(error)")
-            #expect((extensions["correction"] as? String)?.contains(#""UndoInput""#) == true, "\(error)")
+            #expect((error["message"] as? String)?.contains(#""UndoInput""#) == true, "\(error)")
         }
     }
 
@@ -381,15 +380,16 @@ struct NameWithNoMatchTests {
         }
     }
 
-    @Test("A key with no match in the value of a variable is refused by the gate, and the correction names the key")
-    func variableKeyWithNoMatchIsRefused() async throws {
+    @Test("A key with no match in the value of a variable fails the validation, and the error names the key")
+    func variableKeyWithNoMatchFailsTheValidation() async throws {
         try await Self.withFixture { graph in
             let document = "mutation ($input: AddTaskInput!) { addTask(input: $input) { id } }"
             let input: Map = ["title": "x", "zzz": 1]
             let response = try await KanbanGraphTests.execute(document, variables: ["input": input], on: graph)
             let errors = try NameRewriteTests.errors(of: response)
-            let extensions = try #require(errors.first?["extensions"] as? [String: Any], "\(response)")
-            #expect(extensions["code"] as? String == GraphQLFieldDenial.cannotCheckCode, "\(response)")
+            let error = try #require(errors.first, "\(response)")
+            #expect(ErrorCoverageTests.code(of: error) == Self.validationCode, "\(response)")
+            let extensions = try #require(error["extensions"] as? [String: Any], "\(response)")
             #expect((extensions["correction"] as? String)?.contains("\"zzz\"") == true, "\(response)")
         }
     }

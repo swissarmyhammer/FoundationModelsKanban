@@ -52,9 +52,7 @@ struct ViewerActorTests {
         return (try KanbanGraphTests.makeGraph(at: root), root)
     }
 
-    /// Runs one document as a viewer, or with no viewer. Each call runs in a root model run
-    /// (``TestCaller/asModelRun(_:)``), so a call with no viewer is the call of the agent, and the gate of the door
-    /// knows its caller (divergence.md §51).
+    /// Runs one document as a viewer, or with no viewer: a call with no viewer is the call of the agent.
     ///
     /// - Parameters:
     ///   - document: The GraphQL document.
@@ -62,9 +60,7 @@ struct ViewerActorTests {
     ///   - graph: The engine.
     /// - Returns: The response JSON text.
     static func execute(_ document: String, as viewer: GraphQLViewer?, on graph: KanbanGraph) async throws -> String {
-        try await TestCaller.asModelRun {
-            try await graph.execute(query: document, variables: [:], operationName: nil, viewer: viewer)
-        }
+        try await graph.execute(query: document, variables: [:], operationName: nil, viewer: viewer)
     }
 
     /// Adds a task as a viewer, and gives the transaction of the call.

@@ -283,7 +283,7 @@ struct CrossRepoReadTests {
         cancelled.cancel()
         let response = try await HostTasksTests.requireValue(
             of: cancelled, waitingFor: "the call of the cancelled scan")
-        #expect(try DirectDoorGateTests.codes(of: response) == [CancelledDocumentTests.cancelledCode])
+        #expect(try BoardFixture.codes(of: response) == [CancelledDocumentTests.cancelledCode])
         #expect(try await Self.board("path", of: key, on: graph) == repos.firstCopy.path)
         #expect(reader.readCount(ofRepoAt: repos.firstCopy) == Self.cancelledCopyReads)
     }

@@ -116,8 +116,8 @@ struct QuerySnapshotTests {
         let folder = try KanbanGraphTests.makeEmptyRepo(in: directory)
         let host = HostFixture.makeHost()
         let view = try await makeView(at: folder, on: host)
-        let response = try await run(DirectDoorGateTests.addTask(titled: keptTitle), on: view)
-        try #require(try DirectDoorGateTests.codes(of: response).isEmpty, "\(response)")
+        let response = try await run(BoardFixture.addTask(titled: keptTitle), on: view)
+        try #require(try BoardFixture.codes(of: response).isEmpty, "\(response)")
         return (folder, host, view)
     }
 
@@ -133,9 +133,9 @@ struct QuerySnapshotTests {
         await hold.arrived.waitForArrival()
 
         let response = try await Self.requireRun(
-            DirectDoorGateTests.addTask(titled: Self.addedTitle), on: writer,
+            BoardFixture.addTask(titled: Self.addedTitle), on: writer,
             waitingFor: "the write on another view, while a query is held")
-        #expect(try DirectDoorGateTests.codes(of: response).isEmpty, "\(response)")
+        #expect(try BoardFixture.codes(of: response).isEmpty, "\(response)")
     }
 
     @Test("A second query on the same view does not wait for a query that is held in the middle of its run")
@@ -160,7 +160,7 @@ struct QuerySnapshotTests {
         let writer = try await Self.makeView(at: folder, on: host, reportingTo: probe)
         probe.arm()
         let held = TestTeardown.track(
-            Task { try await Self.run(DirectDoorGateTests.addTask(titled: Self.heldTitle), on: writer) })
+            Task { try await Self.run(BoardFixture.addTask(titled: Self.heldTitle), on: writer) })
         await probe.start.waitForArrival()
         TestTeardown.atEnd { probe.start.release() }
 
@@ -209,7 +209,7 @@ struct QuerySnapshotTests {
         let held = TestTeardown.track(Task { try await run(heldQuery, on: reader) })
         await hold.arrived.waitForArrival()
         let write = try await requireRun(
-            DirectDoorGateTests.addTask(titled: addedTitle), on: writer,
+            BoardFixture.addTask(titled: addedTitle), on: writer,
             waitingFor: "the write on another view, while a query is held")
         let readDuringHold = try await requireRun(
             titlesAndCursor, on: writer, waitingFor: "the read on another view, while a query is held")
@@ -260,7 +260,7 @@ struct QuerySnapshotTests {
         let (folder, host, writer) = try await Self.makeBoard(in: try TemporaryDirectory())
         let reader = try await Self.makeView(at: folder, on: host)
         let before = try await Self.run(Self.titlesAndCursor, on: reader)
-        _ = try await Self.run(DirectDoorGateTests.addTask(titled: Self.addedTitle), on: writer)
+        _ = try await Self.run(BoardFixture.addTask(titled: Self.addedTitle), on: writer)
         let after = try await Self.run(Self.titlesAndCursor, on: reader)
         #expect(try Self.titles(in: before) == [Self.keptTitle])
         #expect(try Self.titles(in: after) == [Self.keptTitle, Self.addedTitle])
@@ -276,11 +276,11 @@ struct QuerySnapshotTests {
         let probe = HoldNextCallProbe()
         let lib = try await Self.makeView(at: repos.lib, on: host, reportingTo: probe)
         let app = try await Self.makeView(at: repos.app, on: host)
-        let first = try await Self.run(DirectDoorGateTests.addTask(titled: Self.keptTitle), on: lib)
-        try #require(try DirectDoorGateTests.codes(of: first).isEmpty, "\(first)")
+        let first = try await Self.run(BoardFixture.addTask(titled: Self.keptTitle), on: lib)
+        try #require(try BoardFixture.codes(of: first).isEmpty, "\(first)")
         probe.arm()
         let held = TestTeardown.track(
-            Task { try await Self.run(DirectDoorGateTests.addTask(titled: Self.heldTitle), on: lib) })
+            Task { try await Self.run(BoardFixture.addTask(titled: Self.heldTitle), on: lib) })
         await probe.start.waitForArrival()
         TestTeardown.atEnd { probe.start.release() }
 
@@ -301,8 +301,8 @@ struct QuerySnapshotTests {
         let graph = try KanbanGraphTests.makeGraph(
             at: directory.url, extendingSchemaWith: SneakyWrite.extend(retitling: task))
         let response = try await Self.run("{ sneak }", on: graph)
-        #expect(try DirectDoorGateTests.codes(of: response).isEmpty, "\(response)")
-        #expect(try await DirectDoorGateTests.titles(on: graph) == [SneakyWrite.title])
+        #expect(try BoardFixture.codes(of: response).isEmpty, "\(response)")
+        #expect(try await BoardFixture.titles(on: graph) == [SneakyWrite.title])
     }
 }
 

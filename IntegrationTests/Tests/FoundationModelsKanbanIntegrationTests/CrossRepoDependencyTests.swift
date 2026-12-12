@@ -22,8 +22,7 @@ struct CrossRepoDependencyTests {
     /// The `ready` value of the dependent task before and after the task of the repo beside it is done.
     static let readyBeforeAndAfter = [false, true]
 
-    /// The person who changes the boards. The door of the board refuses a mutation of a call with no viewer and no
-    /// model run (divergence.md §51), so each call states this person.
+    /// The person who changes the boards: each call states this person, so the board says who changed a card.
     static let person = GraphQLViewer(clientId: "integration", actor: GraphQLActor(id: "local/tester", name: "Tester"))
 
     // MARK: - Helpers

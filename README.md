@@ -196,20 +196,15 @@ in its answer, and `changes(after:)` with the cursor of the query gives it. A
 query that starts after a write call returned sees the write. A mutation
 document still holds the gate while it runs.
 
-Each call states its caller. The direct door runs the gate of
-FoundationModelsExtras before any resolver runs (divergence.md §51). A person
-or a client gives a `GraphQLViewer`:
+Each call can state its caller: the board says who changed a card. A person or a client gives a
+`GraphQLViewer`, and the call writes as that person:
 
 ```swift
 let person = GraphQLViewer(clientId: "mac", actor: GraphQLActor(id: "local/sam", name: "Sam"))
 ```
 
-A model run has no viewer: the host runs its call in the task of the tool call,
-where the `ToolContext` of the call is bound. A call with no viewer and no bound
-`ToolContext` has no known caller. The gate refuses each mutation of that call
-with `UNKNOWN_CALLER`, and the call applies nothing. A query of that call runs,
-and a subscription of that call starts: the gate of Extras refuses only a
-mutation of an unknown caller, because a query and a feed change nothing.
+A call with no viewer writes as the session actor. A model run has no viewer: the host runs its call in the task of the
+tool call, where the `ToolContext` of the call is bound, and the board posts the agent plan to it.
 
 This mutation of the person adds the actor `alice`, and a task with the tag
 `bug` that `alice` does. The title comes from a variable:
@@ -257,31 +252,6 @@ wrong names that are far in spelling, for example `description` → `body`,
 `status` → `column`, and `done` → `complete` (`KanbanGraph.groupNameHints`). A
 direct call of `execute` gives no such hint. A JSON array in one string for a
 list field is one item, not a list. See divergence.md §49.
-
-A wrong key in the value of a variable is different: the gate refuses it with
-`GATE_CANNOT_CHECK`, and the correction names the key and lists no field
-(divergence.md §51).
-
-One case is different. A list or object literal for `priority`, or an unknown
-argument of a directive on a fragment, stops the check of the values for the
-rest of the document (GraphQL 4.4.0). After that point, an `input` field that
-no input has is dropped, and a wrong value is `null` (divergence.md §51).
-
-The door also refuses a document that is too large or that would stop the
-process, with `DOCUMENT_TOO_LARGE`, `GRAPHQL_VALIDATION_FAILED`, or
-`GRAPHQL_PARSE_FAILED`, before the engine reads it. For example: more than
-15,000 tokens, more than 30 selection sets one in the other, more than 100
-names that the schema does not have, or two operations with one name. The
-limits are those of FoundationModelsExtras. Some calls inside the limits are
-slow. See divergence.md §51.
-
-The gate of the door gives each error of a document that does not parse or
-validate, before any board loads (divergence.md §51). The error has no
-`locations`. When the error names no wrong name, for example a required
-`input` field that the document does not give, its `message` is "This request
-can’t be run.", and its `extensions.correction` has the text of the GraphQL
-engine. A refused document loads no board, so its response has no warning
-about a board.
 
 The mutation also made the board with its default columns. This query reads
 them:
@@ -355,8 +325,7 @@ documents of the group.
 The operations of `KanbanOperationTool` are the operations of a task: `list
 tasks`, `show task`, `search tasks`, `add task`, `edit task`, `trash task`,
 `restore task`, `tag task`, and `untag task`. A model does not see them.
-`perform(_:)` runs each one, as the resolver of a group field does, and the
-operation marks of the root fields name them. Each operation runs one GraphQL
+`perform(_:)` runs each one, as the resolver of a group field does. Each operation runs one GraphQL
 document on the engine that you give the tool, so the operation and the
 endpoint give the same answers. The tool does not close the engine.
 
@@ -371,10 +340,7 @@ the tool. `KanbanGraph` is that `GraphQLEndpoint`, with the name `kanban`, the
 version `2`, and the scope `sessionFolder`. A host gives it to a client, with the
 `GraphQLViewer` of the client in each `execute` and `subscribe` call. There is
 one kind of connection: a client with a valid token has full access. A call with
-a viewer and a call with no viewer reach each board. Each `execute` and
-`subscribe` call runs the gate first, with `refusesUnknownCaller: true`: a
-mutation of a call with no viewer and no bound `ToolContext` gets
-`UNKNOWN_CALLER`, and nothing is applied.
+a viewer and a call with no viewer reach each board.
 
 `KanbanOperationTool` is also a `GraphQLCatalogGroupProviding` of
 FoundationModelsExtras. Its `graphQLGroups` is a list of one:
@@ -411,29 +377,13 @@ change:
 - The group gives this engine for each session. The scope is `sessionFolder`,
   so the host makes the group of its one schema with its own map from a session
   to the engine of its folder (`GraphQLCatalogGroup.with(endpoint:)`).
-- Each root field has an operation mark (`KanbanGraph.fieldMarks`, also in the
-  group): the operations of the tool `kanban` whose work the field does, with
-  their facts. The gate of a host gives each field to its rule checks with
-  these facts. A read has `read`, for example `tasks` is `list tasks` and
-  `board` is `show board`. An edit has `change`, for example `updateTask` is
-  `edit task`, `tag task`, and `untag task`, and `moveTask` is `move task`. A
-  move to the Trash or back has `change`. `emptyTrash` has `delete`, and
-  `collectBoards` has `change` and `delete`. The feed `changes` is
-  `watch changes`. No mark has `network`, `send`, or `delegate`: the board is
-  local files. A field that `KanbanOperationTool` has no operation for has a
-  declared GraphQL-only operation, which a model does not see. The engine
-  builds the table one time, when it is made, from the declared operations;
-  the table does not change after that. The gate denies a mutation with no
-  mark (`UNMARKED_MUTATION`), so each mutation of the endpoint has one.
 - A host that composes its schema one time at start, before a session exists,
   takes `KanbanGraph.schemaOnlyGroup()`: the same group (the schema text, the
-  field marks, the fields, the feeds, and the name hints) with no board. It
+  fields, the feeds, and the name hints) with no board. It
   loads no board, starts no watch and no task, and reads no file. Its endpoint
-  gives the schema that runs the documents (`executableSchema`) and refuses each
-  call with `STORE_NOT_BOUND`, so the host binds the engine of a session at the call
-  (`GraphQLCatalogGroup.with(endpoint:)`). `KanbanGraph.derivedFieldMarks()`
-  and `KanbanGraph.group(marks:sdl:endpoint:)` are public too. See
-  divergence.md §54.
+  refuses each call with `STORE_NOT_BOUND`, so the host binds the engine of a
+  session at the call (`GraphQLCatalogGroup.with(endpoint:)`).
+  `KanbanGraph.group(sdl:endpoint:)` is public too. See divergence.md §54.
 
 ### 4. Code mode
 

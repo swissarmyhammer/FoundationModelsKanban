@@ -242,9 +242,9 @@ struct RejectTaskTests {
             after: Self.columnsSetup(movingToDone: task),
             in: try TemporaryDirectory()
         )
-        let correction = #"Field \"RejectTaskInput.comment\" of required type \"String!\" was not provided."#
-        let error = #"{"extensions":{"code":"GRAPHQL_VALIDATION_FAILED","correction":"\#(correction)"},"#
-            + #""message":"This request can’t be run.","path":[]}"#
+        let message = #"Field \"RejectTaskInput.comment\" of required type \"String!\" was not provided."#
+        let error = #"{"extensions":{"code":"GRAPHQL_VALIDATION_FAILED"},"#
+            + #""locations":[{"column":30,"line":1}],"message":"\#(message)","path":[]}"#
         #expect(response == #"{"errors":[\#(error)]}"#)
     }
 
