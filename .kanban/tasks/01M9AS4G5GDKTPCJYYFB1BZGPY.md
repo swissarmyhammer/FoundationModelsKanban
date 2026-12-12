@@ -33,7 +33,30 @@ comments:
     - evidence: Documentation/kanban/SKILL.md (removed the operation-mark/facts sentence); step 3 decision recorded in the comment above (KanbanOperationTool kept: ACPAgent session mount and TestudoApp need it). Root swift test: 2201 tests in 198 suites passed (4 known issues), 0 Kanban warnings. IntegrationTests: 2 tests in 2 suites passed.
     - next: /review
   timestamp: 2026-12-12T15:14:35.832826+00:00
-position_column: doing
+- actor: claude-code
+  id: 01m9nd5a09tz9ss7sy3sx6trn6
+  text: |-
+    ### review — findings
+    - evidence: review sha HEAD~1..HEAD: engine 0 findings (SKILL.md matched no validator; .kanban excluded by .reviewignore). Manual check: SKILL.md sentence removed correctly, README has no mark/facts text, but divergence.md section 47 "Kept, and why" still says "the operation marks of the root fields name them (§45)" while §45 says marks are removed. The card comment of 2026-12-12 states the decision (steps 1, 2, 4 done; step 3 kept with file:line reasons), so a reader can close it once the divergence sentence is fixed.
+    - next: fix divergence.md section 47, then /review
+  timestamp: 2026-12-12T15:15:20.201798+00:00
+- actor: claude-code
+  id: 01m9nd5hr3v5gzjmjmbnkq7gex
+  text: |-
+    ### finish iteration 1 — findings
+    - implement: changed — SKILL.md leftover removed; step 3 settled as KEEP KanbanOperationTool
+    - test: green — root 2201 tests / 198 suites (4 known issues), IntegrationTests 2
+    - commit: 6bb8c9a8 (pushed)
+    - review: findings — divergence.md:1583 (§47 "Kept, and why" says the operation marks name the root fields (§45), but §45 removed them; also check the claim that the old catalog-contract check still runs list tasks/show task)
+  timestamp: 2026-12-12T15:15:28.131945+00:00
+- actor: claude-code
+  id: 01m9nd6nraqv4qsb05fpeh2sye
+  text: |-
+    ### implement — changed
+    - evidence: divergence.md §47 "Kept, and why" now names the operations by the exposure `.graphQL` (§46), no mark; the old catalog check does not exist in code (only GraphQLCatalogGroupConformance in KanbanOperationToolTests.groupConforms), so the `perform(_:)` run claim is dropped. Same stale "old check" text fixed in §42 "The checks" and §46 "The checks". README/SKILL.md have no operation mark/fact text (grep hits are unrelated words).
+    - next: review
+  timestamp: 2026-12-12T15:16:05.002140+00:00
+position_column: review
 position_ordinal: '80'
 title: The tool surface of 2026-12-08
 ---
@@ -59,3 +82,9 @@ The work for Kanban, in the steps that the coordinator releases:
 4. Update README.md and SKILL.md: a model uses the board through `graphql`.
 
 Do nothing before the coordinator says go. The hold on new tool operations stays. The work behind the endpoint goes on.
+
+## Review Findings (2026-12-12 09:20)
+
+> Scope: `review sha HEAD~1..HEAD`. The engine matched no validator for `Documentation/kanban/SKILL.md`; the checks the task named were run by hand.
+
+- [x] `divergence.md` section 47 "Kept, and why" (the bullet that begins "**Kept, and why.**") — it says "the operation marks of the root fields name them (§45)". Section 45 of the same file says the operation marks are removed, and the removed code (`fieldMarks`, `KanbanFieldOperations`) is gone, so no operation mark names the nine GraphQL-only operations. The same sentence ends "the old check of the catalog contract reads their parameters and runs `list tasks` and `show task` with `perform(_:)` until step 4" — check that this old check still exists, and drop or correct it if not. The check of this task is that no text about marks or facts is left in README, SKILL.md or divergence. Reword the bullet so that the exposure `.graphQL` (§46) is what names the operations, and so that it states no mark.
