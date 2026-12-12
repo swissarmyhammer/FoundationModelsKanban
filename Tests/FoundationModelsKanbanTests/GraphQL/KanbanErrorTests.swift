@@ -150,6 +150,9 @@ struct KanbanErrorTests {
     /// The codes of the errors that give the span of a filter error in `extensions`.
     static let spanCodes: Set = ["INVALID_QUERY"]
 
+    /// The code of the error of a cancel, which gives the count of the fields that ran in `extensions`.
+    static let cancelledCode = KanbanError.cancelled(mutationFieldsRan: 0).code
+
     /// The `extensions` keys of the span of ``queryError``: its start and its end, in characters.
     static let filterErrorSpan: [String: Map] = [
         "start": .number(Number(filterFailureStart)),
@@ -169,7 +172,7 @@ struct KanbanErrorTests {
     @Test(
         "An error with no filter error and no cancel gives no extension field",
         arguments: allCodes.map(\.0).filter { error in
-            !spanCodes.contains(error.code) && !error.isCancel
+            !spanCodes.contains(error.code) && error.code != cancelledCode
         }
     )
     func errorWithNoSpanGivesNoExtensionField(error: KanbanError) {

@@ -543,8 +543,23 @@ comments:
     - evidence: CancelledDocumentTests.swift and CancelledRunTests.swift. One `addTasksDocument(count:selecting:lastFields:)` builds each addTask document (addTasks, the 800 document, addTasksWithTimeline); one `runAfterCancel(on:observedBy:)` and one `addedTaskCount(in:)` replace the two copies of the after run and the task-id filter. Full swift test: 2251 tests, 206 suites green on the third run (the first two showed only 60 s and 105 s timeouts under load 20-36 from other lanes; the Cancelled and DirectDoor suites passed alone, 48 tests). IntegrationTests: 2 tests green.
     - next: review
   timestamp: 2026-12-12T12:53:54.113791+00:00
-position_column: doing
-position_ordinal: '80'
+- actor: claude-code
+  id: 01m9n54nahaqxvejj9kmwm723s
+  text: |-
+    ### review — clean
+    - evidence: review sha HEAD~1..HEAD (checkpoint 1e04ccf0), 0 findings (7 pairs attempted, 0 failed); all prior findings checked. Dead code by hand: addTasksDocument, runAfterCancel, addedTaskCount are each used by both suites.
+    - next: none; moved to done. App line stays out of scope per coordinator.
+  timestamp: 2026-12-12T12:55:10.417298+00:00
+- actor: claude-code
+  id: 01m9n54wrh9yaccmdx2n8q4b78
+  text: |-
+    ### finish iteration 8 — clean
+    - implement: changed — 4 test-duplication findings fixed; 2251 tests green, IntegrationTests 2 green
+    - commit: 1e04ccf0
+    - review: clean — 0 findings; task done (app-line item left open on purpose: rewrite-gate-app archived as tag archive/rewrite-gate-app)
+  timestamp: 2026-12-12T12:55:18.033320+00:00
+position_column: done
+position_ordinal: ffff9a80
 title: 'defect: a cancelled request must stop its work and commit nothing after the cancel (main, then the app line)'
 ---
 From the coordinator (swissarmyhammer-4e, 2026-12-11). A defect, no decision needed. Measured on the app line f2111393 (cards ^gfp091g ^240awrz ^g3249zc): `Task.cancel()` stops no slow call; each runs to its end and answers normally, and a cancelled mutation of 800 addTask commits all 800.

@@ -1690,8 +1690,7 @@ public actor KanbanHost {
     ///     ignored.
     ///   - owner: The session view of the call, or `nil` for a caller that is no session view.
     /// - Returns: The copy, or `nil` when the ref is not a key, or when no copy has the name.
-    /// - Throws: ``BoardKeyError/cancelled`` when the task is cancelled before the search of a folder, and the errors
-    ///   of ``board(ofFolderAt:usedBy:)``.
+    /// - Throws: The errors of ``board(ofFolderAt:usedBy:)``.
     func pathCopy(
         namedBy reference: String,
         usedBy owner: ViewUseOwner? = nil
@@ -1704,15 +1703,7 @@ public actor KanbanHost {
         let folders = (watched + paused).sorted { lhs, rhs in
             (lhs.record.repo, lhs.path) < (rhs.record.repo, rhs.path)
         }
-        for folder in folders {
-            // A folder that has a copy costs a read of its board log in `copy(of:named:)` (`BoardNames.read`), and a
-            // folder with no copy costs none. The point comes before that read.
-            guard !Task.isCancelled else {
-                throw .cancelled
-            }
-            guard Self.copy(of: folder.record.board, named: key) != nil else {
-                continue
-            }
+        for folder in folders where Self.copy(of: folder.record.board, named: key) != nil {
             let url = URL(filePath: folder.path, directoryHint: .isDirectory)
             let found = try await board(ofFolderAt: url, usedBy: owner)
             if let copy = Self.copy(of: found, named: key) {

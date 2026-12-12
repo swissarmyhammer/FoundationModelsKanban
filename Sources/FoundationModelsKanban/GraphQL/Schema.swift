@@ -174,8 +174,7 @@ actor BoardStore {
     func nodes(for references: [String]) throws(KanbanError) -> [any NodeObject] {
         let current = view
         return try references.map { reference throws(KanbanError) in
-            try CallCancellation.checkPoint()
-            return try node(for: reference, readingFirst: current)
+            try node(for: reference, readingFirst: current)
         }
         .compactMap(\.self)
     }
@@ -221,20 +220,14 @@ actor BoardStore {
     ///   `nil` for all copies.
     /// - Returns: The read views in scan order, or `nil` when the engine did not scan for the list yet. The store
     ///   then records the request, and the call runs again after the scan.
-    /// - Throws: ``CallCancellation/cancelError`` when the task of the call is cancelled.
-    func listedViews(enabled: Bool?) throws(KanbanError) -> [BoardView]? {
+    func listedViews(enabled: Bool?) -> [BoardView]? {
         guard let copies = related.copies else {
             requests.insert(.allCopies)
             return nil
         }
-        var views: [BoardView] = []
-        for copy in copies where enabled.map({ enabled in copy.isEnabled == enabled }) ?? true {
-            try CallCancellation.checkPoint()
-            if let view = view(of: copy.board) {
-                views.append(view)
-            }
-        }
-        return views
+        return copies
+            .filter { copy in enabled.map { enabled in copy.isEnabled == enabled } ?? true }
+            .compactMap { copy in view(of: copy.board) }
     }
 
     /// Gives the read view of a resolved board.
@@ -385,15 +378,8 @@ actor BoardStore {
 
     /// The current board and each loaded related board, as the targets of a mutation field: the boards that `undo`
     /// and `redo` with no board ref search (plan.md §6.5, scope). The list loads no board.
-    /// - Throws: ``CallCancellation/cancelError`` when the task of the call is cancelled.
     var loadedTargets: [MutationTarget] {
-        get throws(KanbanError) {
-            let others = try related.loadedSessions.map { board throws(KanbanError) in
-                try CallCancellation.checkPoint()
-                return relatedTarget(of: board.session, atPath: board.path)
-            }
-            return [.current] + others
-        }
+        [.current] + related.loadedSessions.map { board in relatedTarget(of: board.session, atPath: board.path) }
     }
 
     /// Adds the loaded related board at each of some paths to the boards of the commit of the run, with no patch
@@ -418,15 +404,13 @@ actor BoardStore {
     /// - Parameter key: The key, with the host in lowercase.
     /// - Returns: The copies, or `nil` when the engine did not read the table for the key yet. The store then records
     ///   the request, and the call runs again after the read. A copy that cannot be read is not in the list.
-    /// - Throws: ``CallCancellation/cancelError`` when the task of the call is cancelled.
-    func loadedTargets(withKey key: String) throws(KanbanError) -> [MutationTarget]? {
+    func loadedTargets(withKey key: String) -> [MutationTarget]? {
         guard let copies = related.loadedCopies(ofKey: key) else {
             requests.insert(.loadedCopies(key: key))
             return nil
         }
-        let targets = try copies.map { resolution throws(KanbanError) -> MutationTarget? in
-            try CallCancellation.checkPoint()
-            return switch resolution {
+        return copies.compactMap { resolution in
+            switch resolution {
             case .current:
                 .current
             case .copy(let copy):
@@ -437,7 +421,6 @@ actor BoardStore {
                 nil
             }
         }
-        return targets.compactMap(\.self)
     }
 
     /// Gives the boards that the scan reaches, as the targets of a mutation field: the boards of the list of
@@ -446,15 +429,13 @@ actor BoardStore {
     ///
     /// - Returns: The boards in scan order, or `nil` when the engine did not scan for the list or load a board of it
     ///   yet. The store then records the request, and the call runs again after the load.
-    /// - Throws: ``CallCancellation/cancelError`` when the task of the call is cancelled.
-    func reachableTargets() throws(KanbanError) -> [MutationTarget]? {
+    func reachableTargets() -> [MutationTarget]? {
         guard let copies = related.copies else {
             requests.insert(.allCopies)
             return nil
         }
         let boards = copies.map(\.board).filter { board in board != .notFound && board.unreadableBoard == nil }
-        return try boards.map { board throws(KanbanError) -> MutationTarget? in
-            try CallCancellation.checkPoint()
+        return boards.map { board -> MutationTarget? in
             guard case .copy(let copy) = board else {
                 return .current
             }
@@ -552,7 +533,6 @@ actor BoardStore {
     ) throws -> [BoardFieldChange] {
         try runAtomically {
             try targets.map { target in
-                try CallCancellation.checkPoint()
                 let before = view(of: target)
                 let keptCount = workingCopy(of: target).kept.count
                 let after = try runField(as: operation, in: target, body).view
@@ -809,11 +789,8 @@ struct KanbanResolver: Sendable {
     func boards(context: KanbanContext, arguments: BoardsArguments) async throws(KanbanError) -> Page<BoardObject>? {
         let list = PageList(kind: .boards, parts: [arguments.enabled.map(String.init) ?? ""])
         _ = try Self.boardPage(of: [], list: list, arguments: arguments)
-        let views = try await context.store.listedViews(enabled: arguments.enabled) ?? []
-        let boards = try views.map { view throws(KanbanError) in
-            try CallCancellation.checkPoint()
-            return try BoardObject(in: view)
-        }
+        let views = await context.store.listedViews(enabled: arguments.enabled) ?? []
+        let boards = try views.map { view throws(KanbanError) in try BoardObject(in: view) }
         return try Self.boardPage(of: boards, list: list, arguments: arguments)
     }
 
@@ -1033,15 +1010,15 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
             .addLinkCheckTypes()
             .addViewerTypes()
             .addQuery {
-                Field("board", at: Self.cancellableField(KanbanResolver.board)) {
+                Field("board", at: KanbanResolver.board) {
                     Argument("id", at: \.id).description(SchemaDescription.boardToRead)
                 }
                 .description(SchemaDescription.queryBoard)
-                Field("node", at: Self.cancellableField(KanbanResolver.node)) {
+                Field("node", at: KanbanResolver.node) {
                     Argument("id", at: \.id).description(SchemaDescription.nodeID)
                 }
                 .description(SchemaDescription.queryNode)
-                Field("nodes", at: Self.cancellableField(KanbanResolver.nodes)) {
+                Field("nodes", at: KanbanResolver.nodes) {
                     Argument("ids", at: \.ids).description(SchemaDescription.nodeIDs)
                 }
                 .description(SchemaDescription.queryNodes)
@@ -1057,12 +1034,11 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
                     description: SchemaDescription.checkLinks,
                     arguments: [Argument("boards", at: \.boards).description(SchemaDescription.boardsToCheck)]
                 )
-                Field("cursor", at: Self.cancellableField(KanbanResolver.cursor)) {
+                Field("cursor", at: KanbanResolver.cursor) {
                     Argument("board", at: \.board).description(SchemaDescription.cursorBoard)
                 }
                 .description(SchemaDescription.queryCursor)
-                Field("viewer", at: Self.cancellableField(KanbanResolver.viewer))
-                    .description(SchemaDescription.queryViewer)
+                Field("viewer", at: KanbanResolver.viewer).description(SchemaDescription.queryViewer)
                 Self.pageField(
                     "tasks",
                     at: KanbanResolver.tasks,
@@ -1072,7 +1048,7 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
                         Argument("filter", at: \.filter).description(SchemaDescription.taskFilter),
                     ]
                 )
-                Field("task", at: Self.cancellableField(KanbanResolver.task)) {
+                Field("task", at: KanbanResolver.task) {
                     Argument("board", at: \.board).description(SchemaDescription.taskBoard)
                     Argument("id", at: \.id).description(SchemaDescription.nodeID)
                 }
@@ -1119,7 +1095,7 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
                 Self.singleItemField("actor", at: BoardObject.actor, description: SchemaDescription.boardActor)
                 Self.singleItemField("tag", at: BoardObject.tag, description: SchemaDescription.boardTag)
                 Self.taskListField(at: BoardObject.tasks, description: SchemaDescription.boardTasks)
-                Field("nextTask", at: Self.cancellableField(BoardObject.nextTask)) {
+                Field("nextTask", at: BoardObject.nextTask) {
                     Argument("filter", at: \.filter).description(SchemaDescription.nextTaskFilter)
                 }
                 .description(SchemaDescription.nextTask)
@@ -1152,10 +1128,8 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
                 Field("order", at: \.order).description(SchemaDescription.columnOrderField)
                 Field("trigger", at: \.trigger).description(SchemaDescription.columnTriggerField)
                 Field("next", at: \.next).description(SchemaDescription.columnNextField)
-                Field("taskCount", at: Self.cancellableField(ColumnObject.taskCount))
-                    .description(SchemaDescription.columnTaskCount)
-                Field("readyCount", at: Self.cancellableField(ColumnObject.readyCount))
-                    .description(SchemaDescription.columnReadyCount)
+                Field("taskCount", at: \.taskCount).description(SchemaDescription.columnTaskCount)
+                Field("readyCount", at: \.readyCount).description(SchemaDescription.columnReadyCount)
                 Self.taskListField(at: ColumnObject.tasks, description: SchemaDescription.nodeTasks)
             }
             Self.nodeType(ActorObject.self, as: GraphQLTypeName.actor, description: SchemaDescription.actor) {
@@ -1220,8 +1194,7 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
                 Field("ready", at: \.ready).description(SchemaDescription.taskReady)
                 Field("virtualTags", at: \.virtualTags).description(SchemaDescription.taskVirtualTags)
                 Field("progress", at: \.progress).description(SchemaDescription.taskProgress)
-                Field("comments", at: Self.cancellableField(TaskObject.listedComments))
-                    .description(SchemaDescription.taskComments)
+                Field("comments", at: \.comments).description(SchemaDescription.taskComments)
                 Field("started", at: \.started).description(SchemaDescription.taskStarted)
                 Field("completed", at: \.completed).description(SchemaDescription.taskCompleted)
                 Self.pageField("timeline", at: TaskObject.timeline, description: SchemaDescription.taskTimeline)
@@ -1315,7 +1288,7 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
         at resolver: @escaping SyncResolve<BoardObject, KanbanContext, NodeArguments, Item?>,
         description: String
     ) -> FieldComponent<BoardObject, KanbanContext> {
-        Field(name, at: cancellableField(resolver)) {
+        Field(name, at: resolver) {
             Argument("id", at: \.id).description(SchemaDescription.nodeID)
         }
         .description(description)
@@ -1356,7 +1329,7 @@ extension SchemaBuilder where Resolver == KanbanResolver, Context == KanbanConte
         description: String,
         arguments: [ArgumentComponent<Arguments>] = []
     ) -> FieldComponent<Object, KanbanContext> {
-        Field(name, at: cancellableField(resolver)) {
+        Field(name, at: resolver) {
             // The explicit `return` turns off the result builder, so the closure gives the array as it is.
             return arguments + [firstArgument(), afterArgument()]
         }

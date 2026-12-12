@@ -117,13 +117,8 @@ struct TaskSearch: Sendable {
         first: Int,
         after: String?
     ) async throws -> SearchRowPage<TaskHit> {
-        // The same as ``update(from:)``, with a cancellation point for each task. The update of the search after a
-        // commit has no point.
-        let items = try view.liveTasks.map { task throws(KanbanError) in
-            try CallCancellation.checkPoint()
-            return NodeSearchItem(of: task)
-        }
-        await searcher.update(items: items)
+        // The same as ``update(from:)``, inside the step that already holds the gate of the search.
+        await searcher.update(items: view.liveTasks.map(NodeSearchItem.init(of:)))
         let tasks = Dictionary(uniqueKeysWithValues: view.liveTasks.map { task in (task.id.text, task) })
         do {
             let page = try await searcher.searchPage(

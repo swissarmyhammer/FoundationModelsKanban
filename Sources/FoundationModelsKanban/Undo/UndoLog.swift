@@ -200,8 +200,7 @@ struct UndoLog: Sendable {
     /// - Returns: The inverse of each node that the transaction changed and that has an inverse, in the order of the
     ///   first patch of each node.
     /// - Throws: An ``EventError`` from ``NodeInverse``. A valid log gives no error.
-    ///   Also ``CallCancellation/cancelError`` when the task of the call is cancelled.
-    func inverses(of txn: ULID) throws -> [NodeInverse] {
+    func inverses(of txn: ULID) throws(EventError) -> [NodeInverse] {
         guard let index = index(of: txn) else {
             return []
         }
@@ -210,8 +209,7 @@ struct UndoLog: Sendable {
         let nodes = OrderedSet(target.events.map(\.patch.node))
         let makesBoard = nodes.contains(.board) && events(of: .board, in: earlier).isEmpty
         let rule = InverseRule(actor: target.actor, makesBoard: makesBoard)
-        let inverses = try nodes.map { node -> NodeInverse? in
-            try CallCancellation.checkPoint()
+        let inverses = try nodes.map { node throws(EventError) -> NodeInverse? in
             let earlierEvents = events(of: node, in: earlier)
             let laterEvents = earlierEvents + events(of: node, in: target.events)
             guard let after = NodeSnapshot(folding: laterEvents, for: node) else {
@@ -247,22 +245,19 @@ struct UndoLog: Sendable {
     ///   - txn: The transaction.
     ///   - currentBody: Gives the body of a node now.
     /// - Returns: The later transactions that conflict, in the order of their ULIDs.
-    /// - Throws: ``CallCancellation/cancelError`` when the task of the call is cancelled.
     func conflicts(
         with inverses: [NodeInverse],
         of txn: ULID,
         readingBodiesWith currentBody: (LocalRef) -> String
-    ) throws(KanbanError) -> [ULID] {
+    ) -> [ULID] {
         var blockedBodies: Set<LocalRef> = []
         for inverse in inverses {
-            try CallCancellation.checkPoint()
             if let change = inverse.bodyChange, !change.applies(to: currentBody(inverse.node)) {
                 blockedBodies.insert(inverse.node)
             }
         }
-        return try transactions.filter { transaction throws(KanbanError) in
-            try CallCancellation.checkPoint()
-            return isLaterChange(transaction, than: txn)
+        return transactions.filter { transaction in
+            isLaterChange(transaction, than: txn)
                 && transaction.events.contains { event in
                     blockedBodies.contains(event.patch.node) && event.patch.edit != nil
                         || inverses.contains { inverse in inverse.conflicts(with: event.patch) }
@@ -283,14 +278,12 @@ struct UndoLog: Sendable {
     ///     this log stores a ref to it as a ``StoredRef/remote(_:)`` ref.
     ///   - txn: The transaction that the undo reverses.
     /// - Returns: The later transactions that refer to a node, in the order of their ULIDs.
-    /// - Throws: ``CallCancellation/cancelError`` when the task of the call is cancelled.
-    func references(to uris: Set<NodeURI>, after txn: ULID) throws(KanbanError) -> [ULID] {
+    func references(to uris: Set<NodeURI>, after txn: ULID) -> [ULID] {
         guard !uris.isEmpty else {
             return []
         }
         let refs = uris.map(StoredRef.remote)
-        return try transactions.indices.filter { index throws(KanbanError) in
-            try CallCancellation.checkPoint()
+        return transactions.indices.filter { index in
             let transaction = transactions[index]
             guard isLaterChange(transaction, than: txn) else {
                 return false
@@ -298,7 +291,7 @@ struct UndoLog: Sendable {
             if transaction.events.contains(where: { event in refs.contains(where: event.patch.makesEdge(to:)) }) {
                 return true
             }
-            return try addsMarker(of: uris, inTransactionAt: index)
+            return addsMarker(of: uris, inTransactionAt: index)
         }
         .map { index in transactions[index].txn }
     }
@@ -323,8 +316,7 @@ struct UndoLog: Sendable {
     ///   - uris: The full URIs to look for.
     ///   - index: The index of the transaction in ``transactions``.
     /// - Returns: `true` when the body of a task has a marker of a URI just after the transaction, and not just before.
-    /// - Throws: ``CallCancellation/cancelError`` when the task of the call is cancelled.
-    private func addsMarker(of uris: Set<NodeURI>, inTransactionAt index: Int) throws(KanbanError) -> Bool {
+    private func addsMarker(of uris: Set<NodeURI>, inTransactionAt index: Int) -> Bool {
         let transaction = transactions[index]
         let editedTasks = OrderedSet(
             transaction.events.filter { event in event.patch.edit != nil && event.patch.node.nodeType == .task }
@@ -332,7 +324,6 @@ struct UndoLog: Sendable {
         )
         let earlier = transactions[..<index].flatMap(\.events)
         for task in editedTasks {
-            try CallCancellation.checkPoint()
             let earlierEvents = events(of: task, in: earlier)
             let before = markerURIs(inBodyAfter: earlierEvents, of: task)
             let after = markerURIs(inBodyAfter: earlierEvents + events(of: task, in: transaction.events), of: task)

@@ -235,17 +235,11 @@ extension TaskObject {
     ///
     /// - Parameter logs: The node logs of the board of the task.
     /// - Returns: The entries, sorted by ``TimelinePlace``: the newest transaction first.
-    /// - Throws: ``CallCancellation/cancelError`` when the task of the call is cancelled.
-    func timelineEntries(reading logs: some NodeLogReading) throws(KanbanError) -> [TimelineEntry] {
-        var taskChanges: [StepChange] = []
-        for step in TransactionStep.steps(folding: logs.events(of: state.ref), for: state.ref) {
-            try CallCancellation.checkPoint()
-            taskChanges += changes(madeBy: step)
-        }
-        var commentChanges: [StepChange] = []
-        for commentSlot in view.graph.allComments(ofTaskAt: slot) {
-            try CallCancellation.checkPoint()
-            commentChanges += self.commentChanges(ofCommentAt: commentSlot, reading: logs)
+    func timelineEntries(reading logs: some NodeLogReading) -> [TimelineEntry] {
+        let taskChanges = TransactionStep.steps(folding: logs.events(of: state.ref), for: state.ref)
+            .flatMap(changes(madeBy:))
+        let commentChanges = view.graph.allComments(ofTaskAt: slot).flatMap { commentSlot in
+            commentChanges(ofCommentAt: commentSlot, reading: logs)
         }
         let undone = logs.undoneState
         let byTransaction = OrderedDictionary(grouping: taskChanges + commentChanges, by: \.event.txn)
@@ -328,7 +322,7 @@ extension TaskObject {
             logs = NodeLogs(of: await context.store.work.liveEvents)
         }
         return try KanbanPaging.page(
-            of: try timelineEntries(reading: logs),
+            of: timelineEntries(reading: logs),
             id: \.place.pageID,
             list: .timeline(of: id),
             descending: true,

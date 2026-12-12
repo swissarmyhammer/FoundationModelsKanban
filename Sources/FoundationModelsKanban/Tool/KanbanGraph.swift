@@ -2282,14 +2282,14 @@ private struct CallSurroundings: Sendable {
     /// The board in a subfolder of the repo of the view, or `nil`.
     let subfolderBoard: SubfolderBoard?
 
-    /// Gets the cancellation points of the run, or `nil`.
+    /// Gets the start of each mutation field of the run, or `nil`.
     let observer: (any KanbanCallObserver)?
 
     /// Gets the warnings collector of each run.
     let lastRun: LastRunWarnings
 
     /// Runs the call of one run against its store: it makes the context of the run, adds the warnings of the board
-    /// places, and binds the cancellation points of the run.
+    /// places, and binds the cancel of the run.
     ///
     /// - Parameters:
     ///   - store: The store of the run.
@@ -2364,10 +2364,10 @@ actor LastRunWarnings {
 
 /// Gets a call when each call of a ``KanbanGraph`` starts and ends, inside the serial gate of a mutation (a query holds
 /// no gate), when a call starts before it takes that gate, when a change round of the view starts, when a close of the
-/// view waits, and at each cancellation point of a run (``CallCancellation``).
+/// view waits, and at the start of each mutation field of a run (``CallCancellation``).
 ///
 /// A test uses it to record the order of the calls, to hold a call or a change round, to know that a call runs or
-/// that a close waits, and to cancel a call at one point.
+/// that a close waits, and to cancel a call at one mutation field.
 protocol KanbanCallObserver: Sendable {
     /// Tells that a call or a subscription start of the view started. It counts as an operation of the view now, and
     /// it did not take a serial gate yet.
@@ -2386,16 +2386,9 @@ protocol KanbanCallObserver: Sendable {
     /// Tells that a ``KanbanGraph/close()`` of the view is about to wait for the release of the view.
     func closeWillWait()
 
-    /// Tells that a run of a call came to a cancellation point (``CallCancellation/checkPoint(in:)``). The run reads
-    /// the cancel of its task after this method returns.
-    ///
-    /// - Parameter function: The function that has the point.
-    func reachedCancellationPoint(in function: String)
-
-    /// Tells that a derivation of the readiness of a board came to a cancellation point that cannot throw
-    /// (``CallCancellation/derivationIsCancelled()``). The derivation reads the cancel of its task after this method
-    /// returns.
-    func reachedDerivationPoint()
+    /// Tells that a run of a call came to the start of a mutation field (``CallCancellation/checkFieldStart()``). The
+    /// run reads the cancel of its task after this method returns.
+    func reachedFieldStart()
 }
 
 extension KanbanCallObserver {
@@ -2408,11 +2401,8 @@ extension KanbanCallObserver {
     /// Does nothing. An observer that follows only the work does not follow the waits of a close.
     func closeWillWait() {}
 
-    /// Does nothing. An observer that follows only the work does not follow the cancellation points.
-    func reachedCancellationPoint(in function: String) {}
-
-    /// Does nothing. An observer that follows only the work does not follow the points of a derivation.
-    func reachedDerivationPoint() {}
+    /// Does nothing. An observer that follows only the work does not follow the starts of the mutation fields.
+    func reachedFieldStart() {}
 }
 
 /// Gets a call when a file watcher of a board engine applies a batch to a live graph, inside the serial gate.

@@ -22,25 +22,20 @@ enum DependencyWarnings {
     ///   - related: The other boards as the graph rules of the field read them.
     /// - Returns: One warning for each target that cannot resolve, in the order of the list and then of the body. A
     ///   target is in the result one time.
-    /// - Throws: ``CallCancellation/cancelError`` when the task of the call is cancelled.
     static func warnings(
         forDependsOn dependsOn: [StoredRef]?,
         body: String?,
         inBoard key: String,
         reading related: RelatedBoards
-    ) throws(KanbanError) -> [ResponseWarning] {
+    ) -> [ResponseWarning] {
         let markers = DependencyMarkers.all(in: body ?? "").map { marker in StoredRef(uri: marker.uri, inBoard: key) }
-        var warnings: [ResponseWarning] = []
-        for ref in OrderedSet((dependsOn ?? []) + markers) {
-            try CallCancellation.checkPoint()
+        let targets = OrderedSet((dependsOn ?? []) + markers).compactMap { ref -> NodeURI? in
             guard case .remote(let uri) = ref else {
-                continue
+                return nil
             }
-            if let found = warning(for: uri, in: related.state(ofDependencyOn: uri)) {
-                warnings.append(found)
-            }
+            return uri
         }
-        return warnings
+        return targets.compactMap { uri in warning(for: uri, in: related.state(ofDependencyOn: uri)) }
     }
 
     /// Gives the warning of one cross-board target.

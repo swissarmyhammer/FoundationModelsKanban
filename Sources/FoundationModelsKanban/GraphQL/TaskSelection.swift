@@ -30,14 +30,7 @@ struct TaskSelection {
     ///   - view: The read view of the board.
     ///   - isIncluded: One more test that each task must pass, for example "the task has the virtual tag `READY`".
     /// - Returns: The tasks that pass `isIncluded` and the query.
-    /// - Throws: ``CallCancellation/cancelError`` when the task of the call is cancelled before the test of a task.
-    func tasks(
-        in view: BoardView,
-        where isIncluded: (TaskObject) -> Bool = { _ in true }
-    ) throws(KanbanError) -> [TaskObject] {
-        try view.allTasks.filter { task throws(KanbanError) in
-            try CallCancellation.checkPoint()
-            return isIncluded(task) && query.matches(NodeSearchItem(of: task))
-        }
+    func tasks(in view: BoardView, where isIncluded: (TaskObject) -> Bool = { _ in true }) -> [TaskObject] {
+        view.allTasks.filter { task in isIncluded(task) && query.matches(NodeSearchItem(of: task)) }
     }
 }

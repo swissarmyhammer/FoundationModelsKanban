@@ -368,10 +368,8 @@ struct WorkingCopy: Sendable {
     /// wins over a merged event in the event order.
     ///
     /// - Parameter events: The events of the node logs of the other boards, in any order.
-    /// - Throws: ``CallCancellation/cancelError`` when the task is cancelled before the merge of a node.
-    mutating func merge(_ events: [Event]) throws(KanbanError) {
+    mutating func merge(_ events: [Event]) {
         for (ref, foreign) in OrderedDictionary(grouping: events, by: \.patch.node) {
-            try CallCancellation.checkPoint()
             let current = self.events(of: ref)
             let known = Set(current)
             let added = OrderedSet(foreign.filter { event in !known.contains(event) }).elements
@@ -427,17 +425,14 @@ struct WorkingCopy: Sendable {
     /// - Parameters:
     ///   - refs: The local refs of the nodes. Each one has events.
     ///   - time: The time of the change.
-    /// - Throws: ``CallCancellation/cancelError`` when the task is cancelled before the record of a node is made: the
-    ///   board patch is then not applied, so no node goes. An ``EventError`` from the change of the patch. A valid patch
-    ///   gives no error.
-    mutating func purge(_ refs: [LocalRef], at time: DateTime) throws {
-        var nodes: [LocalRef: PurgedNode] = [:]
-        for ref in refs {
-            // The last place that a cancel can stop the purge: the record below is applied for all nodes together.
-            try CallCancellation.checkPoint()
-            nodes[ref] = PurgedNode(
-                purging: events(of: ref) + heldEvents.filter { event in event.patch.node == ref })
-        }
+    /// - Throws: An ``EventError`` from the change of the patch. A valid patch gives no error.
+    mutating func purge(_ refs: [LocalRef], at time: DateTime) throws(EventError) {
+        let nodes = Dictionary(
+            uniqueKeysWithValues: refs.compactMap { ref in
+                PurgedNode(purging: events(of: ref) + heldEvents.filter { event in event.patch.node == ref })
+                    .map { node in (ref, node) }
+            }
+        )
         guard !nodes.isEmpty else {
             return
         }

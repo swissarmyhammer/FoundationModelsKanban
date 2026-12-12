@@ -9,19 +9,12 @@ import Testing
 /// card ^d6y9p5z).
 ///
 /// The suite reads the keys and the top folders from git, because a read of git in a cancelled task gives
-/// ``BoardKeyError/cancelled``. As in ``CancelledDocumentTests``, the cancel is the number of a cancellation point.
+/// ``BoardKeyError/cancelled``. As in ``CancelledDocumentTests``, the cancel is the number of the start of a mutation
+/// field.
 @Suite("KanbanGraph: a cancel of a call that reads boards or runs again", .watcherBudget, .timeLimit(.minutes(1)))
 struct CancelledRunTests {
     /// The name of a folder that a test adds to the scan place: a repo that no scan read.
     static let newRepoName = "new-repo"
-
-    /// A mutation document whose last field has a cancellation point in its selection, after the last mutation field.
-    static let addTasksWithTimeline = CancelledDocumentTests.addTasksDocument(
-        count: CancelledDocumentTests.fieldCount - 1,
-        lastFields: " last: addTask(input: { title: \"last\" }) { timeline { total } }")
-
-    /// The number of the point in the selection of the last field of ``addTasksWithTimeline``.
-    static let afterLastField = CancelledDocumentTests.fieldCount + 1
 
     // MARK: - Helpers
 
@@ -140,22 +133,10 @@ struct CancelledRunTests {
         #expect(try CancelledDocumentTests.addedTaskCount(in: event) == 1, "\(event)")
     }
 
-    // MARK: - After the last mutation field
+    // MARK: - The last mutation field
 
-    @Test("A cancel after the last mutation field commits none of the fields, and the count is every field")
-    func cancelAfterTheLastFieldCommitsNoField() async throws {
-        let directory = try TemporaryDirectory()
-        let probe = CancelAtPointProbe()
-        let graph = try await DirectDoorGateTests.makeBoard(in: directory, reportingTo: probe)
-        let response = try await CancelledDocumentTests.run(
-            Self.addTasksWithTimeline, cancellingAtPoint: Self.afterLastField, on: graph, observedBy: probe)
-
-        #expect(try CancelledDocumentTests.ranCounts(of: response) == [CancelledDocumentTests.fieldCount])
-        #expect(try await DirectDoorGateTests.titles(on: graph) == [DirectDoorGateTests.keptTitle])
-    }
-
-    @Test("A cancel after the last mutation field commits nothing, also when a log of the board changed")
-    func cancelAfterTheLastFieldWithAChangedLogCommitsNothing() async throws {
+    @Test("A cancel at the last mutation field commits nothing, also when a log of the board changed")
+    func cancelAtTheLastFieldWithAChangedLogCommitsNothing() async throws {
         let directory = try TemporaryDirectory()
         let (task, ids) = try KanbanGraphTests.writeFixture(inRepoAt: directory.url)
         let log = EventLog(repositoryAt: directory.url)
@@ -164,8 +145,8 @@ struct CancelledRunTests {
         let graph = try KanbanGraphTests.makeGraph(at: directory.url, reportingTo: probe)
         let titles = try await DirectDoorGateTests.titles(on: graph)
         let response = try await CancelledDocumentTests.run(
-            Self.addTasksWithTimeline,
-            cancellingAtPoint: Self.afterLastField,
+            CancelledDocumentTests.addTasks,
+            cancellingAtPoint: CancelledDocumentTests.fieldCount,
             on: graph,
             observedBy: probe,
             // A different process writes a log of the board. The check before the commit comes first, so the call
@@ -179,29 +160,7 @@ struct CancelledRunTests {
             }
         )
 
-        #expect(try CancelledDocumentTests.ranCounts(of: response) == [CancelledDocumentTests.fieldCount])
+        #expect(try CancelledDocumentTests.ranCounts(of: response) == [CancelledDocumentTests.fieldCount - 1])
         #expect(try await DirectDoorGateTests.titles(on: graph).count == titles.count)
-    }
-
-    @Test("A run that the engine discards for a related board after the cancel commits nothing")
-    func rerunForARelatedBoardAfterTheCancelCommitsNothing() async throws {
-        let repos = try await CrossRepoFixture.SideBySide.make()
-        let lib = try GitGraphFixture.makeGraph(at: repos.lib)
-        let target = try await CrossRepoFixture.addTask(with: "", on: lib)
-        let probe = CancelAtPointProbe()
-        let graph = try Self.makeGraph(at: repos.app, reportingTo: probe)
-        // The view scans and loads the related board first, so the load for the new dependency reads no git.
-        _ = try await CancelledDocumentTests.run(
-            "{ boards { items { key } } }", cancellingAtPoint: .max, on: graph, observedBy: probe)
-        let document = "mutation { first: addTask(input: { title: \"first\" }) { title } "
-            + "last: addTask(input: { title: \"last\", \(CrossRepoFixture.dependsOnInput(target)) }) "
-            + "{ timeline { total } } }"
-        // The points: the first field, the last field, its one dependency, the warning of that dependency, and then
-        // the timeline.
-        let response = try await CancelledDocumentTests.run(
-            document, cancellingAtPoint: 5, on: graph, observedBy: probe)
-
-        #expect(try CancelledDocumentTests.ranCounts(of: response) == [0, 0])
-        #expect(try await DirectDoorGateTests.titles(on: graph).isEmpty)
     }
 }

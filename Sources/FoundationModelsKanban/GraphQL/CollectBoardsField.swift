@@ -154,27 +154,27 @@ extension BoardStore {
         }
         guard
             let sources = try collectedSources(named: input.sources ?? [], besides: root),
-            let others = try otherTargets(besides: [root] + sources.map(\.root))
+            let others = otherTargets(besides: [root] + sources.map(\.root))
         else {
             return nil
         }
         var merged = workingCopy(of: target)
-        try merged.merge(sources.flatMap(\.events))
+        merged.merge(sources.flatMap(\.events))
         try merged.addCollected(sources, at: time)
         let names = Set(sources.flatMap(\.names))
         let snapshot = KeyedBoard.make(key: targetView.boardKey, graph: merged.graph, source: nil)
-        guard let links = try checkedLinks(of: snapshot.view(reading: .unavailable), naming: names) else {
+        guard let links = checkedLinks(of: snapshot.view(reading: .unavailable), naming: names) else {
             return nil
         }
         let repairs = links.compactMap(LinkRepair.init(of:checked:))
-        let otherRepairs = try others.map { other throws(KanbanError) in
-            try CallCancellation.checkPoint()
-            return BoardRepairs(target: other, repairs: try sourceLinks(of: view(of: other), naming: names, in: snapshot))
+        let otherRepairs = others.map { other in
+            BoardRepairs(target: other, repairs: sourceLinks(of: view(of: other), naming: names, in: snapshot))
         }
         let reached = input.reach == true ? otherRepairs : []
-        // The report comes before the write, so no point follows the last patch of the field. The write has points
-        // between its patches: a cancel there discards the field, and `runAtomically` keeps no board changed.
-        let report = try CollectReport(
+        if input.dryRun != true {
+            try write(sources, into: target, repairing: repairs, alongside: reached, at: time)
+        }
+        return CollectReport(
             merging: sources,
             into: targetView,
             besides: workingCopy(of: target),
@@ -182,10 +182,6 @@ extension BoardStore {
             otherLinks: otherRepairs.flatMap(\.repairs).map(\.check),
             dryRun: input.dryRun == true
         )
-        if input.dryRun != true {
-            try write(sources, into: target, repairing: repairs, alongside: reached, at: time)
-        }
-        return report
     }
 
     /// Finds the source boards of a `collectBoards` call, and reads each one. A source that is the target, and a
@@ -200,8 +196,7 @@ extension BoardStore {
     private func collectedSources(named references: [String], besides root: URL) throws -> [CollectedSource]? {
         let currentRoot = view.source?.directory ?? root
         let found = try references.map { reference throws(KanbanError) in
-            try CallCancellation.checkPoint()
-            return try sourceBoard(named: reference, currentRoot: currentRoot)
+            try sourceBoard(named: reference, currentRoot: currentRoot)
         }
         guard let boards = found.allValues() else {
             return nil
@@ -257,9 +252,7 @@ extension BoardStore {
     /// - Parameter board: The root directory of the source, and its current key when a board ref named it.
     /// - Returns: The source.
     /// - Throws: ``KanbanError/incompatibleBoard(directory:)``, or an ``EventLogError`` when the source cannot be read.
-    ///   Also ``CallCancellation/cancelError`` when the task of the call is cancelled.
     private static func read(_ board: (root: URL, key: String?)) throws -> CollectedSource {
-        try CallCancellation.checkPoint()
         do {
             return try CollectedSource.read(fromBoardAt: board.root, currentKey: board.key)
         } catch {
@@ -271,12 +264,10 @@ extension BoardStore {
     ///
     /// - Parameter roots: The root directories of the target and of each source.
     /// - Returns: The boards in scan order, or `nil` when the engine did not scan or load a board yet.
-    /// - Throws: ``CallCancellation/cancelError`` when the task of the call is cancelled.
-    private func otherTargets(besides roots: [URL]) throws(KanbanError) -> [MutationTarget]? {
+    private func otherTargets(besides roots: [URL]) -> [MutationTarget]? {
         let paths = Set(roots.map(\.canonicalPath))
-        return try reachableTargets()?.filter { target throws(KanbanError) in
-            try CallCancellation.checkPoint()
-            return view(of: target).source.map { source in !paths.contains(source.directory.canonicalPath) } ?? false
+        return reachableTargets()?.filter { target in
+            view(of: target).source.map { source in !paths.contains(source.directory.canonicalPath) } ?? false
         }
     }
 
@@ -288,13 +279,12 @@ extension BoardStore {
     ///   - target: The target board after the merge. Its old names hold the names of the sources.
     /// - Returns: The repairs, in the order of ``Graph/storedLinks(inBoard:)``. A link to a node that the target does
     ///   not have is not in the list.
-    /// - Throws: ``CallCancellation/cancelError`` when the task of the call is cancelled.
     private func sourceLinks(
         of view: BoardView,
         naming names: Set<String>,
         in target: KeyedBoard
-    ) throws(KanbanError) -> [LinkRepair] {
-        try view.graph.storedLinks(inBoard: view.boardKey)
+    ) -> [LinkRepair] {
+        view.graph.storedLinks(inBoard: view.boardKey)
             .filter { link in names.contains(BoardKey.normalizedText(of: link.target.boardKey)) }
             .compactMap { link in
                 LinkRepair(of: link, checked: LinkCheck(of: link, in: view, against: .loaded(target)))
@@ -328,7 +318,7 @@ extension BoardStore {
         let events = sources.flatMap(\.events)
         try runAtomically {
             _ = try runField(as: MutationName.collectBoards, in: target) { work, key in
-                try work.merge(events)
+                work.merge(events)
                 try work.applyMutationRules(actingAs: actor, inBoard: key, at: time) { work in
                     try work.addCollected(sources, at: time)
                     try work.rewrite(repairs, inBoard: key, at: time)
@@ -350,7 +340,6 @@ extension CollectReport {
     ///   - repairs: The repairs of the links.
     ///   - otherLinks: The links of the other boards that name a source, with the rule of ``otherLinks``.
     ///   - dryRun: `true` when the call wrote nothing.
-    /// - Throws: ``CallCancellation/cancelError`` when the task of the call is cancelled.
     init(
         merging sources: [CollectedSource],
         into target: BoardView,
@@ -358,11 +347,10 @@ extension CollectReport {
         repairs: [LinkRepair],
         otherLinks: [LinkCheck],
         dryRun: Bool
-    ) throws(KanbanError) {
+    ) {
         let targetPath = target.source?.directory.path ?? target.boardKey
-        let sourceBoards = try sources.map { source throws(KanbanError) in
-            try CallCancellation.checkPoint()
-            return CollectMerge.Board(path: source.root.path, events: Dictionary(grouping: source.events, by: \.patch.node))
+        let sourceBoards = sources.map { source in
+            CollectMerge.Board(path: source.root.path, events: Dictionary(grouping: source.events, by: \.patch.node))
         }
         let targetBoard = CollectMerge.Board(path: targetPath, events: work.eventsByNode(besides: sources))
         let merge = CollectMerge(boards: [targetBoard] + sourceBoards)
@@ -372,7 +360,7 @@ extension CollectReport {
             slugMerges: merge.slugMerges.map { shared in
                 SlugMerge(node: target.id(of: shared.node), boards: shared.paths)
             },
-            conflicts: try merge.conflicts.map { conflict in
+            conflicts: merge.conflicts.map { conflict in
                 FieldConflict(
                     node: target.id(of: conflict.node),
                     field: conflict.field,

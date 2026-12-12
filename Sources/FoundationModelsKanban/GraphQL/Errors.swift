@@ -475,18 +475,6 @@ extension KanbanError {
     }
 }
 
-// MARK: - Cancel
-
-extension KanbanError {
-    /// `true` for the error of a cancel, ``cancelled(mutationFieldsRan:)``.
-    var isCancel: Bool {
-        guard case .cancelled = self else {
-            return false
-        }
-        return true
-    }
-}
-
 // MARK: - Call failure
 
 extension KanbanError {

@@ -177,13 +177,13 @@ The call does not throw for the cancel. A cancelled mutation document commits
 nothing: no field of it, also not a field that ran before the cancel. The answer
 is the one error `CANCELLED`, whose `extensions.mutationFieldsRan` tells how many
 mutation fields of the document ran before the cancel (they ran on a copy in
-memory, and none was written). A field that the cancel stops in the middle of
-its work keeps none of its patches. A document that no cancel reaches commits
-each field as before. A call that waits for the board or reads a board is
-stopped too, and it writes nothing. Some work does not stop: the parse and the
-check of a document, the introspection fields (`__schema`, `__type`), and the
-commit itself once it has started. A start of `subscribe` that is cancelled
-gives a stream with the one error `CANCELLED`.
+memory, and none was written). A field that the cancel reaches at its start does
+not run. A document that no cancel reaches commits each field as before. A call
+that waits for the board or reads a board is stopped too, and it writes nothing.
+The cancel is read at the start of each mutation field and once before the
+commit only: a field that runs is not cut in the middle, and a query is not cut.
+The commit itself, once it has started, does not stop. A start of `subscribe`
+that is cancelled gives a stream with the one error `CANCELLED`.
 
 A query holds no gate (divergence.md §59). `execute` reads the selected
 operation of the document: a `query` runs on a snapshot of the board, and a

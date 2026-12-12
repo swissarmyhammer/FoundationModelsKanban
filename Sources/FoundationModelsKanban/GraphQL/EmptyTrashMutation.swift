@@ -104,7 +104,7 @@ extension WorkingCopy {
         at time: DateTime
     ) throws -> [LocalRef] {
         let tasks = try ids.map { ids throws(KanbanError) in try trashedTaskRefs(for: ids, resolvingWith: resolver) }
-        let refs = try graph.purgeRefs(naming: tasks)
+        let refs = graph.purgeRefs(naming: tasks)
         try purge(refs, at: time)
         return refs
     }
@@ -122,17 +122,13 @@ extension WorkingCopy {
         for ids: [NodeID],
         resolvingWith resolver: RefResolver
     ) throws(KanbanError) -> [LocalRef] {
-        let unpurgeable = try ids.filter { id throws(KanbanError) in
-            try CallCancellation.checkPoint()
-            return resolver.namesUnpurgeableNode(id)
-        }
+        let unpurgeable = ids.filter { id in resolver.namesUnpurgeableNode(id) }
         guard unpurgeable.isEmpty else {
             throw .notPurgeable(references: OrderedSet(unpurgeable.map(\.text)).elements)
         }
         let refs = try resolver.taskRefs(for: ids, includingTombstones: true)
         let live = try ids.filter { id throws(KanbanError) in
-            try CallCancellation.checkPoint()
-            return graph.isLive(TaskNode.self, for: try resolver.nodeRef(for: id, ofType: .task, includingTombstones: true))
+            graph.isLive(TaskNode.self, for: try resolver.nodeRef(for: id, ofType: .task, includingTombstones: true))
         }
         guard live.isEmpty else {
             throw .notInTrash(references: OrderedSet(live.map(\.text)).elements)

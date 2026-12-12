@@ -12,14 +12,10 @@ extension Graph {
     ///
     /// - Parameter tasks: The local refs of the tasks to remove, or `nil` for each task and comment in the Trash.
     /// - Returns: The local refs of the nodes, sorted by text.
-    /// - Throws: ``CallCancellation/cancelError`` when the task of the call is cancelled.
-    func purgeRefs(naming tasks: [LocalRef]?) throws(KanbanError) -> [LocalRef] {
+    func purgeRefs(naming tasks: [LocalRef]?) -> [LocalRef] {
         let chosen = Set(tasks ?? trashedRefs(ofType: .task))
-        var comments: [LocalRef] = []
-        for task in chosen {
-            try CallCancellation.checkPoint()
-            let slots = slot(for: task).map(allComments(ofTaskAt:)) ?? []
-            comments += slots.compactMap { slot in node(at: slot)?.ref }
+        let comments = chosen.compactMap(slot(for:)).flatMap(allComments(ofTaskAt:)).compactMap { slot in
+            node(at: slot)?.ref
         }
         let purged = chosen.union(comments)
         guard tasks == nil else {

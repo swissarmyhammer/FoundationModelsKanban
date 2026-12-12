@@ -161,8 +161,7 @@ extension WorkingCopy {
     ///   - resolver: The resolver of the forgiving refs of the board.
     ///   - time: The time of the change.
     /// - Throws: The errors of ``MoveColumnInput/index(of:among:resolvingWith:)``. An ``EventError`` when a patch
-    ///   breaks a rule of the log. Also ``CallCancellation/cancelError`` when the task of the call is cancelled: a
-    ///   point comes before each patch, so a cancel after the first patch leaves a field that the engine discards.
+    ///   breaks a rule of the log.
     fileprivate mutating func move(
         column: LocalRef,
         to input: MoveColumnInput,
@@ -180,9 +179,8 @@ extension WorkingCopy {
         guard placed.map(\.ref) != columns.map(\.ref) else {
             return
         }
-        let orders = try ColumnRenumber(orders: placed.map(\.order), moving: index).orders
+        let orders = ColumnRenumber(orders: placed.map(\.order), moving: index).orders
         for (node, order) in zip(placed, orders) where node.order != order {
-            try CallCancellation.checkPoint()
             let values = [PropertyName.order: FieldUpdate.changed(PatchValue.integer(order))]
             try updateNode(node.ref, updating: values, body: .unchanged, at: time)
         }
@@ -210,20 +208,14 @@ private struct ColumnRenumber {
     /// The new order of each column, in board order.
     let orders: [Int]
 
-    /// Gives the new orders of the columns. The search for the kept columns and the new order of each column read the
-    /// columns before them or the kept columns for each column, so the work is quadratic in the columns of the board.
-    /// Each of the two loops has a cancellation point for each column.
+    /// Gives the new orders of the columns.
     ///
     /// - Parameters:
     ///   - current: The current order of each column, in the new board order.
     ///   - moved: The index of the moved column in `current`.
-    /// - Throws: ``CallCancellation/cancelError`` when the task of the call is cancelled.
-    init(orders current: [Int], moving moved: Int) throws(KanbanError) {
-        let kept = try Self.keptIndices(of: current, moving: moved)
-        orders = try current.indices.map { index throws(KanbanError) in
-            try CallCancellation.checkPoint()
-            return Self.order(at: index, of: current, keeping: kept)
-        }
+    init(orders current: [Int], moving moved: Int) {
+        let kept = Self.keptIndices(of: current, moving: moved)
+        orders = current.indices.map { index in Self.order(at: index, of: current, keeping: kept) }
     }
 
     /// A set of columns that keep their orders, in board order.
@@ -268,16 +260,13 @@ private struct ColumnRenumber {
     ///   - orders: The current order of each column, in the new board order.
     ///   - moved: The index of the moved column.
     /// - Returns: The indices, in increasing order.
-    /// - Throws: ``CallCancellation/cancelError`` when the task of the call is cancelled.
-    private static func keptIndices(of orders: [Int], moving moved: Int) throws(KanbanError) -> [Int] {
+    private static func keptIndices(of orders: [Int], moving moved: Int) -> [Int] {
         let slack = orders.indices.map { index in orders[index] - index }
-        var ending: [Chain] = []
-        for index in orders.indices {
-            try CallCancellation.checkPoint()
-            let fitting = zip(ending, slack).filter { _, earlierSlack in earlierSlack <= slack[index] }
+        let ending = orders.indices.reduce(into: [Chain]()) { chains, index in
+            let fitting = zip(chains, slack).filter { _, earlierSlack in earlierSlack <= slack[index] }
                 .map { chain, _ in chain }
             let longest = fitting.reduce(Chain.empty) { best, chain in best.ranked(against: chain) }
-            ending.append(longest.adding(index, isMoved: index == moved))
+            chains.append(longest.adding(index, isMoved: index == moved))
         }
         return ending.reduce(Chain.empty) { best, chain in best.ranked(against: chain) }.indices
     }

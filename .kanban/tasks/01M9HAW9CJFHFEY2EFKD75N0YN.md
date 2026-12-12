@@ -141,8 +141,14 @@ comments:
 
     STUCK: the open items are slow cases only. Decision of the coordinator (2026-12-11): slow cases stay open for the app line; no number is invented. The card stays in review.
   timestamp: 2026-12-11T12:58:01.522140+00:00
-position_column: review
-position_ordinal: '8280'
+- actor: claude-code
+  id: 01m9n54y82bbsvhkzj50pvrf7y
+  text: |-
+    ### closed as obsolete (2026-12-12)
+    This card's work lives only on branch rewrite-gate-app, which the user decided is not needed (items 6 and 7 of the inventory: the rewrite gate, ReservedResponseKeys, UnknownDirectiveArguments). The branch is archived as tag archive/rewrite-gate-app (c55ad59f) and its local branch and worktree are removed. Nothing of it is on main. Decision relayed by the coordinator (swissarmyhammer-4e).
+  timestamp: 2026-12-12T12:55:19.554725+00:00
+position_column: done
+position_ordinal: ffff9b80
 title: 'security: on the app''s pin 0d432e23 the gate checks a different document than the engine runs (branch rewrite-gate-app)'
 ---
 The app (TestudoApp) pins Kanban 0d432e23 with FoundationModelsExtras 96d8a91c. This work is a branch `rewrite-gate-app` from 0d432e23. It does NOT merge to main: main has no name rewrite since 371ca9b4.

@@ -538,9 +538,7 @@ extension WorkingCopy {
     ) throws {
         let targets = Set(
             try names.map { name in
-                try CallCancellation.checkPoint()
-                return try graph.tagRef(
-                    redirectedFrom: resolver.tag(named: name, includingTombstones: true).ref(in: graph))
+                try graph.tagRef(redirectedFrom: resolver.tag(named: name, includingTombstones: true).ref(in: graph))
             }
         )
         guard let task = graph.node(for: ref)?.state as? TaskNode else {
@@ -553,12 +551,9 @@ extension WorkingCopy {
             return targets.contains(graph.tagRef(redirectedFrom: tag))
         }
         let oldBody = task.fields.body
-        let newBody = try TagMarkers.keys(in: oldBody)
+        let newBody = TagMarkers.keys(in: oldBody)
             .filter { key in targets.contains(graph.tagRef(redirectedFrom: LocalRef.tag(forKey: key))) }
-            .reduce(oldBody) { body, key in
-                try CallCancellation.checkPoint()
-                return TagMarkers.removing(markersWithKey: key, from: body)
-            }
+            .reduce(oldBody) { body, key in TagMarkers.removing(markersWithKey: key, from: body) }
         let patch = try PatchInput(
             changing: ref,
             updating: [:],
@@ -935,7 +930,6 @@ extension KanbanResolver {
             includingTombstones: !isDeleted
         ) { work, resolver, refs, time in
             for ref in refs {
-                try CallCancellation.checkPoint()
                 try work.setDeleted(isDeleted, of: ref, inBoard: resolver.boardKey, at: time)
             }
         }
@@ -998,9 +992,8 @@ extension RefResolver {
         for ids: [NodeID],
         includingTombstones includesTombstones: Bool
     ) throws(KanbanError) -> [LocalRef] {
-        let resolved = try ids.map { id throws(KanbanError) in
-            try CallCancellation.checkPoint()
-            return Result { () throws(KanbanError) in
+        let resolved = ids.map { id in
+            Result { () throws(KanbanError) in
                 try nodeRef(for: id, ofType: .task, includingTombstones: includesTombstones)
             }
         }
@@ -1050,7 +1043,6 @@ extension WorkingCopy {
         let ordinal = try graph.ordinal(placing: placement, inColumn: column, moving: first, resolvingWith: resolver)
         try move(first, to: column, placingAt: ordinal, at: time)
         for (previous, task) in zip(tasks, tasks.dropFirst()) {
-            try CallCancellation.checkPoint()
             let next = graph.ordinal(beside: previous, on: .after, inColumn: column, moving: task)
             try move(task, to: column, placingAt: next, at: time)
         }

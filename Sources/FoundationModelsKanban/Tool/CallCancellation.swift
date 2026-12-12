@@ -1,44 +1,32 @@
 import Synchronization
 
-/// The cancellation points of one run of a document, and the number of its mutation fields that ran (divergence.md
-/// §58, card ^d6y9p5z).
+/// The cancel of one run of a document, and the number of its mutation fields that ran (divergence.md §58, card
+/// ^d6y9p5z).
 ///
-/// The GraphQL engine does not read the cancel of a task. So the package reads it: at the start of each mutation field,
-/// of each root query field, of each page field, and of each single-item field of the board, at each item of a loop
-/// over a list of the call, at each board of a loop over boards, and at each item of a loop over a board or its history
-/// whose work for one item reads a file, the whole board, or a body. Each such place calls ``checkPoint()``. A point
-/// whose task is cancelled throws ``KanbanError/cancelled(mutationFieldsRan:)``, so the field stops, and a mutation
-/// field keeps none of its patches.
+/// The GraphQL engine does not read the cancel of a task. So the package reads it at two places only: at the start of
+/// each mutation field (``checkFieldStart()``), and once before the one commit of a document (`CommitSession.run`). A
+/// mutation field whose task is cancelled at its start throws ``KanbanError/cancelled(mutationFieldsRan:)``, so the
+/// field does not run. A cancel that comes later is seen by the check before the commit. A cancelled document commits
+/// nothing, so the fields that ran before the cancel are not written, and the answer is the one error `CANCELLED` with
+/// their count. No check is in the commit, and none is in a loop: a field that runs is not cut in the middle.
 ///
-/// A field can have points after its first patch: the loops of `merge`, `addCollected`, `rewrite`, `move`, `untag`,
-/// and `addMarkerTags` go on after earlier patches of the same field. The cancel there is right, because the engine
-/// discards the working copy of a field that throws (`runField`), and of a document that writes to many boards
-/// (`runAtomically`). So a field keeps all of its patches or none. No point follows the last patch of a field: a
-/// cancel that comes then is seen by the check before the commit (`CommitSession.run`), which is the one check of a
-/// document. A cancelled document commits nothing, so the fields that ran before the cancel are not written, and the
-/// answer is the one error `CANCELLED` with their count. No point is in the commit.
-///
-/// The readiness of the board (``ReadinessState``) has points that cannot throw (``derivationIsCancelled()``), because
-/// the derivation also runs where no error can be given. A cancel there stops the derivation, and the result stays
-/// right. These points report to ``KanbanCallObserver/reachedDerivationPoint()``, not to the observer of the points
-/// of the loops, so that the number of the points of a loop does not depend on what a call derived before.
-///
-/// The run binds one value to ``current``. A task local reaches each resolver and each loop with no parameter, also a
-/// child task of the engine.
+/// The run binds one value to ``current``. A task local reaches each resolver with no parameter, also a child task of
+/// the engine.
 final class CallCancellation: Sendable {
-    /// The cancellation points of the run of the current task, or `nil` outside a run, for example in a resolver of an
-    /// event of a subscription.
+    /// The cancel of the run of the current task, or `nil` outside a run, for example in a resolver of an event of a
+    /// subscription.
     @TaskLocal static var current: CallCancellation?
 
-    /// Gets each point of the run, or `nil` for none. A test uses it to cancel a call at one point.
+    /// Gets the start of each mutation field of the run, or `nil` for none. A test uses it to cancel a call at one
+    /// field.
     private let observer: (any KanbanCallObserver)?
 
     /// The number of mutation fields of the run that ran.
     private let ran = Mutex(0)
 
-    /// Makes the points of a run in which no mutation field ran yet.
+    /// Makes the cancel of a run in which no mutation field ran yet.
     ///
-    /// - Parameter observer: Gets each point, or `nil` for none.
+    /// - Parameter observer: Gets the start of each mutation field, or `nil` for none.
     init(reportingTo observer: (any KanbanCallObserver)?) {
         self.observer = observer
     }
@@ -72,23 +60,11 @@ final class CallCancellation: Sendable {
         }
     }
 
-    /// A cancellation point of a derivation, which cannot throw: reports the point, and tells if the task is
-    /// cancelled. The code that calls it stops its work, and gives a result that is still right. It is for the
-    /// derivation of the readiness, which also runs where no error can be given.
+    /// The check at the start of a mutation field: stops the field when the task is cancelled.
     ///
-    /// - Returns: `true` when the task is cancelled.
-    static func derivationIsCancelled() -> Bool {
-        current?.observer?.reachedDerivationPoint()
-        return Task.isCancelled
-    }
-
-    /// A cancellation point: stops the work here when the task is cancelled.
-    ///
-    /// - Parameter function: The function that has the point. The observer of a test gets it, so that a test counts
-    ///   the points of one loop. The caller never gives it.
-    /// - Throws: ``cancelError``.
-    static func checkPoint(in function: String = #function) throws(KanbanError) {
-        current?.observer?.reachedCancellationPoint(in: function)
+    /// - Throws: ``cancelError`` when the task is cancelled.
+    static func checkFieldStart() throws(KanbanError) {
+        current?.observer?.reachedFieldStart()
         guard !Task.isCancelled else {
             throw cancelError
         }
