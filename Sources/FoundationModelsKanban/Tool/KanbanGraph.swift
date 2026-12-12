@@ -394,6 +394,9 @@ public actor KanbanGraph: GraphQLEndpoint {
         viewer: GraphQLViewer?,
         postingPlansTo context: ToolContext?
     ) async throws -> String {
+        if let refusal = try refusal(ofDocument: query, variables: variables, operationName: operationName) {
+            return refusal
+        }
         let actor = writeActor(of: viewer)
         let access = Self.access(ofDocument: query, operationName: operationName)
         do {
@@ -441,6 +444,37 @@ public actor KanbanGraph: GraphQLEndpoint {
                 access: access,
                 actingAs: actor
             )
+        }
+    }
+
+    /// Refuses a document that ends the process in the GraphQL engine, before any parse of the call reads it.
+    ///
+    /// This is the crash door of ``GraphQLDocumentDoor``: it defends the process against a document that traps the
+    /// engine, for example a text that ends inside a `\u` escape, a definition of a schema, or more than one operation
+    /// with no name. The refusal runs before the call loads a board, and it writes nothing. A document that only does
+    /// not parse passes the door: the engine answers it with the parse error. A call that is cancelled gets the error
+    /// of a cancel before a commit (divergence.md §58).
+    ///
+    /// - Parameters:
+    ///   - query: The GraphQL document.
+    ///   - variables: The values of the variables of the document.
+    ///   - operationName: The operation of the document to run, or `nil`.
+    /// - Returns: The response as JSON text with sorted keys, or `nil` for a document that the engine may read.
+    /// - Throws: An error from the JSON encoder.
+    private func refusal(
+        ofDocument query: String, variables: [String: Map], operationName: String?
+    ) throws -> String? {
+        do {
+            _ = try GraphQLDocumentDoor.admit(
+                query, variables: variables, operationName: operationName, schema: publicSchema.schema.schema)
+            return nil
+        } catch GraphQLDocumentRefusal.cancelled {
+            return try Self.cancelledBeforeAnyCommit.responseJSON()
+        } catch let refusal as GraphQLDocumentRefusal {
+            return try GraphQLResponse(result: GraphQLResult(errors: [refusal.graphQLError]))
+                .json(formattedWith: .sortedKeys)
+        } catch is GraphQLError {
+            return nil
         }
     }
 
@@ -519,6 +553,9 @@ public actor KanbanGraph: GraphQLEndpoint {
         operationName: String?,
         viewer: GraphQLViewer?
     ) async throws -> AsyncThrowingStream<String, Error> {
+        if let refusal = try refusal(ofDocument: query, variables: variables, operationName: operationName) {
+            return .single(refusal)
+        }
         let actor = writeActor(of: viewer)
         await host.register(self)
         do {

@@ -168,7 +168,7 @@ struct UnreadableRelatedBoardTests {
     /// The engine answers a document that does not parse with the parse error. The call loads the boards as any call
     /// does, so the response also has the warning about the related board.
     @Test("A document that does not parse gives the parse error, and the warning of a related board that cannot be read")
-    func parseFailureLoadsNoRelatedBoard() async throws {
+    func parseFailureGivesTheParseErrorAndTheRelatedBoardWarning() async throws {
         let dependency = try await Self.makeBrokenDependency(.brokenLog)
         let app = try GitGraphFixture.makeGraph(at: dependency.repos.app)
         let response = try await KanbanGraphTests.execute(ErrorCoverageTests.syntaxErrorDocument, on: app)

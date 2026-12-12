@@ -168,6 +168,19 @@ struct KanbanOperationToolTests {
         #expect(OperationMarkCheck.readOnlyOperationsWithWriteVerb(in: descriptors) == [])
     }
 
+    @Test(
+        "Each operation states whether it only reads: the three reads do, the six changes do not",
+        arguments: [
+            ("list tasks", true), ("show task", true), ("search tasks", true),
+            ("add task", false), ("edit task", false), ("trash task", false), ("restore task", false),
+            ("tag task", false), ("untag task", false),
+        ]
+    )
+    func readOnly(op: String, isReadOnly: Bool) throws {
+        let descriptor = try #require(try KanbanOperationTool.descriptorsForCheck().first { $0.opString == op })
+        #expect(descriptor.isReadOnly == isReadOnly)
+    }
+
     // MARK: - Reads
 
     @Test(

@@ -3,8 +3,8 @@ import Testing
 
 @testable import FoundationModelsKanban
 
-/// The board of the tests of the cancel and of the query snapshot: a new empty repo with a board that has one task,
-/// and the helpers that add a task and read the titles and the error codes.
+/// A new empty repo with a board that has one task, and the helpers that add a task and that read the titles of the
+/// tasks and the error codes of a response.
 enum BoardFixture {
     /// The title of the task that a person adds before the test.
     static let keptTitle = "Kept task"

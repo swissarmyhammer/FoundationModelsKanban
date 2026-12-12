@@ -46,6 +46,36 @@ comments:
     Also from the 15 findings: 6 (empty personOnly/parentOnly), 7 (executableSchema), 3 (child-run flag), 4, 5 (marks, facts, declared operations), 8 (ceilings comment) went with the gate; 9 attribution stays; 10-13 (slug `board`, virtual tag names, emptyTrash NOT_PURGEABLE, Trash search corrective) are data-model rules, stay; 14 stays (App Sandbox); 15 (patch schema): stays, comment reworded: it no longer says "so that the model cannot write a patch directly", it says a patch is the format of a log line, not a board operation.
     **Cannot decide / for the coordinator:** (a) the root test target cannot build until Multitool (3e76b7c3 still on `facts:`) is on the new Extras; the full suite on the real repo is therefore not run, only the scratch copy above. (b) Kanban's direct `execute`/`subscribe` no longer pass through any crash door: Extras has GraphQLDocumentDoor.admit as the one public crash door; I did not add it (the card says remove defence, and the engine gets the document directly); say if the direct door should call it.
   timestamp: 2026-12-12T14:47:15.635783+00:00
+- actor: claude-code
+  id: 01m9nbv00s8mq7kh2a4c3a4n3w
+  text: |-
+    ### review — findings
+    - evidence: review sha HEAD~1..HEAD, engine 0 findings (3 refuted); by-hand pass 3 findings: UnreadableRelatedBoardTests.swift:171 (function name parseFailureLoadsNoRelatedBoard states the opposite of the changed test), BoardFixture.swift:6 (type comment names two suites, used by four), KanbanOperationToolTests.swift:168 (isReadOnly of the nine operations no longer tested after the facts test went). No leftover of the removed names in Sources/Tests/IntegrationTests/README/divergence. BoardFixture helpers match the deleted DirectDoorGateTests helpers. Root TEST target build red is known and accepted: not raised.
+    - next: implementer fixes the three items, then re-review.
+  timestamp: 2026-12-12T14:52:13.721132+00:00
+- actor: claude-code
+  id: 01m9nbv8t0mngantr2ctzjhz4w
+  text: |-
+    ### finish iteration 1 — findings
+    - implement: changed — 33 files, +183/-1507; Extras fb7a866, CodeContext a5f57e13, Multitool 3e76b7c3
+    - test: green in part — library zero warnings, IntegrationTests 2; scratch suite without Multitool-dependent tests 2148 passed; root test target red until Multitool moves to the new Extras (accepted)
+    - commit: 9f30ee7a (pushed)
+    - review: findings — UnreadableRelatedBoardTests.swift:171, BoardFixture.swift:6, KanbanOperationToolTests.swift:168
+  timestamp: 2026-12-12T14:52:22.720347+00:00
+- actor: claude-code
+  id: 01m9nca2vp25bc0k69bd0cknxr
+  text: |-
+    ### Decision of the orchestrator (2026-12-12): Extras' crash door stays in Kanban's direct calls
+    `GraphQLDocumentDoor.admit` (Extras fb7a866) is process-crash defence, not caller defence, so it stays. KanbanGraph.execute (the internal overload every public execute reaches) and KanbanGraph.subscribe(viewer:) now call a private `refusal(ofDocument:variables:operationName:)` FIRST, before `access(ofDocument:)` (which parses the text itself and traps on a cut-off `\u`), before `host.register`, and before any board load. A GraphQLDocumentRefusal comes back as a GraphQL error with its code (and correction) in `extensions`, sorted keys; `.cancelled` gives the same CANCELLED answer as any call cancelled before a commit; a document that only fails to parse passes the door so the engine answers it as before (UnreadableRelatedBoardTests unchanged in behaviour). Subscribe gets a one-response stream. Tests: CrashDoorTests (new), three real crash inputs (ten `{a}` operations, a text cut inside a `\u` escape, `schema{query:A}`) for execute and for subscribe, plus a valid document still runs. RED: before the change the suite died with `Fatal error: String index is out of bounds` (signal 5); GREEN after.
+
+    ### implement: findings fixed (3 of 3)
+    - UnreadableRelatedBoardTests: `parseFailureLoadsNoRelatedBoard` renamed `parseFailureGivesTheParseErrorAndTheRelatedBoardWarning` (no other stale name in the file).
+    - BoardFixture: type comment now says what it is (a new empty repo with one task, and the helpers that add a task and read titles and error codes), no suite list.
+    - KanbanOperationToolTests: new test `readOnly(op:isReadOnly:)`, three reads true, six changes false, in the form of the deleted `facts` test.
+
+    ### Evidence
+    Root test target: `swift build --build-tests` still fails only in FoundationModelsMultitool (OperationFact, 3e76b7c3), so the full suite ran in the scratch copy outside the repo (Multitool and the Multitool tests left out): 2152 tests in 191 suites passed, 4 known issues (TestGate/FolderEventWait time limits), zero warnings. One earlier full run had a single failure in PlaceRaceTests (60 s arrival timeout under load); PlaceRaceTests alone is green (12) and the second full run is green. Library `swift build`: zero warnings. IntegrationTests: 2 tests passed.
+  timestamp: 2026-12-12T15:00:28.150703+00:00
 position_column: doing
 position_ordinal: '80'
 title: Remove the direct-door gate, field marks and executableSchema from main (user decision 2026-12-12)
@@ -55,3 +85,11 @@ User decision, relayed by the coordinator (swissarmyhammer-4e): rule grain is on
 Remove from main: `gateRefusal`, the refusals UNKNOWN_CALLER / CHILD_RUN / PERSON_ONLY / UNMARKED_MUTATION, `fieldMarks` (KanbanGraphGroup.swift), `executableSchema`, and their tests (DirectDoorGateTests, GateExecutableSchemaTests, and what only they use). Remove the texts about them (README, divergence §51). Nothing replaces them here.
 
 Waits on: Extras removes its gate API first and sends the names that disappear and its commit id; then pin to that id (break and fix). Do not start before that id arrives.
+
+## Review Findings (2026-12-12 08:55)
+
+> Scope: `review sha HEAD~1..HEAD` (commit 9f30ee7a). The engine reported 0 findings (3 refuted, 21 attempted). The findings below come from the by-hand pass the coordinator asked for: leftovers of the removed names, dead code, BoardFixture.swift, tests whose title proves nothing. No leftover of any removed name remains in Sources, Tests, IntegrationTests, README.md or divergence.md (the remaining "gate" words are the serial gate of the board and TestGate/SchemaBuildGate). The BoardFixture helpers are the unchanged helpers of the deleted DirectDoorGateTests (makeBoard, codes, titles, addTask), so they are correct. The changed `pointCount` assertions of CancelledDocumentTests were run by the implementer in the scratch copy (2148 tests green), so they stand.
+
+- [ ] `Tests/FoundationModelsKanbanTests/CrossRepo/UnreadableRelatedBoardTests.swift:171` `tests/title-proves-nothing` — the test `parseFailureLoadsNoRelatedBoard` keeps its old name, but this commit changed what it proves: the title and the new last assertion now say the call DOES load the related board (`expectUnreadableWarning`), and the old assertion (`extensions == nil`, no related board loaded) is gone. The function name states the opposite of the test. Rename it to say what it proves, for example `parseFailureGivesTheParseErrorAndTheRelatedBoardWarning`.
+- [ ] `Tests/FoundationModelsKanbanTests/Tool/BoardFixture.swift:6` `docs/stale-comment` — the type comment says this is "the board of the tests of the cancel and of the query snapshot". It is also used by `KanbanGraphTests` (addTask, codes) and `CrossRepoReadTests` (codes), which are neither. Rewrite the comment so it names the use (a new empty repo with one task, and the helpers that add a task and read the titles and the error codes) and no list of suites that goes stale.
+- [ ] `Tests/FoundationModelsKanbanTests/Tool/KanbanOperationToolTests.swift:168` `tests/lost-coverage` — the deleted test `facts` asserted two things: the facts of each operation (gone with `OperationFact`) and `descriptor.isReadOnly == (facts == [.read])`. The `isReadOnly` declaration still exists on all nine operations (`isReadOnly: true` on `list tasks`, `show task`, `search tasks`; none on the six that change), and the test `marks` cannot catch a wrong one: `readOnlyOperationsWithWriteVerb` finds only a read-only operation with a write verb, and `operationsWithNoFirstSentence` skips each read-only operation. Add a test that states `isReadOnly` for each of the nine op strings (the three reads true, the six changes false), in the form of the deleted `facts` test.
