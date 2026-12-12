@@ -1325,6 +1325,60 @@ public actor KanbanGraph: GraphQLEndpoint {
         )
     }
 
+    /// What a run of a call shares between a run inside the gate and a run on a snapshot: the copy of the session that
+    /// names the board of the run, the gates that the call holds, the surroundings of the run, and the loader of its
+    /// related boards.
+    private struct RunSetup {
+        /// The copy of the session, for the directory of the board of the run.
+        let copy: BoardCopy
+        /// The gates that the call holds.
+        let held: HeldGates
+        /// What the run reads from the view.
+        let surroundings: CallSurroundings
+        /// Loads the related boards of a run.
+        let readRelated: RelatedBoardLoad
+
+        /// Runs the document against the store of one run, in the surroundings of the run.
+        ///
+        /// - Parameters:
+        ///   - store: The store of the run.
+        ///   - call: Runs the document against the context of the run, and gives the response.
+        /// - Returns: The response of the run.
+        func run<Response: Sendable>(
+            _ store: BoardStore,
+            _ call: @Sendable (KanbanContext) async throws -> Response
+        ) async throws -> Response {
+            try await surroundings.run(store, call)
+        }
+    }
+
+    /// Builds what a run of a call needs, from the session that the run reads. Both ways to run a call (inside the
+    /// gate, and on a snapshot) build their run here, so they load related boards and record warnings the same way.
+    ///
+    /// - Parameters:
+    ///   - session: The session that the run reads.
+    ///   - run: The board of the working directory, and the gates that the call holds.
+    ///   - engine: The engine of the board of the working directory.
+    ///   - lastRun: Gets the warnings collector of each run.
+    /// - Returns: The setup of the run.
+    private func runSetup(
+        of session: CommitSession,
+        for run: SchemaRun,
+        on engine: BoardEngine,
+        recordingWarningsIn lastRun: LastRunWarnings
+    ) -> RunSetup {
+        let held = run.held
+        let copy = session.copy(at: engine.root)
+        return RunSetup(
+            copy: copy,
+            held: held,
+            surroundings: callSurroundings(of: session, recordingWarningsIn: lastRun),
+            readRelated: { related, requests in
+                try await self.relatedBoards(updating: related, toAnswer: requests, current: copy, holding: held)
+            }
+        )
+    }
+
     /// Runs one call on a copy of the newest session of a board whose gate the call holds, and commits the patches that
     /// its mutation fields kept (plan.md §5.4). The new session goes back to the engine while the call holds the gate,
     /// also when the call fails, because a commit check can apply the changed files of a different process before the
@@ -1346,28 +1400,24 @@ public actor KanbanGraph: GraphQLEndpoint {
         recordingWarningsIn lastRun: LastRunWarnings,
         _ call: @Sendable (KanbanContext) async throws -> Response
     ) async throws -> Response {
-        let held = run.held
         var session = await engine.readSessionHoldingGate()
-        let copy = session.copy(at: engine.root)
-        let surroundings = callSurroundings(of: session, recordingWarningsIn: lastRun)
+        let setup = runSetup(of: session, for: run, on: engine, recordingWarningsIn: lastRun)
         do {
             let response = try await session.run(
                 actingAs: actor,
-                readingRelatedBoardsWith: { related, requests in
-                    try await self.relatedBoards(
-                        updating: related,
-                        toAnswer: requests,
-                        current: copy,
-                        holding: held
+                readingRelatedBoardsWith: setup.readRelated,
+                storingRelatedBoardsWith: { sessions, related in
+                    await self.storeRelatedBoards(
+                        sessions,
+                        in: related,
+                        around: setup.copy.directory,
+                        holding: setup.held
                     )
                 },
-                storingRelatedBoardsWith: { sessions, related in
-                    await self.storeRelatedBoards(sessions, in: related, around: copy.directory, holding: held)
-                },
                 admittingCommitsWith: { paths in
-                    try await self.admit(paths, holding: held, current: engine)
+                    try await self.admit(paths, holding: setup.held, current: engine)
                 },
-                { store in try await surroundings.run(store, call) }
+                { store in try await setup.run(store, call) }
             )
             await engine.replaceSession(with: session)
             return response
@@ -1398,21 +1448,12 @@ public actor KanbanGraph: GraphQLEndpoint {
         recordingWarningsIn lastRun: LastRunWarnings,
         _ call: @Sendable (KanbanContext) async throws -> Response
     ) async throws -> Response {
-        let held = run.held
         var session = await engine.readSession()
-        let copy = session.copy(at: engine.root)
-        let surroundings = callSurroundings(of: session, recordingWarningsIn: lastRun)
+        let setup = runSetup(of: session, for: run, on: engine, recordingWarningsIn: lastRun)
         return try await session.runQuery(
             actingAs: actor,
-            readingRelatedBoardsWith: { related, requests in
-                try await self.relatedBoards(
-                    updating: related,
-                    toAnswer: requests,
-                    current: copy,
-                    holding: held
-                )
-            },
-            { store in try await surroundings.run(store, call) }
+            readingRelatedBoardsWith: setup.readRelated,
+            { store in try await setup.run(store, call) }
         )
     }
 

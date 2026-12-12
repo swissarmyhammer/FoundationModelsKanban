@@ -23,6 +23,29 @@ comments:
     - finding: a first ULID of each run is minted for a query too; a snapshot run does not keep the id source (no test needed a change for it).
     - next: review.
   timestamp: 2026-12-11T22:24:28.105747+00:00
+- actor: claude-code
+  id: 01m9n1trzzm895zv6061k7k27d
+  text: |-
+    ### review — findings
+    - evidence: review sha HEAD~1..HEAD (38a7f935): 3 findings, 0 refuted — Sources/FoundationModelsKanban/Tool/Commit.swift:734, Sources/FoundationModelsKanban/Tool/KanbanGraph.swift:1401, Sources/FoundationModelsKanban/Tool/KanbanGraph.swift:1407
+    - next: implementer removes the duplicated related-board load (runQuery/runReading) and the duplicated run setup (runOnSnapshot/runInsideGate), then re-review
+  timestamp: 2026-12-12T11:57:20.767204+00:00
+- actor: claude-code
+  id: 01m9n1v1ejp3m4qnnjmea2fkfh
+  text: |-
+    ### finish iteration 1 — findings
+    - implement: changed — commit 38a7f935
+    - test: green — 2247 tests passed, IntegrationTests 2 passed
+    - commit: 38a7f935
+    - review: findings — Commit.swift:734, KanbanGraph.swift:1401, KanbanGraph.swift:1407
+  timestamp: 2026-12-12T11:57:29.426560+00:00
+- actor: claude-code
+  id: 01m9n2fnp9585890yh0d2e9cbd
+  text: |-
+    ### implement — changed
+    - evidence: Commit.swift (loadInitialRelatedBoards shared by run and runQuery), KanbanGraph.swift (RunSetup + runSetup shared by runInsideGate and runOnSnapshot). Full suite: 2247 tests in 206 suites passed, 4 known issues, no compiler warnings. IntegrationTests: 2 tests passed (only a SwiftPM "missing creator for mutated node" build-system note for the mlx bundle).
+    - next: review.
+  timestamp: 2026-12-12T12:08:45.513648+00:00
 position_column: doing
 position_ordinal: '80'
 title: 'a person''s change must not wait behind a model''s document: step 1, run queries without the board gate'
@@ -43,3 +66,18 @@ A query reads, for each board, one state: the session that the change log of the
 - Step 3 (2-3 days): `KanbanHost.publish` holds the gate while it waits for each view actor (also a busy one): a queue of change rounds per view, or the change log off the view actor; keep the log order (KANBAN-7).
 - Step 4 (hours): make `gateRefusal` nonisolated (it reads only constants).
 - Card ^w7qcgdy (trim of the change log) must treat the cursor of a query in flight as a read cursor.
+
+## Review Findings (2026-12-12 05:54)
+
+> Scope: `review sha HEAD~1..HEAD` — reviewed the diffs only — lines this change added or modified. 8 file(s) reviewed, 14 not reviewed.
+
+> 12 file(s) not reviewed — excluded by an ignore rule:
+> - `.kanban/ (from .reviewignore)` — 12 file(s)
+
+> 2 file(s) not reviewed — no validator matched:
+> - `README.md` — no validator matches this file
+> - `divergence.md` — no validator matches this file
+
+- [x] `Sources/FoundationModelsKanban/Tool/Commit.swift:734` `duplication/duplication` — `runQuery` repeats the initial related-board load of `runReading` verbatim: needs one shared helper. Done: `loadInitialRelatedBoards(with:)` in Commit.swift, called by `run` and `runQuery`.
+- [x] `Sources/FoundationModelsKanban/Tool/KanbanGraph.swift:1401` `duplication/duplication` — `runOnSnapshot` repeats the setup and related-board closure of `runInsideGate`. Done: `RunSetup` and `runSetup(of:for:on:recordingWarningsIn:)` build copy, held gates, surroundings and the related-board loader once; both runs use them.
+- [x] `Sources/FoundationModelsKanban/Tool/KanbanGraph.swift:1407` `reuse/reuse` — same duplication; one helper parameterized by session source and run vs runQuery. Done: same `runSetup` helper; the two runs differ only in the session read and the `run`/`runQuery` call.

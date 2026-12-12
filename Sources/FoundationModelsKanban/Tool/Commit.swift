@@ -686,8 +686,7 @@ struct CommitSession: Sendable {
         admittingCommitsWith admit: CommitAdmission = { _ in },
         _ call: @Sendable (BoardStore) async throws -> Response
     ) async throws -> Response {
-        let initialRequests = RelatedBoards.loadable.crossBoardRequests(of: live.graph, inBoard: key.description)
-        var related = try await load(.loadable, initialRequests)
+        var related = try await loadInitialRelatedBoards(with: load)
         for _ in 1...Self.maximumRuns {
             let (response, work, relatedWork) = try await runReading(
                 &related,
@@ -731,13 +730,23 @@ struct CommitSession: Sendable {
         readingRelatedBoardsWith load: RelatedBoardLoad,
         _ call: @Sendable (BoardStore) async throws -> Response
     ) async throws -> Response {
-        let initialRequests = RelatedBoards.loadable.crossBoardRequests(of: live.graph, inBoard: key.description)
-        var related = try await load(.loadable, initialRequests)
+        var related = try await loadInitialRelatedBoards(with: load)
         let (response, work, relatedWork) = try await runReading(&related, actingAs: actor, loadingWith: load, call)
         guard !work.writes(along: relatedWork) else {
             throw QueryWrote()
         }
         return response
+    }
+
+    /// Loads the related boards that the cross-board dependencies of the live graph name, before the first run of a
+    /// call. A run that commits and a run that only reads load the same boards here.
+    ///
+    /// - Parameter load: Loads the related boards of some requests.
+    /// - Returns: The related boards with an answer for each request of the live graph.
+    /// - Throws: An error of the loader.
+    private func loadInitialRelatedBoards(with load: RelatedBoardLoad) async throws -> RelatedBoards {
+        let requests = RelatedBoards.loadable.crossBoardRequests(of: live.graph, inBoard: key.description)
+        return try await load(.loadable, requests)
     }
 
     /// Runs one call on a new working copy, and runs it again while the run asks for related boards that the
