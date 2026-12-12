@@ -99,6 +99,15 @@ comments:
     - evidence: divergence.md §51 (new crash-door bullet, "engine answers the rest" bullet, Stays names the crash door, new Tests line for CrashDoorTests); README.md example 2 (new paragraph on the refusal, points to §51). Grepped README.md and divergence.md for other texts saying direct execute/subscribe skip a check or list what stays: none other.
     - next: /review
   timestamp: 2026-12-12T15:03:09.609318+00:00
+- actor: claude-code
+  id: 01m9ncsh2139px9232gfgh4eyr
+  text: |-
+    ### implement — changed (pin move)
+    - Pins (Package.resolved, root): Multitool 3e76b7c3 -> 60147f3d65cb, CodeContext a5f57e13 -> a7b58c9c1c7c, Router 47f2703f -> 042b38a0 (transitive, as the coordinator named), Extras kept at fb7a86656ede. Done with `swift package update <names>` (each resolved at the main head, same as `git ls-remote`). Package.swift unchanged (branch: "main"). IntegrationTests/Package.resolved unchanged: it holds Extras fb7a86656ede (the same revision) and resolves; it lists no Multitool or CodeContext.
+    - Breaks: none in Sources, Tests, README or divergence. A grep for InnerCall, `facts` and `snapshots` shows no use of the removed InnerCall facts or of the composed snapshot fields; no edit was needed beyond the pins.
+    - Evidence: `swift build --build-tests` complete; `swift test` (root, full): 2201 tests in 198 suites passed, 4 known issues (the existing TestGate/FolderEventWait time-limit tests), 0 failures; CodeModeTests, ReadmeExamplesTests, KanbanSkillTests, KanbanNameHintTests, AppHostCountTests, ManifestTests, SessionReleaseTests, GraphQLEngineTests all ran and passed. `swift test --package-path IntegrationTests`: 2 tests passed. No compiler warning; the only warning line is SwiftPM's "missing creator for mutated node ... mlx-swift_Cmlx.bundle" build-system message (not from Kanban code).
+    - Files: /Users/wballard/github/swissarmyhammer/FoundationModelsKanban/Package.resolved. No commit, no push; task stays in doing.
+  timestamp: 2026-12-12T15:08:54.209269+00:00
 position_column: doing
 position_ordinal: '80'
 title: Remove the direct-door gate, field marks and executableSchema from main (user decision 2026-12-12)
