@@ -419,18 +419,24 @@ actor BoardEngine {
     /// into the log, the read gives the session and the cursor from before the operation. Thus `changes(after:)` with
     /// the cursor gives each change of the board after the read, with none lost and none repeated.
     ///
+    /// The read holds its cursor in the change log until its call ends (``ReadScope``, card ^w7qcgdy): the caller can
+    /// subscribe after the cursor, and the log keeps each change after it until then.
+    ///
     /// - Returns: The session, with the cursor of the read.
     func readSession() -> CommitSession {
-        loggedSession
+        ReadScope.hold(loggedSession.changeCursor, in: feed)
+        return loggedSession
     }
 
     /// Gives the session of the board for a read that holds ``gate``, with the cursor of the newest change of the
     /// change log (KANBAN-7). Each change of the board goes into the log inside the gate, so the log holds each change
-    /// of the session when the holder starts. A change that the holder makes later is after the cursor.
+    /// of the session when the holder starts. A change that the holder makes later is after the cursor. The read holds
+    /// its cursor in the change log until its call ends, as ``readSession()`` does.
     ///
     /// - Returns: The newest session, with the cursor of the read.
     func readSessionHoldingGate() -> CommitSession {
-        session.read(atCursor: newestCursor)
+        ReadScope.hold(newestCursor, in: feed)
+        return session.read(atCursor: newestCursor)
     }
 
     /// Puts the changes of one round into the change log of the board

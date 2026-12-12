@@ -16,8 +16,9 @@ struct ChangeLogRestartTests {
     /// so that views register while the writes of the other boards publish their changes.
     static let roundCount = 4
 
-    /// Reads a cursor of a board, writes to the board, subscribes after the cursor, and gives the transaction of the
-    /// write and the first event of the subscription.
+    /// Holds the change log of a board with a live subscriber (``ChangeCursorTests/holdLog(_:on:)``), reads a cursor of
+    /// the board, writes to the board, subscribes after the cursor, and gives the transaction of the write and the
+    /// first event of the subscription.
     ///
     /// - Parameters:
     ///   - task: The ULID of a task of the board.
@@ -31,10 +32,12 @@ struct ChangeLogRestartTests {
         on graph: KanbanGraph,
         inRepoAt root: URL
     ) async throws -> (txn: String, event: String) {
+        let holder = try await ChangeCursorTests.holdLog(on: graph)
         let cursor = try await ChangeCursorTests.cursor(on: graph)
         let txn = try await ChangeCursorTests.retitle(task, to: title, on: graph)
         let stream = try await ChangeCursorTests.subscribe(after: cursor, on: graph)
         let events = try await SubscriptionTests.events(1, of: stream, afterChangeAt: root)
+        withExtendedLifetime(holder) {}
         return (txn, events[0])
     }
 

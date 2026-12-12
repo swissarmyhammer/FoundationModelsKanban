@@ -1,0 +1,8 @@
+---
+assignees:
+- claude-code
+position_column: todo
+position_ordinal: '8680'
+title: 'A subscriber with a narrow filter holds the change log: advance its cursor over the changes that its filter leaves out'
+---
+Found while porting ^w7qcgdy (divergence.md §60). The cursor of a subscriber (SubscriberPosition) moves only with an event that its stream gets, and ChangeLog delivers to a subscriber only the changes that its filter keeps (the `where:` closure gets the event, not its cursor). So a subscriber whose filter leaves out each change holds the cursor of its start, and the bounded change log keeps every change after it until the subscriber leaves: unbounded growth for as long as such a subscriber lives (the gap that the bound was to close, for one filtered client).\n\nNeeded: advance the cursor of each live subscriber over the changes that its filter excludes, at each append (the feed knows the filter result of each change: ChangeFeed.startRelay's closure and ChangeFilter.applied), in order with the deliveries of its stream (a change that the filter keeps but the relay has not yet yielded must still hold). Test: a subscriber with a filter that keeps nothing lets the log drop (a resume from before the changes gives RESYNC_REQUIRED) with no other subscriber and no read in flight. Then drop the 'narrow filter holds' bullet of divergence.md §60 and README 'Watch changes', and the holder in the tests (ChangeLogBoundTests.holdCursor, ChangeCursorTests.holdLog) needs another way to hold a cursor (for example a subscriber that has a filter that keeps each change and that the test does not read: its position moves at the yield, so use a read hold, ChangeFeed.holdRead(at:)).\n\nDepends on ^w7qcgdy.

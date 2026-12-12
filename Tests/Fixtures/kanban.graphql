@@ -2726,11 +2726,11 @@ type Mutation {
 
 type Subscription {
   """
-  Sends a Change for each new transaction of the board: a call of this tool, or a change that a different process, git pull, or a merge writes. A transaction of a different board can also give a Change, with the updates of the nodes of this board. A Change with no update after the filter is not sent. To lose no change, first read cursor and the state of the board in one query: the two are of the same moment. Then subscribe with that cursor as after. The type is the type of Board.history.
+  Sends a Change for each new transaction of the board: a call of this tool, or a change that a different process, git pull, or a merge writes. A transaction of a different board can also give a Change, with the updates of the nodes of this board. A Change with no update after the filter is not sent. To lose no change, subscribe first with no after, then read cursor and the state of the board in one query: the two are of the same moment. Drop each change of the subscription at or before that cursor. The change log keeps the changes after the oldest cursor of a live subscriber or of a read in flight, so a client that reads the state and only then subscribes with that cursor as after gets RESYNC_REQUIRED when a change came between and no other subscriber is live: it reads again. The type is the type of Board.history.
   """
   changes(
     """
-    A cursor of a query or of a Change. The subscription first sends each change after it, then each new change. A cursor of a different board, a cursor from before a restart of the engine or of the change log, and a cursor after the newest change end the subscription with RESYNC_REQUIRED: query again for a new cursor. No value sends only the new changes.
+    A cursor of a query or of a Change. The subscription first sends each change after it, then each new change. A cursor of a different board, a cursor from before a restart of the engine or of the change log, a cursor of a change that the log dropped, and a cursor after the newest change end the subscription with RESYNC_REQUIRED: query again for a new cursor. The log keeps the changes after the oldest cursor of a live subscriber or of a read in flight, and with none of them it keeps no change. No value sends only the new changes.
     """
     after: String
 

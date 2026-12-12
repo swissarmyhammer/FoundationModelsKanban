@@ -70,8 +70,21 @@ comments:
   id: 01m9heaw8c5q3dp2gfvczamfry
   text: 'FolderWatch (folderwatch-5a, 2026-12-10): pin main 0a41fca1cf1fe3766da83d92f6bca88db7461ec1, not eca3594. It fixes a hang (a `watch` from a task with a preferred task executor could wait for ever) and has e0ad89b (no lost paths when folders are added back to back). BREAKING: new case `FolderWatchError.cancelled` (a cancelled watch throws it); a switch over `FolderWatchError` with no default needs an arm.'
   timestamp: 2026-12-11T02:18:53.580708+00:00
-position_column: todo
-position_ordinal: '9e80'
+- actor: claude-code
+  id: 01m9necv7775re62aqpzdcbf2c
+  text: |-
+    ### RULE: a read in flight is a read cursor (written 2026-12-12, divergence.md §60)
+    Since ^zn36fq4 a query runs on a snapshot and its `{ cursor }` is the cursor of its start. The bound treats the cursor of each read of a board that a call makes (BoardEngine.readSession and readSessionHoldingGate: a query, a mutation, the start of a subscription; the board of the call and each related board) as a held cursor until the call ends: the log keeps each change after it, also with no live subscriber (ReadScope, a task-local scope bound in KanbanGraph.runningOnBoard and released after the call; ChangeFeed.holdRead(at:)). The release does not drop. After the call ended, with no live subscriber, the client holds a plain cursor: the gap (RESYNC_REQUIRED, the kit reads again, ^4st1cwk). Tests: ChangeLogBoundTests (4 read-hold tests), QuerySnapshotTests (held query keeps the write that passed it; ended query gives RESYNC), ChangeCursorTests (a gate read holds until its call ends; ended gate read holds nothing). Each was run red first by removing the hold or the drop.
+
+    ### implement — changed
+    - Ported onto main (not merged): Extras fb7a866 verified (ChangeLog.dropEntries(through:) throws(ChangeLogDropError), ChangeLogPosition(cursor:) / isAtOrBefore(_:) -> Bool?). LoggedChange.ordinal dropped: HeldCursor (ChangeLogBound.swift) compares positions with ChangeLogPosition. ChangeFeed.dropReadChanges() drops through the oldest of the live subscribers' cursors and the read holds, all when none; a cursor of another run/after the newest/no cursor holds nothing. SubscriberPosition advances under the relay lock with the yield. Triggers: after each delivered event, after each appended round, before each new subscriber (the subscriber holds its start cursor before it is inserted).
+    - README Watch changes, divergence §60 (+§52, §59 pointers), schema descriptions + golden SDL name the dropped-change case, the gap, and the follow order (subscribe first, read, drop at or before; Extras ChangeLogFollower).
+    - Tests: root suite 2215 passed, 4 known issues (the TestGate/FolderEventWait time-limit tests), 0 failures, no Kanban warnings; IntegrationTests 2 passed.
+    - Deviation to say: the 10 resume tests keep a live holder subscriber (ChangeCursorTests.holdLog) rather than moving to the follow order: a replay test of an old cursor needs someone to hold it. It relies on the narrow-filter pin, which ^wx6nhha removes (that card lists the replacement).
+    - New card ^wx6nhha: a subscriber whose filter leaves out each change pins the log (its cursor moves only with its own events).
+  timestamp: 2026-12-12T15:36:55.783144+00:00
+position_column: doing
+position_ordinal: '80'
 title: Bound the change log by the oldest live subscriber's cursor (after an Extras trim API)
 ---
 The coordinator (2026-12-10): the change log keeps each change since the board loaded, so it grows with no end in an app that runs for weeks. Bound it with no number: drop each change older than the oldest cursor of a LIVE subscriber.

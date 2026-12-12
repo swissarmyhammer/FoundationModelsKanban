@@ -150,10 +150,13 @@ struct ChangeFeedTests {
     /// bound fails the test.
     static let manyChanges = 1025
 
-    @Test("A cursor many changes old resumes with each change after it, in order")
+    @Test("A cursor many changes old that a live subscriber holds resumes with each change after it, in order")
     func oldCursorResumesEachLaterChange() async throws {
         let feed = ChangeFeed(keepingTasksIn: HostTasks())
         let cursor = await feed.cursor
+        // The log keeps the changes after the oldest cursor of a live subscriber (card ^w7qcgdy): this subscriber holds
+        // the cursor, and gets no change of the fixture.
+        let holder = try await ChangeLogBoundTests.holdCursor(of: feed)
         let txns = (0..<Self.manyChanges).map { _ in NodeID(text: ULID().ulidString) }
         try await Self.appendBoardChanges(inTransactions: txns, to: feed)
         let stream = await feed.subscribe(
@@ -166,6 +169,7 @@ struct ChangeFeedTests {
             }
         }
         feed.finish()
+        withExtendedLifetime(holder) {}
         #expect(resumed == txns)
     }
 

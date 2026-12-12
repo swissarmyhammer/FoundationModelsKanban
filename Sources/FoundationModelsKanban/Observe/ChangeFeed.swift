@@ -102,8 +102,10 @@ struct LoggedChange: Sendable {
 /// Each board engine has one feed, so each session view of the board reads the same log and the same cursors. Each
 /// change of the board goes into the log one time (``append(_:readingNodesOf:resolvingIn:)``): a commit of a call, a
 /// batch of the file watcher, and each transaction of a `git pull`. The log is the `ChangeLog` of the toolkit: it
-/// gives each change an opaque cursor. It keeps each change since the load of the board, with no bound
-/// (``unbounded``), so a cursor of the log always resumes, and a subscriber that reads slowly never falls behind.
+/// gives each change an opaque cursor. It has no count bound (``unbounded``), so a subscriber that reads slowly never
+/// falls behind. It keeps each change after the oldest cursor that a live subscriber or a read in flight holds, and
+/// drops the older changes (``dropReadChanges()``, card ^w7qcgdy, divergence.md §60). With none of them, it drops each
+/// change. A cursor of a dropped change gives `RESYNC_REQUIRED`: the client reads the board again.
 ///
 /// `Subscription.changes` adds a subscriber with its filter and its owner: the session view that made it. The
 /// subscriber gets the changes of the log after its cursor, then the new changes, in order, each change with the
@@ -123,17 +125,21 @@ final class ChangeFeed: Sendable {
     /// The capacity of the `ChangeLog` of the toolkit, which needs a number: the largest `Int`, which is no bound.
     ///
     /// The source is the coordinator's decision of 2026-12-10 (card ^q8k031q): the `changes` contract stays (one event
-    /// for each transaction, a resume after each change, an undo by its `txn`), and the log gets no number. A board is
-    /// fully in memory (the user's rule), and its event list keeps each event since the load with no bound, so the log
-    /// keeps each change since the load the same way. The board's own event list cannot be the log: it holds no change
+    /// for each transaction, a resume after each change, an undo by its `txn`), and the log gets no number. Its bound
+    /// is the oldest cursor that a live subscriber or a read in flight holds (``dropReadChanges()``, card ^w7qcgdy),
+    /// not a count. The board's own event list cannot be the log: it holds no change
     /// that a transaction of a related board gives this board, it orders the transactions by their ULIDs and not in the
     /// order that they came (a `git pull` brings older ULIDs later), and it gives no value before and after of a batch
     /// of the file watcher. A cursor that the log cannot resume (a cursor of a different board, of an earlier run of
-    /// the engine, or of a log that ``restart()`` replaced) gives `RESYNC_REQUIRED`: read the board again.
+    /// the engine, of a log that ``restart()`` replaced, or of a dropped change) gives `RESYNC_REQUIRED`: read the
+    /// board again.
     static let unbounded = Int.max
 
     /// The change log of the board, behind a lock, because ``restart()`` puts a new log in its place.
     private let log: Mutex<ChangeLog<LoggedChange>>
+
+    /// The reads in flight of the feed, each with the cursor that it gave to its caller.
+    private let readHolds = ReadHolds()
 
     /// The boards after the newest rounds, oldest first, behind a lock.
     private let heldRounds = Mutex<[RoundBoard]>([])
@@ -185,6 +191,7 @@ final class ChangeFeed: Sendable {
         for change in kept {
             await log.append(LoggedChange(change: change, round: round))
         }
+        await dropReadChanges()
     }
 
     /// Puts a new, empty change log in the place of the log, with a new epoch, when the engine could not append the
@@ -237,8 +244,14 @@ final class ChangeFeed: Sendable {
             filter: filter,
             continuation: continuation,
             route: SubscriberRoute(),
-            relay: SubscriberRelay(keepingTasksIn: tasks)
+            relay: SubscriberRelay(keepingTasksIn: tasks),
+            position: SubscriberPosition()
         )
+        // The changes that a subscriber that left needed go before the new subscriber comes: a cursor of a dropped
+        // change gives RESYNC_REQUIRED. The new subscriber holds its cursor before it is in the feed, so no drop that
+        // runs after its insert goes past it.
+        await dropReadChanges()
+        subscriber.position.set(await startCursor(after: cursor))
         guard let id = insert(subscriber) else {
             continuation.finish()
             return events
@@ -272,6 +285,7 @@ final class ChangeFeed: Sendable {
             }
             switch outcome {
             case .moved:
+                subscriber.position.set(await feed.startCursor(after: nil))
                 await feed.startRelay(of: subscriber, after: nil)
             case .refused:
                 subscriber.end(throwing: nil)
@@ -390,9 +404,64 @@ final class ChangeFeed: Sendable {
             }
             return !filter.applied(to: [logged.change], readingNodesOf: state.view).isEmpty
         }
-        subscriber.relay.start(reading: entries, into: subscriber.continuation) { [weak self] entry in
-            self?.event(of: entry, filteredBy: filter)
+        subscriber.relay.start(
+            reading: entries,
+            into: subscriber.continuation,
+            holding: subscriber.position,
+            mapping: { [weak self] entry in self?.event(of: entry, filteredBy: filter) },
+            afterEachEvent: { [weak self] in await self?.dropReadChanges() }
+        )
+    }
+
+    /// Adds a read in flight: until its hold is released, the log keeps each change after the cursor (card ^w7qcgdy).
+    /// A query, a mutation, and the start of a subscription hold the cursor that they give to their caller until their
+    /// call ends (``ReadScope``), because the caller can subscribe after that cursor.
+    ///
+    /// - Parameter cursor: The cursor that the read gives.
+    /// - Returns: The hold. A text that is no cursor of a change log holds nothing.
+    func holdRead(at cursor: String) -> ReadHold {
+        ReadHold(in: readHolds, id: readHolds.add(cursor))
+    }
+
+    /// Drops each change of the log that no live subscriber and no read in flight needs: each change up to the oldest
+    /// cursor that one of them holds, or each change when none holds a cursor (card ^w7qcgdy). A drop does not end a
+    /// live stream: its relay holds the changes that it read. A cursor of another run of the log, or after the newest
+    /// change, needs no change of this log.
+    func dropReadChanges() async {
+        let held = liveSubscriberCursors + readHolds.cursors
+        let log = currentLog
+        let newest = await log.cursor
+        guard let newestPosition = ChangeLogPosition(cursor: newest) else {
+            return
         }
+        let target = HeldCursor.oldest(of: held, notAfter: newestPosition)?.cursor ?? newest
+        do {
+            try await log.dropEntries(through: target)
+        } catch {
+            // ``restart()`` put a new log in the place of the log of the cursor: that log holds no change of it.
+        }
+    }
+
+    /// The cursors that the live subscribers hold.
+    private var liveSubscriberCursors: [HeldCursor] {
+        state.withLock { state in
+            guard case .open(let subscribers) = state else {
+                return []
+            }
+            return subscribers.byID.values.compactMap(\.position.current)
+        }
+    }
+
+    /// The cursor that a subscriber holds at its start: the cursor that it resumes after, or the cursor of the newest
+    /// change of the log when it gets the new changes only.
+    ///
+    /// - Parameter cursor: The cursor to resume after, or `nil` for the new changes only.
+    /// - Returns: The held cursor, or `nil` when the text is no cursor of a change log.
+    private func startCursor(after cursor: String?) async -> HeldCursor? {
+        if let cursor {
+            return HeldCursor(cursor: cursor)
+        }
+        return await HeldCursor(cursor: self.cursor)
     }
 
     /// Gives the subscribers of one owner.
@@ -503,6 +572,10 @@ private struct Subscriber: Sendable {
 
     /// The task that gives the changes of the log of the feed of the subscriber to its stream.
     let relay: SubscriberRelay
+
+    /// The cursor of the change whose event the stream got last, or of its start. The feed keeps each change after the
+    /// oldest of these cursors.
+    let position: SubscriberPosition
 
     /// Stops the relay and ends the stream.
     ///
@@ -643,11 +716,15 @@ private final class SubscriberRelay: Sendable {
     /// - Parameters:
     ///   - entries: The stream of the changes of the log.
     ///   - continuation: The continuation of the stream of the subscriber.
+    ///   - position: The cursor of the subscriber: it moves to the cursor of each change that the stream gets.
     ///   - event: Gives the event of one change, or `nil` when the subscriber gets no event for it.
+    ///   - delivered: Runs after the stream got an event.
     func start(
         reading entries: ChangeLog<LoggedChange>.Changes,
         into continuation: AsyncThrowingStream<ChangeEvent, Error>.Continuation,
-        mapping event: @escaping @Sendable (ChangeLogEntry<LoggedChange>) -> ChangeEvent?
+        holding position: SubscriberPosition,
+        mapping event: @escaping @Sendable (ChangeLogEntry<LoggedChange>) -> ChangeEvent?,
+        afterEachEvent delivered: @escaping @Sendable () async -> Void
     ) {
         let cancelled = state.withLock { state -> Task<Void, Never>? in
             let previous: Task<Void, Never>?
@@ -662,7 +739,9 @@ private final class SubscriberRelay: Sendable {
             state.lastRun += 1
             let run = state.lastRun
             let task = tasks.start(.subscriptionRelay) { [self] in
-                await relay(entries, into: continuation, mapping: event, inRun: run)
+                await relay(
+                    entries, into: continuation, holding: position, mapping: event, afterEachEvent: delivered,
+                    inRun: run)
             }
             state.relay = .running(task, run: run)
             return previous
@@ -682,23 +761,30 @@ private final class SubscriberRelay: Sendable {
         task?.cancel()
     }
 
-    /// Yields an event to the stream of the subscriber when a run is the run of the relay, under the lock.
+    /// Yields an event to the stream of the subscriber when a run is the run of the relay, under the lock, and moves
+    /// the cursor of the subscriber to the cursor of the event, so that a run that is no longer the run of the relay
+    /// moves nothing.
     ///
     /// - Parameters:
     ///   - next: The event.
+    ///   - cursor: The cursor of the change of the event.
     ///   - continuation: The continuation of the stream of the subscriber.
+    ///   - position: The cursor of the subscriber.
     ///   - run: The run of the task that yields.
     /// - Returns: `true` when the run is the run of the relay and the event went to the stream, or `false` when the
     ///   run is not the run of the relay and the task must stop.
     private func yield(
         _ next: ChangeEvent,
+        atCursor cursor: String,
         to continuation: AsyncThrowingStream<ChangeEvent, Error>.Continuation,
+        holding position: SubscriberPosition,
         inRun run: Int
     ) -> Bool {
         state.withLock { state in
             guard state.relay.isRunning(run) else {
                 return false
             }
+            position.advance(to: cursor)
             continuation.yield(next)
             return true
         }
@@ -719,12 +805,16 @@ private final class SubscriberRelay: Sendable {
     /// - Parameters:
     ///   - entries: The stream of the changes of the log.
     ///   - continuation: The continuation of the stream of the subscriber.
+    ///   - position: The cursor of the subscriber.
     ///   - event: Gives the event of one change, or `nil` when the subscriber gets no event for it.
+    ///   - delivered: Runs after the stream got an event.
     ///   - run: The run of this task.
     private func relay(
         _ entries: ChangeLog<LoggedChange>.Changes,
         into continuation: AsyncThrowingStream<ChangeEvent, Error>.Continuation,
+        holding position: SubscriberPosition,
         mapping event: @Sendable (ChangeLogEntry<LoggedChange>) -> ChangeEvent?,
+        afterEachEvent delivered: @Sendable () async -> Void,
         inRun run: Int
     ) async {
         do {
@@ -732,9 +822,10 @@ private final class SubscriberRelay: Sendable {
                 guard let next = event(entry) else {
                     continue
                 }
-                guard yield(next, to: continuation, inRun: run) else {
+                guard yield(next, atCursor: entry.cursor, to: continuation, holding: position, inRun: run) else {
                     return
                 }
+                await delivered()
             }
         } catch {
             guard isCurrent(run: run) else {

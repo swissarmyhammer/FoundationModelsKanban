@@ -192,16 +192,24 @@ struct QuerySnapshotTests {
 
         /// The response of the held query, after its release.
         let held: String
+
+        /// The stream of the subscriber that holds the change log (`holdingTheLog`), or `nil`. The test keeps it while
+        /// it resumes.
+        let holder: AsyncThrowingStream<String, Error>?
     }
 
     /// Runs a query that is held in the middle of its run, writes one task on another view, reads on that view, and
     /// then releases the held query.
     ///
-    /// - Parameter directory: The temporary directory of the test.
+    /// - Parameters:
+    ///   - directory: The temporary directory of the test.
+    ///   - holdingTheLog: `true` to keep a live subscriber that holds the cursor of the change log from before the
+    ///     query: the log keeps each change after it (card ^w7qcgdy).
     /// - Returns: The responses.
     /// - Throws: ``TaskEndTimeout`` when a call does not end before the time limit.
-    static func runHeldQuery(in directory: TemporaryDirectory) async throws -> HeldRun {
+    static func runHeldQuery(in directory: TemporaryDirectory, holdingTheLog: Bool = false) async throws -> HeldRun {
         let (folder, host, writer) = try await makeBoard(in: directory)
+        let holder = holdingTheLog ? try await ChangeCursorTests.holdLog(on: writer) : nil
         let hold = QueryHold()
         let reader = try await makeView(at: folder, on: host, extendingSchemaWith: hold.extend)
         let cursorBeforeHold = try cursor(in: try await run(titlesAndCursor, on: writer))
@@ -217,7 +225,7 @@ struct QuerySnapshotTests {
         let answer = try await HostTasksTests.requireValue(of: held, waitingFor: "the held query, after its release")
         return HeldRun(
             writer: writer, folder: folder, cursorBeforeHold: cursorBeforeHold, write: write,
-            readDuringHold: readDuringHold, held: answer)
+            readDuringHold: readDuringHold, held: answer, holder: holder)
     }
 
     @Test("A query that a write passes while it runs answers with the tasks of its start")
@@ -244,13 +252,44 @@ struct QuerySnapshotTests {
         #expect(try Self.cursor(in: run.readDuringHold) != run.cursorBeforeHold)
     }
 
-    @Test("A subscription after the cursor of the held query gets the write that passed it")
+    @Test("A subscription after the cursor of the held query gets the write that passed it, while a subscriber is live")
     func subscriptionAfterHeldCursorGetsTheWrite() async throws {
-        let run = try await Self.runHeldQuery(in: try TemporaryDirectory())
+        let run = try await Self.runHeldQuery(in: try TemporaryDirectory(), holdingTheLog: true)
         let txn = try await SubscriptionTests.latestTxn(on: run.writer)
         let stream = try await ChangeCursorTests.subscribe(after: try Self.cursor(in: run.held), on: run.writer)
         let events = try await SubscriptionTests.events(1, of: stream, afterChangeAt: run.folder)
         #expect(try ChangeCursorTests.text("txn", of: events[0]) == txn)
+        withExtendedLifetime(run.holder) {}
+    }
+
+    // MARK: - Held query: the cursor of the read in flight (the trim, card ^w7qcgdy)
+
+    @Test("While a query is held, a subscription after its cursor gets the write that passed it, with no live subscriber")
+    func heldQueryKeepsTheChangesAfterItsCursor() async throws {
+        let directory = try TemporaryDirectory()
+        let (folder, host, writer) = try await Self.makeBoard(in: directory)
+        let hold = QueryHold()
+        let reader = try await Self.makeView(at: folder, on: host, extendingSchemaWith: hold.extend)
+        let cursorBeforeHold = try Self.cursor(in: try await Self.run(Self.titlesAndCursor, on: writer))
+        TestTeardown.atEnd { hold.released.release() }
+        let held = TestTeardown.track(Task { try await Self.run(Self.heldQuery, on: reader) })
+        await hold.arrived.waitForArrival()
+        _ = try await Self.requireRun(
+            BoardFixture.addTask(titled: Self.addedTitle), on: writer,
+            waitingFor: "the write on another view, while a query is held")
+        let txn = try await SubscriptionTests.latestTxn(on: writer)
+        let stream = try await ChangeCursorTests.subscribe(after: cursorBeforeHold, on: writer)
+        let events = try await SubscriptionTests.events(1, of: stream, afterChangeAt: folder)
+        hold.released.release()
+        _ = try await HostTasksTests.requireValue(of: held, waitingFor: "the held query, after its release")
+        #expect(try ChangeCursorTests.text("txn", of: events[0]) == txn)
+    }
+
+    @Test("After a held query ended, its cursor gives RESYNC_REQUIRED when no subscriber is live")
+    func endedQueryHoldsNoChange() async throws {
+        let run = try await Self.runHeldQuery(in: try TemporaryDirectory())
+        let stream = try await ChangeCursorTests.subscribe(after: try Self.cursor(in: run.held), on: run.writer)
+        try await ChangeCursorTests.expectReadAgain(endingWith: stream)
     }
 
     // MARK: - After the write

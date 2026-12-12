@@ -1026,9 +1026,14 @@ public actor KanbanGraph: GraphQLEndpoint {
         operationDidStart(reopening: true)
         observer?.callWillTakeGate()
         runningCalls += 1
-        let result = await host.tasks.runAsWork {
-            await self.callResult(postingPlansTo: context, access: access, operation)
+        let reads = ReadScope()
+        let result = await ReadScope.$current.withValue(reads) {
+            await host.tasks.runAsWork {
+                await self.callResult(postingPlansTo: context, access: access, operation)
+            }
         }
+        // The cursors that the reads of the call gave are with the caller now (card ^w7qcgdy).
+        reads.releaseAll()
         runningCalls -= 1
         await operationDidFinish()
         await host.callDidFinish()
