@@ -23,8 +23,14 @@ comments:
 
     Unique in the endpoint (audit): `rejectTask`, `copyTask`, `undoChange`, `redoChange`, `checkLinks`, `repairLinks`, `collectBoards`, `translateFilter` (`translateFilter` goes away by a later decision of the user).
   timestamp: 2026-12-07T13:51:03.472182+00:00
-position_column: todo
-position_ordinal: '80'
+- actor: claude-code
+  id: 01m9ncvekvtt5nr1nvfkcctxjm
+  text: |-
+    ### closed (2026-12-12)
+    This card only records facts of two audits; it asks for no code. The part about the verbs of the tool (the op strings, the marks, the operation facts per operation) existed to feed rule checks per operation: it is OBSOLETE, because Extras removed operation facts and appParameters (Extras fb7a866) and Kanban removed its field marks and facts (main 9f30ee7a, card ^rvt0rq1). The part about the pages of 10 stays as a record only: `Board.tasks` default 10, `Board.history` and `Task.timeline` default 20 (two defaultPageSize constants, 10 and 20), no maximum anywhere; it is the input of card ^b1bzgpy (the tool surface), not work of its own. Decision on facts relayed by the coordinator (swissarmyhammer-4e).
+  timestamp: 2026-12-12T15:09:57.243284+00:00
+position_column: done
+position_ordinal: ffff9e80
 title: Audit facts for the task operations of the catalog contract and the pages of 10
 ---
 This card keeps the facts of two audits of the coordinator (2026-12-07), because the source files are in a temporary folder. The design of the task operations and of the pages of 10 uses these facts. Contract: TestudoApp `features/catalog-contract.md` (98b9e0e7 line 5, 83eb5bfb the search section).

@@ -108,8 +108,24 @@ comments:
     - Evidence: `swift build --build-tests` complete; `swift test` (root, full): 2201 tests in 198 suites passed, 4 known issues (the existing TestGate/FolderEventWait time-limit tests), 0 failures; CodeModeTests, ReadmeExamplesTests, KanbanSkillTests, KanbanNameHintTests, AppHostCountTests, ManifestTests, SessionReleaseTests, GraphQLEngineTests all ran and passed. `swift test --package-path IntegrationTests`: 2 tests passed. No compiler warning; the only warning line is SwiftPM's "missing creator for mutated node ... mlx-swift_Cmlx.bundle" build-system message (not from Kanban code).
     - Files: /Users/wballard/github/swissarmyhammer/FoundationModelsKanban/Package.resolved. No commit, no push; task stays in doing.
   timestamp: 2026-12-12T15:08:54.209269+00:00
-position_column: doing
-position_ordinal: '80'
+- actor: claude-code
+  id: 01m9nctymkx4d56fqgg3bcfb0k
+  text: |-
+    ### review — clean
+    - evidence: review sha HEAD~2..HEAD: engine 0 findings (only Package.resolved, README.md, divergence.md changed; no validator matched). By hand: README.md example 2 states the crash-door refusal and points to §51; divergence.md §51 has the crash-door bullet, Stays bullet and CrashDoorTests Tests line; Package.resolved pins CodeContext a7b58c9c, Multitool 60147f3d, Router 042b38a0. The 3 older findings (08:55) are fixed in 464affbf: UnreadableRelatedBoardTests.swift renamed to parseFailureGivesTheParseErrorAndTheRelatedBoardWarning, BoardFixture.swift type comment rewritten, KanbanOperationToolTests.swift has the readOnly test for the nine ops; flipped to checked on the coordinator's instruction. All prior items checked.
+    - next: none, task moved to done.
+  timestamp: 2026-12-12T15:09:40.883616+00:00
+- actor: claude-code
+  id: 01m9ncv6f1h3c40wme9zejj0zj
+  text: |-
+    ### finish iteration 3 — clean
+    - implement: changed — docs of the crash door (README example 2, divergence §51); pins Multitool 60147f3d, CodeContext a7b58c9c, Router 042b38a0, Extras fb7a866
+    - test: green — root suite 2201 tests / 198 suites (4 known issues), IntegrationTests 2
+    - commit: bc1e8966, 5804e370 (pushed)
+    - review: clean — 0 findings; task done
+  timestamp: 2026-12-12T15:09:48.897667+00:00
+position_column: done
+position_ordinal: ffff9d80
 title: Remove the direct-door gate, field marks and executableSchema from main (user decision 2026-12-12)
 ---
 User decision, relayed by the coordinator (swissarmyhammer-4e): rule grain is one event per call (a rule sees a whole `sah` call as one session lifecycle event); the per-field gate and field marks go in every package; the no-known-caller refusal goes too.
@@ -122,9 +138,9 @@ Waits on: Extras removes its gate API first and sends the names that disappear a
 
 > Scope: `review sha HEAD~1..HEAD` (commit 9f30ee7a). The engine reported 0 findings (3 refuted, 21 attempted). The findings below come from the by-hand pass the coordinator asked for: leftovers of the removed names, dead code, BoardFixture.swift, tests whose title proves nothing. No leftover of any removed name remains in Sources, Tests, IntegrationTests, README.md or divergence.md (the remaining "gate" words are the serial gate of the board and TestGate/SchemaBuildGate). The BoardFixture helpers are the unchanged helpers of the deleted DirectDoorGateTests (makeBoard, codes, titles, addTask), so they are correct. The changed `pointCount` assertions of CancelledDocumentTests were run by the implementer in the scratch copy (2148 tests green), so they stand.
 
-- [ ] `Tests/FoundationModelsKanbanTests/CrossRepo/UnreadableRelatedBoardTests.swift:171` `tests/title-proves-nothing` — the test `parseFailureLoadsNoRelatedBoard` keeps its old name, but this commit changed what it proves: the title and the new last assertion now say the call DOES load the related board (`expectUnreadableWarning`), and the old assertion (`extensions == nil`, no related board loaded) is gone. The function name states the opposite of the test. Rename it to say what it proves, for example `parseFailureGivesTheParseErrorAndTheRelatedBoardWarning`.
-- [ ] `Tests/FoundationModelsKanbanTests/Tool/BoardFixture.swift:6` `docs/stale-comment` — the type comment says this is "the board of the tests of the cancel and of the query snapshot". It is also used by `KanbanGraphTests` (addTask, codes) and `CrossRepoReadTests` (codes), which are neither. Rewrite the comment so it names the use (a new empty repo with one task, and the helpers that add a task and read the titles and the error codes) and no list of suites that goes stale.
-- [ ] `Tests/FoundationModelsKanbanTests/Tool/KanbanOperationToolTests.swift:168` `tests/lost-coverage` — the deleted test `facts` asserted two things: the facts of each operation (gone with `OperationFact`) and `descriptor.isReadOnly == (facts == [.read])`. The `isReadOnly` declaration still exists on all nine operations (`isReadOnly: true` on `list tasks`, `show task`, `search tasks`; none on the six that change), and the test `marks` cannot catch a wrong one: `readOnlyOperationsWithWriteVerb` finds only a read-only operation with a write verb, and `operationsWithNoFirstSentence` skips each read-only operation. Add a test that states `isReadOnly` for each of the nine op strings (the three reads true, the six changes false), in the form of the deleted `facts` test.
+- [x] `Tests/FoundationModelsKanbanTests/CrossRepo/UnreadableRelatedBoardTests.swift:171` `tests/title-proves-nothing` — the test `parseFailureLoadsNoRelatedBoard` keeps its old name, but this commit changed what it proves: the title and the new last assertion now say the call DOES load the related board (`expectUnreadableWarning`), and the old assertion (`extensions == nil`, no related board loaded) is gone. The function name states the opposite of the test. Rename it to say what it proves, for example `parseFailureGivesTheParseErrorAndTheRelatedBoardWarning`.
+- [x] `Tests/FoundationModelsKanbanTests/Tool/BoardFixture.swift:6` `docs/stale-comment` — the type comment says this is "the board of the tests of the cancel and of the query snapshot". It is also used by `KanbanGraphTests` (addTask, codes) and `CrossRepoReadTests` (codes), which are neither. Rewrite the comment so it names the use (a new empty repo with one task, and the helpers that add a task and read the titles and the error codes) and no list of suites that goes stale.
+- [x] `Tests/FoundationModelsKanbanTests/Tool/KanbanOperationToolTests.swift:168` `tests/lost-coverage` — the deleted test `facts` asserted two things: the facts of each operation (gone with `OperationFact`) and `descriptor.isReadOnly == (facts == [.read])`. The `isReadOnly` declaration still exists on all nine operations (`isReadOnly: true` on `list tasks`, `show task`, `search tasks`; none on the six that change), and the test `marks` cannot catch a wrong one: `readOnlyOperationsWithWriteVerb` finds only a read-only operation with a write verb, and `operationsWithNoFirstSentence` skips each read-only operation. Add a test that states `isReadOnly` for each of the nine op strings (the three reads true, the six changes false), in the form of the deleted `facts` test.
 
 ## Review Findings (2026-12-12 09:10)
 

@@ -61,7 +61,7 @@ The block after each document shows the part of the response that the example is
 - Each mutation takes one `input` argument, and `input` is required. A mutation with no field to give takes `input: {}`, for example `mutation { kanban { undoChange(input: {}) { ops } } }`.
 - All mutation fields of one document are one transaction. `undoChange` reverses all of the transaction.
 - To learn the fields of the group, send the introspection query that the description of the `graphql` tool gives.
-- Each field has an operation mark with its facts, which the rule checks of the host read. A query reads. A mutation changes the board, and only `emptyTrash` and `collectBoards` delete data for good. No field uses the network or sends a message.
+- A query reads. A mutation changes the board, and only `emptyTrash` and `collectBoards` delete data for good. No field uses the network or sends a message.
 
 ## The board
 

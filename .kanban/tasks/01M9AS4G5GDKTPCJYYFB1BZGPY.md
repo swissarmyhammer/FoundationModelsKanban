@@ -10,8 +10,31 @@ comments:
   id: 01m9b2r31kr4bj6vsw8hemsqcv
   text: 'STEP 3 FIRST HALF RELEASED (coordinator, 2026-12-08 ~09:00 CST; /tmp/sah-shared/STEP3-first-half.md). Extras step 1 is complete on origin/main cd1567f: pin it or newer. To main, after pages8 (^wrkxh0c) and the registry step (^36r4bnk), in one lane: ^3wdfva9 the group (GraphQLCatalogGroupProviding, form `.catalog`, `kanbanChanged` and `cursor`, no enable/disable fields, a mutation that takes nothing has no argument, standard names keep standard meanings; example Marketplaces 8c23274); ^1qmv827 the group check `GraphQLCatalogGroupConformance.problems(group:tool:noun:columns:exceptions:operations:hostMakesKey:)` BESIDE the old check until step 4; the standard `search` uses the registry''s `searchPage` when the registry sends its id (`Page.init` public since Extras c92d66f); ^n15s6zr EmptyTrashInput → EmptyTrashTasksInput, a break: send the main id to testudoapp-a4 and kanbanviewkit-15; marks from the field view only if they change nothing for a model today. On a BRANCH only (push, do not merge): ^z2tke57 `exposure: .graphQL` on each kanban operation (an empty model view is legal, Extras 3161337 `hasModelOperations`), and any mark that hides an operation. ^66wzwkh stays HELD. A new requirement of the OLD check on the tool side is not built during the hold: it is a named known issue on the step 5 card. Send each main id and branch id to swissarmyhammer-f0; send Extras each thing of the type or the check that does not fit.'
   timestamp: 2026-12-08T15:00:57.011762+00:00
-position_column: todo
-position_ordinal: 8c80
+- actor: claude-code
+  id: 01m9nd28qhh8z8tassmcmyavak
+  text: |-
+    2026-12-12 STEP 3 DECISION: KanbanOperationTool is KEPT (the card allows it: "KanbanTool stays only if the unified endpoint needs it to mount the Kanban schema"). Steps 1, 2, 4 were verified done on main 5804e370; the one step 4 leftover (SKILL.md "operation mark with its facts" sentence, a leftover of the removed marks, card ^rvt0rq1) is fixed; grep of README, Documentation and Sources finds no other text about operation marks or facts.
+
+    Evidence (read-only sibling repos, main trees of 2026-12-12):
+    - Multitool CAN mount a group without a tool in principle: public `Capability` (Surface/Capability.swift) has a `graphQLGroups` default that a custom conformer may override, and `GraphQLCatalogGroupProviding` (Extras GraphQL/GraphQLEndpointTool.swift:19) says "a value that is not a tool can conform too". But no built-in mount does it: `withOperationTool(noun:tool:)` (Multitool Surface/MultiToolBuilder+Capabilities.swift:325) takes `any OperationDescribing`, and OperationToolCapability (Surface/OperationToolCapability.swift) reads the groups from that tool.
+    - ACPAgent (FoundationModelsACPAgent) REQUIRES the type, for the one session mount of the board:
+      * Sources/FoundationModelsACPAgentKanban/KanbanOperationTool+Session.swift:7 `extension KanbanOperationTool` (the `noun` constant at :9 and `sessionToolFactory`), :42 `tool = try KanbanOperationTool(graph: graph)`, :44 `SessionOperationMount(noun: noun, tool: tool)`.
+      * Sources/acp-agent/AgentComposition.swift:310 `sessionToolFactories: [try KanbanOperationTool.sessionToolFactory]`.
+      * Sources/FoundationModelsACPAgent/SessionToolFactory.swift:130 the mount is typed `tool: any GraphQLEndpointTool & OperationDescribing` (a Tool, built over the session graph), and Tools/CatalogMounts.swift:111 mounts it with `builder.withOperationTool(noun: mount.noun, tool: mount.tool)`. Agent/GraphQLDocumentGuard.swift:124 reads `(tool as? any GraphQLEndpointTool)?.graphQLEndpoints.first`. A plain constant and `KanbanGraph.catalogGroup` cannot fill that mount.
+      * Package.resolved pins Kanban 1f6e59e5 (main); removing the type would break the next pin.
+    - TestudoApp also names it: Sources/TestudoKit/State/AppAgent.swift:504 `[KanbanOperationTool.sessionToolFactory]`; Tests/TestudoKitTests/KanbanToolTests.swift:65 `KanbanOperationTool.noun`.
+    - Kanban itself: KanbanGraph.endpointName = KanbanOperationTool.toolName (Tool/KanbanGraph.swift:274), the `GraphQLCatalogGroupProviding` conformance (Tool/KanbanGraphGroup.swift:157), and the Multitool tests (Tests/.../Multitool/CodeModeTests.swift:58) mount through it.
+    So the dependents are ACPAgent (session mount, needs a `GraphQLEndpointTool & OperationDescribing` value to hand to `withOperationTool`) and TestudoApp (via ACPAgent's factory). The tool has no model operation (exposure .graphQL), so a model sees no `kanban` tool: only the mount needs it. Removal is possible only after ACPAgent changes SessionOperationMount to take a group (or a Capability) and drops KanbanOperationTool+Session.swift; that is a change in a sibling repo (read-only for this lane), so step 3 is SETTLED as "kept" until then.
+  timestamp: 2026-12-12T15:13:40.593449+00:00
+- actor: claude-code
+  id: 01m9nd3ynr5cnt9dp3ywvkfpv5
+  text: |-
+    ### implement — changed
+    - evidence: Documentation/kanban/SKILL.md (removed the operation-mark/facts sentence); step 3 decision recorded in the comment above (KanbanOperationTool kept: ACPAgent session mount and TestudoApp need it). Root swift test: 2201 tests in 198 suites passed (4 known issues), 0 Kanban warnings. IntegrationTests: 2 tests in 2 suites passed.
+    - next: /review
+  timestamp: 2026-12-12T15:14:35.832826+00:00
+position_column: doing
+position_ordinal: '80'
 title: The tool surface of 2026-12-08
 ---
 The user's decision (2026-12-08), from TestudoApp `features/catalog-contract.md` on main 1e06c3fd, the section "How a tool is offered to a model". Each operation declares its exposure (GraphQL, tool, or both; there is no default). Kanban is in the list "GraphQL only": a model gets NO kanban tool operation. A model reaches the board through the one `graphql` tool of Multitool (the unified endpoint, with introspection and a generated map).
