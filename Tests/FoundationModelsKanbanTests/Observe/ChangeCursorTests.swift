@@ -65,25 +65,27 @@ struct ChangeCursorTests {
         return "subscription { changes\(argumentText) \(selection) }"
     }
 
-    /// The filter of a subscriber that gets no change of the fixtures: no node has this tag.
-    static let keepNothing = ##"filter: "#no-node-has-this-tag""##
-
-    /// Adds a subscriber that holds the cursor of the change log now, and gets no change of the fixtures. The log of a
-    /// board keeps each change after the oldest cursor of a live subscriber, and drops each change when no subscriber
-    /// is live (card ^w7qcgdy). Thus a test that reads a cursor, changes the board, and only then subscribes after the
-    /// cursor holds the log with this subscriber first, as a client that resumes keeps a subscription live.
+    /// Holds the change log of a board at its cursor now, with a read in flight (``ChangeFeed/holdRead(at:)``). The log
+    /// of a board keeps each change after the oldest cursor that a live subscriber or a read in flight holds, and
+    /// drops each change when none holds one (card ^w7qcgdy). Thus a test that reads a cursor, changes the board, and
+    /// only then subscribes after the cursor holds the log first, as a client that reads the board and subscribes
+    /// after its cursor keeps the read in flight. A subscriber cannot hold the log for the test: the feed moves the
+    /// cursor of a subscriber over the changes that its filter leaves out, and over each change that its stream got
+    /// (card ^wx6nhha).
+    ///
+    /// The view loads the board with its first call, so the feed of the board exists when the hold starts.
     ///
     /// - Parameters:
-    ///   - arguments: More arguments of `changes`, for example `board: "<key>"`, or empty for none.
-    ///   - graph: The engine.
-    /// - Returns: The stream of the subscriber. The test keeps it until its resume is read.
-    /// - Throws: An error when the subscription does not start.
-    static func holdLog(
-        _ arguments: String = "",
-        on graph: KanbanGraph
-    ) async throws -> AsyncThrowingStream<String, Error> {
-        let all = [keepNothing, arguments].filter { argument in !argument.isEmpty }.joined(separator: ", ")
-        return try await subscribe(after: nil, all, on: graph)
+    ///   - graph: The session view of the board.
+    ///   - root: The root directory of the repo of the board.
+    /// - Returns: The hold. The test releases it when its resume is read.
+    /// - Throws: An error when the view cannot read the board, or when the host cannot give its engine.
+    static func holdLog(on graph: KanbanGraph, boardAt root: URL) async throws -> FoundationModelsKanban.ReadHold {
+        _ = try await cursor(on: graph)
+        let held = try await graph.host.engine(ofBoardAt: root)
+        let hold = held.engine.feed.holdRead(at: await held.engine.feed.cursor)
+        await graph.host.release(held.hold)
+        return hold
     }
 
     /// Subscribes to the changes of an engine.
@@ -223,7 +225,7 @@ struct ChangeCursorTests {
         let directory = try TemporaryDirectory()
         let task = try KanbanGraphTests.writeFixture(inRepoAt: directory.url).task
         let graph = try KanbanGraphTests.makeGraph(at: directory.url)
-        let holder = try await Self.holdLog(on: graph)
+        let holder = try await Self.holdLog(on: graph, boardAt: directory.url)
         _ = try await Self.retitle(task, to: KanbanGraphTests.laterTitle, on: graph)
         let cursor = try await Self.cursor(on: graph)
         let between = try await Self.retitle(task, to: KanbanGraphTests.taskTitle, on: graph)
@@ -231,7 +233,7 @@ struct ChangeCursorTests {
         let later = try await Self.retitle(task, to: KanbanGraphTests.laterTitle, on: graph)
         let events = try await SubscriptionTests.events(2, of: stream, afterChangeAt: directory.url)
         #expect(try events.map { event in try Self.text("txn", of: event) } == [between, later])
-        withExtendedLifetime(holder) {}
+        holder.release()
         await graph.close()
     }
 
@@ -240,7 +242,7 @@ struct ChangeCursorTests {
         let directory = try TemporaryDirectory()
         let task = try KanbanGraphTests.writeFixture(inRepoAt: directory.url).task
         let graph = try KanbanGraphTests.makeGraph(at: directory.url)
-        let holder = try await Self.holdLog(on: graph)
+        let holder = try await Self.holdLog(on: graph, boardAt: directory.url)
         let live = try await Self.subscribe(after: nil, on: graph)
         _ = try await Self.retitle(task, to: KanbanGraphTests.laterTitle, on: graph)
         let second = try await Self.retitle(task, to: KanbanGraphTests.taskTitle, on: graph)
@@ -251,7 +253,7 @@ struct ChangeCursorTests {
         #expect(try Self.text("txn", of: replayed[0]) == second)
         #expect(try Self.text("cursor", of: replayed[0]) == Self.text("cursor", of: events[1]))
         #expect(try await Self.cursor(on: graph) == Self.text("cursor", of: events[1]))
-        withExtendedLifetime(holder) {}
+        holder.release()
         await graph.close()
     }
 
@@ -297,7 +299,7 @@ struct ChangeCursorTests {
                 })
             }
         })
-        let holder = try await Self.holdLog(on: graph)
+        let holder = try await Self.holdLog(on: graph, boardAt: directory.url)
         let response = try await KanbanGraphTests.execute(
             #"{ board { task(id: "\#(task.ulidString)") { title } } writeLine cursor }"#,
             on: graph
@@ -310,7 +312,7 @@ struct ChangeCursorTests {
         let stream = try await Self.subscribe(after: cursor, on: graph)
         let events = try await SubscriptionTests.events(1, of: stream, afterChangeAt: log.fileURL(for: .task(task)))
         #expect(try Self.text("txn", of: events[0]) == lineTxn)
-        withExtendedLifetime(holder) {}
+        holder.release()
         await graph.close()
     }
 
@@ -319,7 +321,7 @@ struct ChangeCursorTests {
         let directory = try TemporaryDirectory()
         var (task, ids) = try KanbanGraphTests.writeFixture(inRepoAt: directory.url)
         let graph = try KanbanGraphTests.makeGraph(at: directory.url)
-        let holder = try await Self.holdLog(on: graph)
+        let holder = try await Self.holdLog(on: graph, boardAt: directory.url)
         let cursor = try await Self.cursor(on: graph)
         let lineTxn = SubscriptionTests.nextTxn(of: ids)
         let log = EventLog(repositoryAt: directory.url)
@@ -328,7 +330,7 @@ struct ChangeCursorTests {
         let events = try await SubscriptionTests.events(1, of: stream, afterChangeAt: log.fileURL(for: .task(task)))
         #expect(try Self.text("txn", of: events[0]) == lineTxn)
         #expect(try Self.text("cursor", of: events[0]) != cursor)
-        withExtendedLifetime(holder) {}
+        holder.release()
         await graph.close()
     }
 
@@ -337,7 +339,7 @@ struct ChangeCursorTests {
         let directory = try TemporaryDirectory()
         var (task, ids) = try KanbanGraphTests.writeFixture(inRepoAt: directory.url)
         let graph = try KanbanGraphTests.makeGraph(at: directory.url)
-        let holder = try await Self.holdLog(on: graph)
+        let holder = try await Self.holdLog(on: graph, boardAt: directory.url)
         _ = try await Self.retitle(task, to: KanbanGraphTests.laterTitle, on: graph)
         let cursor = try await Self.cursor(on: graph)
         let pulled = try Self.pullTwoTransactions(retitling: task, mintingFrom: &ids, intoRepoAt: directory.url)
@@ -352,7 +354,7 @@ struct ChangeCursorTests {
         let resumed = try await Self.subscribe(after: cursors[0], on: graph)
         let rest = try await SubscriptionTests.events(1, of: resumed, afterChangeAt: folder)
         #expect(try Self.text("txn", of: rest[0]) == txns[1])
-        withExtendedLifetime(holder) {}
+        holder.release()
         await graph.close()
     }
 
@@ -425,7 +427,7 @@ struct ChangeCursorTests {
         let directory = try TemporaryDirectory()
         let task = try KanbanGraphTests.writeFixture(inRepoAt: directory.url).task
         let graph = try KanbanGraphTests.makeGraph(at: directory.url)
-        let holder = try await Self.holdLog(on: graph)
+        let holder = try await Self.holdLog(on: graph, boardAt: directory.url)
         let cursor = try await Self.cursor(on: graph)
         let added = try await Self.commit(AddUpdateTaskTests.addTask(with: ""), on: graph)
         _ = try await Self.commit(TagMutationTests.addTag(named: TagMutationTests.bug), on: graph)
@@ -434,7 +436,7 @@ struct ChangeCursorTests {
         let later = try await Self.retitle(task, to: KanbanGraphTests.taskTitle, on: graph)
         let events = try await SubscriptionTests.events(3, of: stream, afterChangeAt: directory.url)
         #expect(try events.map { event in try Self.text("txn", of: event) } == [added, retitled, later])
-        withExtendedLifetime(holder) {}
+        holder.release()
         await graph.close()
     }
 
@@ -484,14 +486,14 @@ struct ChangeCursorTests {
         let host = HostFixture.makeHost()
         let first = try await host.session(workingDirectory: directory.url, actor: Self.firstActor)
         let second = try await host.session(workingDirectory: directory.url, actor: Self.secondActor)
-        let holder = try await Self.holdLog(on: first)
+        let holder = try await Self.holdLog(on: first, boardAt: directory.url)
         let cursor = try await Self.cursor(on: first)
         #expect(try await Self.cursor(on: second) == cursor)
         let task = try await CrossRepoFixture.addTask(with: "", on: second)
         let stream = try await Self.subscribe(after: cursor, selecting: Self.idListSelection, on: first)
         let events = try await SubscriptionTests.events(1, of: stream, afterChangeAt: directory.url)
         #expect(try Self.ids("added", of: events[0]).contains(task))
-        withExtendedLifetime(holder) {}
+        holder.release()
         await host.close()
     }
 
@@ -500,9 +502,9 @@ struct ChangeCursorTests {
         let repos = try await CrossRepoFixture.SideBySide.make()
         let app = try GitGraphFixture.makeGraph(at: repos.app)
         let libKey = try CrossRepoWriteTests.libKey()
-        let holder = try await Self.holdLog(#"board: "\#(libKey)""#, on: app)
         let response = try await KanbanGraphTests.execute(#"{ cursor(board: "\#(libKey)") }"#, on: app)
         let cursor = try #require(KanbanGraphTests.data(of: response)["cursor"] as? String, "\(response)")
+        let holder = try await Self.holdLog(on: app, boardAt: repos.lib)
         let libTask = try await CrossRepoWriteTests.addLibTask(on: app)
         let stream = try await Self.subscribe(
             after: cursor,
@@ -512,7 +514,7 @@ struct ChangeCursorTests {
         )
         let events = try await SubscriptionTests.events(1, of: stream, afterChangeAt: repos.lib)
         #expect(try Self.ids("added", of: events[0]).contains(libTask))
-        withExtendedLifetime(holder) {}
+        holder.release()
         await app.close()
     }
 
@@ -523,7 +525,7 @@ struct ChangeCursorTests {
         let task = LocalRef.task(ulid)
         let host = HostFixture.makeHost()
         let graph = try await host.session(workingDirectory: directory.url, actor: Self.firstActor)
-        let holder = try await Self.holdLog(on: graph)
+        let holder = try await Self.holdLog(on: graph, boardAt: directory.url)
         let start = try await Self.cursor(on: graph)
         let engine = try await host.engine(ofBoardAt: directory.url).engine
         let window = try await Self.commitReadingInWindow(retitling: task, on: engine, publishingTo: host)
@@ -540,7 +542,7 @@ struct ChangeCursorTests {
         let later = try await Self.retitle(ulid, to: KanbanGraphTests.laterTitle, on: graph)
         let next = try await SubscriptionTests.events(1, of: fromSettled, afterChangeAt: directory.url)
         #expect(try Self.text("txn", of: next[0]) == later)
-        withExtendedLifetime(holder) {}
+        holder.release()
         await host.close()
     }
 

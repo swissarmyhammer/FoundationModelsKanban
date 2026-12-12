@@ -108,8 +108,24 @@ comments:
     - evidence: root suite 2215 tests passed (4 known issues), IntegrationTests 2 passed, no Kanban warnings.
     - next: review
   timestamp: 2026-12-12T15:43:42.547853+00:00
-position_column: review
-position_ordinal: '80'
+- actor: claude-code
+  id: 01m9nev1pgpjxrkpsv8t0p9gw1
+  text: |-
+    ### review — clean
+    - evidence: review sha HEAD~1..HEAD (7f87feca): 0 findings (7 attempted, 0 failed). Prior 2 findings checked and verified fixed by hand: transactions(_:of:) now lives once in ChangeFeedTests.swift and is called from ChangeFeedTests and ChangeLogBoundTests (no copy left); heldQueryKeepsTheChangesAfterItsCursor now calls runHeldQuery with a whileHeld step, no duplicated setup.
+    - next: none, moved to done
+  timestamp: 2026-12-12T15:44:41.168504+00:00
+- actor: claude-code
+  id: 01m9nev8v7kke1meph8sjnn94z
+  text: |-
+    ### finish iteration 2 — clean
+    - implement: changed — shared transactions(_:of:) helper, runHeldQuery whileHeld step
+    - test: green — root 2215 tests (4 known issues), IntegrationTests 2
+    - commit: 7f87feca (pushed)
+    - review: clean — 0 findings; task done. Rule line: the app takes this bound only together with a KanbanViewKit that has ^4st1cwk (kit f890e10). Follow-up: ^wx6nhha.
+  timestamp: 2026-12-12T15:44:48.487326+00:00
+position_column: done
+position_ordinal: ffffa280
 title: Bound the change log by the oldest live subscriber's cursor (after an Extras trim API)
 ---
 The coordinator (2026-12-10): the change log keeps each change since the board loaded, so it grows with no end in an app that runs for weeks. Bound it with no number: drop each change older than the oldest cursor of a LIVE subscriber.

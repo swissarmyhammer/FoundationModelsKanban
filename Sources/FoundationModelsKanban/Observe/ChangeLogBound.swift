@@ -45,31 +45,172 @@ struct HeldCursor: Sendable {
     }
 }
 
-/// The cursor of one subscriber in the change log of its feed, behind a lock: the cursor of the change whose event its
-/// stream got last, or the cursor of its start. The feed keeps each change after the oldest cursor of its live
-/// subscribers (``ChangeFeed/dropReadChanges()``).
+/// The cursor of one subscriber in the change log of its feed, behind a lock. The feed keeps each change after the
+/// oldest cursor of its live subscribers (``ChangeFeed/dropReadChanges()``), so the cursor stays before each change
+/// that the subscriber still needs, and moves over each change that it does not need (card ^wx6nhha).
+///
+/// A subscriber needs a change when its filter keeps it and its stream did not get its event yet. So the cursor is
+///
+/// - the cursor of the change whose event the stream got last, while a change that the filter keeps waits for its
+///   event: the stream gets that event next, and each later change is behind it;
+/// - the cursor of the newest change that the log took, when no such change waits: the filter left out each change
+///   after the last event, so the subscriber needs none of them.
+///
+/// The cursor moves forward only, and only while a run of the relay reads the log (``beginRun()``) and the run armed
+/// (``PositionRun/arm(through:)``): before that, the replay of the log may still hold a change that the filter keeps.
 final class SubscriberPosition: Sendable {
-    /// The held cursor, or `nil` when the subscriber needs no change of the log: it resumes after a text that is no
-    /// cursor, and its stream ends with `RESYNC_REQUIRED`.
-    private let held = Mutex<HeldCursor?>(nil)
+    /// The state of the position.
+    private struct State {
+        /// The held cursor, or `nil` when the subscriber needs no change of the log: it resumes after a text that is
+        /// no cursor, and its stream ends with `RESYNC_REQUIRED`.
+        var held: HeldCursor?
+
+        /// The cursor of the newest change that the log took, as far as this position knows.
+        var newest: HeldCursor?
+
+        /// The number of changes that the filter keeps, that the log took, and whose event the stream did not get yet.
+        var pending = 0
+
+        /// The number of the run that reads the log now.
+        var generation = 0
+
+        /// `true` when the run that reads the log now has seen each change that the log took before it started.
+        var isArmed = false
+
+        /// Moves the held cursor to the newest cursor when no change that the filter keeps waits.
+        mutating func settle() {
+            guard isArmed, pending == 0, let held, let newest, held.position.isAtOrBefore(newest.position) == true else {
+                return
+            }
+            self.held = newest
+        }
+
+        /// Records the cursor of a change that the log took, when it is newer than the newest that the position knows.
+        ///
+        /// - Parameter cursor: The cursor.
+        mutating func see(_ cursor: HeldCursor) {
+            guard let newest, let isOrdered = newest.position.isAtOrBefore(cursor.position) else {
+                self.newest = cursor
+                return
+            }
+            self.newest = isOrdered ? cursor : newest
+        }
+    }
+
+    /// The state, behind a lock.
+    private let state = Mutex(State())
 
     /// The held cursor, or `nil` when the subscriber needs no change.
     var current: HeldCursor? {
-        held.withLock { held in held }
+        state.withLock { state in state.held }
     }
 
-    /// Sets the held cursor.
+    /// Sets the cursor of the start of the subscriber, or of its start in a new feed. The position is not armed until a
+    /// run of the relay arms it.
     ///
     /// - Parameter cursor: The held cursor, or `nil` when the subscriber needs no change.
     func set(_ cursor: HeldCursor?) {
-        held.withLock { held in held = cursor }
+        state.withLock { state in
+            state.held = cursor
+            state.newest = cursor
+            state.pending = 0
+            state.isArmed = false
+        }
     }
 
-    /// Sets the held cursor to the cursor of the change whose event the stream gets now.
+    /// Starts a run of the relay on the log: the changes that the filter keeps, which the run counts, are those of the
+    /// log that the new stream reads. The run that came before no longer counts or delivers.
     ///
-    /// - Parameter cursor: The cursor text of the change.
-    func advance(to cursor: String) {
-        set(HeldCursor(cursor: cursor))
+    /// - Returns: The run.
+    func beginRun() -> PositionRun {
+        state.withLock { state in
+            state.generation += 1
+            state.pending = 0
+            state.isArmed = false
+            return PositionRun(position: self, generation: state.generation)
+        }
+    }
+
+    /// Tells the position that the log took a change: the feed calls it for each live subscriber, after each append.
+    ///
+    /// - Parameter cursor: The cursor of the change.
+    func appended(through cursor: String) {
+        guard let appended = HeldCursor(cursor: cursor) else {
+            return
+        }
+        state.withLock { state in
+            state.see(appended)
+            state.settle()
+        }
+    }
+
+    /// Counts a change that the filter keeps, in a run.
+    fileprivate func keep(inRun generation: Int) {
+        state.withLock { state in
+            guard state.generation == generation else {
+                return
+            }
+            state.pending += 1
+        }
+    }
+
+    /// Arms a run: it has seen each change that the log took before it started.
+    fileprivate func arm(through cursor: String, inRun generation: Int) {
+        state.withLock { state in
+            guard state.generation == generation else {
+                return
+            }
+            state.isArmed = true
+            if let seen = HeldCursor(cursor: cursor) {
+                state.see(seen)
+            }
+            state.settle()
+        }
+    }
+
+    /// Moves the cursor to a change whose event the stream got, or that the stream passed.
+    fileprivate func delivered(at cursor: String, inRun generation: Int) {
+        state.withLock { state in
+            guard state.generation == generation, let delivered = HeldCursor(cursor: cursor) else {
+                return
+            }
+            state.pending = max(state.pending - 1, .zero)
+            state.held = delivered
+            state.see(delivered)
+            state.settle()
+        }
+    }
+}
+
+/// One run of the relay of a subscriber on a change log: the calls that the run makes on the position of the
+/// subscriber. A call of a run that a new run replaced does nothing (``SubscriberPosition/beginRun()``).
+struct PositionRun: Sendable {
+    /// The position of the subscriber.
+    fileprivate let position: SubscriberPosition
+
+    /// The number of the run.
+    fileprivate let generation: Int
+
+    /// Counts a change that the filter of the subscriber keeps and that the stream did not get yet. The log asks the
+    /// filter for each change that it replays and for each change that it takes, in order.
+    func keep() {
+        position.keep(inRun: generation)
+    }
+
+    /// Arms the run: it has seen each change that the log took before the relay started, and the filter counted each
+    /// one that it keeps.
+    ///
+    /// - Parameter cursor: The cursor of the newest change of the log now.
+    func arm(through cursor: String) {
+        position.arm(through: cursor, inRun: generation)
+    }
+
+    /// Moves the cursor to a change that the relay got from the log, after its event went to the stream, or when the
+    /// subscriber gets no event for it.
+    ///
+    /// - Parameter cursor: The cursor of the change.
+    func delivered(at cursor: String) {
+        position.delivered(at: cursor, inRun: generation)
     }
 }
 

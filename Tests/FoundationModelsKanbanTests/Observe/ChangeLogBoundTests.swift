@@ -12,14 +12,14 @@ import ULID
 /// Each test uses a feed in memory only. No test reads a file.
 @Suite("Change log bound: the oldest cursor of a live subscriber or of a read in flight", .teardown)
 struct ChangeLogBoundTests {
-    /// The owner of the subscriber that holds the old cursor.
-    static let holderOwner = ObjectIdentifier(Int.self)
+    /// The owner of the subscriber with the filter that keeps nothing.
+    static let narrowOwner = ObjectIdentifier(Int.self)
 
     /// The owner of the other subscribers.
     static let readerOwner = ObjectIdentifier(String.self)
 
     /// A filter that keeps no change of the fixture: the fixture changes the board node only. A subscriber with this
-    /// filter gets no event, so it holds the cursor of its start.
+    /// filter gets no event, and the feed moves its cursor over each change (card ^wx6nhha).
     static let noBoardChange = "type:task"
 
     /// Makes a feed with an empty log.
@@ -29,13 +29,13 @@ struct ChangeLogBoundTests {
         ChangeFeed(keepingTasksIn: HostTasks())
     }
 
-    /// Adds a subscriber that holds the cursor of the log now, and gets no change of the fixture.
+    /// Adds a subscriber with a filter that keeps no change of the fixture.
     ///
     /// - Parameter feed: The feed.
     /// - Returns: The events of the subscriber.
     /// - Throws: An error when the filter does not parse.
-    static func holdCursor(of feed: ChangeFeed) async throws -> AsyncThrowingStream<ChangeEvent, Error> {
-        await feed.subscribe(after: nil, filteredBy: try ChangeFilter(parsing: noBoardChange), ownedBy: holderOwner)
+    static func subscribeKeepingNothing(of feed: ChangeFeed) async throws -> AsyncThrowingStream<ChangeEvent, Error> {
+        await feed.subscribe(after: nil, filteredBy: try ChangeFilter(parsing: noBoardChange), ownedBy: narrowOwner)
     }
 
     /// Adds a subscriber with no filter, after a cursor.
@@ -73,20 +73,16 @@ struct ChangeLogBoundTests {
 
     // MARK: - Live subscribers
 
-    @Test("A live subscriber that holds an old cursor keeps the later changes, also after a different reader read them")
-    func oldLiveCursorKeepsLaterChanges() async throws {
+    @Test("A live subscriber with a filter that keeps nothing lets the log drop each change: an earlier cursor resyncs")
+    func subscriberWithNarrowFilterLetsTheLogDrop() async throws {
         let feed = Self.makeFeed()
         let start = await feed.cursor
-        let holder = try await Self.holdCursor(of: feed)
-        let reader = try await Self.read(after: nil, of: feed)
-        let txns = Self.newTransactions(2)
-        try await ChangeFeedTests.appendBoardChanges(inTransactions: txns, to: feed)
-        let read = try await ChangeFeedTests.transactions(txns.count, of: reader)
-        let resumed = try await ChangeFeedTests.transactions(txns.count, of: try await Self.read(after: start, of: feed))
+        let narrow = try await Self.subscribeKeepingNothing(of: feed)
+        try await ChangeFeedTests.appendBoardChanges(inTransactions: Self.newTransactions(2), to: feed)
+        let code = await Self.endCode(of: try await Self.read(after: start, of: feed))
         feed.finish()
-        withExtendedLifetime(holder) {}
-        #expect(read == txns)
-        #expect(resumed == txns)
+        withExtendedLifetime(narrow) {}
+        #expect(code == ChangeCursorTests.resyncCode)
     }
 
     @Test("A live subscriber that got a change lets the log drop it: an earlier cursor gives RESYNC_REQUIRED")
@@ -99,19 +95,6 @@ struct ChangeLogBoundTests {
         _ = try await ChangeFeedTests.transactions(txns.count, of: reader)
         let code = await Self.endCode(of: try await Self.read(after: start, of: feed))
         feed.finish()
-        #expect(code == ChangeCursorTests.resyncCode)
-    }
-
-    @Test("After the last live subscriber leaves, a cursor of an earlier change gives RESYNC_REQUIRED")
-    func lastSubscriberLeavingDropsEachChange() async throws {
-        let feed = Self.makeFeed()
-        let start = await feed.cursor
-        let holder = try await Self.holdCursor(of: feed)
-        try await ChangeFeedTests.appendBoardChanges(inTransactions: Self.newTransactions(1), to: feed)
-        feed.finish(ownedBy: Self.holderOwner)
-        let code = await Self.endCode(of: try await Self.read(after: start, of: feed))
-        feed.finish()
-        withExtendedLifetime(holder) {}
         #expect(code == ChangeCursorTests.resyncCode)
     }
 

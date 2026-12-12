@@ -479,9 +479,6 @@ the older changes. With none of these, it drops each change. Thus:
   follow in this order: subscribe first with no cursor, then read the state and
   its `{ cursor }`, then drop the events of the subscription at or before that
   cursor (`ChangeLogFollower` of FoundationModelsExtras does it).
-- A subscriber with a narrow filter holds the cursor of its last event, so the
-  log keeps each change after it, also the changes that its filter leaves out,
-  until its next event.
 
 The host also replaces the log of a board with a new one when the board
 changed and no session view logged the changes of that round

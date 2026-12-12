@@ -193,9 +193,8 @@ struct QuerySnapshotTests {
         /// The response of the held query, after its release.
         let held: String
 
-        /// The stream of the subscriber that holds the change log (`holdingTheLog`), or `nil`. The test keeps it while
-        /// it resumes.
-        let holder: AsyncThrowingStream<String, Error>?
+        /// The hold on the change log (`holdingTheLog`), or `nil`. The test releases it when it resumed.
+        let holder: FoundationModelsKanban.ReadHold?
 
         /// What the `whileHeld` step of ``QuerySnapshotTests/runHeldQuery(in:holdingTheLog:whileHeld:)`` gave, read
         /// after the write and before the release of the held query.
@@ -212,8 +211,8 @@ struct QuerySnapshotTests {
     ///
     /// - Parameters:
     ///   - directory: The temporary directory of the test.
-    ///   - holdingTheLog: `true` to keep a live subscriber that holds the cursor of the change log from before the
-    ///     query: the log keeps each change after it (card ^w7qcgdy).
+    ///   - holdingTheLog: `true` to hold the change log at its cursor from before the query with a read in
+    ///     flight: the log keeps each change after it (card ^w7qcgdy).
     ///   - whileHeld: A step that runs after the write and the read, while the query is still held. The default
     ///     step observes nothing.
     /// - Returns: The responses.
@@ -224,7 +223,7 @@ struct QuerySnapshotTests {
         whileHeld: WhileHeld = { _, _, _ in [] }
     ) async throws -> HeldRun {
         let (folder, host, writer) = try await makeBoard(in: directory)
-        let holder = holdingTheLog ? try await ChangeCursorTests.holdLog(on: writer) : nil
+        let holder = holdingTheLog ? try await ChangeCursorTests.holdLog(on: writer, boardAt: folder) : nil
         let hold = QueryHold()
         let reader = try await makeView(at: folder, on: host, extendingSchemaWith: hold.extend)
         let cursorBeforeHold = try cursor(in: try await run(titlesAndCursor, on: writer))
@@ -268,14 +267,14 @@ struct QuerySnapshotTests {
         #expect(try Self.cursor(in: run.readDuringHold) != run.cursorBeforeHold)
     }
 
-    @Test("A subscription after the cursor of the held query gets the write that passed it, while a subscriber is live")
+    @Test("A subscription after the cursor of the held query gets the write that passed it, while the log is held")
     func subscriptionAfterHeldCursorGetsTheWrite() async throws {
         let run = try await Self.runHeldQuery(in: try TemporaryDirectory(), holdingTheLog: true)
         let txn = try await SubscriptionTests.latestTxn(on: run.writer)
         let stream = try await ChangeCursorTests.subscribe(after: try Self.cursor(in: run.held), on: run.writer)
         let events = try await SubscriptionTests.events(1, of: stream, afterChangeAt: run.folder)
         #expect(try ChangeCursorTests.text("txn", of: events[0]) == txn)
-        withExtendedLifetime(run.holder) {}
+        run.holder?.release()
     }
 
     // MARK: - Held query: the cursor of the read in flight (the trim, card ^w7qcgdy)
