@@ -20,8 +20,21 @@ comments:
   id: 01m9gxbw03ck81xpmgrjf619j0
   text: 'FolderWatch (folderwatch-5a, 2026-12-10), measured: the minutes-long delay is the fseventsd of the build Mac m3u1 (about 151 GiB resident; a bare FSEvents stream there lost 7 of 8 writes for 120 s), not the replay change. FolderWatch main eca3594 is fine to pin; do not pin before 9f4e7d9. On a healthy Mac, back-to-back writes can still give only a compare batch (3-5 of 50 paths missed; ~155 ms median); Kanban handles a compare batch. The coordinator''s hold (note 85) stays until the coordinator ends it: asked. A unit test that waits for real FSEvents on m3u1 can fail because of that Mac.'
   timestamp: 2026-12-10T21:22:20.291905+00:00
-position_column: todo
-position_ordinal: a280
+- actor: claude-code
+  id: 01m9ndh9r6gsgywcp290vvj2y9
+  text: |-
+    ### implement — no-change
+    List of unit tests in Tests/FoundationModelsKanbanTests that wait for a REAL FSEvents event: EMPTY (the ^c8sf799 / ^zm7z94e lane commits already moved them to fakes).
+    Grep evidence (checked 2026-12-12):
+    - Every `FolderWatcher(` in Sources/ is only inside docs (`///`) except none constructed in code: Sources builds no FolderWatcher; `KanbanHost(watchingWith:)` and `KanbanGraph(... watchingWith:)` (required parameter, no default) take the watcher from the caller.
+    - Every `FolderWatcher(` in Tests/FoundationModelsKanbanTests is `FolderWatcher(events: <fake>)` (GivenFolderEvents, QuietFolderEvents, HeldStartFolderEvents, StreamEndSignal, RefusingFolderEvents) or `.testHosts` (= FolderWatcher(events: GivenFolderEvents.shared)). The only literal `FolderWatcher()` is the README line string in AppHostCountTests (a text compare, the test runs the same code with QuietFolderEvents).
+    - Every `KanbanHost(` in Tests passes `watchingWith:` a fake watcher (HostFixture.makeHost default .testHosts); every `KanbanGraph(` is either the `host:` form over a fixture host or the `watchingWith: folderWatcher` form from KanbanGraphTests.makeGraph (default .testHosts).
+    - No test references FSEventStream, a real event service, or FolderWatcher.init(latency:).
+    - The only real-FSEvents user is IntegrationTests/.../Support/IntegrationHost.swift (`KanbanHost(watchingWith: FolderWatcher())`), already in the nested package.
+    Nothing to move; no file changed, no build needed.
+  timestamp: 2026-12-12T15:21:53.158661+00:00
+position_column: doing
+position_ordinal: '80'
 title: Move unit tests that wait for real FSEvents to IntegrationTests
 ---
 From card ^qwdjnpg, part (2), not done in lane/fwpin: list each unit test in Tests/FoundationModelsKanbanTests that waits for a REAL FSEvents event (a FolderWatcher with the real event service, not FolderWatcher.testHosts or a given fake), and move each that proves Kanban logic to a fake events seam; a test that must prove real FSEvents behaviour moves to IntegrationTests and waits for the effect (the board read), not one path. Real FSEvents timing under load made unit tests time out on 2026-12-10.
