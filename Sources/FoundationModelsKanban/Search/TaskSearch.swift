@@ -24,9 +24,10 @@ struct TaskSearch: Sendable {
 
     /// Makes a search with an empty catalog. The search embeds nothing until the first update.
     ///
-    /// The searcher gets the plural `tasks`, so the registry refuses a search whose query or filter asks for the
-    /// Trash (`is:trashed`): it throws `SearchQueryError` with the corrective of `Trash.searchCorrective(nouns:)`.
-    /// The Trash is a list: `tasks(filter: "is:trashed")`.
+    /// The searcher gets the plural `tasks` and the group `kanban` (``KanbanGraph/endpointName``), so the registry
+    /// refuses a search whose query or filter asks for the Trash (`is:trashed`): it throws `SearchQueryError` with the
+    /// corrective of `Trash.searchCorrective(group:)`, which names `list(filter: "is:trashed")` in the group `kanban`
+    /// through the `graphql` tool. A model has no `list tasks` operation, so the corrective does not name one.
     ///
     /// - Parameter embedder: The embedder of the tasks and the queries, or `nil` for BM25 and trigram only.
     init(embeddingWith embedder: (any PooledEmbedding)?) {
@@ -34,7 +35,8 @@ struct TaskSearch: Sendable {
             items: [],
             mode: .retrieval,
             embedder: embedder,
-            nouns: KanbanNoun.taskNouns
+            nouns: KanbanNoun.taskNouns,
+            trashGroup: KanbanGraph.endpointName
         )
     }
 

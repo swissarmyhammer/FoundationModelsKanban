@@ -355,7 +355,7 @@ On a board:
 - A list with no filter gives each task that is not in the Trash, also the done tasks, in board order. Use `!#DONE` for the open tasks. `is:trashed` lists the Trash. Each list has one order: the tasks in the Trash that the filter keeps come first, the newest trash id first; then the live tasks in board order. The cursor keeps this order across the pages. A task in the Trash has `trashedAt` and `trashID`.
 - A filter that is empty or only white space is no filter.
 - A page of `search` also gives `rows`: one row for each item, in the same order, with `id`, `noun` (`task`), `title`, `snippet`, and `matchedKeys`. The `snippet` of a task is always null.
-- `search` never gives a task in the Trash. A query or a filter of `search` that names `trashed` gives `INVALID_QUERY`: "The Trash is a list: use list tasks with is:trashed."
+- `search` never gives a task in the Trash. A query or a filter of `search` that names `trashed` gives `INVALID_QUERY`: "The Trash is a list: use list(filter: \"is:trashed\") in the group `kanban`, through the `graphql` tool."
 - The column, the assignees, and the tags of a task also give `<noun>.id` (the full id) and `<noun>.name` (the name), for example `column.name:"In Progress"` and `tag.name:bug`.
 - A query or a filter that does not parse gives `INVALID_QUERY`, with the place of the problem in `start` and `end`.
 - A person can still be typing the end of a query, so at the end only, the query ignores these:

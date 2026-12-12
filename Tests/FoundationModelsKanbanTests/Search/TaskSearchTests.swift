@@ -412,13 +412,16 @@ struct TaskSearchTests {
         #"query: "tests", filter: "is:trashed || not:trashed""#,
     ]
 
-    @Test("A search that asks for the Trash gives INVALID_QUERY with the corrective of the Trash", arguments: trashSearches)
+    @Test("A search that asks for the Trash gives INVALID_QUERY with the corrective of the Trash in the group form", arguments: trashSearches)
     func trashSearchGivesInvalidQuery(arguments: String) async throws {
         let fixture = try QueryFixture()
         let response = try await Self.response(
             searchingWith: arguments, in: fixture, using: await fixture.makeSearch())
         #expect(response.contains(#""code":"INVALID_QUERY""#), "\(response)")
-        #expect(response.contains(Trash.searchCorrective(nouns: "tasks")), "\(response)")
+        // The response is JSON, so the quotes of `"is:trashed"` in the corrective are escaped.
+        let corrective = Trash.searchCorrective(group: KanbanGraph.endpointName).replacingOccurrences(
+            of: "\"", with: "\\\"")
+        #expect(response.contains(corrective), "\(response)")
     }
 
     @Test("The pages of nextCursor give each hit one time, in the order of one full page")

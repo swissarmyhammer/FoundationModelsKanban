@@ -795,8 +795,8 @@ is the one definition of the syntax. These are the facts of a board:
   the move to the Trash of each task that the filter selects.
 - The Trash is a list, not a search. The search index has only the live tasks,
   and a `searchTasks` query or filter that names `trashed` gives
-  `INVALID_QUERY` with the text "The Trash is a list: use list tasks with
-  is:trashed."
+  `INVALID_QUERY` with the text "The Trash is a list: use list(filter:
+  "is:trashed") in the group `kanban`, through the `graphql` tool."
 - A query or a filter that does not parse gives `INVALID_QUERY`, with the code,
   the text, and the place (`start` and `end`) of the registry.
 - A person can still be typing the end of a query. Thus, at the end only, the
