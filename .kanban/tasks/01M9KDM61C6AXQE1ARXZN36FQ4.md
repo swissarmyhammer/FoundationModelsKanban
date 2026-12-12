@@ -46,8 +46,24 @@ comments:
     - evidence: Commit.swift (loadInitialRelatedBoards shared by run and runQuery), KanbanGraph.swift (RunSetup + runSetup shared by runInsideGate and runOnSnapshot). Full suite: 2247 tests in 206 suites passed, 4 known issues, no compiler warnings. IntegrationTests: 2 tests passed (only a SwiftPM "missing creator for mutated node" build-system note for the mlx bundle).
     - next: review.
   timestamp: 2026-12-12T12:08:45.513648+00:00
-position_column: doing
-position_ordinal: '80'
+- actor: claude-code
+  id: 01m9n2k2gvwnxjgznnspbf3qp3
+  text: |-
+    ### review — clean
+    - evidence: `review sha HEAD~1..HEAD` (e5187db9): 0 findings, 0 confirmed, 0 refuted. All 3 prior findings checked. Dead code checked by hand: `loadInitialRelatedBoards`, `RunSetup` (copy, held, surroundings, readRelated) and `runSetup` are each used.
+    - next: none, task moved to done
+  timestamp: 2026-12-12T12:10:36.955969+00:00
+- actor: claude-code
+  id: 01m9n2k76jn9w7ntnn4aqx5b4w
+  text: |-
+    ### finish iteration 2 — clean
+    - implement: changed — Commit.swift, KanbanGraph.swift (3 findings fixed)
+    - test: green — 2247 passed, IntegrationTests 2 passed
+    - commit: e5187db9
+    - review: clean — 0 findings; task done
+  timestamp: 2026-12-12T12:10:41.746577+00:00
+position_column: done
+position_ordinal: ffff9680
 title: 'a person''s change must not wait behind a model''s document: step 1, run queries without the board gate'
 ---
 From the coordinator (swissarmyhammer-4e, 2026-12-11): the user answered the limit question: no fixed time limit on a document; a cancel must stop the work (done: ^d6y9p5z). This card is step 1 of the estimate on ^d6y9p5z.

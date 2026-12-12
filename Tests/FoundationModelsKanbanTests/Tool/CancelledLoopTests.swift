@@ -100,7 +100,7 @@ struct CancelledLoopTests {
     }
 
     @Test(
-        "A cancel after the last point of emptyTrash purges all, and the field after it gives CANCELLED",
+        "A cancel after the last point of emptyTrash purges nothing, because the document commits nothing",
         arguments: PurgeCall.allCases)
     func cancelAfterThePurgeLoopPurgesAll(_ call: PurgeCall) async throws {
         let directory = try TemporaryDirectory()
@@ -121,7 +121,7 @@ struct CancelledLoopTests {
 
         #expect(try CancelledDocumentTests.ranCounts(of: response) == [1], "\(response)")
         #expect(probe.pointCount == lastPurgePoint + 1)
-        #expect(try await Self.trashedCount(on: graph) == 0)
+        #expect(try await Self.trashedCount(on: graph) == ids.count)
         #expect(try await DirectDoorGateTests.titles(on: graph) == titles)
     }
 

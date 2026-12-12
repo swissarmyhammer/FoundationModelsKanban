@@ -43,8 +43,14 @@ comments:
   id: 01m9kdm79fazcmjdjn6g79gbfg
   text: 'The user''s decision (relayed by the coordinator, 2026-12-11): no fixed time limit on a document; the answer is the cancel fix (^d6y9p5z). This card stays open for the app line only for the unreachable parts (Extras). Not worked further here.'
   timestamp: 2026-12-11T20:45:00.079229+00:00
-position_column: todo
-position_ordinal: a880
+- actor: claude-code
+  id: 01m9n3g29vwsbv94tp2jdy90pk
+  text: |-
+    ### closed as obsolete (2026-12-12)
+    The user decided "Cancel fix only": the slow-document bounds go from Extras, which keeps only what stops a process crash (crash refusals, selection depth, value depth). The rewrite gate branch is archived (tag archive/rewrite-gate-app c55ad59f). Decision relayed by the coordinator (swissarmyhammer-4e). No work is done on this card.
+  timestamp: 2026-12-12T12:26:27.003056+00:00
+position_column: done
+position_ordinal: ffff9880
 title: 'app line: a large variable that many fields read takes 13 s inside the family limit (rewrite-gate-app)'
 ---
 Decision of the coordinator (2026-12-11): stays open for the app line. Slow, no crash, no bypass. No limit with a named source covers it, so no number is invented.

@@ -38,8 +38,14 @@ comments:
   id: 01m9kdm86jra4kn9jbsx0zrrbp
   text: 'The user''s decision (relayed by the coordinator, 2026-12-11): no fixed time limit on a document; the answer is the cancel fix (^d6y9p5z). The name-rewrite time is Extras'' card. Not worked further here.'
   timestamp: 2026-12-11T20:45:01.010997+00:00
-position_column: todo
-position_ordinal: a980
+- actor: claude-code
+  id: 01m9n3g3fnnc19y4jw45bwmp43
+  text: |-
+    ### closed as obsolete (2026-12-12)
+    The user decided "Cancel fix only": the slow-document bounds go from Extras, which keeps only what stops a process crash (crash refusals, selection depth, value depth). The rewrite gate branch is archived (tag archive/rewrite-gate-app c55ad59f). Decision relayed by the coordinator (swissarmyhammer-4e). No work is done on this card.
+  timestamp: 2026-12-12T12:26:28.213308+00:00
+position_column: done
+position_ordinal: ffff9980
 title: 'app line: many wrong names take up to 20 s in the Extras name rewrite (rewrite-gate-app)'
 ---
 Decision of the coordinator (2026-12-11): stays open for the app line. Slow, no crash, no bypass. The time is spent in the name rewrite of FoundationModelsExtras at this pin, before the endpoint can refuse; the finding was sent to Extras. A limit before the rewrite would refuse forgiving names that run today.

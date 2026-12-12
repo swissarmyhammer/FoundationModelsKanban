@@ -674,16 +674,21 @@ struct CommitSession: Sendable {
     ///     boards of the next run. The default stores nothing.
     ///   - admit: Gets the canonical paths of the repo directories of the boards of a commit attempt, before the
     ///     attempt, and throws when the caller cannot commit them now. The default admits each commit.
+    ///   - check: Gets the response of a run that kept patches, as the last step before each commit attempt, and
+    ///     throws when the call must not commit, for example for a cancel of its task (divergence.md §58). The commit
+    ///     is then not made, and the call wrote nothing. The default lets each commit go on.
     ///   - call: Runs the call against the store of the working copy, and gives the response.
     /// - Returns: The response of the run that committed, or of the run that kept no patch.
     /// - Throws: ``KanbanError/boardBusy(attempts:)`` when a log changed before the commit of each of the
     ///   ``maximumRuns`` runs. Then the call wrote nothing. An ``EventLogError`` when a log file cannot be read,
-    ///   locked, or written. An error of the loader. The error of `admit`. The error of the call.
+    ///   locked, or written. An error of the loader. The error of `admit`. The error of `check`. The error of the
+    ///   call.
     mutating func run<Response: Sendable>(
         actingAs actor: SessionActor,
         readingRelatedBoardsWith load: RelatedBoardLoad = { _, _ in .unavailable },
         storingRelatedBoardsWith store: RelatedBoardStore = { _, related in related },
         admittingCommitsWith admit: CommitAdmission = { _ in },
+        checkingBeforeCommitWith check: (Response) throws -> Void = { _ in },
         _ call: @Sendable (BoardStore) async throws -> Response
     ) async throws -> Response {
         var related = try await loadInitialRelatedBoards(with: load)
@@ -700,6 +705,7 @@ struct CommitSession: Sendable {
             let readOnlyWork = readOnlyWork(of: work, along: relatedWork, in: related)
             let boards = relatedWork + readOnlyWork
             try await admit(Set(boards.map(\.path)).union([directory.canonicalPath]))
+            try check(response)
             let attempt = try await commit(work, along: boards)
             await updateSearch()
             related = await store(attempt.relatedSessions, related)

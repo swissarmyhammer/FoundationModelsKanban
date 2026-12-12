@@ -13,8 +13,10 @@ import Synchronization
 /// A field can have points after its first patch: the loops of `merge`, `addCollected`, `rewrite`, `move`, `untag`,
 /// and `addMarkerTags` go on after earlier patches of the same field. The cancel there is right, because the engine
 /// discards the working copy of a field that throws (`runField`), and of a document that writes to many boards
-/// (`runAtomically`). So a field keeps all of its patches or none. No point follows the last patch of a field, because
-/// an error there would answer `CANCELLED` for patches that the commit writes. No point is in the commit.
+/// (`runAtomically`). So a field keeps all of its patches or none. No point follows the last patch of a field: a
+/// cancel that comes then is seen by the check before the commit (`CommitSession.run`), which is the one check of a
+/// document. A cancelled document commits nothing, so the fields that ran before the cancel are not written, and the
+/// answer is the one error `CANCELLED` with their count. No point is in the commit.
 ///
 /// The readiness of the board (``ReadinessState``) has points that cannot throw (``derivationIsCancelled()``), because
 /// the derivation also runs where no error can be given. A cancel there stops the derivation, and the result stays

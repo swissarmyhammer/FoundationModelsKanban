@@ -377,6 +377,30 @@ struct CommitTests {
         try await LiveGraphApplyTests.expectEqualToFreshLoad(session.live, of: log)
     }
 
+    @Test("A check before the commit that throws stops the commit: nothing is written, and the live graph stays")
+    func checkBeforeTheCommitThatThrowsWritesNothing() async throws {
+        let directory = try TemporaryDirectory()
+        let (log, tasks) = try Self.writeBoard(in: directory)
+        var session = try await Self.makeSession(of: log)
+        let runs = Mutex(0)
+        do {
+            try await session.run(
+                actingAs: KanbanGraphTests.sessionActor,
+                checkingBeforeCommitWith: { _ in throw Self.ruleFailure }
+            ) { store in
+                _ = Self.countRun(in: runs)
+                try await Self.setTitle(Self.callTitle, of: tasks[0], as: Self.firstOperation, in: store)
+            }
+            Issue.record("The check before the commit did not stop the call")
+        } catch let error as KanbanError {
+            #expect(error == Self.ruleFailure)
+        }
+        #expect(runs.withLock { count in count } == 1)
+        #expect(try Self.title(of: tasks[0], in: session) == tasks[0].description)
+        #expect(try Self.callEvents(of: tasks[0], in: log).isEmpty)
+        try await LiveGraphApplyTests.expectEqualToFreshLoad(session.live, of: log)
+    }
+
     @Test("A committed call records the new signatures of the files that it wrote, also of a new file")
     func commitRecordsSignatures() async throws {
         let directory = try TemporaryDirectory()

@@ -140,8 +140,8 @@ enum KanbanError: CodedError, Hashable {
     case boardBusy(attempts: Int)
 
     /// `CANCELLED`: the caller cancelled the task of the call, so the work stopped at this place (divergence.md §58).
-    /// The count is the number of mutation fields of the document that ran before the cancel; the call keeps their
-    /// changes.
+    /// The count is the number of mutation fields of the document that ran before the cancel. They ran on a working
+    /// copy: a cancelled document commits nothing.
     case cancelled(mutationFieldsRan: Int)
 
     /// `BOARD_UNREADABLE`: a field that must not give `null` (catalog contract: `Query.tasks` and `Query.searchTasks`)

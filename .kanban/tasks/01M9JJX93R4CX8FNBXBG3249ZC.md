@@ -22,8 +22,14 @@ comments:
   id: 01m9kdm8ze3fcx75tfxtn32t47
   text: 'The user''s decision (relayed by the coordinator, 2026-12-11): no fixed time limit on a document; the answer is the cancel fix (^d6y9p5z); introspection fields are Extras'' next card. Not worked further here.'
   timestamp: 2026-12-11T20:45:01.806497+00:00
-position_column: todo
-position_ordinal: aa80
+- actor: claude-code
+  id: 01m9n3g164vzk37kg522ja7tv0
+  text: |-
+    ### closed as obsolete (2026-12-12)
+    The user decided "Cancel fix only": the slow-document bounds go from Extras, which keeps only what stops a process crash (crash refusals, selection depth, value depth). The rewrite gate branch is archived (tag archive/rewrite-gate-app c55ad59f). Decision relayed by the coordinator (swissarmyhammer-4e). No work is done on this card.
+  timestamp: 2026-12-12T12:26:25.860078+00:00
+position_column: done
+position_ordinal: ffff9780
 title: 'app line: many aliased introspection reads have no limit (rewrite-gate-app)'
 ---
 Found by the fourth security review of ^d75n0yn. Slow, no crash, no bypass; decision of the coordinator for slow cases of the app line: no number is invented.

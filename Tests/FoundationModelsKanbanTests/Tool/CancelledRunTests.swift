@@ -109,8 +109,8 @@ struct CancelledRunTests {
 
     // MARK: - The change round
 
-    @Test("A subscriber gets the changes of the fields that ran when the change round must scan for boards")
-    func changeRoundScansAfterACancel() async throws {
+    @Test("A subscriber gets no change of a cancelled document, also when a change round would scan for boards")
+    func cancelledDocumentGivesNoChangeToARoundThatScans() async throws {
         let repos = try await Self.makeDependency()
         // The related repo goes away, so the dependency names a board that no scan finds. The scan place has no
         // watcher, so each read of that ref scans again, and the scan reads the key of a repo that is new.
@@ -136,17 +136,20 @@ struct CancelledRunTests {
                 }
             }
         )
+        _ = try await CancelledDocumentTests.run(
+            #"mutation { addTask(input: { title: "after" }) { title } }"#, cancellingAtPoint: .max, on: graph,
+            observedBy: probe)
 
         let event = try #require(try await SubscriptionTests.firstEvent(of: stream))
         let change = try KanbanGraphTests.object(named: "changes", in: event)
         let added = try #require(change["added"] as? [String], "\(event)")
-        #expect(added.filter { id in id.contains("/task/") }.count == CancelledDocumentTests.ranCount, "\(event)")
+        #expect(added.filter { id in id.contains("/task/") }.count == 1, "\(event)")
     }
 
     // MARK: - After the last mutation field
 
-    @Test("A cancel after the last mutation field keeps the changes of every field")
-    func cancelAfterTheLastFieldKeepsEveryField() async throws {
+    @Test("A cancel after the last mutation field commits none of the fields, and the count is every field")
+    func cancelAfterTheLastFieldCommitsNoField() async throws {
         let directory = try TemporaryDirectory()
         let probe = CancelAtPointProbe()
         let graph = try await DirectDoorGateTests.makeBoard(in: directory, reportingTo: probe)
@@ -154,12 +157,11 @@ struct CancelledRunTests {
             Self.addTasksWithTimeline, cancellingAtPoint: Self.afterLastField, on: graph, observedBy: probe)
 
         #expect(try CancelledDocumentTests.ranCounts(of: response) == [CancelledDocumentTests.fieldCount])
-        #expect(
-            try await DirectDoorGateTests.titles(on: graph).count == CancelledDocumentTests.fieldCount + 1)
+        #expect(try await DirectDoorGateTests.titles(on: graph) == [DirectDoorGateTests.keptTitle])
     }
 
-    @Test("A run that the engine discards for a changed log after the cancel commits nothing")
-    func retryForAChangedLogAfterTheCancelCommitsNothing() async throws {
+    @Test("A cancel after the last mutation field commits nothing, also when a log of the board changed")
+    func cancelAfterTheLastFieldWithAChangedLogCommitsNothing() async throws {
         let directory = try TemporaryDirectory()
         let (task, ids) = try KanbanGraphTests.writeFixture(inRepoAt: directory.url)
         let log = EventLog(repositoryAt: directory.url)
@@ -172,7 +174,8 @@ struct CancelledRunTests {
             cancellingAtPoint: Self.afterLastField,
             on: graph,
             observedBy: probe,
-            // A different process writes a log of the board, so the commit finds a changed log and the call runs again.
+            // A different process writes a log of the board. The check before the commit comes first, so the call
+            // neither commits nor runs again.
             atCancel: {
                 #expect(throws: Never.self) {
                     try writer.withLock { ids in
@@ -182,9 +185,7 @@ struct CancelledRunTests {
             }
         )
 
-        #expect(
-            try CancelledDocumentTests.ranCounts(of: response)
-                == Array(repeating: 0, count: CancelledDocumentTests.fieldCount))
+        #expect(try CancelledDocumentTests.ranCounts(of: response) == [CancelledDocumentTests.fieldCount])
         #expect(try await DirectDoorGateTests.titles(on: graph).count == titles.count)
     }
 

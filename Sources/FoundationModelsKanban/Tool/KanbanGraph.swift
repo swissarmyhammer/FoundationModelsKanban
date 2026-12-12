@@ -347,11 +347,13 @@ public actor KanbanGraph: GraphQLEndpoint {
     /// attempt, the response has the one error `BOARD_BUSY` and the warnings of the last run in `extensions.warnings`,
     /// and the call wrote nothing.
     ///
-    /// A cancel of the task of the call stops its work, and the call does not throw for it (divergence.md §58). Each
-    /// field that the cancel stopped has the error `CANCELLED` with `extensions.mutationFieldsRan`, and the call keeps
-    /// the changes of the mutation fields that ran. When the engine discards the run after the cancel, for a changed log
-    /// or for a related board, each field of the new run stops, the count is 0, and the call writes nothing. A call that
-    /// is cancelled while it waits for its boards, or while it reads them, writes nothing.
+    /// A cancel of the task of the call stops its work, and the call does not throw for it (divergence.md §58). A
+    /// cancelled mutation document commits nothing: one check before the one commit sees the cancel, so no field is
+    /// written, also not a field that ran before the cancel. The response is the one error `CANCELLED` with
+    /// `extensions.mutationFieldsRan`, the number of fields that ran. A cancel that comes after the check does not stop
+    /// the commit. When the engine discards the run after the cancel, for a changed log or for a related board, each
+    /// field of the new run stops, the count is 0, and the call writes nothing. A call that is cancelled while it
+    /// waits for its boards, or while it reads them, writes nothing.
     ///
     /// The call has no viewer. So it is a known caller only in a bound ``ToolContext`` (a model run): the gate gives a
     /// mutation with no bound context `UNKNOWN_CALLER`, and the call applies nothing (divergence.md §51). A person
@@ -1343,11 +1345,11 @@ public actor KanbanGraph: GraphQLEndpoint {
         /// - Parameters:
         ///   - store: The store of the run.
         ///   - call: Runs the document against the context of the run, and gives the response.
-        /// - Returns: The response of the run.
+        /// - Returns: The response of the run, and the number of its mutation fields that ran.
         func run<Response: Sendable>(
             _ store: BoardStore,
             _ call: @Sendable (KanbanContext) async throws -> Response
-        ) async throws -> Response {
+        ) async throws -> RunOutcome<Response> {
             try await surroundings.run(store, call)
         }
     }
@@ -1403,7 +1405,7 @@ public actor KanbanGraph: GraphQLEndpoint {
         var session = await engine.readSessionHoldingGate()
         let setup = runSetup(of: session, for: run, on: engine, recordingWarningsIn: lastRun)
         do {
-            let response = try await session.run(
+            let outcome = try await session.run(
                 actingAs: actor,
                 readingRelatedBoardsWith: setup.readRelated,
                 storingRelatedBoardsWith: { sessions, related in
@@ -1417,10 +1419,16 @@ public actor KanbanGraph: GraphQLEndpoint {
                 admittingCommitsWith: { paths in
                     try await self.admit(paths, holding: setup.held, current: engine)
                 },
+                checkingBeforeCommitWith: { outcome in
+                    // The one check before the one commit: a cancelled document commits nothing (divergence.md §58).
+                    guard !Task.isCancelled else {
+                        throw KanbanError.cancelled(mutationFieldsRan: outcome.mutationFieldsRan)
+                    }
+                },
                 { store in try await setup.run(store, call) }
             )
             await engine.replaceSession(with: session)
-            return response
+            return outcome.response
         } catch {
             await engine.replaceSession(with: session)
             throw error
@@ -1450,11 +1458,12 @@ public actor KanbanGraph: GraphQLEndpoint {
     ) async throws -> Response {
         var session = await engine.readSession()
         let setup = runSetup(of: session, for: run, on: engine, recordingWarningsIn: lastRun)
-        return try await session.runQuery(
+        let outcome = try await session.runQuery(
             actingAs: actor,
             readingRelatedBoardsWith: setup.readRelated,
             { store in try await setup.run(store, call) }
         )
+        return outcome.response
     }
 
     /// Checks the related boards that a run reached and that cannot be read (divergence.md Q7). A board that stops each
@@ -2248,6 +2257,16 @@ private struct SchemaRun: Sendable {
     let actor: Result<SessionActor, KanbanError>
 }
 
+/// The response of one run of a call, and the number of its mutation fields that ran. A cancel that comes before the
+/// commit answers with the count, and writes nothing (divergence.md §58).
+private struct RunOutcome<Response: Sendable>: Sendable {
+    /// The response of the run.
+    let response: Response
+
+    /// The number of mutation fields of the run that ran (``CallCancellation/mutationFieldsRan``).
+    let mutationFieldsRan: Int
+}
+
 /// What one run of a call reads from its view, before the run starts: it makes the context of the run from the store
 /// of the run. A run reads the view only through this value, so the work of the run needs no hop to the view.
 private struct CallSurroundings: Sendable {
@@ -2275,20 +2294,22 @@ private struct CallSurroundings: Sendable {
     /// - Parameters:
     ///   - store: The store of the run.
     ///   - call: Runs the document against the context of the run, and gives the response.
-    /// - Returns: The response.
+    /// - Returns: The response, and the number of mutation fields of the run that ran.
     /// - Throws: The error of the unreadable boards check, or of the call.
     func run<Response: Sendable>(
         _ store: BoardStore,
         _ call: @Sendable (KanbanContext) async throws -> Response
-    ) async throws -> Response {
+    ) async throws -> RunOutcome<Response> {
         let context = KanbanContext(store: store, clock: clock, search: search, feed: feeds)
         await lastRun.record(context.warnings)
         try await KanbanGraph.checkUnreadableBoards(of: store, in: context)
         await KanbanGraph.addPlaceWarnings(of: store, subfolderBoard: subfolderBoard, in: context)
         await KanbanGraph.addOldNameWarnings(of: store, in: context)
-        return try await CallCancellation.$current.withValue(CallCancellation(reportingTo: observer)) {
+        let cancellation = CallCancellation(reportingTo: observer)
+        let response = try await CallCancellation.$current.withValue(cancellation) {
             try await call(context)
         }
+        return RunOutcome(response: response, mutationFieldsRan: cancellation.mutationFieldsRan)
     }
 }
 

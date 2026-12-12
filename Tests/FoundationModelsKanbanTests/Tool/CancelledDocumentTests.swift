@@ -18,6 +18,12 @@ struct CancelledDocumentTests {
     /// The number of fields that ran when the cancel came at the next field.
     static let ranCount = 3
 
+    /// The number of `addTask` fields of the long mutation document: the size of the measured case of the card.
+    static let longFieldCount = 800
+
+    /// The number of the point that cancels the long mutation document.
+    static let longCancelPoint = 50
+
     /// The code of the error of a field that a cancel stopped.
     static let cancelledCode = "CANCELLED"
 
@@ -79,7 +85,7 @@ struct CancelledDocumentTests {
 
     // MARK: - Mutation fields
 
-    @Test("A cancel at a mutation field runs no later field, and each later field gives CANCELLED with the count")
+    @Test("A cancel at a mutation field runs no later field, and the answer is one CANCELLED with the count")
     func cancelStopsLaterFields() async throws {
         let directory = try TemporaryDirectory()
         let probe = CancelAtPointProbe()
@@ -87,22 +93,67 @@ struct CancelledDocumentTests {
         let response = try await Self.run(
             Self.addTasks, cancellingAtPoint: Self.ranCount + 1, on: graph, observedBy: probe)
 
-        let skipped = Self.fieldCount - Self.ranCount
-        #expect(try DirectDoorGateTests.codes(of: response) == Array(repeating: Self.cancelledCode, count: skipped))
-        #expect(try Self.ranCounts(of: response) == Array(repeating: Self.ranCount, count: skipped))
+        #expect(try DirectDoorGateTests.codes(of: response) == [Self.cancelledCode])
+        #expect(try Self.ranCounts(of: response) == [Self.ranCount])
         // One point for each field of the document: after the cancel, each later field stops at its first point.
         #expect(probe.pointCount == Self.fieldCount)
     }
 
-    @Test("A cancelled mutation document commits the fields that ran before the cancel, as for an error of a field")
-    func cancelKeepsTheFieldsThatRan() async throws {
+    @Test("A cancelled mutation document of several fields commits none of them")
+    func cancelCommitsNoField() async throws {
         let directory = try TemporaryDirectory()
         let probe = CancelAtPointProbe()
         let graph = try await DirectDoorGateTests.makeBoard(in: directory, reportingTo: probe)
         _ = try await Self.run(Self.addTasks, cancellingAtPoint: Self.ranCount + 1, on: graph, observedBy: probe)
 
+        #expect(try await DirectDoorGateTests.titles(on: graph) == [DirectDoorGateTests.keptTitle])
+    }
+
+    @Test("A mutation document that no cancel stops commits each field")
+    func uncancelledDocumentCommitsEachField() async throws {
+        let directory = try TemporaryDirectory()
+        let probe = CancelAtPointProbe()
+        let graph = try await DirectDoorGateTests.makeBoard(in: directory, reportingTo: probe)
+        let response = try await Self.run(Self.addTasks, cancellingAtPoint: .max, on: graph, observedBy: probe)
+
+        #expect(try DirectDoorGateTests.codes(of: response).isEmpty, "\(response)")
         let titles = try await DirectDoorGateTests.titles(on: graph)
-        #expect(titles == [DirectDoorGateTests.keptTitle] + (0..<Self.ranCount).map { index in "t\(index)" })
+        #expect(titles == [DirectDoorGateTests.keptTitle] + (0..<Self.fieldCount).map { index in "t\(index)" })
+    }
+
+    @Test("A cancelled document of 800 addTask fields stops at the cancel, commits none, and reports the count")
+    func cancelStopsALongMutationDocument() async throws {
+        let directory = try TemporaryDirectory()
+        let probe = CancelAtPointProbe()
+        let graph = try await DirectDoorGateTests.makeBoard(in: directory, reportingTo: probe)
+        let document = "mutation { "
+            + (0..<Self.longFieldCount).map { index in "a\(index): addTask(input: { title: \"t\(index)\" }) { id }" }
+            .joined(separator: " ")
+            + " }"
+        let response = try await Self.run(
+            document, cancellingAtPoint: Self.longCancelPoint, on: graph, observedBy: probe)
+
+        #expect(try Self.ranCounts(of: response) == [Self.longCancelPoint - 1], "\(response.prefix(300))")
+        // One point for each field: after the cancel, each later field stops at its first point, and does no work.
+        #expect(probe.pointCount == Self.longFieldCount)
+        #expect(try await DirectDoorGateTests.titles(on: graph) == [DirectDoorGateTests.keptTitle])
+    }
+
+    @Test("A cancel stops 100 query fields that each read a variable of 1 MB, and gives CANCELLED")
+    func cancelStopsFieldsThatReadALargeVariable() async throws {
+        let directory = try TemporaryDirectory()
+        let probe = CancelAtPointProbe()
+        let graph = try await DirectDoorGateTests.makeBoard(in: directory, reportingTo: probe)
+        let fieldCount = 100
+        let document = "query($q: String!) { "
+            + (0..<fieldCount).map { index in "a\(index): searchTasks(query: $q) { total }" }.joined(separator: " ")
+            + " }"
+        let response = try await Self.run(
+            document, variables: ["q": .string(String(repeating: "x", count: 1_000_000))], cancellingAtPoint: 3,
+            on: graph, observedBy: probe)
+
+        #expect(try DirectDoorGateTests.codes(of: response).contains(Self.cancelledCode), "\(response.prefix(300))")
+        #expect(probe.pointCount == fieldCount)
     }
 
     @Test("A call whose task is cancelled before the call writes nothing and gives CANCELLED with the count 0")
@@ -306,8 +357,8 @@ struct CancelledDocumentTests {
         #expect(codes == [[Self.cancelledCode]])
     }
 
-    @Test("A subscriber gets the changes of the fields that ran before a cancel")
-    func subscriberGetsTheChangesOfTheFieldsThatRan() async throws {
+    @Test("A subscriber gets no change of a cancelled document: its first change is the next document that commits")
+    func subscriberGetsNoChangeOfACancelledDocument() async throws {
         let directory = try TemporaryDirectory()
         let probe = CancelAtPointProbe()
         let graph = try await DirectDoorGateTests.makeBoard(in: directory, reportingTo: probe)
@@ -315,11 +366,14 @@ struct CancelledDocumentTests {
             query: "subscription { changes { added } }", variables: [:], operationName: nil,
             viewer: TestCaller.person)
         _ = try await Self.run(Self.addTasks, cancellingAtPoint: Self.ranCount + 1, on: graph, observedBy: probe)
+        _ = try await Self.run(
+            #"mutation { addTask(input: { title: "after" }) { title } }"#, cancellingAtPoint: .max, on: graph,
+            observedBy: probe)
 
         let event = try #require(try await SubscriptionTests.firstEvent(of: stream))
         let change = try KanbanGraphTests.object(named: "changes", in: event)
         let added = try #require(change["added"] as? [String], "\(event)")
-        #expect(added.filter { id in id.contains("/task/") }.count == Self.ranCount, "\(event)")
+        #expect(added.filter { id in id.contains("/task/") }.count == 1, "\(event)")
     }
 }
 

@@ -505,33 +505,59 @@ comments:
 
     STUCK for one item: "each slow case with a cancel at 1 s ends in under 2 s" is not met where the time is in code of other packages (Extras: the GraphQL.swift executor, introspection fields, argument decode, the name rewrite, parse/validate/gate; see the card comment). Measured table on the app line (debug / release, after a cancel at 1 s): 100x10,000 ids 3.1/2.5 s; 1 MB string x100 1.8/0.9 s; 800 addTask 2.2/0.2 s; 14,000 unknown fields 6.9/1.8 s; 10,000 unknown keys 9.6/2.6 s; 100,000 unknown keys 107/37 s; 400 __schema reads 8.8/5.2 s (not stopped). Open for the user: the all-or-nothing question, the limit, and a person's change waiting behind a model's document (estimate on the card).
   timestamp: 2026-12-11T19:50:49.756054+00:00
-position_column: review
-position_ordinal: '8380'
+- actor: claude-code
+  id: 01m9n3cmj987x3h1bspnf3m1zm
+  text: 'All-or-nothing change, 2026-12-12 (main only, per user via coordinator). Design: `CommitSession.run` got a step `checkingBeforeCommitWith` that runs after `admit` and before `commit` of each attempt. `KanbanGraph.runInsideGate` gives it a check that throws `KanbanError.cancelled(mutationFieldsRan:)` when `Task.isCancelled`; the count comes from a new `RunOutcome` that `CallSurroundings.run` returns with the response (read from the run''s `CallCancellation`). The error fails the call as a whole through `runSchemaCall`: one CANCELLED error, no data, nothing committed, no change for subscribers/change logs (the call logs none). A discarded rerun still gives per-field CANCELLED with count 0 and no commit. RED before the change (12 issues across CancelledDocumentTests, CancelledRunTests, CancelledLoopTests, CommitTests) then green after. Tests added: 800 addTask cancel (commits none, reports 49), 1 MB variable x 100 fields, uncancelled document commits each field, CommitTests check-before-commit. Text updated: README, divergence.md §58, doc comments (CallCancellation, KanbanGraph.execute, Errors.cancelled, Commit.run). Tests item checked: cases of the seven that main can satisfy have tests; cases 1 (100 fields x 10,000 ids) and 3 (400 aliased __schema) stay not reachable (Extras items 3 and 2). App line item left unchecked on purpose.'
+  timestamp: 2026-12-12T12:24:34.633761+00:00
+- actor: claude-code
+  id: 01m9n3g7480yacve2k6tp7mjmp
+  text: 'Scope change 2026-12-12 (user via coordinator): BASIC CANCEL ONLY. Kept: check between the mutation fields of a request and the one check before the one commit; a cancelled request commits nothing; the answer reports how many fields ran. This run added no per-loop point and extended none (the new tests use only the field-start points and the check before the commit). The per-loop points and their tests from earlier work stay untouched; a later card removes them. divergence.md §58 now states this scope at its top. The gate, gateRefusal, executableSchema and the Extras ceilings are untouched. The "seven slow cases" tests item in the description is superseded by this reduced scope.'
+  timestamp: 2026-12-12T12:26:31.944617+00:00
+- actor: claude-code
+  id: 01m9n40skv8fj36m3d4p8a1sey
+  text: |-
+    ### implement — changed
+    - evidence: red before the change: 12 issues in the 20 selected tests (CancelledDocumentTests, CancelledRunTests, CancelledLoopTests purge, CommitTests check). Green after: full suite `Test run with 2251 tests in 206 suites passed after 51.777 seconds with 4 known issues` (zero new warnings); IntegrationTests `Test run with 2 tests in 2 suites passed`. One earlier full run failed from a 60 s stall under machine load (other lanes ran swift-test at the same time); it passed on the rerun with no code change, and the Cancelled suites passed alone (37 tests).
+    - files: Sources/.../Tool/Commit.swift, Tool/KanbanGraph.swift, Tool/CallCancellation.swift, GraphQL/Errors.swift, README.md, divergence.md, Tests CancelledDocumentTests/CancelledRunTests/CancelledLoopTests/CommitTests/CommitSessionTestRun.
+    - next: review. Not committed.
+  timestamp: 2026-12-12T12:35:35.163649+00:00
+position_column: doing
+position_ordinal: '80'
 title: 'defect: a cancelled request must stop its work and commit nothing after the cancel (main, then the app line)'
 ---
 From the coordinator (swissarmyhammer-4e, 2026-12-11). A defect, no decision needed. Measured on the app line f2111393 (cards ^gfp091g ^240awrz ^g3249zc): `Task.cancel()` stops no slow call; each runs to its end and answers normally, and a cancelled mutation of 800 addTask commits all 800.
 
-Do it on `main` first, then on the app line (branch `rewrite-gate-app`).
+Do it on `main` first, then on the app line (branch `rewrite-gate-app`). UPDATE 2026-12-12 (coordinator): main only; the app line gets no new work.
 
 ## Wanted
 - [x] A cancelled request stops within about a second in each slow case: check for cancellation in the per-field and per-item loops and between the mutations of one document. Parts of the engine or of Extras that this package cannot reach go to Extras with the exact phase. (main: done; the unreachable phases are under "Items for Extras")
-- [x] A cancelled mutation document commits nothing after the cancel is seen. State here what is kept of the fields that ran before it. The coordinator's reading: fields already committed stay, as for an error in the middle of a mutation document, and the answer says how many ran. If this store can do all-or-nothing for one document at no cost, say so, and the coordinator asks the user. (main: done)
-- [ ] Tests: each of the seven slow cases with a cancel at one second ends in under two seconds; 800 addTask cancelled at one second commits fewer than 800 and reports the count. (main: partly, see "Measured on main"; app line: not started)
+- [x] A cancelled mutation document commits nothing after the cancel is seen. DECIDED 2026-12-12 (the user, relayed by the coordinator): ALL OR NOTHING. A cancelled document commits NOTHING: one check before the one commit; no field of the document is written, also not a field that ran before the cancel. The answer still reports how many fields ran (`extensions.mutationFieldsRan`, `CANCELLED`). This replaces the earlier rule that the fields before the cancel stay. (main: done)
+- [x] Tests: each of the seven slow cases with a cancel at one second ends in under two seconds; 800 addTask cancelled at one second commits fewer than 800 and reports the count. (main: the tests of the cases that main can satisfy exist, see "Tests on main"; the cases that this package cannot reach are items 2 and 3 of "Items for Extras"; the 800 addTask case now commits NONE)
 - [x] Estimate (no code), recorded here: what it takes for a person's change not to wait behind a model's document. The behaviour itself stays open until the user answers on the limit.
-- [ ] The app line (branch `rewrite-gate-app`).
+- [ ] The app line (branch `rewrite-gate-app`). NOT DONE ON PURPOSE: main only, per the coordinator (2026-12-12). The app line gets no new work, so it also does not get the all-or-nothing rule.
 
-## How a mutation document commits (main) — QUESTION FOR THE USER
-All fields of one document write to one working copy in memory. The store commits ONE time, one transaction, after the last field. No field commits on its own.
+## How a mutation document commits (main) — DECIDED: all or nothing
+All fields of one document write to one working copy in memory. The store commits ONE time, one transaction, after the last field. No field commits on its own. One check comes before that commit (`CommitSession.run`, the step `checkingBeforeCommitWith`): when the task of the call is cancelled, the commit is not made.
 
-So **all-or-nothing is possible at no cost**: one check before the commit would make a cancelled document write nothing.
+An error in the middle of a document (not a cancel) is unchanged: the failed field keeps none of its patches, is `null` with its error, the later fields still run (each mutation field is nullable), and the commit writes the fields that did not fail.
 
-What is built now is the behaviour of an error in the middle of a mutation document today: the failed field keeps none of its patches, is `null` with its error, the later fields still run (each mutation field is nullable), and the commit writes the fields that did not fail. A cancel does the same: the fields before it are committed; the stopped field and each later field are `null` with `CANCELLED` and `extensions.mutationFieldsRan`.
+A cancel (decided 2026-12-12, replaces the rule "the fields before it are committed"):
+- The field that the cancel stops keeps none of its patches, and each later field stops at its start.
+- The check before the commit sees the cancel, so NOTHING commits: no field of the document. The session views and the subscribers get no change (the call logged none).
+- The answer is the one error `CANCELLED` with `extensions.mutationFieldsRan` (the number of fields that ran on the working copy), and no `data`.
+- A cancel after the last mutation field (for example at a point in the selection of a result, `timeline`, or with no point after the last field) also commits nothing: the check is after the run and before the commit.
+- A cancel that comes after the check, while the commit writes, does not stop the commit: a half commit is not allowed.
+- A document that no cancel reaches commits each field, as before.
+- When the engine discards a run after the cancel and runs the document again (a log of a board changed before the commit, or the run asked for a related board that it did not have), each field of the new run stops at its start: the count is 0 and nothing commits. When the new run must read git or scan to load the related board, the cancel stops that read, and the answer is one `CANCELLED` error with the count 0.
 
-A cancel that comes after the last mutation field ran stops no mutation field: all fields commit. The response has no error, unless a point in the selection of a result comes after the cancel (for example `timeline`); that field then gives `CANCELLED` with the count of all the fields.
+## Tests on main (2026-12-12; each test states the cancel as the number of a cancellation point, so no test reads a clock)
+- `CancelledDocumentTests`: a cancelled document of 6 `addTask` fields commits none and gives one `CANCELLED` with the count (3); an uncancelled document commits each field; a cancelled document of 800 `addTask` fields (cancel at point 50) stops, commits none, and reports 49; 100 query fields that each read a variable of 1 MB stop at a cancel and give `CANCELLED`; a subscriber gets no change of a cancelled document (its first change is the next document that commits).
+- `CancelledRunTests`: a cancel after the last mutation field commits none and the count is every field; the same with a log of the board changed by a different process; a subscriber gets no change of a cancelled document also when a change round would scan; a rerun for a related board after the cancel commits nothing.
+- `CancelledLoopTests`: a cancel after the last point of `emptyTrash` purges nothing now.
+- `CommitTests`: a check before the commit that throws writes nothing and keeps the live graph.
+- The four slow inputs that the gate refuses at once (`DOCUMENT_TOO_LARGE`: wrong names, one name of 1 MB, unknown keys) are covered by the ceiling tests of `DirectDoorFaultTests`.
 
-**One case keeps nothing.** The engine can discard a run after the cancel and run the document again: a log of a board changed before the commit (the `BOARD_BUSY` retry), or the run asked for a related board that it did not have. Each field of the new run stops at its start: the count is 0 and nothing commits, also not the fields that ran in the discarded run. When the new run must read git or scan to load the related board, the cancel stops that read, and the answer is one `CANCELLED` error with the count 0.
-
-## Measured on main (m5u1.local, one run each, scratch tests deleted)
+## Measured on main (m5u1.local, one run each, scratch tests deleted) — measured BEFORE the all-or-nothing change
 Of the seven slow inputs, THREE are slow on main. The other four are refused at once with `DOCUMENT_TOO_LARGE`: 4,000 wrong names 0.04 s, 14,000 wrong names 0.08 s, one name of 1 MB 0.04 s, 10,000 unknown keys 0.002 s.
 
 Cancel sent at 1.0 s. "total" is call start to return.
@@ -543,12 +569,12 @@ Cancel sent at 1.0 s. "total" is call start to return.
 | 400 aliased `__schema` reads | 9.4 s / 6.6 s | 7.8 s / 8.9 s (over 2 s) | 4.1 s / 5.3 s (over 2 s) |
 | 800 `addTask` | 62.5 s / 66.4 s, all 800 committed | 1.07 s / 2.08 s, 319 ran and committed (a little over 2 s) | see below |
 
-800 `addTask`, release: the 800 fields run in less than 1 s. A cancel at 0.4 s: 440 ran and committed, return at 1.0 s total. A cancel at 1.0 s: all 800 had run, so all 800 commit, return at 2.5 s total, no error. The commit (about 1.5 s) is not stopped.
+800 `addTask`, release: the 800 fields run in less than 1 s. A cancel at 0.4 s: 440 ran and committed, return at 1.0 s total. A cancel at 1.0 s: all 800 had run, so all 800 commit, return at 2.5 s total, no error. The commit (about 1.5 s) is not stopped. (With the rule of 2026-12-12 these cancels commit none: the count is 440 or 800, and the commit is not made.)
 
 ## Items for Extras (this package cannot reach them)
 1. GraphQL.swift executor has no cancellation check anywhere (`executeFieldsSerially`, `executeFields`, `completeListValue`).
-2. Introspection fields, resolved by the engine, in the execution phase inside the board gate: 400 aliased `__schema` reads run to the end after a cancel (7.8 s debug, 4.1 s release) and return 43 MB.
-3. Argument phase before each resolver (variable coercion of GraphQL.swift and the argument decode of Graphiti): 100 fields x 10,000 ids returns 2.8 s (debug) / 3.3 s (release) after the cancel. Tried here: a cancellation point in the decode of the `ID` scalar. The engine then gives `GRAPHQL_VALIDATION_FAILED`, not `CANCELLED`, and the time is still 2.0 s. Reverted.
+2. Introspection fields, resolved by the engine, in the execution phase inside the board gate: 400 aliased `__schema` reads run to the end after a cancel (7.8 s debug, 4.1 s release) and return 43 MB. NOT REACHABLE from main: no test of this case under 2 s.
+3. Argument phase before each resolver (variable coercion of GraphQL.swift and the argument decode of Graphiti): 100 fields x 10,000 ids returns 2.8 s (debug) / 3.3 s (release) after the cancel. Tried here: a cancellation point in the decode of the `ID` scalar. The engine then gives `GRAPHQL_VALIDATION_FAILED`, not `CANCELLED`, and the time is still 2.0 s. Reverted. NOT REACHABLE from main: no test of this case under 2 s.
 4. Gate check, parse, and validation of a document are not interruptible (800-field document, debug: at a cancel at 0.3 s no field had run yet). The encode of a response is not interruptible.
 
 ## Estimate: a person's change not waiting behind a model's document (no code; sizes are estimates)
