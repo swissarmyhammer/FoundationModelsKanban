@@ -1681,9 +1681,14 @@ public actor KanbanHost {
     /// watcher on the board log, so the match reads the names from the board log now: a board ID that a later write
     /// added matches too.
     ///
-    /// The host gives the match through ``board(ofFolderAt:usedBy:)``. Thus the session view of the call is a user of
-    /// the folder, a paused folder starts its watch and compares its files first, and a folder whose repo changed
-    /// reads git again. When the folder then has no board with the key, the next copy in the order can match.
+    /// A folder is a candidate when its record has a copy with the name (``candidateFolders(holding:)``). A folder
+    /// whose record has no such copy is not asked: the record stays as it is, and the session view of the call does
+    /// not become a user of the folder, so no paused folder starts a watch for a name that its record cannot hold.
+    /// (The record of a watched folder follows its repo, and the record of a paused folder is compared the next time
+    /// a ref names the folder.) The host gives the match of a candidate through ``board(ofFolderAt:usedBy:)``. Thus
+    /// the session view of the call is a user of the folder, a paused folder starts its watch and compares its files
+    /// first, and a folder whose repo changed reads git again. When the folder then has no board with the key, the
+    /// next copy in the order can match.
     ///
     /// - Parameters:
     ///   - reference: The board ref: a name of a board, or the URI of a board. White space at the two ends is
@@ -1698,12 +1703,7 @@ public actor KanbanHost {
         guard let key = BoardIndex.boardKey(in: reference.trimmingCharacters(in: .whitespacesAndNewlines)) else {
             return nil
         }
-        let watched = knownFolders.map { path, known in (path: path, record: known.record) }
-        let paused = pausedFolders.map { path, record in (path: path, record: record) }
-        let folders = (watched + paused).sorted { lhs, rhs in
-            (lhs.record.repo, lhs.path) < (rhs.record.repo, rhs.path)
-        }
-        for folder in folders where Self.copy(of: folder.record.board, named: key) != nil {
+        for folder in candidateFolders(holding: key) {
             let url = URL(filePath: folder.path, directoryHint: .isDirectory)
             let found = try await board(ofFolderAt: url, usedBy: owner)
             if let copy = Self.copy(of: found, named: key) {
@@ -1711,6 +1711,21 @@ public actor KanbanHost {
             }
         }
         return nil
+    }
+
+    /// Gives the folders of the host whose record has a copy with a name, in the order of the match: the repo, then the
+    /// canonical path (plan.md §6.6, many copies of one repo). Watched and paused folders are both there.
+    ///
+    /// - Parameter key: The name, with the host in lowercase.
+    /// - Returns: The path and the record of each candidate. The test of the board log of a folder runs when the
+    ///   caller reaches the folder, so a match before the end reads no later log.
+    private func candidateFolders(holding key: String) -> some Sequence<(path: String, record: PathRefRecord)> {
+        let watched = knownFolders.map { path, known in (path: path, record: known.record) }
+        let paused = pausedFolders.map { path, record in (path: path, record: record) }
+        return (watched + paused)
+            .sorted { lhs, rhs in (lhs.record.repo, lhs.path) < (rhs.record.repo, rhs.path) }
+            .lazy
+            .filter { folder in Self.copy(of: folder.record.board, named: key) != nil }
     }
 
     /// Gives the copy of the board of a folder when its folder is there and it has a name.

@@ -135,15 +135,15 @@ enum TagChange {
         guard let added, let removed, !added.isEmpty, !removed.isEmpty else {
             return
         }
-        var removedTags: Set<LocalRef> = []
-        for name in removed {
-            // As `untagTask` reads the tags that it removes: a tombstone too.
-            removedTags.insert(try tag(named: name, includingTombstones: true, resolvingWith: resolver))
-        }
-        var both: [String] = []
+        // As `untagTask` reads the tags that it removes: a tombstone too.
+        let removedTags = Set(
+            try removed.map { (name) throws(KanbanError) in
+                try tag(named: name, includingTombstones: true, resolvingWith: resolver)
+            }
+        )
         // As `tagRefs` reads the tags that it adds: no tombstone.
-        for name in added where removedTags.contains(try tag(named: name, includingTombstones: false, resolvingWith: resolver)) {
-            both.append(name)
+        let both = try added.filter { (name) throws(KanbanError) in
+            removedTags.contains(try tag(named: name, includingTombstones: false, resolvingWith: resolver))
         }
         guard both.isEmpty else {
             throw .conflictingTagChange(tags: both)

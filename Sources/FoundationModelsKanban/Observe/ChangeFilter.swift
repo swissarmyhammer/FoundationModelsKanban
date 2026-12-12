@@ -38,9 +38,8 @@ struct ChangeFilter: Sendable {
     /// - Returns: Each change with the updates and the purged nodes that the filter keeps, in the order of `changes`.
     ///   A change with no update and no purged node after the filter is not in the list.
     func applied(to changes: some Sequence<Change>, readingNodesOf view: BoardView) -> [Change] {
-        let keeps = test(over: view)
-        return changes.compactMap { change in
-            let updates = change.nodeUpdates.filter(keeps)
+        changes.compactMap { change in
+            let updates = self.updates(of: change.nodeUpdates, readingNodesOf: view)
             let purged = change.purged.filter(keeps(purged:))
             return updates.isEmpty && purged.isEmpty ? nil : change.keeping(nodeUpdates: updates, purged: purged)
         }

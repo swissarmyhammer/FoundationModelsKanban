@@ -47,8 +47,17 @@ struct TaskSearch: Sendable {
     /// - Parameter view: The read view of the board.
     func update(from view: BoardView) async {
         await exclusion.run(inSlot: {
-            await searcher.update(items: view.liveTasks.map(NodeSearchItem.init(of:)))
+            await indexTasks(of: view)
         })
+    }
+
+    /// Replaces the catalog of the searcher with the live tasks of a view. It does not take ``exclusion``: the caller
+    /// is a step that already holds the gate (``update(from:)`` and ``searchStep(for:filteredBy:in:first:after:)``), and
+    /// taking the gate again would wait for itself.
+    ///
+    /// - Parameter view: The read view of the board.
+    private func indexTasks(of view: BoardView) async {
+        await searcher.update(items: view.liveTasks.map(NodeSearchItem.init(of:)))
     }
 
     /// Waits until the embeddings of the newest catalog are done. A search with no embedder returns at once. Only a
@@ -117,8 +126,7 @@ struct TaskSearch: Sendable {
         first: Int,
         after: String?
     ) async throws -> SearchRowPage<TaskHit> {
-        // The same as ``update(from:)``, inside the step that already holds the gate of the search.
-        await searcher.update(items: view.liveTasks.map(NodeSearchItem.init(of:)))
+        await indexTasks(of: view)
         let tasks = Dictionary(uniqueKeysWithValues: view.liveTasks.map { task in (task.id.text, task) })
         do {
             let page = try await searcher.searchPage(
