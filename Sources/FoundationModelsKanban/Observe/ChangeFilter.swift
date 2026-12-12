@@ -46,7 +46,7 @@ struct ChangeFilter: Sendable {
     }
 
     /// Gives the metadata keys that the filter names and that no node of some changes has: the `unknownKeys` of an
-    /// empty filtered first page of `Board.history` (`SearchQuery.unknownKeys(in:parents:canSeeTarget:)` of the
+    /// empty filtered first page of `Board.history` (`SearchQuery.unknownKeys(in:parents:)` of the
     /// registry, the rule of the lists of tasks).
     ///
     /// - Parameters:

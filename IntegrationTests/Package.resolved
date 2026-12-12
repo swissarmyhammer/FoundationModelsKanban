@@ -1,5 +1,5 @@
 {
-  "originHash" : "df7ee720cec8f360292890f680567d34000f8ee2ab8f749d4dea05e8c5f6e082",
+  "originHash" : "f84b2291486d998704206efded6252c04b9d6f820da890db5bccc12f9fd0232d",
   "pins" : [
     {
       "identity" : "eventsource",
@@ -61,7 +61,7 @@
       "location" : "git@github.com:swissarmyhammer/FoundationModelsMetadataRegistry.git",
       "state" : {
         "branch" : "main",
-        "revision" : "571be00cac913edcc43865a7361a484247e59ab0"
+        "revision" : "d6b497e1ec6f0e119642c0655ef6de80df8cbae0"
       }
     },
     {
