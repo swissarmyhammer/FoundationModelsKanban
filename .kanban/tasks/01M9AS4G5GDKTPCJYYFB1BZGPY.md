@@ -56,8 +56,23 @@ comments:
     - evidence: divergence.md §47 "Kept, and why" now names the operations by the exposure `.graphQL` (§46), no mark; the old catalog check does not exist in code (only GraphQLCatalogGroupConformance in KanbanOperationToolTests.groupConforms), so the `perform(_:)` run claim is dropped. Same stale "old check" text fixed in §42 "The checks" and §46 "The checks". README/SKILL.md have no operation mark/fact text (grep hits are unrelated words).
     - next: review
   timestamp: 2026-12-12T15:16:05.002140+00:00
-position_column: review
-position_ordinal: '80'
+- actor: claude-code
+  id: 01m9nd7m7gsc5tw2zewcz50bg7
+  text: |-
+    ### review — clean
+    - evidence: review sha HEAD~1..HEAD: engine 0 findings (divergence.md matches no validator; .kanban excluded). By hand: prior finding (§47 "Kept, and why") is fixed and checked [x]: the bullet now names the operations by the exposure `.graphQL` (§46) and states no mark; the old catalog check claim is dropped, matching code (only GraphQLCatalogGroupConformance in KanbanOperationToolTests.groupConforms; §49 "The catalog contract" says the old check is removed). §42 and §46 "The checks" corrected the same way. grep of divergence.md, README.md, SKILL.md finds no sentence that describes operation marks/facts as present (§45 states they are removed; other hits are unrelated words: gate/serial gate, "facts of a board", "facts that you did not expect").
+    - next: none; moved to done
+  timestamp: 2026-12-12T15:16:36.208558+00:00
+- actor: claude-code
+  id: 01m9nd7vehz08shndmg6t6f8bq
+  text: |-
+    ### finish iteration 2 — clean
+    - implement: changed — divergence.md §42, §46, §47 corrected
+    - commit: ac87c9b9 (pushed)
+    - review: clean — 0 findings; task done. Steps 1, 2, 4 done; step 3 kept (KanbanOperationTool is the mount of ACPAgent and TestudoApp; evidence on the card)
+  timestamp: 2026-12-12T15:16:43.601549+00:00
+position_column: done
+position_ordinal: ffff9f80
 title: The tool surface of 2026-12-08
 ---
 The user's decision (2026-12-08), from TestudoApp `features/catalog-contract.md` on main 1e06c3fd, the section "How a tool is offered to a model". Each operation declares its exposure (GraphQL, tool, or both; there is no default). Kanban is in the list "GraphQL only": a model gets NO kanban tool operation. A model reaches the board through the one `graphql` tool of Multitool (the unified endpoint, with introspection and a generated map).

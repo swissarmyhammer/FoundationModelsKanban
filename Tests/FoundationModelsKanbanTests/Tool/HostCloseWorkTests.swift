@@ -124,37 +124,57 @@ struct HostCloseWorkTests {
 
     @Test("A change round at the close whose related board moved logs nothing, and keeps the related board in the view")
     func movedRelatedBoardInRoundAtCloseIsKept() async throws {
-        let place = try ScanPlace.make()
-        let outside = try TemporaryDirectory()
-        let staging = try TemporaryDirectory()
-        let folder = try ScanPlace.makeRepoFolder(named: ScanCacheTests.newName, in: outside.url)
-        let reader = ScanKeyReader()
-        let probe = CloseStartProbe()
-        let host = HostFixture.makeHost(
-            readingKeyWith: reader.keyReader,
-            findingTopWith: reader.topReader,
-            observingLoadsWith: probe
-        )
-        let rounds = HeldRoundProbe()
-        TestTeardown.atEnd { rounds.round.release() }
-        let view = try await UnheldBoardTests.makeProbedView(at: place.app, on: host, reportingTo: rounds)
-        _ = try await PathBoardKeyTests.addTask(inFolderAt: folder, on: view)
-        let writer = try await host.session(workingDirectory: place.app, actor: KanbanHostTests.secondActor)
-        let loggedRounds = await view.changeRoundCount
-        rounds.arm()
-        // The write of the second view sends a change round to the first view, which holds the moved related board.
-        let writing = TestTeardown.track(Task { try await CrossRepoFixture.addTask(with: "", on: writer) })
-        await rounds.round.waitForArrival()
-        _ = try PathRepo.moveAndMakeNewRepo(at: folder, movingOldRepoInto: staging.url, keyedBy: reader)
-        let closing = TestTeardown.track(Task { await host.close() })
-        await probe.closeStart.waitForArrival()
-        rounds.round.release()
+        let fixture = try await MovedRoundFixture.make()
+        let loggedRounds = await fixture.view.changeRoundCount
+        let writing = try await fixture.startHeldRoundAndMoveRelatedBoard()
+        let closing = TestTeardown.track(Task { await fixture.host.close() })
+        await fixture.probe.closeStart.waitForArrival()
+        fixture.rounds.round.release()
         _ = try await HostTasksTests.requireValue(
             of: writing, waitingFor: "the write of the second view, until the held round ended")
         try await HostTasksTests.requireEnd(of: closing, waitingFor: "the close of the host, until the round ended")
-        #expect(await view.changeRoundCount == loggedRounds)
-        #expect(await view.relatedBoardPaths == [folder.canonicalPath])
+        #expect(await fixture.view.changeRoundCount == loggedRounds)
+        #expect(await fixture.view.relatedBoardPaths == [fixture.folder.canonicalPath])
     }
+
+    @Test("A subscription on a related board that moved during a change round at the close stays open until the close")
+    func subscriptionOnMovedRelatedBoardStaysOpenUntilClose() async throws {
+        let fixture = try await MovedRoundFixture.make()
+        let stream = try await SubscriptionTests.subscribe(
+            ReplacedRepoTests.taskChanges(ofBoardAt: fixture.folder), on: fixture.view)
+        let order = EventOrder()
+        let reading = TestTeardown.track(
+            Task {
+                // The events of the stream do not matter here, only its end.
+                _ = try? await stream.reduce(into: 0) { count, _ in count += 1 }
+                order.record(Self.streamEnded)
+            })
+        // A call of a third view that the close waits for, so that the close stops no engine before the test says so.
+        let other = try TemporaryDirectory()
+        let calls = HeldCallProbe(recordingIn: EventOrder())
+        TestTeardown.atEnd { calls.start.release() }
+        let thirdView = try await UnheldBoardTests.makeProbedView(at: other.url, on: fixture.host, reportingTo: calls)
+        let holding = TestTeardown.track(Task { try await CrossRepoFixture.addTask(with: "", on: thirdView) })
+        await calls.start.waitForArrival()
+        let writing = try await fixture.startHeldRoundAndMoveRelatedBoard()
+        let closing = TestTeardown.track(Task { await fixture.host.close() })
+        await fixture.probe.closeStart.waitForArrival()
+        fixture.rounds.round.release()
+        _ = try await HostTasksTests.requireValue(
+            of: writing, waitingFor: "the write of the second view, until the held round ended")
+        order.record(Self.callReleased)
+        calls.start.release()
+        _ = try await HostTasksTests.requireValue(of: holding, waitingFor: "the held call of the third view")
+        try await HostTasksTests.requireEnd(of: closing, waitingFor: "the close of the host, until the calls ended")
+        try await HostTasksTests.requireEnd(of: reading, waitingFor: "the end of the subscription on the moved board")
+        #expect(order.events == [Self.callReleased, Self.streamEnded])
+    }
+
+    /// The event of the end of the stream of a subscription.
+    static let streamEnded = "subscription ended"
+
+    /// The event of the release of the held call that keeps the close from stopping the engines.
+    static let callReleased = "held call released"
 
     @Test("A retired engine refuses a new embed of its search, and the embedder of the host gets no call")
     func retiredEngineRefusesNewEmbed() async throws {
@@ -234,6 +254,92 @@ struct HostCloseWorkTests {
         await #expect(throws: KanbanHostClosedError.self) {
             try await KanbanGraphTests.execute(KanbanGraphTests.nameQuery, on: graph)
         }
+    }
+}
+
+// MARK: - Moved related board in a change round
+
+/// A view that holds a related board outside the scan places, and a second view of the same working directory whose
+/// write sends a change round to the first view. The test holds that round at its start, moves the related board away
+/// from its path, and closes the host.
+struct MovedRoundFixture {
+    /// The directory of the scan places, with the working directory of both views. The fixture keeps it, so it stays.
+    let place: ScanPlace
+
+    /// The directory of the related board, which the scan does not look in.
+    let outside: TemporaryDirectory
+
+    /// The directory that gets the old repo of the related board when it moves.
+    let staging: TemporaryDirectory
+
+    /// The folder of the related board.
+    let folder: URL
+
+    /// Gives the keys of the repos, so no test runs git.
+    let reader: ScanKeyReader
+
+    /// Gets the start of the close of the host.
+    let probe: CloseStartProbe
+
+    /// The host of both views.
+    let host: KanbanHost
+
+    /// Holds each change round of ``view`` after ``startHeldRoundAndMoveRelatedBoard()``.
+    let rounds: HeldRoundProbe
+
+    /// The view that holds the related board.
+    let view: KanbanGraph
+
+    /// The second view, whose writes send the change rounds.
+    let writer: KanbanGraph
+
+    /// Makes the places, the host, and both views, and loads the related board into the first view.
+    ///
+    /// - Returns: The fixture.
+    /// - Throws: An error when a board cannot load.
+    static func make() async throws -> MovedRoundFixture {
+        let place = try ScanPlace.make()
+        let outside = try TemporaryDirectory()
+        let staging = try TemporaryDirectory()
+        let folder = try ScanPlace.makeRepoFolder(named: ScanCacheTests.newName, in: outside.url)
+        let reader = ScanKeyReader()
+        let probe = CloseStartProbe()
+        let host = HostFixture.makeHost(
+            readingKeyWith: reader.keyReader,
+            findingTopWith: reader.topReader,
+            observingLoadsWith: probe
+        )
+        let rounds = HeldRoundProbe()
+        TestTeardown.atEnd { rounds.round.release() }
+        let view = try await UnheldBoardTests.makeProbedView(at: place.app, on: host, reportingTo: rounds)
+        _ = try await PathBoardKeyTests.addTask(inFolderAt: folder, on: view)
+        let writer = try await host.session(workingDirectory: place.app, actor: KanbanHostTests.secondActor)
+        return MovedRoundFixture(
+            place: place,
+            outside: outside,
+            staging: staging,
+            folder: folder,
+            reader: reader,
+            probe: probe,
+            host: host,
+            rounds: rounds,
+            view: view,
+            writer: writer
+        )
+    }
+
+    /// Makes the write of the second view, which sends a change round to the first view, waits until the round is held
+    /// at its start, and moves the related board away from its path.
+    ///
+    /// - Returns: The task of the write. It ends after the round ended.
+    /// - Throws: An error when the move fails.
+    func startHeldRoundAndMoveRelatedBoard() async throws -> Task<String, any Error> {
+        rounds.arm()
+        let writer = writer
+        let writing = TestTeardown.track(Task { try await CrossRepoFixture.addTask(with: "", on: writer) })
+        await rounds.round.waitForArrival()
+        _ = try PathRepo.moveAndMakeNewRepo(at: folder, movingOldRepoInto: staging.url, keyedBy: reader)
+        return writing
     }
 }
 
