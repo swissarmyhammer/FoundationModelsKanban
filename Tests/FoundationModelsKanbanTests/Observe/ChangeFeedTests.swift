@@ -77,6 +77,22 @@ struct ChangeFeedTests {
         }
     }
 
+    /// Reads the transactions of the next events of a stream, with the time limit of a wait of a test.
+    ///
+    /// - Parameters:
+    ///   - count: The number of events.
+    ///   - stream: The stream.
+    /// - Returns: The transactions, in order.
+    /// - Throws: ``FolderEventTimeout`` when the events do not come before the time limit, or the error of the stream.
+    static func transactions(
+        _ count: Int,
+        of stream: AsyncThrowingStream<ChangeEvent, Error>
+    ) async throws -> [NodeID] {
+        try await FolderEventWait.withinTimeLimit(waitingFor: "\(count) changes", at: "the change feed of the test") {
+            try await stream.prefix(count).reduce(into: [NodeID]()) { got, event in got.append(event.change.txn) }
+        }
+    }
+
     /// The object of the waits for a stream of a change feed. The failure message at the time limit names it.
     private static let feedName = "the change feed"
 
@@ -161,13 +177,7 @@ struct ChangeFeedTests {
         try await Self.appendBoardChanges(inTransactions: txns, to: feed)
         let stream = await feed.subscribe(
             after: cursor, filteredBy: try ChangeFilter(parsing: nil), ownedBy: Self.movedOwner)
-        let resumed = try await FolderEventWait.withinTimeLimit(
-            waitingFor: "the \(Self.manyChanges) resumed changes", at: "the change feed of the test"
-        ) {
-            try await stream.prefix(Self.manyChanges).reduce(into: [NodeID]()) { got, event in
-                got.append(event.change.txn)
-            }
-        }
+        let resumed = try await Self.transactions(Self.manyChanges, of: stream)
         feed.finish()
         withExtendedLifetime(holder) {}
         #expect(resumed == txns)

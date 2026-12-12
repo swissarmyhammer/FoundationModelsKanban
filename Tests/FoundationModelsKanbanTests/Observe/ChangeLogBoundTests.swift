@@ -50,22 +50,6 @@ struct ChangeLogBoundTests {
         await feed.subscribe(after: cursor, filteredBy: try ChangeFilter(parsing: nil), ownedBy: readerOwner)
     }
 
-    /// Reads the transactions of the next events of a stream, with the time limit of a wait of a test.
-    ///
-    /// - Parameters:
-    ///   - count: The number of events.
-    ///   - stream: The stream.
-    /// - Returns: The transactions, in order.
-    /// - Throws: ``FolderEventTimeout`` when the events do not come before the time limit, or the error of the stream.
-    static func transactions(
-        _ count: Int,
-        of stream: AsyncThrowingStream<ChangeEvent, Error>
-    ) async throws -> [NodeID] {
-        try await FolderEventWait.withinTimeLimit(waitingFor: "\(count) changes", at: "the change feed of the test") {
-            try await stream.prefix(count).reduce(into: [NodeID]()) { got, event in got.append(event.change.txn) }
-        }
-    }
-
     /// Reads a stream to its end, and gives the code of its error.
     ///
     /// - Parameter stream: The stream.
@@ -97,8 +81,8 @@ struct ChangeLogBoundTests {
         let reader = try await Self.read(after: nil, of: feed)
         let txns = Self.newTransactions(2)
         try await ChangeFeedTests.appendBoardChanges(inTransactions: txns, to: feed)
-        let read = try await Self.transactions(txns.count, of: reader)
-        let resumed = try await Self.transactions(txns.count, of: try await Self.read(after: start, of: feed))
+        let read = try await ChangeFeedTests.transactions(txns.count, of: reader)
+        let resumed = try await ChangeFeedTests.transactions(txns.count, of: try await Self.read(after: start, of: feed))
         feed.finish()
         withExtendedLifetime(holder) {}
         #expect(read == txns)
@@ -112,7 +96,7 @@ struct ChangeLogBoundTests {
         let reader = try await Self.read(after: nil, of: feed)
         let txns = Self.newTransactions(1)
         try await ChangeFeedTests.appendBoardChanges(inTransactions: txns, to: feed)
-        _ = try await Self.transactions(txns.count, of: reader)
+        _ = try await ChangeFeedTests.transactions(txns.count, of: reader)
         let code = await Self.endCode(of: try await Self.read(after: start, of: feed))
         feed.finish()
         #expect(code == ChangeCursorTests.resyncCode)
@@ -149,7 +133,7 @@ struct ChangeLogBoundTests {
         let stream = try await Self.read(after: newest, of: feed)
         let later = Self.newTransactions(1)
         try await ChangeFeedTests.appendBoardChanges(inTransactions: later, to: feed)
-        let resumed = try await Self.transactions(later.count, of: stream)
+        let resumed = try await ChangeFeedTests.transactions(later.count, of: stream)
         feed.finish()
         #expect(resumed == later)
     }
@@ -163,7 +147,7 @@ struct ChangeLogBoundTests {
         let hold = feed.holdRead(at: start)
         let txns = Self.newTransactions(2)
         try await ChangeFeedTests.appendBoardChanges(inTransactions: txns, to: feed)
-        let resumed = try await Self.transactions(txns.count, of: try await Self.read(after: start, of: feed))
+        let resumed = try await ChangeFeedTests.transactions(txns.count, of: try await Self.read(after: start, of: feed))
         feed.finish()
         hold.release()
         #expect(resumed == txns)
@@ -189,8 +173,8 @@ struct ChangeLogBoundTests {
         let reader = try await Self.read(after: nil, of: feed)
         let txns = Self.newTransactions(1)
         try await ChangeFeedTests.appendBoardChanges(inTransactions: txns, to: feed)
-        _ = try await Self.transactions(txns.count, of: reader)
-        let resumed = try await Self.transactions(txns.count, of: try await Self.read(after: start, of: feed))
+        _ = try await ChangeFeedTests.transactions(txns.count, of: reader)
+        let resumed = try await ChangeFeedTests.transactions(txns.count, of: try await Self.read(after: start, of: feed))
         feed.finish()
         hold.release()
         #expect(resumed == txns)

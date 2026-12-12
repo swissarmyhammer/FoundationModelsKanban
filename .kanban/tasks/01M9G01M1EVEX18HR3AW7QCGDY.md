@@ -83,7 +83,32 @@ comments:
     - Deviation to say: the 10 resume tests keep a live holder subscriber (ChangeCursorTests.holdLog) rather than moving to the follow order: a replay test of an old cursor needs someone to hold it. It relies on the narrow-filter pin, which ^wx6nhha removes (that card lists the replacement).
     - New card ^wx6nhha: a subscriber whose filter leaves out each change pins the log (its cursor moves only with its own events).
   timestamp: 2026-12-12T15:36:55.783144+00:00
-position_column: doing
+- actor: claude-code
+  id: 01m9nem4cn3czqmqjme94c1sz4
+  text: |-
+    ### review — findings
+    - evidence: review sha HEAD~1..HEAD, 2 findings (both reuse/reuse, tests): ChangeLogBoundTests.swift:64, QuerySnapshotTests.swift:270. Hand checks clean: dropEntries errors handled (the oldest(of:notAfter:) filter keeps other-run and after-newest cursors out; the catch covers restart), no dead code, README/divergence §60/schema text describe the RESYNC_REQUIRED gap and the narrow-filter hold (follow-up ^wx6nhha), ChangeLogBoundTests wait on stream events and the drop at subscribe, with no clock.
+    - next: implementer fixes the two findings, then re-review.
+  timestamp: 2026-12-12T15:40:54.549445+00:00
+- actor: claude-code
+  id: 01m9nemdywswaxetsrr635czs0
+  text: |-
+    ### finish iteration 1 — findings
+    - implement: changed — ChangeLogBound.swift, ChangeFeed/BoardEngine/KanbanGraph, ChangeLogBoundTests, README, divergence §60, golden SDL; follow-up card ^wx6nhha
+    - test: green — root 2215 tests (4 known issues), IntegrationTests 2
+    - commit: 2e40e844 (pushed)
+    - review: findings — ChangeLogBoundTests.swift:64, QuerySnapshotTests.swift:270 (both test duplication)
+  timestamp: 2026-12-12T15:41:04.348506+00:00
+- actor: claude-code
+  id: 01m9nes8ek42sa2am6x4437gd6
+  text: |-
+    ### implement — changed
+    - ChangeFeedTests now owns transactions(_:of:); ChangeLogBoundTests calls it and the inline loop in oldCursorResumesEachLaterChange is gone (grep: no other NodeID collect loop; SubscriptionTests.events collects String events through a different wait, left).
+    - QuerySnapshotTests.runHeldQuery takes a whileHeld step (runs after the write, before the release; result in HeldRun.observedWhileHeld); heldQueryKeepsTheChangesAfterItsCursor calls it.
+    - evidence: root suite 2215 tests passed (4 known issues), IntegrationTests 2 passed, no Kanban warnings.
+    - next: review
+  timestamp: 2026-12-12T15:43:42.547853+00:00
+position_column: review
 position_ordinal: '80'
 title: Bound the change log by the oldest live subscriber's cursor (after an Extras trim API)
 ---
@@ -94,3 +119,10 @@ Checked: undoChange(txn:) and Board.history do not read the change log (undo rea
 Blocked: Extras' ChangeLog (2ba803a) can only trim by capacity on append. Replacing the log when the last subscriber leaves would break the normal flow (read the state and { cursor }, then subscribe) with RESYNC_REQUIRED. Asked Extras for a trim API (drop the entries through a cursor).
 
 When it lands: call it with the oldest live subscriber's cursor; when no subscriber is live, decide with the coordinator what a stored read cursor gets. Tests: the log is empty (or minimal) after the last subscriber leaves; two subscribers keep from the older cursor; a resume after the trim gives RESYNC_REQUIRED. README "Watch changes" says what a reconnecting client gets.
+
+## Review Findings (2026-12-12 09:37)
+
+> Scope: `review sha HEAD~1..HEAD` — reviewed the diffs only — lines this change added or modified.
+
+- [x] `Tests/FoundationModelsKanbanTests/Observe/ChangeLogBoundTests.swift:64` `reuse/reuse` — The new `transactions(_:of:)` helper reimplements the time-limited collect-N-events loop that ChangeFeedTests already writes inline. Two copies of the same wait-and-collect logic will drift apart, and a fix to the timeout or the reduce would have to land twice. Move the helper into one shared place (for example `ChangeFeedTests`, which the other file already reaches) and call it from both suites. Replace the inline block at ChangeFeedTests.swift:164-170 with a call to it, passing `Self.manyChanges`.
+- [x] `Tests/FoundationModelsKanbanTests/Tool/QuerySnapshotTests.swift:270` `reuse/reuse` — `heldQueryKeepsTheChangesAfterItsCursor` re-performs the whole setup of `runHeldQuery` inline: make the board, make the held reader view, read the cursor, start the held query, wait for arrival, write the task, and read during hold. Only the subscription point differs, since this test subscribes before it releases the hold. `runHeldQuery` was already extended with a `holdingTheLog` flag for a sibling test, so the same setup is now written twice. Give `runHeldQuery` a parameter (for example `releasingAfter:` or a closure run before release) that runs the subscription while the query is still held. Then this test calls `runHeldQuery` with that closure, in the same way `subscriptionAfterHeldCursorGetsTheWrite` does, instead of duplicating the setup.
